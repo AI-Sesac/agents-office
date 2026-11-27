@@ -247,8 +247,10 @@ main{padding:6px 14px 40px}
 .mstate.ok{background:#EBF7EF;border-color:#D2ECD9;color:#2F6B4B}
 .mstate.err{background:#FCEDEA;border-color:#F5D3CD;color:#B4473B}
 .mstate.demo{background:#F2EEFB;border-color:#E3D9F7;color:#5B45A0}
+#confirmSlot{flex:0 0 auto}
+#confirmSlot:empty{display:none}
 .confirm-card{
-  margin:2px 0 4px;padding:13px 15px;border-radius:18px;background:#FFF9EC;border:1px solid #F2DEB6;
+  margin:2px 0 8px;padding:13px 15px;border-radius:18px;background:#FFF9EC;border:1px solid #F2DEB6;
   box-shadow:0 6px 18px rgba(190,140,60,.12);
 }
 .confirm-card .cc-head{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:800;color:#8A6A2F}
@@ -534,6 +536,7 @@ main{padding:6px 14px 40px}
           <button class="link-btn" id="clearRoomBtn" type="button">대화 비우기</button>
         </span>
       </div>
+      <div id="confirmSlot"></div>
       <div class="chat" id="chatList"></div>
       <div class="composer">
         <div class="send-as">
@@ -1325,15 +1328,17 @@ main{padding:6px 14px 40px}
     } else {
       msgs.forEach(function (m) { html += bubble(m); });
     }
-    if (room === 'command') {
-      var waiting = S.pending.filter(function (p) { return p.status === 'waiting'; });
+    var slot = $('confirmSlot');
+    if (slot) {
+      var waiting = room === 'command' ? S.pending.filter(function (p) { return p.status === 'waiting'; }) : [];
       if (waiting.length) {
         var it = waiting[0];
-        html = '<div class="confirm-card"><div class="cc-head">🔔 확인 카드 <em>피클이 실행 전에 대표님 확인을 기다려요</em></div>' +
+        slot.innerHTML = '<div class="confirm-card"><div class="cc-head">🔔 확인 카드 <em>피클이 실행 전에 대표님 확인을 기다려요' +
+          (waiting.length > 1 ? ' · 외 ' + (waiting.length - 1) + '건' : '') + '</em></div>' +
           '<div class="cc-text">' + esc(it.text) + '</div><div class="cc-btns">' +
           '<button class="primary" data-approve="' + it.id + '" type="button">승인하고 진행</button>' +
-          '<button data-hold="' + it.id + '" type="button">보류</button></div></div>' + html;
-      }
+          '<button data-hold="' + it.id + '" type="button">보류</button></div></div>';
+      } else slot.innerHTML = '';
     }
     Object.keys(typing[room] || {}).forEach(function (key) {
       var a = AGENTS[key];
@@ -1610,7 +1615,7 @@ main{padding:6px 14px 40px}
       var f = e.target.closest('[data-fill]'); if (!f) return;
       var input = $('chatInput'); input.value = f.getAttribute('data-fill') + ' '; input.focus(); autosize(input);
     });
-    $('chatList').addEventListener('click', function (e) {
+    document.addEventListener('click', function (e) {
       var ap = e.target.closest('[data-approve]'), hd = e.target.closest('[data-hold]');
       if (!ap && !hd) return;
       var id = (ap || hd).getAttribute(ap ? 'data-approve' : 'data-hold');

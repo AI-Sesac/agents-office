@@ -587,15 +587,17 @@
     } else {
       msgs.forEach(function (m) { html += bubble(m); });
     }
-    if (room === 'command') {
-      var waiting = S.pending.filter(function (p) { return p.status === 'waiting'; });
+    var slot = $('confirmSlot');
+    if (slot) {
+      var waiting = room === 'command' ? S.pending.filter(function (p) { return p.status === 'waiting'; }) : [];
       if (waiting.length) {
         var it = waiting[0];
-        html = '<div class="confirm-card"><div class="cc-head">🔔 확인 카드 <em>피클이 실행 전에 대표님 확인을 기다려요</em></div>' +
+        slot.innerHTML = '<div class="confirm-card"><div class="cc-head">🔔 확인 카드 <em>피클이 실행 전에 대표님 확인을 기다려요' +
+          (waiting.length > 1 ? ' · 외 ' + (waiting.length - 1) + '건' : '') + '</em></div>' +
           '<div class="cc-text">' + esc(it.text) + '</div><div class="cc-btns">' +
           '<button class="primary" data-approve="' + it.id + '" type="button">승인하고 진행</button>' +
-          '<button data-hold="' + it.id + '" type="button">보류</button></div></div>' + html;
-      }
+          '<button data-hold="' + it.id + '" type="button">보류</button></div></div>';
+      } else slot.innerHTML = '';
     }
     Object.keys(typing[room] || {}).forEach(function (key) {
       var a = AGENTS[key];
@@ -872,7 +874,7 @@
       var f = e.target.closest('[data-fill]'); if (!f) return;
       var input = $('chatInput'); input.value = f.getAttribute('data-fill') + ' '; input.focus(); autosize(input);
     });
-    $('chatList').addEventListener('click', function (e) {
+    document.addEventListener('click', function (e) {
       var ap = e.target.closest('[data-approve]'), hd = e.target.closest('[data-hold]');
       if (!ap && !hd) return;
       var id = (ap || hd).getAttribute(ap ? 'data-approve' : 'data-hold');
