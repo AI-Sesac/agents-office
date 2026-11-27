@@ -7,7 +7,8 @@
 
 - **앱 (단일 파일)**: [`index.html`](index.html) — 서버 없이 열려도 동작하고, 로컬 브릿지를 붙이면 실제 실행까지 이어집니다.
 - **실행 엔진**: [`bridge/`](bridge/) — Node 18+, 무의존성(패키지 설치 없음).
-- **라이브**: GitHub Pages `https://cheng80.github.io/agents-office/` · 미러 `https://agents-office-9x4q.deed.page/`
+- **라이브**: <https://agents-office-9x4q.deed.page/> (deed.page, 영구)
+- **GitHub Pages**: 저장소 Settings → Pages → Source `main` / `/` 로 한 번 켜면 <https://cheng80.github.io/agents-office/> 에서도 열립니다. `index.html` 이 루트에 있어 별도 빌드가 필요 없습니다.
 
 ---
 
