@@ -1,0 +1,13 @@
+{
+  "name": "agents-office-bridge",
+  "version": "1.0.0",
+  "description": "택권 비서실 로컬 브릿지 서버 — 메시지 저장, @피클 대기열, 배턴(claude/codex/gemini) CLI 실행, 그록봇 웹훅 프록시",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "poll": "node pickle-poll.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {}
+}
