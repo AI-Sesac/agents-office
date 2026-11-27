@@ -1,5 +1,6 @@
 # 🏢 택권 비서실 — 로컬 브릿지 (Baton Bridge)
 Node 18+ 만 있으면 됩니다. 설치할 패키지가 없습니다(`npm install` 불필요).
+이 폴더에는 앱 화면(`index.html`)도 함께 들어 있어서, 서버를 켜면 `http://localhost:4100` 에서 앱이 바로 열립니다.
 
 ```bash
 cd bridge
