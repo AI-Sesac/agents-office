@@ -102,7 +102,15 @@ R2가 끝나면 이전 프로토타입(`src/`, `bridge/`, `index.html`, `build.p
 ### R6. 마감
 
 - 비개발자를 위한 AI 설치 안내 문서(클로드, 코덱스, 제미나이). 터미널을 처음 여는 사람이 따라 할 수 있게 쓴다. AI 연결 화면의 "설치 필요", "로그인 필요"에서 이 문서로 간다.
-- 공식 데스크톱 앱에 들어 있는 CLI를 쓸 수 있는지 확인한다. ChatGPT 맥 앱 안에 `codex`가 들어 있다(`/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`, 실행됨). 앱의 로그인을 그대로 쓰는지는 로그인한 적 없는 기기에서 봐야 한다. 된다면 그 AI는 공식 앱만 깔려 있어도 연결된다.
+- 공식 데스크톱 앱에 들어 있는 CLI를 쓴다. PATH에 없으면 아래 자리에서 찾는다. 세 앱 모두 CLI가 들어 있고 실행된다(2026-11-29 이 기기에서 확인). 그러면 설치 안내가 "공식 앱을 까세요"로 줄어든다.
+
+  | AI | 공식 앱 안의 CLI | 앱의 로그인을 그대로 쓰나 |
+  | --- | --- | --- |
+  | 클로드 | `~/Library/Application Support/Claude/claude-code/<버전>/<해시>/claude.app/Contents/MacOS/claude` (2.1.331) | **아니다.** 앱에 로그인돼 있어도 `auth status`가 `loggedIn: false`다. `claude auth login`을 한 번 해야 한다 |
+  | 코덱스 | `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex` (0.169.1) | 미확인. 이 기기는 CLI로 이미 로그인돼 있어 구분할 수 없다 |
+  | 제미나이 | `/Applications/Gemini.app/Contents/Helpers/agy` (1.5.5. 따로 설치한 CLI는 1.5.19) | 로그인돼 있다(`agy -p "/usage"`가 한도를 낸다). 앱에서 온 로그인인지 CLI에서 온 것인지는 미확인 |
+
+  남은 확인: 로그인한 적 없는 기기에서 코덱스와 제미나이가 앱의 로그인을 쓰는지. 클로드 폴더의 버전과 해시는 앱이 올라갈 때 바뀌므로 가장 새 것을 찾는 식으로 짠다.
 - 빈 방, 불러오는 중, 오류 화면. 키보드 이동과 포커스.
 - 서명과 공증, 설치 파일.
 - 최종 눈 확인: 화면 모양, 한글 입력, 붙여넣기.
