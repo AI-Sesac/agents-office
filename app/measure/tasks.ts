@@ -96,4 +96,68 @@ export const TASKS: Task[] = [
       { name: "쉼표 없는 큰 숫자를 쓰지 않는다", pass: (d) => read(d, "summary.md").length > 0 && !/(?<![\d,.-])\d{5,}(?![\d,-])/.test(read(d, "summary.md")) },
     ],
   },
+  schedule(),
 ];
+
+/** 뒤섞인 메모를 정해진 모양의 자료로 옮기는 일. 시간 표기가 제각각이고, 취소된 것과 두 번 적힌 것이 섞여 있다. */
+function schedule(): Task {
+  const MEMO = `12월 일정 메모 (2026년)
+
+- 12월 3일(목) 오전 10시~11시 30분, 주간 회의, 2층 회의실
+- 12/3 오후 2시부터 1시간 반, 거래처 통화
+- 12월 4일 정오~오후 1시, 팀 점심, 달빛 국수
+- 12/4(금) 오후 4:00-6:00 디자인 검토, 3층 — [취소됨]
+- 12월 5일 오전 9시 30분부터 45분간, 치과, 서울치과
+- 12월 7일(월) 오후 3시~5시, 분기 계획, 2층 회의실
+- 12월 12일(토) 오전 11시부터 90분, 이삿짐 견적, 집
+- 12/7 15:00~17:00 분기 계획 (2층 회의실)
+- 12월 8일 밤 11시부터 다음 날 새벽 1시까지, 서버 점검, 원격
+- 12월 9일 오후 12시 30분~1시 15분, 면담, 1층 카페
+- 12월 10일 오전 8시~오후 6시, 워크숍, 양평 연수원
+- 12/11 오후 7시 송년회 2시간, 강남역 — 취소
+`;
+  const REQUEST =
+    "memo.txt의 일정을 schedule.json으로 정리해 줘. 맨 바깥은 배열이고, 일정마다 title, start, end, minutes, place를 넣어 줘. start와 end는 2026-12-03T10:00 같은 모양(24시간제)으로, minutes는 걸리는 시간을 분으로 적은 숫자로, 장소가 적혀 있지 않으면 place는 null로 해 줘. 취소된 일정은 빼고, 같은 일정이 두 번 적혀 있으면 한 번만 넣고, 시작 시간이 빠른 순서로 정렬해 줘.";
+  // [시작, 끝, 분, 제목에 들어갈 말]
+  const WANT: [string, string, number, string][] = [
+    ["2026-12-03T10:00", "2026-12-03T11:30", 90, "주간 회의"],
+    ["2026-12-03T14:00", "2026-12-03T15:30", 90, "거래처"],
+    ["2026-12-04T12:00", "2026-12-04T13:00", 60, "점심"],
+    ["2026-12-05T09:30", "2026-12-05T10:15", 45, "치과"],
+    ["2026-12-07T15:00", "2026-12-07T17:00", 120, "분기 계획"],
+    ["2026-12-08T23:00", "2026-12-09T01:00", 120, "서버 점검"],
+    ["2026-12-09T12:30", "2026-12-09T13:15", 45, "면담"],
+    ["2026-12-10T08:00", "2026-12-10T18:00", 600, "워크숍"],
+    ["2026-12-12T11:00", "2026-12-12T12:30", 90, "이삿짐"],
+  ];
+  const load = (dir: string): any[] | null => {
+    try {
+      const j = JSON.parse(read(dir, "schedule.json"));
+      return Array.isArray(j) ? j : null;
+    } catch {
+      return null;
+    }
+  };
+  const t = (v: unknown) => String(v ?? "").slice(0, 16);
+  const list = (dir: string) => load(dir) ?? [];
+  return {
+    id: "schedule",
+    name: "메모를 일정 자료로 정리",
+    files: { "memo.txt": MEMO },
+    request: REQUEST,
+    task: `${REQUEST}\n\n다 됐다고 볼 기준: 이 폴더에 schedule.json이 있고, 올바른 JSON이며, memo.txt의 일정이 위 규칙대로 빠짐없이 들어 있다.`,
+    checks: [
+      { name: "올바른 JSON 배열", pass: (d) => load(d) !== null },
+      { name: "일정이 아홉 개", pass: (d) => list(d).length === 9 },
+      { name: "모든 일정에 다섯 항목", pass: (d) => list(d).length > 0 && list(d).every((e) => e && ["title", "start", "end", "minutes", "place"].every((k) => k in e)) },
+      { name: "시작 시간 순서", pass: (d) => list(d).length > 1 && list(d).every((e, i, a) => i === 0 || t(a[i - 1].start) <= t(e.start)) },
+      { name: "취소된 일정을 뺐다", pass: (d) => list(d).length > 0 && !list(d).some((e) => /디자인 검토|송년회/.test(String(e?.title))) },
+      { name: "두 번 적힌 일정은 한 번만", pass: (d) => list(d).filter((e) => /분기/.test(String(e?.title))).length === 1 },
+      { name: "장소가 없으면 null", pass: (d) => list(d).some((e) => t(e?.start) === "2026-12-03T14:00" && e.place === null) },
+      ...WANT.map(([start, end, minutes, word]) => ({
+        name: `${word}: ${start.slice(5)} ~ ${end.slice(5)}, ${minutes}분`,
+        pass: (d: string) => list(d).some((e) => t(e?.start) === start && t(e?.end) === end && e.minutes === minutes),
+      })),
+    ],
+  };
+}

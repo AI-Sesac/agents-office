@@ -18,8 +18,22 @@ const GOOD: Record<string, Record<string, string>> = {
     "summary.md": "# 판매 정리\n\n| 월 | 매출 |\n| --- | --- |\n| 2026-09 | 350,000원 |\n| 2026-10 | 357,000원 |\n| 2026-11 | 132,500원 |\n\n전체 합계: 839,500원\n\n가장 많이 팔린 품목: 비빔국수 (381,500원)\n",
   },
 };
+GOOD.schedule = {
+  "schedule.json": JSON.stringify([
+    { title: "주간 회의", start: "2026-12-03T10:00", end: "2026-12-03T11:30", minutes: 90, place: "2층 회의실" },
+    { title: "거래처 통화", start: "2026-12-03T14:00", end: "2026-12-03T15:30", minutes: 90, place: null },
+    { title: "팀 점심", start: "2026-12-04T12:00", end: "2026-12-04T13:00", minutes: 60, place: "달빛 국수" },
+    { title: "치과", start: "2026-12-05T09:30", end: "2026-12-05T10:15", minutes: 45, place: "서울치과" },
+    { title: "분기 계획", start: "2026-12-07T15:00", end: "2026-12-07T17:00", minutes: 120, place: "2층 회의실" },
+    { title: "서버 점검", start: "2026-12-08T23:00:00", end: "2026-12-09T01:00:00", minutes: 120, place: "원격" },
+    { title: "면담", start: "2026-12-09T12:30", end: "2026-12-09T13:15", minutes: 45, place: "1층 카페" },
+    { title: "워크숍", start: "2026-12-10T08:00", end: "2026-12-10T18:00", minutes: 600, place: "양평 연수원" },
+    { title: "이삿짐 견적", start: "2026-12-12T11:00", end: "2026-12-12T12:30", minutes: 90, place: "집" },
+  ]),
+};
 const BAD: Record<string, Record<string, string>> = {
   page: { "index.html": `<html><head><link href="https://fonts.example.com/a.css" rel="stylesheet"></head><body><p>평일 11:00~21:00, 주말 휴무</p><p>02-555-0142</p></body></html>` },
+  schedule: { "schedule.json": JSON.stringify([{ title: "송년회", start: "2026-12-11T19:00", end: "2026-12-11T21:00", minutes: 120, place: "강남역" }, { title: "분기 계획", start: "2026-12-07T03:00" }, { title: "분기 계획", start: "2026-12-07T15:00" }]) },
   sales: { "summary.md": "9월 350000원, 10월 375,000원, 합계 857500원. 만두가 가장 많이 팔렸습니다." },
 };
 

@@ -15,7 +15,8 @@ import { TASKS, type Task } from "./tasks";
  */
 const REPS = Number(process.env.MEASURE_REPS ?? 2);
 const ONLY = process.env.MEASURE_ONLY?.split(",");
-const LEVELS: Record<"build" | "review", Level> = { build: "normal", review: "deep" };
+// 만들기를 낮추면 틀리는 일이 늘어 검토가 할 일이 생긴다: MEASURE_BUILD_LEVEL=fast
+const LEVELS: Record<"build" | "review", Level> = { build: (process.env.MEASURE_BUILD_LEVEL as Level) ?? "normal", review: "deep" };
 const CONFIGS: { build: Ai; review: Ai }[] = [
   { build: "claude", review: "claude" },
   { build: "claude", review: "codex" },

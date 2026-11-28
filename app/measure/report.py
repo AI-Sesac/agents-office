@@ -4,7 +4,7 @@ import json, os, sys, collections
 here = os.path.dirname(os.path.abspath(__file__))
 rows = json.load(open(sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "results.json")))
 NAME = {"claude": "클로드", "codex": "코덱스", "gemini": "제미나이"}
-TASK = {"page": "가게 안내 페이지", "sales": "판매 기록 정리", "sales-ambiguous": "판매 기록 (요청이 두 가지로 읽힘)"}
+TASK = {"page": "가게 안내 페이지", "sales": "판매 기록 정리", "sales-ambiguous": "판매 기록 (요청이 두 가지로 읽힘)", "schedule": "메모를 일정 자료로"}
 print("| 일 | 만들기 | 검토 | 회차 | 검토 전 | 검토 후 | 판정 | 고침 | 턴 | 초 |")
 print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
 for r in rows:
