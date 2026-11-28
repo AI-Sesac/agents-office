@@ -7,20 +7,16 @@ Merges:
   src/office.webp  (isometric clay office illustration -> base64 data URI)
 
 Outputs:
-  index.html                    (repo root, GitHub Pages entry)
-  ../documents/agents-office.html  (deliverable copy)
+  index.html   (repo root, GitHub Pages entry)
 """
 import base64
 import pathlib
-import re
-import shutil
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SHELL = ROOT / "src" / "shell.html"
 APP = ROOT / "src" / "app.js"
 IMG = ROOT / "src" / "office.webp"
 OUT = ROOT / "index.html"
-DOC = ROOT.parent.parent / "documents" / "agents-office.html"
 
 
 def main() -> None:
@@ -39,11 +35,8 @@ def main() -> None:
             raise SystemExit("unresolved placeholder: " + token)
 
     OUT.write_text(html, encoding="utf-8")
-    DOC.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(OUT, DOC)
     kb = len(html.encode("utf-8")) / 1024
     print(f"built {OUT} ({kb:.1f} KB)")
-    print(f"copied -> {DOC}")
 
 
 if __name__ == "__main__":

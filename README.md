@@ -81,6 +81,8 @@ agents-office/
    └─ README.md          # API 표·환경변수
 ```
 
+문서는 [`docs/`](docs/)에 있습니다. 지금 할 일과 순서는 [`docs/ROADMAP.md`](docs/ROADMAP.md)부터 보세요.
+
 빌드: `python3 build.py` (이미지 인라인 + `index.html` 생성)
 
 ## API 요약 (bridge)
