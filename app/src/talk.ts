@@ -2,6 +2,7 @@ import { ADAPTERS } from "./ai/adapter";
 import type { AiEvent } from "./ai/events";
 import type { Backend } from "./backend";
 import { isImage, withFiles } from "./attach";
+import { parseConfirms, resultPrompt, takesFiles, type Confirm } from "./confirm";
 import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, parseHandoff, parseVerdict, visible } from "./team";
@@ -101,6 +102,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (cancelled) throw new Stop(null);
     if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : "failed");
     if (r.session) await backend.setSession(room.id, ai, role, r.session);
+    // 되돌리기 어려운 일은 AI가 하지 못한다. 확인을 구하면 카드로 만들어 사용자에게 묻는다.
+    for (const c of parseConfirms(r.raw)) {
+      await backend.addConfirm({ ...c, id: crypto.randomUUID(), roomId: room.id, createdAt: new Date().toISOString() });
+      onChange(room.id, "log");
+    }
     return { raw: r.raw, text };
   }
 
@@ -115,8 +121,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     }
   }
 
-  /** 사용자의 말 하나에 대한 처음부터 끝까지. */
-  async function chain(stale: Room, body: string, attachments: string[]): Promise<void> {
+  /** 사용자의 말 하나(또는 확인 카드의 결과)에 대한 처음부터 끝까지. first를 주면 팀장에게는 그 글이 먼저 간다. */
+  async function chain(stale: Room, body: string, attachments: string[], first?: string): Promise<void> {
     if (states.get(stale.id)?.live) return;
     let problem: Problem | null = null;
     // 화면이 들고 있는 방은 낡았을 수 있다. 역할과 생각 깊이는 저장된 것을 따른다.
@@ -125,7 +131,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const request = withFiles(body, attachments);
     const images = attachments.filter(isImage).map((p) => `${room.folder}/${p}`);
     try {
-      let toLead = request;
+      let toLead = first ?? request;
       for (let handoffs = 0; ; handoffs++) {
         const lead = await ask(room, "lead", toLead, handoffs === 0 ? images : []);
         const handoff = parseHandoff(lead.raw);
@@ -153,6 +159,38 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     async retry(room: Room): Promise<void> {
       const last = (await backend.listMessages(room.id)).filter((m) => m.author === "user").at(-1);
       if (last) await chain(room, last.body, last.attachments);
+    },
+    /**
+     * 확인 카드에 대한 사용자의 결정. 승인이 아니면 나중에로 둔다.
+     * 승인하면 앱이 실행하고(명령은 방의 폴더에서), 결과를 팀장에게 알려 사용자에게 전하게 한다.
+     * dest는 내보내기에서 사용자가 고른 폴더다.
+     */
+    async decide(room: Room, card: Confirm, approve: boolean, dest?: string): Promise<void> {
+      if (states.get(room.id)?.live) return;
+      await backend.decideConfirm(card.id, approve);
+      onChange(room.id, "log");
+      if (!approve) return;
+      let ok = true;
+      let result = "";
+      try {
+        const out = await backend.runConfirm(card.id, dest);
+        if (!takesFiles(card.kind)) {
+          const lines: string[] = [];
+          try {
+            await backend.runCli({ runId: `confirm-${card.id}`, cmd: "sh", args: ["-lc", out], prompt: "", cwd: room.folder }, (l) => lines.push(l));
+          } catch (e) {
+            ok = false;
+            lines.push(String(e));
+          }
+          result = lines.join("\n").slice(-2000);
+          await backend.finishConfirm(card.id, ok, result);
+        }
+      } catch (e) {
+        ok = false;
+        result = String(e);
+      }
+      onChange(room.id, "log");
+      await chain(room, card.summary, [], resultPrompt(card, ok, result));
     },
     /** 답하는 중이면 멈춘다. 이어질 일도 하지 않는다. */
     async stop(roomId: string): Promise<void> {

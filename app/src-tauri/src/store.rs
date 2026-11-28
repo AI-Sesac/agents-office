@@ -57,15 +57,28 @@ create table if not exists confirms (
   room_id text not null references rooms(id),
   kind text not null,
   summary text not null,
+  detail text not null,
   status text not null,
+  result text,
   created_at text not null, decided_at text
 );
-pragma user_version = 1;
 ";
+
+/// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
+const VERSION: i64 = 2;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
     c.execute_batch(SCHEMA).map_err(err)?;
+    let version: i64 = c.query_row("pragma user_version", [], |r| r.get(0)).map_err(err)?;
+    if version == 1 {
+        // 1판의 확인 카드 표에는 내용과 결과 칸이 없었다. 그때는 카드를 만드는 기능이 없어 표가 비어 있다. 새로 만든다.
+        c.execute_batch("drop table confirms;").map_err(err)?;
+        c.execute_batch(SCHEMA).map_err(err)?;
+    }
+    if version != VERSION {
+        c.execute_batch(&format!("pragma user_version = {VERSION};")).map_err(err)?;
+    }
     Ok(c)
 }
 
@@ -326,4 +339,116 @@ pub fn message_add(db: State<Db>, message: Message) -> Result<i64, String> {
     }
     tx.commit().map_err(err)?;
     Ok(seq)
+}
+
+/// 확인 카드. 되돌리기 어려운 일은 AI에게 권한을 주지 않고, 사용자가 승인하면 앱이 직접 실행한다. (docs/기획서.md 6.5)
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Confirm {
+    pub id: String,
+    pub room_id: String,
+    /// delete | export | install | publish | pay
+    pub kind: String,
+    /// 카드의 제목. AI가 쓴 한 줄.
+    pub summary: String,
+    /// delete, export는 방의 폴더에서 본 파일 경로(줄마다 하나). 나머지는 승인 뒤 방의 폴더에서 실행할 명령.
+    pub detail: String,
+    /// pending → (later) → approved → running → done | failed. 승인 없이는 running이 될 수 없다.
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub result: Option<String>,
+    pub created_at: String,
+    #[serde(default)]
+    pub decided_at: Option<String>,
+}
+
+const KINDS: [&str; 5] = ["delete", "export", "install", "publish", "pay"];
+
+fn confirm_row(r: &rusqlite::Row) -> rusqlite::Result<Confirm> {
+    Ok(Confirm {
+        id: r.get(0)?,
+        room_id: r.get(1)?,
+        kind: r.get(2)?,
+        summary: r.get(3)?,
+        detail: r.get(4)?,
+        status: r.get(5)?,
+        result: r.get(6)?,
+        created_at: r.get(7)?,
+        decided_at: r.get(8)?,
+    })
+}
+const CONFIRM_COLS: &str = "id, room_id, kind, summary, detail, status, result, created_at, decided_at";
+
+pub fn confirm_get(c: &Connection, id: &str) -> Result<Confirm, String> {
+    c.query_row(&format!("select {CONFIRM_COLS} from confirms where id = ?1"), [id], confirm_row).optional().map_err(err)?.ok_or_else(|| "no_confirm".to_string())
+}
+
+/// 카드를 만든다. 항상 대기(pending)로 시작한다. 보낸 쪽이 상태를 정할 수 없다.
+#[tauri::command]
+pub fn confirm_add(db: State<Db>, confirm: Confirm) -> Result<(), String> {
+    if !KINDS.contains(&confirm.kind.as_str()) {
+        return Err("bad_kind".into());
+    }
+    if confirm.summary.trim().is_empty() || confirm.detail.trim().is_empty() {
+        return Err("empty_confirm".into());
+    }
+    db.0.lock()
+        .unwrap()
+        .execute(
+            "insert into confirms(id, room_id, kind, summary, detail, status, created_at) values (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
+            params![confirm.id, confirm.room_id, confirm.kind, confirm.summary.trim(), confirm.detail.trim(), confirm.created_at],
+        )
+        .map(|_| ())
+        .map_err(err)
+}
+
+/// 방의 카드. 끝난 것(done, failed)은 빼고 오래된 것부터.
+#[tauri::command]
+pub fn confirm_list(db: State<Db>, room_id: String) -> Result<Vec<Confirm>, String> {
+    let c = db.0.lock().unwrap();
+    let mut st = c
+        .prepare(&format!("select {CONFIRM_COLS} from confirms where room_id = ?1 and status in ('pending', 'later', 'approved', 'running') order by created_at, rowid"))
+        .map_err(err)?;
+    st.query_map([&room_id], confirm_row).map_err(err)?.collect::<Result<_, _>>().map_err(err)
+}
+
+/// 사용자의 결정. approve가 아니면 나중에(later)로 둔다. 대기나 나중에인 카드만 바꿀 수 있다.
+#[tauri::command]
+pub fn confirm_decide(db: State<Db>, id: String, approve: bool, at: String) -> Result<(), String> {
+    let n = db
+        .0
+        .lock()
+        .unwrap()
+        .execute(
+            "update confirms set status = ?2, decided_at = ?3 where id = ?1 and status in ('pending', 'later')",
+            params![id, if approve { "approved" } else { "later" }, at],
+        )
+        .map_err(err)?;
+    if n == 1 { Ok(()) } else { Err("not_pending".into()) }
+}
+
+/// 실행을 시작한다. 승인된 카드만 넘어간다. 한 번 넘어가면 다시 실행할 수 없다.
+pub fn confirm_begin(c: &Connection, id: &str) -> Result<Confirm, String> {
+    let n = c.execute("update confirms set status = 'running' where id = ?1 and status = 'approved'", [id]).map_err(err)?;
+    if n != 1 {
+        return Err("not_approved".into());
+    }
+    confirm_get(c, id)
+}
+
+/// 실행이 끝났다고 적는다.
+#[tauri::command]
+pub fn confirm_finish(db: State<Db>, id: String, ok: bool, result: String) -> Result<(), String> {
+    let n = db
+        .0
+        .lock()
+        .unwrap()
+        .execute("update confirms set status = ?2, result = ?3 where id = ?1 and status = 'running'", params![id, if ok { "done" } else { "failed" }, result])
+        .map_err(err)?;
+    if n == 1 { Ok(()) } else { Err("not_running".into()) }
+}
+
+pub fn room_folder(c: &Connection, room_id: &str) -> Result<String, String> {
+    c.query_row("select folder from rooms where id = ?1", [room_id], |r| r.get(0)).optional().map_err(err)?.ok_or_else(|| "no_room".to_string())
 }

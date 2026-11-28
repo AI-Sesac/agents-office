@@ -1,3 +1,4 @@
+import type { Confirm } from "./confirm";
 import type { Ai, Level, Role, Team } from "./roles";
 import type { Message, Room } from "./rooms";
 
@@ -17,6 +18,18 @@ export type Backend = {
   /** 이어서 대화하기 위한 대화 id. */
   getSession(roomId: string, ai: Ai, role: Role): Promise<string | null>;
   setSession(roomId: string, ai: Ai, role: Role, sessionId: string | null): Promise<void>;
+  /** 확인 카드를 만든다. 항상 대기로 시작한다. */
+  addConfirm(card: Pick<Confirm, "id" | "roomId" | "kind" | "summary" | "detail" | "createdAt">): Promise<void>;
+  /** 방의 끝나지 않은 카드. */
+  listConfirms(roomId: string): Promise<Confirm[]>;
+  /** 사용자의 결정. approve가 아니면 나중에로 둔다. */
+  decideConfirm(id: string, approve: boolean): Promise<void>;
+  /**
+   * 승인된 카드를 실행한다. 승인되지 않았으면 `not_approved`를 던진다.
+   * 지우기와 내보내기는 여기서 끝나고 한 일의 요약을 돌려준다. 나머지는 실행할 명령을 돌려주며, 돌린 뒤 finishConfirm을 부른다.
+   */
+  runConfirm(id: string, dest?: string): Promise<string>;
+  finishConfirm(id: string, ok: boolean, result: string): Promise<void>;
   /** 방의 폴더를 만드는 자리. */
   baseFolder(): Promise<string>;
   which(cmd: string): Promise<string | null>;
@@ -56,6 +69,11 @@ export async function tauriBackend(): Promise<Backend> {
     addMessage: (message) => invoke("message_add", { message }),
     getSession: (roomId, ai, role) => invoke("session_get", { roomId, ai, role }),
     setSession: (roomId, ai, role, sessionId) => invoke("session_set", { roomId, ai, role, sessionId }),
+    addConfirm: (confirm) => invoke("confirm_add", { confirm }),
+    listConfirms: (roomId) => invoke("confirm_list", { roomId }),
+    decideConfirm: (id, approve) => invoke("confirm_decide", { id, approve, at: new Date().toISOString() }),
+    runConfirm: (id, dest) => invoke("confirm_run", { id, dest }),
+    finishConfirm: (id, ok, result) => invoke("confirm_finish", { id, ok, result }),
     baseFolder: () => invoke("base_folder"),
     which: (cmd) => invoke("which", { cmd }),
     pickFolder: async () => {
@@ -98,6 +116,12 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   const sessions = new Map<string, string>();
   const stops = new Map<string, () => void>();
   const runs: Run[] = [];
+  const confirms: Confirm[] = [];
+  const card = (id: string) => {
+    const c = confirms.find((x) => x.id === id);
+    if (!c) throw "no_confirm";
+    return c;
+  };
   const room = (id: string) => {
     const r = rooms.find((x) => x.id === id);
     if (!r) throw new Error("no_room");
@@ -139,6 +163,26 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     setSession: async (roomId, ai, role, id) => {
       if (id) sessions.set(`${roomId}|${ai}|${role}`, id);
       else sessions.delete(`${roomId}|${ai}|${role}`);
+    },
+    addConfirm: async (c) => {
+      confirms.push({ ...c, status: "pending", result: null, decidedAt: null });
+    },
+    listConfirms: async (roomId) => confirms.filter((c) => c.roomId === roomId && !["done", "failed"].includes(c.status)).map((c) => ({ ...c })),
+    decideConfirm: async (id, approve) => {
+      const c = card(id);
+      if (c.status !== "pending" && c.status !== "later") throw "not_pending";
+      c.status = approve ? "approved" : "later";
+    },
+    runConfirm: async (id) => {
+      const c = card(id);
+      if (c.status !== "approved") throw "not_approved";
+      c.status = c.kind === "delete" || c.kind === "export" ? "done" : "running";
+      return c.kind === "delete" || c.kind === "export" ? String(c.detail.split("\n").length) : c.detail;
+    },
+    finishConfirm: async (id, ok, result) => {
+      const c = card(id);
+      if (c.status !== "running") throw "not_running";
+      Object.assign(c, { status: ok ? "done" : "failed", result });
     },
     baseFolder: async () => "/문서/택권 비서실",
     which: async (cmd) => `/usr/local/bin/${cmd}`,

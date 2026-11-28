@@ -266,6 +266,55 @@ describe("넘기기와 교차 검토", () => {
   });
 });
 
+describe("확인 카드", () => {
+  const ASK = '옛 파일을 정리할게요.\n<confirm kind="delete" summary="옛 파일 2개를 지울까요?">\nold/a.txt\nold/b.txt\n</confirm>';
+  async function setupCard(replies: string[]) {
+    const backend = memoryBackend(scripted(replies));
+    await backend.createRoom(room);
+    const talk = createTalk(backend, () => {});
+    await talk.say(room, "정리해 줘");
+    return { backend, talk, card: (await backend.listConfirms("r"))[0] };
+  }
+
+  it("AI가 확인을 구하면 카드가 생기고, 그 모양은 대화에 남지 않는다", async () => {
+    const { backend, card } = await setupCard([ASK]);
+    expect([card.kind, card.summary, card.detail, card.status]).toEqual(["delete", "옛 파일 2개를 지울까요?", "old/a.txt\nold/b.txt", "pending"]);
+    expect((await backend.listMessages("r")).at(-1)?.body).toBe("옛 파일을 정리할게요.");
+  });
+
+  it("승인하지 않은 카드는 실행되지 않는다", async () => {
+    const { backend, talk, card } = await setupCard([ASK]);
+    await expect(backend.runConfirm(card.id)).rejects.toBe("not_approved");
+    await talk.decide(room, card, false);
+    expect((await backend.listConfirms("r"))[0].status).toBe("later");
+    await expect(backend.runConfirm(card.id)).rejects.toBe("not_approved");
+    // 나중에로 둔 것은 AI를 다시 부르지 않는다.
+    expect(backend.runs.length).toBe(1);
+  });
+
+  it("승인하면 실행되고, 결과를 팀장이 받아 알린다. 두 번 실행되지 않는다", async () => {
+    const { backend, talk, card } = await setupCard([ASK, "지웠어요."]);
+    await talk.decide(room, card, true);
+    expect(await backend.listConfirms("r")).toEqual([]);
+    const report = backend.runs.at(-1)!;
+    expect(report.cmd).toBe("claude");
+    expect(report.prompt).toContain("[확인 카드 결과: 사용자가 승인했고 실행됐다]");
+    expect(report.prompt).toContain("old/a.txt\nold/b.txt");
+    expect((await backend.listMessages("r")).at(-1)?.body).toBe("지웠어요.");
+    await expect(backend.runConfirm(card.id)).rejects.toBe("not_approved");
+    await expect(backend.decideConfirm(card.id, true)).rejects.toBe("not_pending");
+  });
+
+  it("설치 같은 명령은 승인한 뒤에만 방의 폴더에서 돈다", async () => {
+    const { backend, talk, card } = await setupCard(['<confirm kind="install" summary="도구를 설치할까요?">npm install</confirm>도구가 필요해요.', "", "설치했어요."]);
+    expect(backend.runs.some((r) => r.cmd === "sh")).toBe(false);
+    await talk.decide(room, card, true);
+    const sh = backend.runs.find((r) => r.cmd === "sh")!;
+    expect([sh.args, sh.cwd]).toEqual([["-lc", "npm install"], "/b/방"]);
+    expect(await backend.listConfirms("r")).toEqual([]);
+  });
+});
+
 describe("AI 상태", () => {
   it("없으면 설치 필요, 있으면 로그인 여부를 본다", async () => {
     const backend = memoryBackend(async (run, out) => {

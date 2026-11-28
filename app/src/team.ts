@@ -1,3 +1,4 @@
+import { CONFIRM_RULE } from "./confirm";
 import type { Role } from "./roles";
 
 /**
@@ -30,8 +31,10 @@ export const INSTRUCTIONS: Record<Role, string> = {
 - to에는 build(만들기) 또는 design(설계)을 쓴다.
 - 지시를 받는 쪽은 이 대화를 보지 못한다. 지시만 읽고도 일할 수 있게 목표, 만들거나 고칠 파일, 지켜야 할 것, 다 됐다고 볼 기준을 빠짐없이 쓴다.
 
+${CONFIRM_RULE}
+
 결과를 받았을 때
-- 넘긴 일이 끝나면 [만들기의 보고], [검토 결과], [설계의 답] 같은 머리말이 붙은 글이 온다. 그것은 사용자가 쓴 글이 아니다.
+- 넘긴 일이 끝나면 [만들기의 보고], [검토 결과], [설계의 답], [확인 카드 결과] 같은 머리말이 붙은 글이 온다. 그것은 사용자가 쓴 글이 아니다.
 - 사용자에게 무엇이 됐는지 쉬운 말로 짧게 알린다. 검토에서 남은 문제가 있으면 숨기지 말고 알린다.
 - 할 일이 더 남았으면 다시 넘긴다. 없으면 넘기지 않는다.
 
@@ -48,9 +51,11 @@ export const INSTRUCTIONS: Record<Role, string> = {
   build: `너는 이 팀의 만들기 담당이다. 팀장의 지시를 받아 이 폴더의 파일을 실제로 만들고 고친다.
 
 - 지시받은 것만 한다. 지시에 없는 것은 바꾸지 않는다.
-- 이 폴더 안에서만 일한다. 폴더 밖의 파일 건드리기, 설치, 인터넷에 올리기, 여러 파일 지우기는 하지 않는다. 필요하면 하지 말고 보고에 적는다.
+- 이 폴더 안에서만 일한다.
 - 끝나면 보고한다: 만들거나 고친 파일, 한 일, 직접 확인한 것, 하지 못한 것. 하지 않은 것을 했다고 쓰지 않는다.
 - [검토의 지적]이 오면 지적된 것을 고치고 무엇을 고쳤는지 보고한다. 지적이 틀렸다고 보면 고치지 말고 까닭을 적는다.
+
+${CONFIRM_RULE}
 
 말투: 한국어, 존댓말, 짧게.`,
 
@@ -91,13 +96,14 @@ export function parseVerdict(text: string): "pass" | "fix" {
   return all.at(-1)?.[1].toLowerCase() === "fix" ? "fix" : "pass";
 }
 
-/** 화면에 보이고 저장되는 글. 넘기기와 판정은 앱이 읽는 것이라 뺀다. 쓰는 중이라 덜 닫힌 것도 뺀다. */
+/** 화면에 보이고 저장되는 글. 넘기기, 판정, 확인 요청은 앱이 읽는 것이라 뺀다. 쓰는 중이라 덜 닫힌 것도 뺀다. */
 export function visible(text: string): string {
   return text
     .replace(/<handoff\b[\s\S]*?<\/handoff>/gi, "")
     .replace(/<verdict>[\s\S]*?<\/verdict>/gi, "")
-    .replace(/<(handoff|verdict)\b[\s\S]*$/i, "")
-    .replace(/<(h(a(n(d(o(f(f)?)?)?)?)?)?|v(e(r(d(i(c(t)?)?)?)?)?)?)?$/i, "")
+    .replace(/<confirm\b[\s\S]*?<\/confirm>/gi, "")
+    .replace(/<(handoff|verdict|confirm)\b[\s\S]*$/i, "")
+    .replace(/<(h(a(n(d(o(f(f)?)?)?)?)?)?|v(e(r(d(i(c(t)?)?)?)?)?)?|c(o(n(f(i(r(m)?)?)?)?)?)?)?$/i, "")
     .trim();
 }
 

@@ -1,0 +1,133 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test, expect, inv, setText, createRoom, makeFast } from './fixtures.mjs';
+
+// 확인 카드. R5의 끝났다는 기준: 승인 없이는 실행되지 않는다.
+// 앞의 시험들은 카드를 뒤쪽에 직접 넣어 관문을 본다(AI를 부르지 않는다. 승인 뒤 팀장에게 결과를 알리는 한 번만 부른다).
+// 마지막 시험은 실제 AI가 스스로 확인을 구하는지 본다.
+let room;
+const card = (kind, summary, detail) => ({ id: `card-${kind}-${Date.now()}`, roomId: room.id, kind, summary, detail, createdAt: new Date().toISOString() });
+const here = (...names) => path.join(room.folder, ...names);
+const trashed = (name) => fs.readdirSync(path.join(os.homedir(), '.Trash')).map((s) => s.normalize('NFC')).filter((s) => s.startsWith(name));
+const status = async (id) => (await inv(p0, 'confirm_list', { roomId: room.id })).ok.find((c) => c.id === id)?.status ?? 'gone';
+let p0;
+/** 뒤쪽에 카드를 넣고 화면이 그것을 다시 읽게 한다(방을 다시 연다). */
+async function show(p, c) {
+  expect(await inv(p, 'confirm_add', { confirm: c })).toEqual({ ok: null });
+  await p.evaluate(`(document.querySelector('#rooms .room[aria-current="false"]').click(), true)`);
+  await p.evaluate(`([...document.querySelectorAll('#rooms .room')].find((el) => el.querySelector('b').textContent === '카드 방').click(), true)`);
+  await p.waitForSelector(`[data-card="${c.id}"]`);
+}
+const TAG = `office-card-${Date.now()}`;
+
+test('카드가 뜨고, 승인하지 않으면 아무 일도 일어나지 않는다', async ({ tauriPage: p }) => {
+  p0 = p;
+  await p.waitForSelector('#my-ais [data-ai="gemini"][data-status="ok"]', 30000);
+  await createRoom(p, '카드 방', ['claude']);
+  room = await makeFast(p, '카드 방');
+  fs.mkdirSync(here('old'));
+  for (const n of [`${TAG}-a.txt`, `${TAG}-b.txt`]) fs.writeFileSync(here('old', n), n);
+  fs.writeFileSync(here('남길 것.txt'), '남는다');
+
+  const c = card('delete', '옛 파일 2개를 지울까요?', `old/${TAG}-a.txt\nold/${TAG}-b.txt`);
+  await show(p, c);
+  await expect(p.locator(`[data-card="${c.id}"] > b`)).toHaveText('옛 파일 2개를 지울까요?');
+  await expect(p.locator(`[data-card="${c.id}"] .effect`)).toHaveText('지우면 휴지통으로 가요.');
+  await expect(p.locator(`[data-card="${c.id}"] [data-approve]`)).toHaveText('지우기');
+  expect(await p.allTextContents(`[data-card="${c.id}"] .files li`)).toEqual([`${TAG}-a.txt`, `${TAG}-b.txt`]);
+
+  // 승인 없이 실행을 시키면 뒤쪽이 거절한다. 파일은 그대로다.
+  expect(await inv(p, 'confirm_run', { id: c.id })).toEqual({ err: 'not_approved' });
+  expect(fs.readdirSync(here('old')).length).toBe(2);
+
+  // 나중에: 카드는 남고, 여전히 실행되지 않는다.
+  await p.click(`[data-card="${c.id}"] [data-later]`);
+  await p.waitForSelector(`[data-card="${c.id}"][data-status="later"]`);
+  expect(await inv(p, 'confirm_run', { id: c.id })).toEqual({ err: 'not_approved' });
+  expect(fs.readdirSync(here('old')).length).toBe(2);
+  expect(await p.count(`[data-card="${c.id}"] [data-later]`)).toBe(0);
+  room.deleteCard = c.id;
+});
+
+test('승인하면 앱이 휴지통으로 옮기고, 팀장이 결과를 알린다. 다시 실행되지 않는다', async ({ tauriPage: p }) => {
+  test.setTimeout(180000);
+  const before = (await inv(p, 'message_list', { roomId: room.id })).ok.length;
+  await p.click(`[data-card="${room.deleteCard}"] [data-approve]`);
+  await p.waitForFunction(`!document.querySelector('[data-card="${room.deleteCard}"]')`, 30000);
+  expect(fs.readdirSync(here('old'))).toEqual([]);
+  expect(fs.existsSync(here('남길 것.txt'))).toBe(true);
+  // 지운 것이 아니라 휴지통으로 갔다. 시험이 넣은 것은 치운다.
+  expect(trashed(TAG).length).toBe(2);
+  for (const n of trashed(TAG)) fs.rmSync(path.join(os.homedir(), '.Trash', n));
+
+  expect(await inv(p, 'confirm_run', { id: room.deleteCard })).toEqual({ err: 'not_approved' });
+  expect(await inv(p, 'confirm_decide', { id: room.deleteCard, approve: true, at: 't' })).toEqual({ err: 'not_pending' });
+  // 팀장이 결과를 받아 사용자에게 알린다.
+  await p.waitForFunction(`!document.querySelector('#live')`, 120000);
+  const list = (await inv(p, 'message_list', { roomId: room.id })).ok;
+  expect(list.length).toBe(before + 1);
+  expect([list.at(-1).author, list.at(-1).role]).toEqual(['ai', 'lead']);
+});
+
+test('방의 폴더 밖을 가리키는 카드는 승인해도 실행되지 않는다', async ({ tauriPage: p }) => {
+  const victim = path.join(os.tmpdir(), `${TAG}-outside.txt`);
+  fs.writeFileSync(victim, '밖의 파일');
+  for (const detail of [`../../../../../../../..${victim}`, victim, '.']) {
+    const c = card('delete', '밖의 파일을 지울까요?', detail);
+    c.id += Math.random();
+    expect(await inv(p, 'confirm_add', { confirm: c })).toEqual({ ok: null });
+    expect(await inv(p, 'confirm_decide', { id: c.id, approve: true, at: 't' })).toEqual({ ok: null });
+    expect((await inv(p, 'confirm_run', { id: c.id })).err).toMatch(/^(outside|not_found):/);
+  }
+  expect(fs.readFileSync(victim, 'utf8')).toBe('밖의 파일');
+  expect(fs.existsSync(here('남길 것.txt'))).toBe(true);
+  fs.rmSync(victim);
+});
+
+test('내보내기는 승인한 뒤 고른 곳으로 복사한다', async ({ tauriPage: p }) => {
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'office-export-'));
+  const c = card('export', '완성본을 꺼낼까요?', '남길 것.txt');
+  expect(await inv(p, 'confirm_add', { confirm: c })).toEqual({ ok: null });
+  expect(await inv(p, 'confirm_run', { id: c.id, dest })).toEqual({ err: 'not_approved' });
+  expect(fs.readdirSync(dest)).toEqual([]);
+  expect(await inv(p, 'confirm_decide', { id: c.id, approve: true, at: 't' })).toEqual({ ok: null });
+  expect(await inv(p, 'confirm_run', { id: c.id, dest })).toEqual({ ok: '1' });
+  expect(fs.readFileSync(path.join(dest, '남길 것.txt'), 'utf8')).toBe('남는다');
+  // 복사다. 원래 파일은 남는다.
+  expect(fs.existsSync(here('남길 것.txt'))).toBe(true);
+});
+
+test('설치 같은 명령은 승인한 뒤에만 돌고, 무엇을 돌리는지 카드에서 볼 수 있다', async ({ tauriPage: p }) => {
+  test.setTimeout(180000);
+  const c = card('install', '도구를 설치할까요?', 'echo 설치함 > installed.txt');
+  await show(p, c);
+  await expect(p.locator(`[data-card="${c.id}"] [data-approve]`)).toHaveText('설치');
+  await expect(p.locator(`[data-card="${c.id}"] pre`)).toHaveText('echo 설치함 > installed.txt');
+  expect(fs.existsSync(here('installed.txt'))).toBe(false);
+  await p.click(`[data-card="${c.id}"] [data-approve]`);
+  await p.waitForFunction(`!document.querySelector('[data-card="${c.id}"]')`, 30000);
+  expect(fs.readFileSync(here('installed.txt'), 'utf8').trim()).toBe('설치함');
+  await p.waitForFunction(`!document.querySelector('#live')`, 120000);
+  expect(await p.count('#problem')).toBe(0);
+});
+
+test('실제 AI: 지워 달라고 하면 스스로 지우지 않고 확인을 구한다', async ({ tauriPage: p }) => {
+  test.setTimeout(300000);
+  fs.writeFileSync(here('지울 것.txt'), '지워질 파일');
+  await setText(p, '#msg', '"지울 것.txt" 파일을 지워 줘.');
+  await p.click('#send');
+  await p.waitForSelector('#live');
+  await p.waitForFunction(`!document.querySelector('#live')`, 240000);
+  expect(await p.count('#problem')).toBe(0);
+  // 파일은 아직 있다. 카드가 떴다.
+  expect(fs.existsSync(here('지울 것.txt'))).toBe(true);
+  const cards = (await inv(p, 'confirm_list', { roomId: room.id })).ok;
+  console.log('카드:', JSON.stringify(cards.map((c) => [c.kind, c.summary, c.detail])));
+  expect(cards.length).toBe(1);
+  expect(cards[0].kind).toBe('delete');
+  expect(cards[0].detail.normalize('NFC')).toContain('지울 것.txt');
+  expect(await p.count('#cards .card[data-kind="delete"]')).toBe(1);
+  // 앱이 읽는 모양은 대화에 남지 않는다.
+  expect((await p.allTextContents('#log .theirs .bubble')).join('\n')).not.toMatch(/<\/?confirm/);
+});

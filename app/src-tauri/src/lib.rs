@@ -304,6 +304,63 @@ fn attach_save(folder: String, name: String, bytes: Vec<u8>) -> Result<String, S
     Ok(format!("{ATTACH_DIR}/{name}"))
 }
 
+/// 카드에 적힌 파일들. 방의 폴더 안에 실제로 있는 파일만 받는다. 폴더 밖을 가리키면 전부 거절한다.
+fn confirm_files(folder: &str, detail: &str) -> Result<Vec<std::path::PathBuf>, String> {
+    let root = std::fs::canonicalize(folder).map_err(|e| format!("folder_failed:{e}"))?;
+    let mut out = vec![];
+    for line in detail.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let p = std::fs::canonicalize(root.join(line)).map_err(|_| format!("not_found:{line}"))?;
+        if !p.starts_with(&root) || p == root {
+            return Err(format!("outside:{line}"));
+        }
+        out.push(p);
+    }
+    if out.is_empty() { Err("empty_confirm".into()) } else { Ok(out) }
+}
+
+/// 승인된 카드를 실행한다. 승인되지 않은 카드는 `not_approved`로 거절한다.
+/// - delete: 적힌 파일을 휴지통으로 옮긴다(되살릴 수 있다).
+/// - export: 적힌 파일을 `dest`(사용자가 고른 폴더)로 복사한다.
+/// - install, publish, pay: 여기서 실행하지 않는다. 실행할 명령을 돌려주고, 부른 쪽이 방의 폴더에서 돌린다.
+/// 돌려주는 값은 한 일의 요약이거나 실행할 명령이다. delete와 export는 여기서 끝남(done/failed)까지 적는다.
+#[tauri::command]
+fn confirm_run(db: State<store::Db>, id: String, dest: Option<String>) -> Result<String, String> {
+    let c = db.0.lock().unwrap();
+    let card = store::confirm_begin(&c, &id)?;
+    if !matches!(card.kind.as_str(), "delete" | "export") {
+        return Ok(card.detail);
+    }
+    let work = || -> Result<String, String> {
+        let folder = store::room_folder(&c, &card.room_id)?;
+        let files = confirm_files(&folder, &card.detail)?;
+        let target = match card.kind.as_str() {
+            "delete" => std::path::PathBuf::from(std::env::var("HOME").map_err(|e| e.to_string())?).join(".Trash"),
+            _ => std::path::PathBuf::from(dest.clone().ok_or("no_dest")?),
+        };
+        if !target.is_dir() {
+            return Err("no_dest".into());
+        }
+        for f in &files {
+            let name = free_name(&target, &f.file_name().unwrap_or_default().to_string_lossy());
+            if card.kind == "delete" {
+                std::fs::rename(f, target.join(name)).map_err(|e| e.to_string())?;
+            } else if f.is_file() {
+                std::fs::copy(f, target.join(name)).map_err(|e| e.to_string())?;
+            } else {
+                return Err(format!("not_a_file:{}", f.display()));
+            }
+        }
+        Ok(files.len().to_string())
+    };
+    let done = work();
+    let (status, text) = match &done {
+        Ok(n) => ("done", n.clone()),
+        Err(e) => ("failed", e.clone()),
+    };
+    c.execute("update confirms set status = ?2, result = ?3 where id = ?1", rusqlite::params![id, status, text]).map_err(|e| e.to_string())?;
+    done
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
@@ -342,7 +399,12 @@ pub fn run() {
             store::session_get,
             store::session_set,
             store::message_list,
-            store::message_add
+            store::message_add,
+            store::confirm_add,
+            store::confirm_list,
+            store::confirm_decide,
+            store::confirm_finish,
+            confirm_run
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

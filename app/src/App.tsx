@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import type { Backend } from "./backend";
+import { ACTION, EFFECT, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Roles, type Team } from "./roles";
 import { cleanTopic, leaf, uniqueFolder, type Message, type Room } from "./rooms";
@@ -388,6 +389,33 @@ function Composer({ backend, room, busy, onSend, onStop }: { backend: Backend; r
   );
 }
 
+/** 확인 카드 하나. 무엇을 하는지, 하면 어떻게 되는지, 실행과 나중에. (docs/기획서.md 6.5) */
+function Card({ card, busy, onDecide }: { card: Confirm; busy: boolean; onDecide: (approve: boolean) => void }) {
+  const waiting = card.status === "pending" || card.status === "later";
+  return (
+    <li className={"card " + card.status} data-card={card.id} data-kind={card.kind} data-status={card.status}>
+      <b>{card.summary}</b>
+      <span className="effect">{EFFECT[card.kind]}</span>
+      {takesFiles(card.kind) ? (
+        <ul className="files">{card.detail.split("\n").map((f) => <li key={f}>{fileName(f)}</li>)}</ul>
+      ) : (
+        <details>
+          <summary>자세히</summary>
+          <pre>{card.detail}</pre>
+        </details>
+      )}
+      {waiting ? (
+        <div className="row">
+          <button className="primary grow" data-approve disabled={busy} onClick={() => onDecide(true)}>{ACTION[card.kind]}</button>
+          {card.status === "pending" && <button data-later disabled={busy} onClick={() => onDecide(false)}>나중에</button>}
+        </div>
+      ) : (
+        <span className="note">하는 중</span>
+      )}
+    </li>
+  );
+}
+
 function AiSays({ ai, role, text, note }: { ai: Ai; role: Role; text: string; note?: string }) {
   return (
     <div className="line theirs">
@@ -464,6 +492,7 @@ export default function App({ backend }: { backend: Backend }) {
   const [, redraw] = useState(0);
   // 창 위로 파일을 끌고 들어온 동안에는 대화 영역 전체가 놓는 곳이 된다.
   const [dragging, setDragging] = useState(false);
+  const [cards, setCards] = useState<Confirm[]>([]);
   const end = useRef<HTMLDivElement>(null);
   const current = useRef<string | null>(null);
   current.current = currentId;
@@ -473,7 +502,9 @@ export default function App({ backend }: { backend: Backend }) {
       createTalk(backend, (roomId, what) => {
         if (what === "live") return redraw((n) => n + 1);
         backend.listRooms().then(setRooms);
-        if (roomId === current.current) backend.listMessages(roomId).then((list) => roomId === current.current && setMessages(list));
+        if (roomId !== current.current) return;
+        backend.listMessages(roomId).then((list) => roomId === current.current && setMessages(list));
+        backend.listConfirms(roomId).then((list) => roomId === current.current && setCards(list));
       }),
     [backend],
   );
@@ -499,9 +530,11 @@ export default function App({ backend }: { backend: Backend }) {
 
   useEffect(() => {
     setMessages([]);
+    setCards([]);
     if (!currentId) return;
     let stale = false;
     backend.listMessages(currentId).then((list) => { if (!stale) setMessages(list); });
+    backend.listConfirms(currentId).then((list) => { if (!stale) setCards(list); });
     return () => { stale = true; };
   }, [backend, currentId]);
 
@@ -579,6 +612,22 @@ export default function App({ backend }: { backend: Backend }) {
             </div>
             <RoleList roles={room.roles} />
           </section>
+        )}
+        {room && cards.length > 0 && (
+          <ul className="cards" id="cards">
+            {cards.map((card) => (
+              <Card
+                key={card.id}
+                card={card}
+                busy={!!live}
+                onDecide={async (approve) => {
+                  // 내보내기는 어디로 꺼낼지 사용자가 고른다. 고르지 않으면 아무 일도 하지 않는다.
+                  const dest = approve && card.kind === "export" ? await backend.pickFolder() : undefined;
+                  if (dest !== null) talk.decide(room, card, approve, dest);
+                }}
+              />
+            ))}
+          </ul>
         )}
       </aside>
 
