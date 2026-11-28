@@ -3,6 +3,8 @@
 # op-openpencil(한글 글꼴을 미리 올리는 OpenPencil CLI 래퍼)이 필요하다.
 set -e
 cd "${0:A:h}"
+# 설치된 명령이 없으면 저장소에 든 래퍼를 쓴다.
+command -v op-openpencil >/dev/null 2>&1 || op-openpencil() { ../tools/op-openpencil/op.sh "$@"; }
 TMP=$(mktemp -d)
 echo '<body></body>' > $TMP/blank.html
 python3 screens.py $TMP

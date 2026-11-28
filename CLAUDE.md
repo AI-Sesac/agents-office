@@ -51,7 +51,7 @@ e2e/run.sh persist.spec.mjs           # 재시작 후 저장 유지
 
 ## 화면 시안 고치기
 
-`design/screens.py`를 고치고 `design/build.sh`를 돌리면 `agents-office-pc.fig`와 PNG 6장이 다시 만들어진다. `op-openpencil`(한글 글꼴을 미리 올리는 OpenPencil CLI 래퍼)이 필요하고, 원래 기기에만 설치되어 있다. 없는 기기에서는 PNG를 보고 작업하고, 시안 수정은 원래 기기에서 한다.
+`design/screens.py`를 고치고 `design/build.sh`를 돌리면 `agents-office-pc.fig`와 PNG 6장이 다시 만들어진다. 한글이 빈칸으로 나오지 않게 하는 OpenPencil 래퍼가 `tools/op-openpencil/`에 들어 있다. 새 기기에서는 `tools/op-openpencil/install.sh`를 한 번 돌린다(맥 전용).
 
 ## 다음 할 일
 
