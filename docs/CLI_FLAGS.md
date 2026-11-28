@@ -271,6 +271,17 @@ claude -p --output-format stream-json --verbose --include-partial-messages \
 | 설정 폴더 | 로그인은 `CLAUDE_CONFIG_DIR`(없으면 `~/.claude`)을 따른다. 이 기기는 `~/.claude`의 로그인이 만료돼 있고, 쓰는 로그인은 다른 설정 폴더에 있다. 앱은 이 변수를 그대로 넘긴다 |
 | 한 턴의 줄 순서 | `init` → `status` → `stream_event`(글자 조각) → `assistant`(완성된 덩어리. `content_block_stop`보다 먼저 온다) → `rate_limit_event` → `result`. 도구를 쓰면 `assistant`가 여러 번 온다 |
 
+### claude 로그인 (2026-11-29 실험)
+
+빈 설정 폴더(`CLAUDE_CONFIG_DIR`)를 따로 주고 `claude auth login < /dev/null`을 터미널 없이 띄웠다. 실제 로그인은 건드리지 않았다.
+
+- 터미널 없이, 입력이 닫힌 상태로도 돈다. stdout에 `Opening browser to sign in…`, `If the browser didn't open, visit:`와 주소, `Paste code here if prompted > `를 내고 기다린다.
+- 브라우저에서 로그인하고 허용하자 **코드를 붙이지 않고** `Login successful.`을 내고 종료 코드 0으로 끝났다. 브라우저가 같은 컴퓨터의 CLI에게 결과를 직접 넘긴다.
+- 그 뒤 같은 설정 폴더의 `claude auth status`가 `loggedIn: true`, `authMethod: "claude.ai"`였다.
+- 로그인 정보는 파일이 아니라 맥의 키체인에 들어간다(설정 폴더마다 `Claude Code-credentials-<해시>`). 그래서 **환경변수 `USER`가 없으면 로그인돼 있어도 `loggedIn: false`로 나온다.** 앱을 최소 환경으로 띄우는 시험(`env -i HOME=… PATH=…`)에서는 로그인 안 된 것으로 보인다.
+- `claude auth logout`으로 지우면 키체인 항목도 사라진다.
+- 미확인: 허용하지 않고 창을 닫았을 때 명령이 언제 끝나는지, 코드 붙여넣기를 요구하는 경우.
+
 참고: `codex login status`는 로그인돼 있으면 `Logged in using ChatGPT`를 내고 종료 코드 0이다. 로그인 안 된 경우는 재지 않았다.
 
 ---
