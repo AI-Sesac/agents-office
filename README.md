@@ -45,9 +45,6 @@ agents-office/
 ├─ docs/               문서
 ├─ design/             화면 시안 (OpenPencil 파일과 PNG)
 ├─ app/                실제 앱
-├─ spike/tauri-lab/    스택을 검증한 실험 앱
-└─ src/ bridge/ index.html build.py
-                       이전 프로토타입 (브라우저 화면 + Node 서버). 새 앱에서 실제 대화가 되면 지웁니다.
+└─ spike/tauri-lab/    스택을 검증한 실험 앱
 ```
 
-이전 프로토타입은 <https://cheng80.github.io/agents-office/>에서 볼 수 있습니다. 지금의 기획과는 구성이 다릅니다.
