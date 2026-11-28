@@ -67,7 +67,8 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .inbox textarea::placeholder { color: var(--muted); }
 
 .info { border-left: 1px solid var(--line); padding: 22px; min-height: 0; overflow-y: auto; }
-.info h2 { font-size: 19px; font-weight: 700; height: 38px; display: flex; align-items: center; margin-bottom: 8px; }
+.info h2 { font-size: 19px; font-weight: 700; height: 38px; display: flex; align-items: center; }
+.info .row.between { margin-bottom: 8px; }
 
 .roles { display: flex; flex-direction: column; gap: 10px; }
 .roles li { display: flex; justify-content: space-between; align-items: center; }
@@ -110,3 +111,21 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 .by .role { gap: 6px; }
 .note { color: var(--muted); }
 .problem { display: flex; align-items: center; gap: 12px; color: var(--warn); font-size: 15px; }
+
+.sheet.wide { width: 860px; }
+.team { width: 100%; border-collapse: collapse; }
+.team th, .team td { height: 64px; padding: 0 8px; text-align: center; border-bottom: 1px solid var(--line); font-weight: 400; }
+.team thead th, .team thead td { height: 52px; }
+.team th[scope="row"] { text-align: left; padding-left: 0; }
+.team th.plain { font-size: 15px; color: var(--muted); }
+.role.strong { color: var(--ink); font-weight: 600; }
+.team .pick { justify-content: center; position: relative; }
+.radio {
+  appearance: none; -webkit-appearance: none; width: 24px; height: 24px; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 50%;
+  background: var(--bg); vertical-align: middle; display: inline-block; min-width: 0;
+}
+.radio:checked { border: 7px solid var(--ink); }
+.radio.claude:checked { border-color: var(--claude); } .radio.codex:checked { border-color: var(--codex); } .radio.gemini:checked { border-color: var(--gemini); }
+.radio:disabled { background: var(--side); border-color: var(--line); }
+select { font: inherit; height: 42px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.notice { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 18px; border-radius: 8px; background: #fcefd2; }

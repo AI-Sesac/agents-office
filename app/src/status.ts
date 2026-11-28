@@ -26,6 +26,12 @@ export async function checkAi(backend: Backend, ai: Ai): Promise<AiStatus> {
   return usage.ok && /Limit/.test(usage.text) ? "ok" : "login";
 }
 
+/**
+ * 로그인 명령. 앱이 띄우면 브라우저가 열리고, 사용자가 허용하면 명령이 스스로 끝난다. (docs/CLI_FLAGS.md 13번)
+ * 확인한 AI만 넣는다. 없는 AI는 화면에 로그인 버튼이 나오지 않는다.
+ */
+export const LOGIN: Partial<Record<Ai, string[]>> = { claude: ["auth", "login"] };
+
 export async function checkAll(backend: Backend): Promise<Statuses> {
   const list = await Promise.all(AIS.map((ai) => checkAi(backend, ai)));
   return Object.fromEntries(AIS.map((ai, i) => [ai, list[i]])) as Statuses;

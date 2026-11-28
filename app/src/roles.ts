@@ -33,6 +33,18 @@ export function recommendRoles(on: Ai[]): Roles {
   return { lead: "gemini", design: "gemini", build: "codex", review: "gemini" };
 }
 
+/** 방의 팀 구성: 켠 AI, 역할마다의 AI, 역할마다의 생각 깊이. */
+export type Team = { ais: Ai[]; roles: Roles; levels: Levels };
+
+/**
+ * 만든 쪽과 검토하는 쪽이 같은 AI인데 다른 AI가 켜져 있으면, 검토를 맡길 만한 다른 AI를 돌려준다.
+ * 이 앱의 값은 다른 AI가 검토하는 데서 나온다. 막지는 않고 알려 주는 데 쓴다. (docs/기획서.md 6.3)
+ */
+export function otherReviewer(roles: Roles, on: Ai[]): Ai | null {
+  if (roles.build !== roles.review) return null;
+  return AIS.find((a) => on.includes(a) && a !== roles.build) ?? null;
+}
+
 /** AI 하나를 끄면 그 AI가 맡던 역할을 남은 AI에게 옮긴다. */
 export function turnOff(roles: Roles, on: Ai[], off: Ai): { roles: Roles; on: Ai[] } {
   const rest = on.filter((a) => a !== off);

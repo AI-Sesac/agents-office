@@ -143,21 +143,27 @@ pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
     Ok(rooms)
 }
 
-/// 방을 만든다. 폴더가 없으면 만든다. 빈 역할이나 꺼진 AI가 맡은 역할은 받지 않는다.
+/// 켠 AI, 역할, 생각 깊이가 서로 맞는지 본다. 빈 역할이나 꺼진 AI가 맡은 역할은 받지 않는다.
+fn check_team(ais: &[String], roles: &BTreeMap<String, String>, levels: &BTreeMap<String, String>) -> Result<(), String> {
+    if ais.is_empty() {
+        return Err("no_ai".into());
+    }
+    if roles.len() != ROLES.len() || !ROLES.iter().all(|r| roles.get(*r).is_some_and(|a| ais.contains(a))) {
+        return Err("bad_roles".into());
+    }
+    if levels.len() != ROLES.len() || !ROLES.iter().all(|r| levels.get(*r).is_some_and(|l| LEVELS.contains(&l.as_str()))) {
+        return Err("bad_levels".into());
+    }
+    Ok(())
+}
+
+/// 방을 만든다. 폴더가 없으면 만든다.
 #[tauri::command]
 pub fn room_create(db: State<Db>, room: Room) -> Result<(), String> {
     if room.topic.trim().is_empty() {
         return Err("empty_topic".into());
     }
-    if room.ais.is_empty() {
-        return Err("no_ai".into());
-    }
-    if room.roles.len() != ROLES.len() || !ROLES.iter().all(|r| room.roles.get(*r).is_some_and(|a| room.ais.contains(a))) {
-        return Err("bad_roles".into());
-    }
-    if room.levels.len() != ROLES.len() || !ROLES.iter().all(|r| room.levels.get(*r).is_some_and(|l| LEVELS.contains(&l.as_str()))) {
-        return Err("bad_levels".into());
-    }
+    check_team(&room.ais, &room.roles, &room.levels)?;
     std::fs::create_dir_all(&room.folder).map_err(|e| format!("folder_failed:{e}"))?;
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(err)?;
@@ -186,6 +192,34 @@ pub fn room_set_topic(db: State<Db>, id: String, topic: String) -> Result<(), St
     }
     let n = db.0.lock().unwrap().execute("update rooms set topic = ?1 where id = ?2", params![topic.trim(), id]).map_err(err)?;
     if n == 1 { Ok(()) } else { Err("no_room".into()) }
+}
+
+/// 방의 켠 AI, 역할, 생각 깊이를 한꺼번에 바꾼다. AI가 바뀐 역할의 이어가던 대화는 버린다.
+#[tauri::command]
+pub fn room_team_set(
+    db: State<Db>,
+    room_id: String,
+    ais: Vec<String>,
+    roles: BTreeMap<String, String>,
+    levels: BTreeMap<String, String>,
+) -> Result<(), String> {
+    check_team(&ais, &roles, &levels)?;
+    let mut c = db.0.lock().unwrap();
+    let tx = c.transaction().map_err(err)?;
+    let exists: Option<i64> = tx.query_row("select 1 from rooms where id = ?1", [&room_id], |r| r.get(0)).optional().map_err(err)?;
+    if exists.is_none() {
+        return Err("no_room".into());
+    }
+    tx.execute("delete from room_ais where room_id = ?1", [&room_id]).map_err(err)?;
+    for ai in &ais {
+        tx.execute("insert into room_ais(room_id, ai) values (?1, ?2)", params![room_id, ai]).map_err(err)?;
+    }
+    for (role, ai) in &roles {
+        // 그 역할을 다른 AI가 맡던 대화는 이어갈 수 없다.
+        tx.execute("delete from sessions where room_id = ?1 and role = ?2 and ai != ?3", params![room_id, role, ai]).map_err(err)?;
+        tx.execute("update room_roles set ai = ?3, level = ?4 where room_id = ?1 and role = ?2", params![room_id, role, ai, levels[role]]).map_err(err)?;
+    }
+    tx.commit().map_err(err)
 }
 
 /// 역할 하나의 AI와 생각 깊이를 바꾼다. 그 역할의 이어가던 대화는 버린다(역할이 바뀌면 새 대화로 시작한다).

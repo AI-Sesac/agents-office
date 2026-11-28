@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Backend } from "./backend";
 import { Glyph, RoleIcon } from "./icons";
-import { AIS, AI_NAME, READY, ROLES, ROLE_NAME, recommendLevels, recommendRoles, type Ai, type Role, type Roles } from "./roles";
+import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Roles, type Team } from "./roles";
 import { cleanTopic, leaf, uniqueFolder, type Message, type Room } from "./rooms";
-import { checkAll, type AiStatus, type Statuses } from "./status";
+import { checkAll, LOGIN, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
@@ -140,6 +140,99 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
   );
 }
 
+/** 역할 화면: 역할을 행, AI를 열로 둔 표. 행마다 AI 하나와 생각 깊이를 고른다. 열 머리의 체크로 AI를 켜고 끈다. */
+function RoleSheet({ room, statuses, onSave, onClose }: { room: Room; statuses: Statuses | null; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
+  const [team, setTeam] = useState<Team>({ ais: room.ais, roles: room.roles, levels: room.levels });
+  const [busy, setBusy] = useState(false);
+  const { ais: on, roles, levels } = team;
+  // 이미 켠 AI는 지금 연결이 끊겼어도 끌 수 있어야 한다. 새로 켜는 것은 연결된 AI만.
+  const can = usable(statuses);
+  const suggest = otherReviewer(roles, on);
+
+  function toggle(ai: Ai) {
+    if (on.includes(ai)) {
+      const next = turnOff(roles, on, ai);
+      setTeam({ ais: next.on, roles: next.roles, levels });
+    }
+    else setTeam({ ...team, ais: AIS.filter((a) => a === ai || on.includes(a)) });
+  }
+  async function save() {
+    setBusy(true);
+    try {
+      await onSave(team);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="roles-title" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+        <h2 id="roles-title">역할</h2>
+        <table className="team" id="team">
+          <thead>
+            <tr>
+              <td />
+              {AIS.map((ai) => {
+                const checked = on.includes(ai);
+                return (
+                  <th key={ai} scope="col">
+                    <label className="pick">
+                      <input type="checkbox" data-ai={ai} checked={checked} disabled={checked ? on.length === 1 : !can.includes(ai)} onChange={() => toggle(ai)} />
+                      <span className="tick"><Glyph name="check" size={16} width={3} /></span>
+                      <Who ai={ai} off={!checked} />
+                    </label>
+                  </th>
+                );
+              })}
+              <th scope="col" className="plain">생각 깊이</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ROLES.map((role) => (
+              <tr key={role} data-role={role}>
+                <th scope="row"><span className="role strong"><RoleIcon role={role} />{ROLE_NAME[role]}</span></th>
+                {AIS.map((ai) => (
+                  <td key={ai}>
+                    <input
+                      type="radio"
+                      className={"radio " + ai}
+                      name={"role-" + role}
+                      aria-label={`${ROLE_NAME[role]} ${AI_NAME[ai]}`}
+                      data-ai={ai}
+                      checked={roles[role] === ai}
+                      disabled={!on.includes(ai)}
+                      onChange={() => setTeam({ ...team, roles: { ...roles, [role]: ai } })}
+                    />
+                  </td>
+                ))}
+                <td>
+                  <select aria-label={`${ROLE_NAME[role]} 생각 깊이`} value={levels[role]} onChange={(e) => setTeam({ ...team, levels: { ...levels, [role]: e.target.value as Level } })}>
+                    {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {suggest && (
+          <div className="notice" id="team-notice">
+            <span>만들기와 검토가 같아요</span>
+            <button type="button" id="team-fix" onClick={() => setTeam({ ...team, roles: { ...roles, review: suggest } })}>검토를 {AI_NAME[suggest]}에게</button>
+          </div>
+        )}
+        <div className="actions spread">
+          <button type="button" id="team-recommend" onClick={() => setTeam({ ais: on, roles: recommendRoles(on), levels: recommendLevels() })}>추천으로</button>
+          <div className="row">
+            <button type="button" id="team-cancel" onClick={onClose}>취소</button>
+            <button type="submit" id="team-save" className="primary" disabled={busy}>저장</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function Topic({ room, onSave }: { room: Room; onSave: (topic: string) => Promise<void> }) {
   const [draft, setDraft] = useState<string | null>(null);
   useEffect(() => setDraft(null), [room.id]);
@@ -227,7 +320,7 @@ function AiSays({ ai, role, text, note }: { ai: Ai; role: Role; text: string; no
   );
 }
 
-function AiList({ statuses }: { statuses: Statuses | null }) {
+function AiList({ statuses, action }: { statuses: Statuses | null; action?: (ai: Ai, status: AiStatus) => React.ReactNode }) {
   return (
     <ul className="ais">
       {AIS.map((ai) => {
@@ -235,7 +328,10 @@ function AiList({ statuses }: { statuses: Statuses | null }) {
         return (
           <li key={ai} data-ai={ai} data-status={status ?? ""}>
             <Who ai={ai} off={status !== "ok"} />
-            <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : ""}</span>
+            <span className="row">
+              <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : ""}</span>
+              {status && action?.(ai, status)}
+            </span>
           </li>
         );
       })}
@@ -243,12 +339,30 @@ function AiList({ statuses }: { statuses: Statuses | null }) {
   );
 }
 
-function AiSetup({ statuses, onFind, onClose }: { statuses: Statuses | null; onFind: () => void; onClose: () => void }) {
+function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; statuses: Statuses | null; onFind: () => void; onClose: () => void }) {
+  // 로그인하는 중인 AI와 그 실행. 브라우저에서 허용하면 명령이 스스로 끝난다.
+  const [login, setLogin] = useState<{ ai: Ai; runId: string } | null>(null);
+  async function start(ai: Ai) {
+    const runId = `login-${crypto.randomUUID()}`;
+    setLogin({ ai, runId });
+    try {
+      await backend.runCli({ runId, cmd: AI_CMD[ai], args: LOGIN[ai]!, prompt: "" }, () => {});
+    } catch {
+      // 취소했거나 실패했다. 어느 쪽이든 상태를 다시 보면 드러난다.
+    }
+    setLogin(null);
+    onFind();
+  }
+  const button = (ai: Ai, status: AiStatus) => {
+    if (login?.ai === ai) return <button type="button" className="small" data-login-cancel={ai} onClick={() => backend.cancel(login.runId)}>취소</button>;
+    if (status === "login" && LOGIN[ai]) return <button type="button" className="small" data-login={ai} disabled={!!login} onClick={() => start(ai)}>로그인</button>;
+    return null;
+  };
   return (
     <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h2 id="ai-setup-title">AI 연결</h2>
-        <div id="ai-setup"><AiList statuses={statuses} /></div>
+        <div id="ai-setup"><AiList statuses={statuses} action={button} /></div>
         <div className="actions spread">
           <button type="button" id="ai-find" onClick={onFind} disabled={!statuses}>다시 찾기</button>
           <button type="button" id="ai-close" className="primary" autoFocus onClick={onClose}>닫기</button>
@@ -263,7 +377,7 @@ export default function App({ backend }: { backend: Backend }) {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [statuses, setStatuses] = useState<Statuses | null>(null);
-  const [sheet, setSheet] = useState<"room" | "ai" | null>(null);
+  const [sheet, setSheet] = useState<"room" | "ai" | "roles" | null>(null);
   const [, redraw] = useState(0);
   const end = useRef<HTMLDivElement>(null);
   const current = useRef<string | null>(null);
@@ -368,7 +482,10 @@ export default function App({ backend }: { backend: Backend }) {
       <aside className="info">
         {room && (
           <section id="room-roles">
-            <h2>역할</h2>
+            <div className="row between">
+              <h2>역할</h2>
+              <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("roles")}>바꾸기</button>
+            </div>
             <RoleList roles={room.roles} />
           </section>
         )}
@@ -387,7 +504,19 @@ export default function App({ backend }: { backend: Backend }) {
           }}
         />
       )}
-      {sheet === "ai" && <AiSetup statuses={statuses} onFind={find} onClose={() => setSheet(null)} />}
+      {sheet === "roles" && room && (
+        <RoleSheet
+          room={room}
+          statuses={statuses}
+          onClose={() => setSheet(null)}
+          onSave={async (team) => {
+            await backend.setTeam(room.id, team);
+            setRooms((list) => list!.map((r) => (r.id === room.id ? { ...r, ...team } : r)));
+            setSheet(null);
+          }}
+        />
+      )}
+      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={find} onClose={() => setSheet(null)} />}
     </div>
   );
 }

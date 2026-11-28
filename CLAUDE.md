@@ -29,9 +29,9 @@ for c in claude codex agy grok; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 33건
+npm test                              # 단위 시험 54건
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
-npm run e2e                           # 실제 앱 창을 띄워 33건. 실제 클로드를 6번 부른다(가벼운 모델)
+npm run e2e                           # 실제 앱 창을 띄워 41건, 2~3분. 실제 AI를 열댓 번 부른다(모두 생각 깊이 "빠르게")
 cd ..
 
 tools/op-openpencil/install.sh        # 화면 시안용 OpenPencil 래퍼 설치 (맥 전용, 한 번만)
@@ -53,9 +53,11 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 - 시험용 통로는 `--features e2e` 빌드에만 들어간다. 배포 빌드에 섞이면 안 된다.
 - Tauri는 2.12대, `@tauri-apps/api`는 `~2.12`로 묶여 있다(`docs/기술명세.md` 8장).
 - 여러 줄 입력칸은 시험 도구의 `fill`, `type`이 실패한다. `e2e/fixtures.mjs`의 `setText`를 쓴다.
+- 시험 도구의 `waitForSelector`는 숨겨진 체크박스를 기다리지 못하고, `reload()`는 믿을 수 없다. `waitForFunction`을 쓰고, 다시 불러오기에 기대지 않는다(`fixtures.mjs`의 `aiReady`, `openRoom`).
+- 시험용 가짜 AI는 이어가는 대화에서 같은 대화 id를 돌려줘야 한다. 다른 id를 주면 앱이 대화가 사라진 것으로 보고 다시 띄운다.
 - 실제 앱 시험은 자료를 `app/e2e/.data`에 둔다(`OFFICE_DATA_DIR`, 시험용 빌드에서만 듣는다). 실제 자료와 문서 폴더는 건드리지 않는다. `npm run e2e`는 이 폴더를 비우고 시작한다.
 - 시험 파일은 `e2e/all.sh`의 순서대로 앞의 것이 만든 자료를 쓴다. 하나만 따로 돌리면 실패할 수 있다.
-- 실제 앱 시험은 클로드에 로그인돼 있어야 통과한다. 앱은 `CLAUDE_CONFIG_DIR`의 로그인을 쓴다. 원래 기기는 `~/.claude`의 로그인이 만료돼 있어, 아이콘으로 띄우면 "로그인 필요"가 뜬다.
+- 실제 앱 시험은 클로드, 코덱스, 제미나이(`agy`)가 모두 깔려 있고 로그인돼 있어야 통과한다. 앱은 `CLAUDE_CONFIG_DIR`의 로그인을 쓴다. 원래 기기는 `~/.claude`의 로그인이 만료돼 있어, 아이콘으로 띄우면 "로그인 필요"가 뜬다.
 - 화면을 바꾼 뒤에는 `npm run e2e:build`를 다시 돌려야 시험에 반영된다.
 - 화면 모양을 직접 보려면 `e2e/run.sh shot.spec.mjs`. `app/e2e/shot-*.png`가 생긴다.
 - 프로세스를 이름으로 끝낼 때 느슨한 식(`pkill -f vite`, `pkill -f "node server.js"`)을 쓰지 않는다. 대표님의 다른 작업이 함께 꺼진다.
@@ -66,7 +68,7 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 
 ## 다음 할 일
 
-R1(앱 뼈대)과 R2(클로드와 진짜 대화)는 끝났다. 실제 앱은 `app/`에 있다.
+R1(앱 뼈대), R2(클로드와 진짜 대화), R3(역할과 여러 AI, 교차 검토)는 끝났다. 실제 앱은 `app/`에 있다.
 
-1. 대표님께 확인받을 것: 이전 프로토타입(`src/`, `bridge/`, `index.html`, `build.py`) 삭제와 GitHub Pages 공개 페이지 내리기. 로그인 버튼(`claude auth login`) 시험.
-2. `docs/ROADMAP.md`의 **R3. 역할과 여러 AI**. 제품의 본체다(다른 회사 AI끼리의 교차 검토, `docs/기획서.md` 1~3장). 코덱스 해석기부터 붙이고, 역할 지시문, 팀장이 일을 넘기는 방식, 만들기 뒤의 검토 흐름, 역할 화면(AI와 생각 깊이 바꾸기). 원래 기기에는 클로드, 코덱스, 제미나이(`agy` 1.5.19)가 모두 깔려 있고 로그인돼 있다.
+1. 대표님께 확인받을 것: 이전 프로토타입(`src/`, `bridge/`, `index.html`, `build.py`) 삭제와 GitHub Pages 공개 페이지 내리기. 교차 검토의 효과 측정(구독 사용량이 꽤 든다)을 언제 할지.
+2. `docs/ROADMAP.md`의 **R4. 파일 넣기**. R3에서 남긴 것은 로드맵 R3의 "남은 것"에 있다. 원래 기기에는 클로드, 코덱스, 제미나이(`agy` 1.5.19)가 모두 깔려 있고 로그인돼 있다.

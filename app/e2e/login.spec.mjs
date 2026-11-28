@@ -6,6 +6,9 @@ test('로그인 안 된 AI는 로그인 필요로 보인다', async ({ tauriPage
   await expect(p.locator('#my-ais [data-ai="claude"] .status')).toHaveText('로그인 필요');
   await p.click('#ai-manage');
   await expect(p.locator('#ai-setup [data-ai="claude"] .status')).toHaveText('로그인 필요');
+  // 로그인 버튼은 로그인이 필요한 AI에만 있다. 누르면 브라우저가 열리므로 시험에서는 누르지 않는다.
+  await expect(p.locator('#ai-setup [data-login="claude"]')).toHaveText('로그인');
+  expect(await p.count('#ai-setup [data-login]')).toBe(1);
   await p.click('#ai-find');
   await p.waitForSelector('#ai-setup [data-ai="claude"][data-status="login"]', 30000);
   await p.click('#ai-close');

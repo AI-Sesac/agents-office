@@ -1,4 +1,4 @@
-import type { Ai, Level, Role } from "./roles";
+import type { Ai, Level, Role, Team } from "./roles";
 import type { Message, Room } from "./rooms";
 
 export type Run = { runId: string; cmd: string; args: string[]; prompt: string; cwd?: string };
@@ -9,6 +9,8 @@ export type Backend = {
   createRoom(room: Room): Promise<void>;
   setTopic(id: string, topic: string): Promise<void>;
   setRole(roomId: string, role: Role, ai: Ai, level: Level): Promise<void>;
+  /** 방의 켠 AI, 역할, 생각 깊이를 한꺼번에 바꾼다. AI가 바뀐 역할은 새 대화로 시작한다. */
+  setTeam(roomId: string, team: Team): Promise<void>;
   listMessages(roomId: string): Promise<Message[]>;
   /** 방의 끝에 붙이고 순번을 돌려준다. */
   addMessage(message: Omit<Message, "seq">): Promise<number>;
@@ -39,6 +41,7 @@ export async function tauriBackend(): Promise<Backend> {
     createRoom: (room) => invoke("room_create", { room }),
     setTopic: (id, topic) => invoke("room_set_topic", { id, topic }),
     setRole: (roomId, role, ai, level) => invoke("room_role_set", { roomId, role, ai, level }),
+    setTeam: (roomId, team) => invoke("room_team_set", { roomId, ...team }),
     listMessages: (roomId) => invoke("message_list", { roomId }),
     addMessage: (message) => invoke("message_add", { message }),
     getSession: (roomId, ai, role) => invoke("session_get", { roomId, ai, role }),
@@ -92,6 +95,14 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       if (r.roles[role] !== ai) for (const k of [...sessions.keys()]) if (k.startsWith(`${roomId}|`) && k.endsWith(`|${role}`)) sessions.delete(k);
       r.roles = { ...r.roles, [role]: ai };
       r.levels = { ...r.levels, [role]: level };
+    },
+    setTeam: async (roomId, team) => {
+      const r = room(roomId);
+      for (const k of [...sessions.keys()]) {
+        const [id, ai, role] = k.split("|");
+        if (id === roomId && team.roles[role as Role] !== ai) sessions.delete(k);
+      }
+      Object.assign(r, { ais: [...team.ais], roles: { ...team.roles }, levels: { ...team.levels } });
     },
     listMessages: async (roomId) => messages.filter((m) => m.roomId === roomId),
     addMessage: async (message) => {

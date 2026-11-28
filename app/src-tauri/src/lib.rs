@@ -288,6 +288,7 @@ pub fn run() {
             store::room_create,
             store::room_set_topic,
             store::room_role_set,
+            store::room_team_set,
             store::session_get,
             store::session_set,
             store::message_list,

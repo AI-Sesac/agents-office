@@ -86,7 +86,7 @@ def screen1(mode="normal"):
         w="fill",grow=1,h="fill",flex="col",bg=BG)
     right=F("오른쪽",
         F("역할",F("머리",T("역할",H,700),btn("바꾸기",False,"hug",38),w="fill",h="hug",flex="row",justify="between",items="center"),
-          rolerow("팀장","클로드"),rolerow("설계","클로드"),rolerow("만들기","코덱스"),rolerow("검토","코덱스"),w="fill",h="hug",flex="col",gap=16),
+          rolerow("팀장","클로드"),rolerow("설계","클로드"),rolerow("만들기","코덱스"),rolerow("검토","클로드"),w="fill",h="hug",flex="col",gap=16),
         hline(),
         F("확인 카드",T("인터넷에 올릴까요?",H,700),T("올리면 누구나 볼 수 있어요.",S2,400,INK),
             F("버튼줄",btn("올리기",True,"fill"),btn("나중에",False,"hug",46,WARNBG),w="fill",h="hug",flex="row",gap=8),
@@ -101,7 +101,7 @@ def field(label,value,action=None):
 
 def screen2():
     roles=F("역할",F("머리",T("역할",S2,600),btn("바꾸기",False,"hug",38),w="fill",h="hug",flex="row",justify="between",items="center"),
-        F("표",rolerow("팀장","클로드"),rolerow("설계","클로드"),rolerow("만들기","코덱스"),rolerow("검토","코덱스"),w="fill",h="hug",flex="col",gap=16,p=18,bg=SIDE,rounded=8),
+        F("표",rolerow("팀장","클로드"),rolerow("설계","클로드"),rolerow("만들기","코덱스"),rolerow("검토","클로드"),w="fill",h="hug",flex="col",gap=16,p=18,bg=SIDE,rounded=8),
         w="fill",h="hug",flex="col",gap=8)
     ais=F("AI",T("AI",S2,600),F("줄",pick("클로드",True),pick("코덱스",True),pick("제미나이",False),w="fill",h="hug",flex="row",gap=32,items="center"),w="fill",h="hug",flex="col",gap=12)
     modal=F("새 방",T("새 방",26,700),field("주제","가게 홈페이지"),field("폴더","가게 홈페이지","바꾸기"),ais,roles,
@@ -121,8 +121,8 @@ def screen3():
     head=F("머리줄",gap(),*[colhead(a) for a in cols],w="fill",h="hug",flex="row",items="center")
     def row(role,pick): return F("행 "+role,F("역할",rolelabel(role,H,700,INK,22),w="fill",grow=1,h="fill",flex="row",items="center"),*[cell(a,a==pick) for a in cols],w="fill",h=64,flex="row",items="center")
     rows=[]
-    for r in [("팀장","클로드"),("설계","클로드"),("만들기","클로드"),("검토","코덱스")]: rows+=[hline(),row(*r)]
-    notice=F("알림",T("팀장과 만들기가 같아요",B,600,INK),gap(),btn("만들기를 코덱스에게",False,"hug",42,WARNBG),w="fill",h="hug",flex="row",items="center",gap=12,px=18,py=12,bg=WARNBG,rounded=8)
+    for r in [("팀장","클로드"),("설계","클로드"),("만들기","코덱스"),("검토","코덱스")]: rows+=[hline(),row(*r)]
+    notice=F("알림",T("만들기와 검토가 같아요",B,600,INK),gap(),btn("검토를 클로드에게",False,"hug",42,WARNBG),w="fill",h="hug",flex="row",items="center",gap=12,px=18,py=12,bg=WARNBG,rounded=8)
     modal=F("역할",T("역할",26,700),
         F("표",head,*rows,hline(),w="fill",h="hug",flex="col"),
         notice,

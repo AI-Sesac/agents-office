@@ -284,6 +284,47 @@ claude -p --output-format stream-json --verbose --include-partial-messages \
 
 참고: `codex login status`는 로그인돼 있으면 `Logged in using ChatGPT`를 내고 종료 코드 0이다. 로그인 안 된 경우는 재지 않았다.
 
+## 14. codex, agy 추가 실측 (앱이 실제로 쓰는 옵션)
+
+측정일 2026-11-29, codex-cli 0.169.1, agy 1.5.19. 앱이 띄우는 명령은 `app/src/ai/codex.ts`, `agy.ts`에 있다.
+
+### codex
+
+```bash
+# 새 대화
+codex exec --json --skip-git-repo-check --ignore-user-config --ignore-rules \
+  -c sandbox_workspace_write.exclude_tmpdir_env_var=true -c sandbox_workspace_write.exclude_slash_tmp=true \
+  -c sandbox_workspace_write.network_access=false -c 'model_reasoning_effort="low"' -s <read-only|workspace-write> < prompt.txt
+# 이어가기 (-s가 없어 설정값으로 준다)
+codex exec resume <thread_id> - --json … -c 'sandbox_mode="read-only"' < prompt.txt
+```
+
+| 항목 | 결과 |
+|---|---|
+| `--ignore-user-config --ignore-rules` | 사용자의 설정 파일과 규칙을 읽지 않는다. 구독 로그인은 그대로 쓴다. 짧은 물음이 6.5초에 끝났다. 이 기기의 설정(기본 추론 단계 `xhigh`, 전체 권한)이 섞이지 않는다 |
+| `model_reasoning_effort` | `low`로 시작한 대화를 `medium`으로 이어도 앞의 답을 기억했다. 대화 id는 그대로다 |
+| `-s read-only` | 셸의 `cat`, `ls`는 된다. 파일 쓰기는 샌드박스가 막는다(`operation not permitted`). 모델이 막혔다고 답한다. 종료 코드 0 |
+| `-s workspace-write` | 작업 폴더 안 쓰기와 셸 명령이 된다. **기본으로는 `/tmp`와 `$TMPDIR`에도 쓸 수 있다.** 작업 폴더가 임시 폴더 아래에 있을 때 `../outside-x.txt`가 써졌다 |
+| `exclude_tmpdir_env_var`, `exclude_slash_tmp` | 둘을 `true`로 주자 `../outside-x.txt`와 `/tmp/outside-y.txt` 쓰기가 모두 거부됐고 파일이 생기지 않았다. 폴더 안 `hello.txt`만 생겼다 |
+| 한 턴의 줄 | `thread.started` → `turn.started` → `item.completed`(agent_message, 여럿일 수 있다) / `item.started`, `item.completed`(command_execution) → `turn.completed`. 글자 조각은 없다 |
+
+### agy
+
+```bash
+agy --output-format stream-json --mode accept-edits [--settings '{"permissions":{"deny":["write_file(*)","command(*)"]}}'] \
+  --effort <low|medium|high> [--conversation <id>] < prompt.txt
+```
+
+| 항목 | 결과 |
+|---|---|
+| `--mode plan` | **읽기 전용 대화에 쓸 수 없다.** 파일은 읽지만, 답 대신 `implementation_plan.md`를 자기 폴더에 쓰고 그 링크를 답으로 낸다. 이어가는 턴에서는 정상으로 답했다 |
+| `--mode accept-edits` + 거부 규칙 | `--settings`로 `write_file(*)`, `command(*)`를 거부하면 읽기만 한다. 파일 읽기는 되고, 쓰기는 `Permission denied`로 막히며, 모델이 막혔다고 정상으로 답한다. 앱의 읽기 역할은 이것을 쓴다 |
+| `--mode accept-edits` (거부 규칙 없음) | 폴더 안 `write_file`은 된다. 폴더 밖 `../outside-x.txt`는 거부되고 파일이 생기지 않았다. 셸 `ls`는 실행됐다. 거부가 한 번 나면 답이 비어 끝난다(`denied_actions`) |
+| `--effort` | `low`로 시작해 `medium`으로 이어도 앞의 대화를 기억했다 |
+| `--settings`의 `agentMode` | `request-review`는 받지 않는다(`unrecognized value`). 설정 키 목록은 `agy -p "/config"` |
+| 답 안의 파일 링크 | 파일 이름을 `[이름](file:///절대경로)`로 쓴다. 앱은 경로를 지우고 이름만 남긴다 |
+| 로그인 확인 | `agy -p "/usage"`가 로그인돼 있으면 한도를 낸다. 로그인 명령은 도움말에 없다 |
+
 ---
 
 ## agy (Antigravity CLI) 1.5.19

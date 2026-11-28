@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recommendRoles, turnOff, type Ai } from "./roles";
+import { otherReviewer, recommendRoles, turnOff, type Ai } from "./roles";
 
 describe("역할 추천", () => {
   it("구독 1개면 한 AI가 네 역할을 모두 맡는다", () => {
@@ -22,6 +22,12 @@ describe("역할 추천", () => {
     const out = turnOff(recommendRoles(on), on, "codex");
     expect(Object.values(out.roles)).not.toContain("codex");
     expect(Object.values(out.roles).every(Boolean)).toBe(true);
+  });
+  it("만들기와 검토가 같은 AI면 검토를 맡길 다른 AI를 알려 준다", () => {
+    const same = { lead: "claude", design: "claude", build: "codex", review: "codex" } as const;
+    expect(otherReviewer(same, ["claude", "codex"])).toBe("claude");
+    expect(otherReviewer(same, ["codex"])).toBeNull();
+    expect(otherReviewer(recommendRoles(["claude", "codex"]), ["claude", "codex"])).toBeNull();
   });
   it("마지막 하나는 끌 수 없다", () => {
     const out = turnOff(recommendRoles(["claude"]), ["claude"], "claude");
