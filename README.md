@@ -19,6 +19,7 @@
 | AI CLI 실측 | [`docs/CLI_FLAGS.md`](docs/CLI_FLAGS.md) |
 | PC 화면 시안 | [`design/`](design/) |
 | 실험 앱 | [`spike/tauri-lab/`](spike/tauri-lab/) |
+| AI 세션용 작업 안내 | [`CLAUDE.md`](CLAUDE.md) |
 
 ## 기술 스택
 
