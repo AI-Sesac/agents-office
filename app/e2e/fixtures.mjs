@@ -24,3 +24,33 @@ export const lines = (p, id) => p.evaluate(`(window.__lines[${JSON.stringify(id)
 // 플러그인의 fill/type은 <textarea>에서 실패한다. React가 알아채도록 값을 넣고 input 이벤트를 보낸다.
 export const setText = (p, sel, v) =>
   p.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true })); return el.value; })()`);
+
+/** 주제가 같은 첫 방을 연다. */
+export const openRoom = async (p, topic) => {
+  const find = `[...document.querySelectorAll('#rooms .room')].find((el) => el.querySelector('b').textContent === ${JSON.stringify(topic)})`;
+  // 다시 불러온 직후에는 목록이 아직 비어 있을 수 있다.
+  await p.waitForFunction(`!!${find}`, 15000);
+  await p.evaluate(`(${find}.click(), true)`);
+  await expect(p.locator('#topic')).toHaveText(topic);
+};
+/** 새 방 화면에서 AI 상태 확인이 끝나 켤 수 있는 AI가 생길 때까지 기다린다. 체크박스는 숨겨져 있어 waitForSelector가 기다리지 못한다. */
+export const aiReady = (p) => p.waitForFunction(`!!document.querySelector('.sheet [data-ai]:checked')`, 30000);
+/** 새 방을 만든다. ais를 주면 그 AI만 켠다. AI 상태 확인이 끝나야 켤 수 있다. */
+export const createRoom = async (p, topic, ais) => {
+  await p.click('#new-room');
+  await aiReady(p);
+  if (ais) {
+    await p.evaluate(`document.querySelectorAll('.sheet [data-ai]').forEach((el) => { if (el.checked !== ${JSON.stringify(ais)}.includes(el.dataset.ai)) el.click(); })`);
+  }
+  await setText(p, '#new-topic', topic);
+  await p.click('#new-create');
+  await expect(p.locator('#topic')).toHaveText(topic);
+};
+/** 방의 네 역할을 모두 "빠르게"로 낮춘다. 시험에서 구독 사용량을 아끼려는 것이다. 앱은 말할 때마다 저장된 값을 다시 읽는다. */
+export const makeFast = async (p, topic) => {
+  const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === topic);
+  for (const role of ['lead', 'design', 'build', 'review']) {
+    expect(await inv(p, 'room_role_set', { roomId: room.id, role, ai: room.roles[role], level: 'fast' })).toEqual({ ok: null });
+  }
+  return room;
+};

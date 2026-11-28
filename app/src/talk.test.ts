@@ -37,7 +37,9 @@ describe("대화", () => {
     const run = backend.runs[0];
     expect(run.cmd).toBe("claude");
     expect(run.cwd).toBe("/b/방");
-    expect(run.prompt).toBe("첫째 줄 \"따옴표\"\n둘째 줄 $HOME");
+    // 첫 턴에는 역할 지시문이 앞에 붙고, 사용자의 말은 그대로 뒤에 온다.
+    expect(run.prompt.startsWith("너는 이 대화방의 팀장이다")).toBe(true);
+    expect(run.prompt.endsWith("\n\n---\n\n첫째 줄 \"따옴표\"\n둘째 줄 $HOME")).toBe(true);
     expect(run.args.join(" ")).toContain("--permission-mode manual");
     expect(run.args.join(" ")).toContain("--effort high");
   });
@@ -48,6 +50,8 @@ describe("대화", () => {
     await talk.say(room, "둘");
     expect(backend.runs[0].args).not.toContain("--resume");
     expect(backend.runs[1].args.slice(-2)).toEqual(["--resume", SID]);
+    // 이어가는 턴에는 지시문을 붙이지 않는다.
+    expect(backend.runs[1].prompt).toBe("둘");
   });
 
   it("이어가려던 대화가 사라졌으면 새 대화로 다시 한다", async () => {
@@ -123,6 +127,134 @@ describe("대화", () => {
   });
 });
 
+// 가짜 AI: 부를 때마다 차례대로 정해 둔 답을 한다. 명령에 맞는 출력 모양으로 낸다.
+function scripted(replies: string[]): FakeCli {
+  let n = 0;
+  return async (run, out) => {
+    const text = replies[n++] ?? "(답이 떨어졌다)";
+    // 이어가는 대화는 실제 AI처럼 같은 대화 id로 답한다.
+    const resumed = run.cmd === "codex" ? (run.args[1] === "resume" ? run.args[2] : null) : run.args.includes("--resume") ? run.args.at(-1)! : null;
+    if (run.cmd === "codex") {
+      out(JSON.stringify({ type: "thread.started", thread_id: resumed ?? `codex-${n}` }));
+      out(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } }));
+      out(JSON.stringify({ type: "turn.completed" }));
+    } else {
+      out(JSON.stringify({ type: "system", subtype: "init", session_id: resumed ?? `claude-${n}` }));
+      out(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } }));
+      out(JSON.stringify({ type: "result", is_error: false, result: text }));
+    }
+  };
+}
+
+describe("넘기기와 교차 검토", () => {
+  const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
+  const HANDOFF = '코덱스에게 맡길게요.\n<handoff to="build">\nhello.txt에 안녕이라고 써라.\n</handoff>';
+  async function setupDuo(replies: string[], r: Room = duo) {
+    const backend = memoryBackend(scripted(replies));
+    await backend.createRoom(r);
+    const talk = createTalk(backend, () => {});
+    const log = async () => (await backend.listMessages("r")).map((m) => (m.author === "user" ? `나: ${m.body}` : `${m.role}/${m.ai}: ${m.body}`));
+    return { backend, talk, log };
+  }
+
+  it("팀장이 넘기면 만들기가 만들고, 다른 AI가 검토하고, 팀장이 마무리한다", async () => {
+    const { backend, talk, log } = await setupDuo([HANDOFF, "hello.txt를 만들었습니다.", "확인했습니다. 문제없습니다.\n<verdict>pass</verdict>", "다 됐어요."]);
+    await talk.say(duo, "인사 파일 만들어 줘");
+    expect(await log()).toEqual([
+      "나: 인사 파일 만들어 줘",
+      "lead/claude: 코덱스에게 맡길게요.",
+      "build/codex: hello.txt를 만들었습니다.",
+      "review/claude: 확인했습니다. 문제없습니다.",
+      "lead/claude: 다 됐어요.",
+    ]);
+    const [lead, build, review, wrap] = backend.runs;
+    // 만들기만 폴더 안을 고칠 수 있다.
+    expect(build.cmd).toBe("codex");
+    expect(build.args.slice(-2)).toEqual(["-s", "workspace-write"]);
+    expect(lead.args.join(" ")).toContain("--permission-mode manual");
+    expect(review.args.join(" ")).toContain("--permission-mode manual");
+    // 만들기는 팀장의 지시만 받는다. 사용자와 팀장의 대화는 보지 못한다.
+    expect(build.prompt.startsWith("너는 이 팀의 만들기 담당이다")).toBe(true);
+    expect(build.prompt.endsWith("[팀장의 지시]\nhello.txt에 안녕이라고 써라.")).toBe(true);
+    // 검토는 요청, 지시, 보고를 모두 받는다. 팀장과 같은 AI여도 대화는 따로다.
+    expect(review.prompt.startsWith("너는 이 팀의 검토 담당이다")).toBe(true);
+    for (const part of ["[사용자의 요청]\n인사 파일 만들어 줘", "[팀장의 지시]\nhello.txt에 안녕이라고 써라.", "[만들기의 보고]\nhello.txt를 만들었습니다."]) expect(review.prompt).toContain(part);
+    expect(review.args).not.toContain("--resume");
+    // 팀장은 자기 대화를 이어서 결과를 받는다.
+    expect(wrap.args.slice(-2)).toEqual(["--resume", "claude-1"]);
+    expect(wrap.prompt).toContain("[검토 결과: 통과]\n확인했습니다. 문제없습니다.");
+  });
+
+  it("검토가 고치라고 하면 만들기가 고치고, 한 번 더 검토한다", async () => {
+    const { backend, talk, log } = await setupDuo([
+      HANDOFF,
+      "hello.txt를 만들었습니다.",
+      "내용이 '안녕'이 아니라 '안뇽'입니다.\n<verdict>fix</verdict>",
+      "'안녕'으로 고쳤습니다.",
+      "고쳐졌습니다.\n<verdict>pass</verdict>",
+      "다 됐어요.",
+    ]);
+    await talk.say(duo, "인사 파일 만들어 줘");
+    expect((await log()).slice(2)).toEqual([
+      "build/codex: hello.txt를 만들었습니다.",
+      "review/claude: 내용이 '안녕'이 아니라 '안뇽'입니다.",
+      "build/codex: '안녕'으로 고쳤습니다.",
+      "review/claude: 고쳐졌습니다.",
+      "lead/claude: 다 됐어요.",
+    ]);
+    const fix = backend.runs[3];
+    expect(fix.args.slice(0, 3)).toEqual(["exec", "resume", "codex-2"]);
+    expect(fix.prompt).toBe("[검토의 지적]\n내용이 '안녕'이 아니라 '안뇽'입니다.\n\n지적된 것을 고치고 무엇을 고쳤는지 보고해 줘.");
+    expect(backend.runs[5].prompt).toContain("[만들기의 보고]\n'안녕'으로 고쳤습니다.");
+  });
+
+  it("고친 뒤에도 남으면 더 돌리지 않고 팀장에게 그대로 알린다", async () => {
+    const { backend, talk } = await setupDuo([HANDOFF, "만들었습니다.", "틀렸습니다.\n<verdict>fix</verdict>", "고쳤습니다.", "아직 틀렸습니다.\n<verdict>fix</verdict>", "문제가 남았어요."]);
+    await talk.say(duo, "인사 파일 만들어 줘");
+    expect(backend.runs.length).toBe(6);
+    expect(backend.runs[5].prompt).toContain("[검토 결과: 고칠 것이 남음]\n아직 틀렸습니다.");
+  });
+
+  it("설계에게 넘기면 답을 팀장이 받아 이어서 정한다", async () => {
+    const { backend, talk, log } = await setupDuo(['설계부터 할게요.\n<handoff to="design">구조를 정해라.</handoff>', "파일 하나면 됩니다.", "설계가 끝났어요."]);
+    await talk.say(duo, "홈페이지 만들자");
+    expect(await log()).toEqual(["나: 홈페이지 만들자", "lead/claude: 설계부터 할게요.", "design/claude: 파일 하나면 됩니다.", "lead/claude: 설계가 끝났어요."]);
+    expect(backend.runs[2].prompt).toBe("[설계의 답]\n파일 하나면 됩니다.\n\n이어서 할 일을 정해 줘.");
+  });
+
+  it("팀장이 계속 넘겨도 정해진 횟수에서 멈춘다", async () => {
+    const again = '또 맡길게요.\n<handoff to="design">다시 정해라.</handoff>';
+    const { backend, talk } = await setupDuo(Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? again : "정했습니다.")));
+    await talk.say(duo, "끝없이");
+    // 팀장 4번(처음 + 넘긴 뒤 3번), 설계 3번.
+    expect(backend.runs.length).toBe(7);
+    expect(talk.state("r")).toEqual({ live: null, problem: null });
+  });
+
+  it("AI가 하나뿐이어도 역할마다 대화를 따로 열어 같은 흐름이 끝난다", async () => {
+    const { backend, talk, log } = await setupDuo([HANDOFF, "만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>", "다 됐어요."], room);
+    await talk.say(room, "인사 파일 만들어 줘");
+    expect((await log()).map((l) => l.split(":")[0])).toEqual(["나", "lead/claude", "build/claude", "review/claude", "lead/claude"]);
+    expect(backend.runs.map((r) => r.args.includes("--resume"))).toEqual([false, false, false, true]);
+    expect(backend.runs[1].args.join(" ")).toContain("--permission-mode acceptEdits");
+    expect(await backend.getSession("r", "claude", "build")).toBe("claude-2");
+    expect(await backend.getSession("r", "claude", "review")).toBe("claude-3");
+  });
+
+  it("중간에 실패하면 거기서 멈추고 문제를 알린다", async () => {
+    let n = 0;
+    const backend = memoryBackend(async (run, out, c) => {
+      if (n++ === 1) throw "exit:1:boom";
+      await scripted([HANDOFF])(run, out, c);
+    });
+    await backend.createRoom(duo);
+    const talk = createTalk(backend, () => {});
+    await talk.say(duo, "인사 파일 만들어 줘");
+    expect(backend.runs.length).toBe(2);
+    expect(talk.state("r").problem).toBe("failed");
+  });
+});
+
 describe("AI 상태", () => {
   it("없으면 설치 필요, 있으면 로그인 여부를 본다", async () => {
     const backend = memoryBackend(async (run, out) => {
@@ -132,6 +264,6 @@ describe("AI 상태", () => {
     backend.which = async (cmd) => (cmd === "agy" ? null : `/bin/${cmd}`);
     expect(await checkAll(backend)).toEqual({ claude: "login", codex: "login", gemini: "missing" });
     const ok = memoryBackend(async (run, out) => { if (run.cmd === "claude") out('{ "loggedIn": true }'); });
-    expect(await checkAll(ok)).toEqual({ claude: "ok", codex: "ok", gemini: "unknown" });
+    expect(await checkAll(ok)).toEqual({ claude: "ok", codex: "ok", gemini: "login" });
   });
 });

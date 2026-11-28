@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { agyArgs, parseAgy } from "./agy";
+import A from "./agy.lines.json";
+import { codexArgs, parseCodex } from "./codex";
+import C from "./codex.lines.json";
+
+// 실제 codex 0.169.1, agy 1.5.19의 출력 줄.
+describe("코덱스", () => {
+  it("대화 id, 완성된 말, 끝을 읽는다", () => {
+    expect(parseCodex(C.started)).toEqual([{ kind: "session", id: "01a223b0-8005-7992-8d1f-4155b33ede0b" }]);
+    expect(parseCodex(C.message)).toEqual([{ kind: "message", text: "파랑\n1 2 3 4 5" }]);
+    expect(parseCodex(C.done)).toEqual([{ kind: "done", ok: true }]);
+  });
+  it("셸 명령은 도구로 알리고, 나머지 줄은 버린다", () => {
+    expect(parseCodex(C.commandStarted)).toEqual([{ kind: "tool", name: "Bash" }]);
+    for (const l of [C.turnStarted, C.commandDone, "", "Reading prompt from stdin..."]) expect(parseCodex(l)).toEqual([]);
+  });
+  it("권한을 항상 명시하고, 전부 허용하는 옵션은 쓰지 않는다", () => {
+    const fresh = codexArgs({ resume: null, write: false, level: "deep" });
+    expect(fresh.slice(-2)).toEqual(["-s", "read-only"]);
+    expect(codexArgs({ resume: null, write: true, level: "deep" }).slice(-2)).toEqual(["-s", "workspace-write"]);
+    const resumed = codexArgs({ resume: "tid", write: true, level: "fast" });
+    expect(resumed.slice(0, 4)).toEqual(["exec", "resume", "tid", "-"]);
+    expect(resumed).toContain('sandbox_mode="workspace-write"');
+    expect(resumed).toContain('model_reasoning_effort="low"');
+    for (const args of [fresh, resumed]) {
+      expect(args.join(" ")).not.toMatch(/danger|bypass|approve-for-me/);
+      expect(args).toContain("sandbox_workspace_write.exclude_slash_tmp=true");
+      expect(args).toContain("--ignore-user-config");
+    }
+  });
+});
+
+describe("제미나이", () => {
+  it("대화 id와 글자 조각을 읽는다", () => {
+    expect(parseAgy(A.init)).toEqual([{ kind: "session", id: "22dc87af-85b7-4fe2-b88f-28f401ff0977" }]);
+    expect(parseAgy(A.delta)).toEqual([{ kind: "text", delta: "얼룩말" }]);
+    expect(parseAgy(A.userInput)).toEqual([]);
+  });
+  it("끝 줄의 답을 완성된 말로 삼는다", () => {
+    expect(parseAgy(A.result)).toEqual([{ kind: "message", text: "얼룩말" }, { kind: "done", ok: true, text: "얼룩말" }]);
+  });
+  it("파일 링크의 경로를 지운다", () => {
+    const text = (parseAgy(A.resultLinks)[0] as { text: string }).text;
+    expect(text).toContain("note.txt의 내용은 `얼룩말`");
+    expect(text).not.toContain("file://");
+  });
+  it("권한이 거부돼 답이 비면 성공이 아니다", () => {
+    expect(parseAgy(A.toolActive)).toEqual([{ kind: "tool", name: "Edit" }]);
+    expect(parseAgy(A.toolDone)).toEqual([]);
+    expect(parseAgy(A.toolDenied)).toEqual([{ kind: "tool", name: "Edit", denied: true }]);
+    expect(parseAgy(A.resultDenied)).toEqual([{ kind: "fail", reason: "other" }, { kind: "done", ok: false }]);
+  });
+  it("읽기만 할 때는 쓰기와 셸을 거부 규칙으로 막는다", () => {
+    const read = agyArgs({ resume: null, write: false, level: "deep" });
+    expect(read[read.indexOf("--settings") + 1]).toContain('"deny":["write_file(*)","command(*)"]');
+    const write = agyArgs({ resume: "cid", write: true, level: "normal" });
+    expect(write).not.toContain("--settings");
+    expect(write.slice(-2)).toEqual(["--conversation", "cid"]);
+    for (const args of [read, write]) {
+      expect(args[args.indexOf("--mode") + 1]).toBe("accept-edits");
+      expect(args.join(" ")).not.toMatch(/dangerously|auto\b/);
+      expect(args).not.toContain("-p");
+    }
+  });
+});

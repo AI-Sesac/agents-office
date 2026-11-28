@@ -1,13 +1,12 @@
-import { test, expect, inv, setText } from './fixtures.mjs';
+import { test, expect, inv, setText, openRoom } from './fixtures.mjs';
 
-// rooms.spec.mjs, chat.spec.mjs 다음에, 앱을 껐다 켠 뒤 돌린다. 실제 클로드를 한 번 부른다.
+// rooms, chat, flow 시험 다음에, 앱을 껐다 켠 뒤 돌린다. 실제 클로드를 한 번 부른다.
 const TRICKY = '첫째 줄 "따옴표" \'x\'\n둘째 줄 🙂 $HOME `ls` 공백   여러개';
 
 test('앱을 껐다 켜도 방과 고친 주제가 남는다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#rooms .room');
-  expect(await p.allTextContents('#rooms .room b')).toEqual(['색깔', '여행 계획', '여행 계획', '우리 가게 홈페이지']);
-  await p.locator('#rooms .room').nth(3).click();
-  await expect(p.locator('#topic')).toHaveText('우리 가게 홈페이지');
+  expect(await p.allTextContents('#rooms .room b')).toEqual(['제미나이 방', '혼자 하는 방', '인사 파일', '색깔', '여행 계획', '여행 계획', '우리 가게 홈페이지']);
+  await openRoom(p, '우리 가게 홈페이지');
   await expect(p.locator('#log .mine .bubble')).toHaveText(TRICKY);
   expect(await p.count('#room-roles .roles li')).toBe(4);
 });
@@ -20,12 +19,11 @@ test('방마다 켠 AI, 네 역할, 생각 깊이가 남는다', async ({ tauriP
     expect(Object.keys(room.levels).sort()).toEqual(['build', 'design', 'lead', 'review']);
     for (const ai of Object.values(room.roles)) expect(room.ais).toContain(ai);
   }
-  expect(rooms[0].levels.lead).toBe('fast');
+  expect(rooms.find((r) => r.topic === '색깔').levels.lead).toBe('fast');
 });
 
 test('AI와 나눈 말이 남고, 껐다 켠 뒤에도 앞의 대화를 기억한다', async ({ tauriPage: p }) => {
-  await p.locator('#rooms .room').nth(0).click();
-  await expect(p.locator('#topic')).toHaveText('색깔');
+  await openRoom(p, '색깔');
   await p.waitForSelector('#log .theirs .bubble');
   const before = await p.allTextContents('#log .theirs .bubble');
   expect(before.length).toBe(4);

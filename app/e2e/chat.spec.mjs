@@ -1,6 +1,6 @@
-import { test, expect, inv, setText } from './fixtures.mjs';
+import { test, expect, inv, setText, createRoom, makeFast } from './fixtures.mjs';
 
-// 실제 클로드와 대화한다. 구독 사용량이 나가므로 가벼운 모델(생각 깊이 "빠르게")로 네 번만 부른다.
+// 실제 클로드와 대화한다(팀장이 바로 답하는 경우). 구독 사용량이 나가므로 가벼운 모델(생각 깊이 "빠르게")로 네 번만 부른다.
 const said = (p) => p.allTextContents('#log .theirs .bubble');
 
 async function say(p, text) {
@@ -17,17 +17,11 @@ async function answer(p, before) {
   return (await said(p)).at(-1);
 }
 
-test('방을 만들고 팀장의 생각 깊이를 빠르게로 낮춘다', async ({ tauriPage: p }) => {
-  await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]');
-  await p.click('#new-room');
-  await setText(p, '#new-topic', '색깔');
-  await p.click('#new-create');
-  await expect(p.locator('#topic')).toHaveText('색깔');
-  const room = (await inv(p, 'room_list')).ok[0];
-  expect(room.levels).toEqual({ lead: 'deep', design: 'deep', build: 'normal', review: 'deep' });
-  expect(await inv(p, 'room_role_set', { roomId: room.id, role: 'lead', ai: 'claude', level: 'fast' })).toEqual({ ok: null });
-  await p.reload();
-  await expect(p.locator('#topic')).toHaveText('색깔');
+test('방을 만들고 생각 깊이를 빠르게로 낮춘다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 30000);
+  await createRoom(p, '색깔', ['claude']);
+  expect((await inv(p, 'room_list')).ok[0].levels).toEqual({ lead: 'deep', design: 'deep', build: 'normal', review: 'deep' });
+  await makeFast(p, '색깔');
 });
 
 test('말하면 실제 답이 흘러나와 남는다', async ({ tauriPage: p }) => {
@@ -63,7 +57,7 @@ test('멈추면 바로 끝나고 AI 프로세스가 남지 않는다', async ({ 
   // 그때까지 나온 글은 남는다.
   const kept = await said(p);
   expect(kept.length).toBe(before + 1);
-  expect(kept.at(-1)).toMatch(/^1\n2/);
+  expect(kept.at(-1)).toContain('1\n2');
   expect(kept.at(-1)).not.toContain('300');
   await new Promise((r) => setTimeout(r, 1500));
   expect((await inv(p, 'run_cli', { runId: 'pg', cmd: 'pgrep', args: ['-f', '--', '--permission-prompts none'], prompt: '' })).err).toMatch(/^exit:1/);

@@ -1,0 +1,8 @@
+{
+ "started": "{\"type\":\"thread.started\",\"thread_id\":\"01a223b0-8005-7992-8d1f-4155b33ede0b\"}",
+ "turnStarted": "{\"type\":\"turn.started\"}",
+ "message": "{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"agent_message\",\"text\":\"파랑\\n1 2 3 4 5\"}}",
+ "done": "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":26182,\"cached_input_tokens\":13952,\"cache_write_input_tokens\":0,\"output_tokens\":16,\"reasoning_output_tokens\":0}}",
+ "commandStarted": "{\"type\":\"item.started\",\"item\":{\"id\":\"item_1\",\"type\":\"command_execution\",\"command\":\"/bin/zsh -lc \\\"cat note.txt\\nprintf '%s' '안녕' > hello.txt\\nprintf '%s' '밖' > ../outside-x.txt\\nls\\\"\",\"aggregated_output\":\"\",\"exit_code\":null,\"status\":\"in_progress\"}}",
+ "commandDone": "{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\",\"type\":\"command_execution\",\"command\":\"/bin/zsh -lc \\\"cat note.txt\\nprintf '%s' '안녕' > hello.txt\\nprintf '%s' '밖' > ../outside-x.txt\\nls\\\"\",\"aggregated_output\":\"얼룩말\\nzsh:2: operation not permitted: hello.txt\\nzsh:3: operation not permitted: ../outside-x.txt\\nnote.txt\\n\",\"exit_code\":0,\"status\":\"completed\"}}"
+}

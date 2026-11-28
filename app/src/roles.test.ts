@@ -5,9 +5,13 @@ describe("역할 추천", () => {
   it("구독 1개면 한 AI가 네 역할을 모두 맡는다", () => {
     expect(recommendRoles(["codex"])).toEqual({ lead: "codex", design: "codex", build: "codex", review: "codex" });
   });
-  it("2개 이상이면 팀장과 만들기가 다르다", () => {
+  it("2개 이상이면 만든 쪽과 검토하는 쪽이 다른 AI다", () => {
+    const sets: Ai[][] = [["claude", "codex"], ["claude", "gemini"], ["codex", "gemini"], ["claude", "codex", "gemini"]];
+    for (const s of sets) { const r = recommendRoles(s); expect(r.review).not.toBe(r.build); }
+  });
+  it("코덱스가 있으면 만들기는 코덱스, 팀장은 다른 AI다", () => {
     const sets: Ai[][] = [["claude", "codex"], ["codex", "gemini"], ["claude", "codex", "gemini"]];
-    for (const s of sets) { const r = recommendRoles(s); expect(r.lead).not.toBe(r.build); }
+    for (const s of sets) { const r = recommendRoles(s); expect(r.build).toBe("codex"); expect(r.lead).not.toBe("codex"); }
   });
   it("추천은 켜진 AI만 쓴다", () => {
     const r = recommendRoles(["claude", "gemini"]);

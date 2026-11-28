@@ -6,7 +6,7 @@ import { cleanTopic, leaf, uniqueFolder, type Message, type Room } from "./rooms
 import { checkAll, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
 
-const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요", unknown: "" };
+const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
 const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", failed: "답을 받지 못했어요" };
 /** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
 const usable = (statuses: Statuses | null) => AIS.filter((ai) => READY.includes(ai) && statuses?.[ai] === "ok");

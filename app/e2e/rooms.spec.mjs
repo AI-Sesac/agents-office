@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, inv, setText, DATA } from './fixtures.mjs';
+import { test, expect, inv, setText, createRoom, DATA, aiReady } from './fixtures.mjs';
 
 // 방 만들기, 주제 고치기, 방 전환. 빈 자료에서 시작한다(e2e/all.sh가 비운다).
 // 여기서 만든 것이 재시작 뒤에도 남는지는 persist.spec.mjs가 본다.
@@ -16,13 +16,6 @@ async function say(p, text) {
   await p.waitForSelector('#send');
 }
 
-async function createRoom(p, topic) {
-  await p.click('#new-room');
-  await setText(p, '#new-topic', topic);
-  await p.click('#new-create');
-  await expect(p.locator('#topic')).toHaveText(topic);
-}
-
 test('처음에는 방이 없다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#new-room');
   expect(await p.count('#rooms .room')).toBe(0);
@@ -31,7 +24,7 @@ test('처음에는 방이 없다', async ({ tauriPage: p }) => {
 
 test('주제가 비어 있으면 만들 수 없다', async ({ tauriPage: p }) => {
   await p.click('#new-room');
-  await p.waitForSelector('[data-ai="claude"]:checked');
+  await aiReady(p);
   expect(await p.isDisabled('#new-create')).toBe(true);
   await setText(p, '#new-topic', '   ');
   expect(await p.isDisabled('#new-create')).toBe(true);
@@ -41,7 +34,7 @@ test('주제가 비어 있으면 만들 수 없다', async ({ tauriPage: p }) =>
 
 test('방을 만들면 목록과 제목에 뜨고 폴더가 생긴다', async ({ tauriPage: p }) => {
   await p.click('#new-room');
-  await p.waitForSelector('[data-ai="claude"]:checked');
+  await aiReady(p);
   await setText(p, '#new-topic', '가게 홈페이지');
   await expect(p.locator('#new-folder')).toHaveText('가게 홈페이지');
   expect(await p.count('.sheet .roles li')).toBe(4);

@@ -2,8 +2,8 @@ import { claudeLoggedIn } from "./ai/claude";
 import type { Backend } from "./backend";
 import { AIS, AI_CMD, type Ai } from "./roles";
 
-/** 연결됨 / 로그인 필요 / 설치 필요. unknown은 아직 확인하는 방법을 붙이지 않은 AI다. */
-export type AiStatus = "ok" | "login" | "missing" | "unknown";
+/** 연결됨 / 로그인 필요 / 설치 필요. */
+export type AiStatus = "ok" | "login" | "missing";
 export type Statuses = Record<Ai, AiStatus>;
 
 async function output(backend: Backend, cmd: string, args: string[]): Promise<{ ok: boolean; text: string }> {
@@ -21,7 +21,9 @@ export async function checkAi(backend: Backend, ai: Ai): Promise<AiStatus> {
   if (!(await backend.which(AI_CMD[ai]))) return "missing";
   if (ai === "claude") return claudeLoggedIn((await output(backend, "claude", ["auth", "status"])).text) ? "ok" : "login";
   if (ai === "codex") return (await output(backend, "codex", ["login", "status"])).ok ? "ok" : "login";
-  return "unknown";
+  // 로그인돼 있으면 AI를 부르지 않고 남은 한도를 낸다. 로그인 안 된 경우의 출력은 아직 보지 못했다.
+  const usage = await output(backend, "agy", ["-p", "/usage"]);
+  return usage.ok && /Limit/.test(usage.text) ? "ok" : "login";
 }
 
 export async function checkAll(backend: Backend): Promise<Statuses> {

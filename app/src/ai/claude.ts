@@ -1,4 +1,5 @@
 import type { Level } from "../roles";
+import type { Adapter } from "./adapter";
 import type { AiEvent } from "./events";
 
 /** claude에 넘기는 옵션. 권한과 생각 깊이를 항상 명시한다. (docs/기술명세.md 4장, 실측은 docs/CLI_FLAGS.md) */
@@ -73,3 +74,10 @@ export function claudeLoggedIn(output: string): boolean {
     return false;
   }
 }
+
+export const claude: Adapter = {
+  cmd: "claude",
+  args: claudeArgs,
+  parse: parseClaude,
+  lost: (error) => error.includes("No conversation found"),
+};
