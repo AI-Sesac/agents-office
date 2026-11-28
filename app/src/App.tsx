@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import type { Backend } from "./backend";
 import { Glyph, RoleIcon } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Roles, type Team } from "./roles";
@@ -266,36 +267,118 @@ function Topic({ room, onSave }: { room: Room; onSave: (topic: string) => Promis
   );
 }
 
-function Composer({ busy, onSend, onStop }: { busy: boolean; onSend: (body: string) => void; onStop: () => void }) {
+/** 붙인 파일 하나. onRemove가 있으면 빼기 버튼이 붙는다. */
+function Chip({ path, onRemove }: { path: string; onRemove?: () => void }) {
+  return (
+    <span className="chip" data-file={path}>
+      <Glyph name={isImage(path) ? "image" : "file"} />
+      <b>{fileName(path)}</b>
+      {onRemove && (
+        <button type="button" className="bare" aria-label={`${fileName(path)} 빼기`} onClick={onRemove}>
+          <Glyph name="x" size={16} />
+        </button>
+      )}
+    </span>
+  );
+}
+
+/**
+ * 입력창. 상자 하나에 붙인 파일, 글, + 버튼, 보내기 버튼이 있다. (docs/기획서.md 7.1)
+ * 파일을 넣는 길은 넷이다: + 버튼, 끌어다 놓기, @로 방 폴더의 파일 고르기, 붙여넣기.
+ */
+function Composer({ backend, room, busy, onSend, onStop }: { backend: Backend; room: Room; busy: boolean; onSend: (body: string, files: string[]) => void; onStop: () => void }) {
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<string[]>([]);
+  const [caret, setCaret] = useState(0);
+  const [names, setNames] = useState<string[] | null>(null);
+  const [active, setActive] = useState(0);
+  const input = useRef<HTMLTextAreaElement>(null);
   const body = text.trim();
+  const add = (paths: string[]) => setFiles((list) => [...list, ...paths.filter((p) => !list.includes(p))]);
+  const attach = async (sources: string[]) => add(await Promise.all(sources.map((s) => backend.attachFile(room.folder, s))));
+
+  // 끌어다 놓은 파일은 지금 열려 있는 방의 입력창이 받는다. 방을 바꾸면 이 입력창이 새로 만들어지므로 앞 방의 것이 딸려 오지 않는다.
+  useEffect(() => backend.onDrag((e) => { if (e.type === "drop") attach(e.paths); }), [backend, room.folder]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // @를 치면 방 폴더의 파일 목록을 읽는다. 붙인 적 있는 파일도 고를 수 있게 첨부 폴더도 본다.
+  const at = atQuery(text, caret);
+  const asking = at !== null;
+  useEffect(() => {
+    if (!asking) return setNames(null);
+    let stale = false;
+    Promise.all([backend.listFiles(room.folder), backend.listFiles(`${room.folder}/첨부`)]).then(([top, kept]) => {
+      if (!stale) setNames([...top, ...kept.map((n) => `첨부/${n}`)]);
+    });
+    return () => { stale = true; };
+  }, [asking, backend, room.folder]);
+  const matches = at && names ? matchFiles(names, at.query).filter((n) => !files.includes(n)).slice(0, 8) : [];
+  const pickAt = (path: string) => {
+    add([path]);
+    setText(dropAt(text, at!));
+    setCaret(at!.start);
+    input.current?.focus();
+  };
+
   function send() {
-    if (!body || busy) return;
+    if ((!body && files.length === 0) || busy) return;
     setText("");
-    onSend(body);
+    setFiles([]);
+    onSend(body, files);
   }
+  async function paste(e: React.ClipboardEvent) {
+    const pasted = Array.from(e.clipboardData.files);
+    if (pasted.length === 0) return;
+    e.preventDefault();
+    add(await Promise.all(pasted.map(async (f) => backend.attachBytes(room.folder, f.name || "붙여넣기.png", new Uint8Array(await f.arrayBuffer())))));
+  }
+
   return (
     <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      {matches.length > 0 && (
+        <ul className="at" id="at-list" role="listbox">
+          {matches.map((n, i) => (
+            <li key={n} role="option" aria-selected={i === active % matches.length} data-file={n} onMouseDown={(e) => { e.preventDefault(); pickAt(n); }}>
+              <Glyph name={isImage(n) ? "image" : "file"} />
+              {fileName(n)}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="inbox">
+        {files.length > 0 && (
+          <div className="chips" id="chips">
+            {files.map((f) => <Chip key={f} path={f} onRemove={() => setFiles(files.filter((x) => x !== f))} />)}
+          </div>
+        )}
         <textarea
           id="msg"
+          ref={input}
           aria-label="메시지"
           placeholder="메시지"
           rows={1}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setActive(0); }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onPaste={paste}
           onKeyDown={(e) => {
-            // 한글을 조합하는 중의 Enter는 글자를 확정하는 것이다. 보내지 않는다.
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
+            if (e.nativeEvent.isComposing) return; // 한글을 조합하는 중의 Enter는 글자를 확정하는 것이다.
+            if (matches.length > 0) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return setActive((active + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length); }
+              if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return pickAt(matches[active % matches.length]); }
+            }
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
           }}
         />
-        <div className="row end">
+        <div className="row between">
+          <button type="button" id="attach" className="icon" aria-label="파일 넣기" onClick={async () => attach(await backend.pickFiles())}>
+            <Glyph name="plus" />
+          </button>
           {busy ? (
             <button type="button" id="stop" className="icon primary" aria-label="멈추기" onClick={onStop}>
               <Glyph name="stop" />
             </button>
           ) : (
-            <button type="submit" id="send" className="icon primary" aria-label="보내기" disabled={!body}>
+            <button type="submit" id="send" className="icon primary" aria-label="보내기" disabled={!body && files.length === 0}>
               <Glyph name="up" />
             </button>
           )}
@@ -379,6 +462,8 @@ export default function App({ backend }: { backend: Backend }) {
   const [statuses, setStatuses] = useState<Statuses | null>(null);
   const [sheet, setSheet] = useState<"room" | "ai" | "roles" | null>(null);
   const [, redraw] = useState(0);
+  // 창 위로 파일을 끌고 들어온 동안에는 대화 영역 전체가 놓는 곳이 된다.
+  const [dragging, setDragging] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const current = useRef<string | null>(null);
   current.current = currentId;
@@ -409,6 +494,8 @@ export default function App({ backend }: { backend: Backend }) {
     // 쓸 수 있는 AI가 하나도 없으면 연결 화면부터 보여 준다.
     find().then((found) => usable(found).length === 0 && setSheet("ai"));
   }, [backend, find]);
+
+  useEffect(() => backend.onDrag((e) => setDragging(e.type === "enter")), [backend]);
 
   useEffect(() => {
     setMessages([]);
@@ -461,7 +548,10 @@ export default function App({ backend }: { backend: Backend }) {
                   <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} />
                 ) : (
                   <div key={m.id} className="line mine">
-                    <p className="bubble">{m.body}</p>
+                    <div className="sent">
+                      {m.attachments.length > 0 && <div className="chips">{m.attachments.map((f) => <Chip key={f} path={f} />)}</div>}
+                      {m.body && <p className="bubble">{m.body}</p>}
+                    </div>
                   </div>
                 ),
               )}
@@ -474,7 +564,8 @@ export default function App({ backend }: { backend: Backend }) {
               )}
               <div ref={end} />
             </div>
-            <Composer key={room.id} busy={!!live} onSend={(body) => talk.say(room, body)} onStop={() => talk.stop(room.id)} />
+            {dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
+            <Composer key={room.id} backend={backend} room={room} busy={!!live} onSend={(body, files) => talk.say(room, body, files)} onStop={() => talk.stop(room.id)} />
           </>
         )}
       </main>

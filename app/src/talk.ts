@@ -1,6 +1,7 @@
 import { ADAPTERS } from "./ai/adapter";
 import type { AiEvent } from "./ai/events";
 import type { Backend } from "./backend";
+import { isImage, withFiles } from "./attach";
 import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, parseHandoff, parseVerdict, visible } from "./team";
@@ -37,7 +38,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   };
 
   /** AI를 한 번 띄워 끝까지 읽는다. */
-  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live) {
+  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[]) {
     const blocks: string[] = [];
     let partial = "";
     let session: string | null = null;
@@ -48,7 +49,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     let lost = false;
     const show = (change: Partial<Live>) => set(room.id, { live: Object.assign(live, change), problem: null });
     const adapter = ADAPTERS[live.ai];
-    const args = adapter.args({ resume, write: WRITES.includes(role), level: room.levels[role] });
+    const args = adapter.args({ resume, write: WRITES.includes(role), level: room.levels[role], images });
     try {
       // 띄우기도 전에 멈췄으면 띄우지 않는다.
       if (stopped.has(room.id)) throw "cancelled";
@@ -76,25 +77,25 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   }
 
   /** 역할 하나에게 말을 건네고 답을 받아 남긴다. 받지 못하면 Stop을 던진다. */
-  async function ask(room: Room, role: Role, prompt: string): Promise<Said> {
+  async function ask(room: Room, role: Role, prompt: string, images: string[] = []): Promise<Said> {
     const ai = room.roles[role];
     const live: Live = { runId: crypto.randomUUID(), ai, role, text: "", tool: null };
     set(room.id, { live, problem: null });
     // 역할 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
     const first = (text: string) => `${INSTRUCTIONS[role]}\n\n---\n\n${text}`;
     const resume = await backend.getSession(room.id, ai, role);
-    let r = await turn(room, role, resume ? prompt : first(prompt), resume, live);
+    let r = await turn(room, role, resume ? prompt : first(prompt), resume, live, images);
     // 이어가려던 대화가 사라졌으면(기록이 지워진 경우) 새 대화로 한 번 더 한다.
     if (resume && r.lost && !stopped.has(room.id)) {
       await backend.setSession(room.id, ai, role, null);
       live.runId = crypto.randomUUID();
-      r = await turn(room, role, first(prompt), null, live);
+      r = await turn(room, role, first(prompt), null, live, images);
     }
     const cancelled = stopped.has(room.id);
     const text = visible(r.raw);
     // 멈추면 그때까지 흘러나온 글은 남긴다.
     if (text && (r.ok || cancelled)) {
-      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "ai", ai, role, body: text, createdAt: new Date().toISOString() });
+      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "ai", ai, role, body: text, createdAt: new Date().toISOString(), attachments: [] });
       onChange(room.id, "log");
     }
     if (cancelled) throw new Stop(null);
@@ -104,10 +105,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   }
 
   /** 만들기에게 시키고, 검토가 통과시킬 때까지(정해진 횟수 안에서) 고치게 한다. 팀장에게 돌려줄 글을 만든다. */
-  async function build(room: Room, request: string, task: string): Promise<string> {
-    let report = await ask(room, "build", PROMPTS.task(task));
+  async function build(room: Room, request: string, task: string, images: string[]): Promise<string> {
+    let report = await ask(room, "build", PROMPTS.task(task), images);
     for (let fixes = 0; ; fixes++) {
-      const review = await ask(room, "review", PROMPTS.review(request, task, report.text));
+      const review = await ask(room, "review", PROMPTS.review(request, task, report.text), images);
       const verdict = parseVerdict(review.raw);
       if (verdict === "pass" || fixes >= MAX_FIXES) return PROMPTS.built(report.text, verdict, review.text);
       report = await ask(room, "build", PROMPTS.fix(review.text));
@@ -115,18 +116,21 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   }
 
   /** 사용자의 말 하나에 대한 처음부터 끝까지. */
-  async function chain(stale: Room, request: string): Promise<void> {
+  async function chain(stale: Room, body: string, attachments: string[]): Promise<void> {
     if (states.get(stale.id)?.live) return;
     let problem: Problem | null = null;
     // 화면이 들고 있는 방은 낡았을 수 있다. 역할과 생각 깊이는 저장된 것을 따른다.
     const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
+    // 붙인 파일은 글 뒤에 경로로 적어 건넨다. 이미지는 옵션으로 받는 AI를 위해 절대 경로도 함께 준다.
+    const request = withFiles(body, attachments);
+    const images = attachments.filter(isImage).map((p) => `${room.folder}/${p}`);
     try {
       let toLead = request;
       for (let handoffs = 0; ; handoffs++) {
-        const lead = await ask(room, "lead", toLead);
+        const lead = await ask(room, "lead", toLead, handoffs === 0 ? images : []);
         const handoff = parseHandoff(lead.raw);
         if (!handoff || handoffs >= MAX_HANDOFFS) break;
-        toLead = handoff.to === "build" ? await build(room, request, handoff.task) : PROMPTS.designed((await ask(room, "design", PROMPTS.task(handoff.task))).text);
+        toLead = handoff.to === "build" ? await build(room, request, handoff.task, images) : PROMPTS.designed((await ask(room, "design", PROMPTS.task(handoff.task), images)).text);
       }
     } catch (e) {
       problem = e instanceof Stop ? e.problem : "failed";
@@ -138,17 +142,17 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
 
   return {
     state: (roomId: string): TalkState => states.get(roomId) ?? IDLE,
-    /** 사용자의 말을 남기고 AI들의 답을 받는다. 다 끝나면(실패, 멈춤 포함) 돌아온다. */
-    async say(room: Room, body: string): Promise<void> {
+    /** 사용자의 말과 붙인 파일을 남기고 AI들의 답을 받는다. 다 끝나면(실패, 멈춤 포함) 돌아온다. */
+    async say(room: Room, body: string, attachments: string[] = []): Promise<void> {
       if (states.get(room.id)?.live) return;
-      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "user", ai: null, role: null, body, createdAt: new Date().toISOString() });
+      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "user", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments });
       onChange(room.id, "log");
-      await chain(room, body);
+      await chain(room, body, attachments);
     },
     /** 답을 받지 못한 마지막 말을 처음부터 다시 한다. 말을 또 남기지는 않는다. */
     async retry(room: Room): Promise<void> {
       const last = (await backend.listMessages(room.id)).filter((m) => m.author === "user").at(-1);
-      if (last) await chain(room, last.body);
+      if (last) await chain(room, last.body, last.attachments);
     },
     /** 답하는 중이면 멈춘다. 이어질 일도 하지 않는다. */
     async stop(roomId: string): Promise<void> {

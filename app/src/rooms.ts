@@ -22,6 +22,8 @@ export type Message = {
   role: keyof Roles | null;
   body: string;
   createdAt: string;
+  /** 붙인 파일. 방의 폴더에서 본 경로. */
+  attachments: string[];
 };
 
 /** 주제의 앞뒤 공백을 떼고 줄바꿈과 겹친 공백을 한 칸으로 줄인다. */

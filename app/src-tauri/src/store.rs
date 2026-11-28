@@ -101,6 +101,9 @@ pub struct Message {
     role: Option<String>,
     body: String,
     created_at: String,
+    /// 붙인 파일. 방의 폴더에서 본 경로다.
+    #[serde(default)]
+    attachments: Vec<String>,
 }
 
 #[tauri::command]
@@ -277,21 +280,28 @@ pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, Stri
     let mut st = c
         .prepare("select id, room_id, seq, author, ai, role, body, created_at from messages where room_id = ?1 order by seq")
         .map_err(err)?;
-    st.query_map([&room_id], |r| {
-        Ok(Message {
-            id: r.get(0)?,
-            room_id: r.get(1)?,
-            seq: r.get(2)?,
-            author: r.get(3)?,
-            ai: r.get(4)?,
-            role: r.get(5)?,
-            body: r.get(6)?,
-            created_at: r.get(7)?,
+    let mut list: Vec<Message> = st
+        .query_map([&room_id], |r| {
+            Ok(Message {
+                id: r.get(0)?,
+                room_id: r.get(1)?,
+                seq: r.get(2)?,
+                author: r.get(3)?,
+                ai: r.get(4)?,
+                role: r.get(5)?,
+                body: r.get(6)?,
+                created_at: r.get(7)?,
+                attachments: vec![],
+            })
         })
-    })
-    .map_err(err)?
-    .collect::<Result<_, _>>()
-    .map_err(err)
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    let mut st = c.prepare("select path from attachments where message_id = ?1 order by rowid").map_err(err)?;
+    for m in &mut list {
+        m.attachments = st.query_map([&m.id], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    }
+    Ok(list)
 }
 
 /// 말 하나를 방의 끝에 붙이고 순번을 돌려준다.
@@ -311,6 +321,9 @@ pub fn message_add(db: State<Db>, message: Message) -> Result<i64, String> {
         params![message.id, message.room_id, seq, message.author, message.ai, message.role, message.body, message.created_at],
     )
     .map_err(err)?;
+    for path in &message.attachments {
+        tx.execute("insert into attachments(message_id, path) values (?1, ?2)", params![message.id, path]).map_err(err)?;
+    }
     tx.commit().map_err(err)?;
     Ok(seq)
 }

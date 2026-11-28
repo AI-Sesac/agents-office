@@ -129,3 +129,19 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 .radio:disabled { background: var(--side); border-color: var(--line); }
 select { font: inherit; height: 42px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--ink); }
 .notice { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 18px; border-radius: 8px; background: #fcefd2; }
+
+.chat { position: relative; }
+.composer { position: relative; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { height: 44px; padding: 0 12px; display: inline-flex; align-items: center; gap: 8px; background: var(--side); border-radius: 8px; font-size: 15px; color: var(--muted); max-width: 100%; }
+.chip b { color: var(--ink); font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+button.bare { width: 24px; height: 24px; padding: 0; border: 0; background: none; display: grid; place-items: center; color: var(--muted); flex: none; }
+.sent { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 70%; }
+.sent .bubble { max-width: 100%; }
+.sent .chips { justify-content: flex-end; }
+.at { position: absolute; left: 28px; bottom: calc(100% - 12px); width: 360px; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; gap: 2px; z-index: 2; }
+.at li { height: 46px; padding: 0 12px; display: flex; align-items: center; gap: 10px; border-radius: 6px; color: var(--muted); overflow: hidden; white-space: nowrap; }
+.at li { color: var(--ink); } .at li svg { color: var(--muted); flex: none; }
+.at li[aria-selected="true"] { background: var(--sel); font-weight: 600; }
+.drop { position: absolute; inset: 69px 0 0 0; padding: 28px; background: var(--bg); z-index: 3; }
+.drop > div { height: 100%; border: 1px solid var(--ink); border-radius: 12px; background: var(--sel); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; font-size: 22px; }

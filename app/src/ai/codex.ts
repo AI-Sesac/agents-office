@@ -10,7 +10,7 @@ const EFFORT: Record<Level, string> = { fast: "low", normal: "medium", deep: "hi
  * - read-only: 읽기만. workspace-write: 방의 폴더 안 파일 고치기와 셸 명령까지.
  * - workspace-write는 기본으로 임시 폴더에도 쓸 수 있다. 그것을 막아 방의 폴더만 남긴다.
  */
-export function codexArgs(o: { resume: string | null; write: boolean; level: Level }): string[] {
+export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[] }): string[] {
   const sandbox = o.write ? "workspace-write" : "read-only";
   const common = [
     "--json",
@@ -23,7 +23,9 @@ export function codexArgs(o: { resume: string | null; write: boolean; level: Lev
     "-c", `model_reasoning_effort="${EFFORT[o.level]}"`,
   ];
   // 이어가기에는 -s 옵션이 없다. 설정값으로 준다. 프롬프트 자리의 "-"는 stdin을 읽으라는 뜻이다.
-  return o.resume ? ["exec", "resume", o.resume, "-", ...common, "-c", `sandbox_mode="${sandbox}"`] : ["exec", ...common, "-s", sandbox];
+  // 이미지는 -i로 줘야 본다. 프롬프트는 stdin으로 가므로 -i가 뒤따르는 글을 삼킬 일은 없다.
+  const images = (o.images ?? []).flatMap((p) => ["-i", p]);
+  return o.resume ? ["exec", "resume", o.resume, "-", ...common, "-c", `sandbox_mode="${sandbox}"`, ...images] : ["exec", ...common, "-s", sandbox, ...images];
 }
 
 /** codex는 글자 단위로 흘려 주지 않는다. 말 한 덩어리가 완성되면 한 줄로 온다. */

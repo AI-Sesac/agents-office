@@ -20,6 +20,17 @@ test('화면 캡처', async ({ tauriPage: p }) => {
   await settle();
   await p.screenshot({ path: 'e2e/shot-roles.png' });
   await p.click('#team-cancel');
+  await openRoom(p, '색 묻기');
+  await p.waitForSelector('#log .bubble');
+  await setText(p, '#msg', '이것도 봐 줘 @영');
+  await p.waitForSelector('#at-list li');
+  await settle();
+  await p.screenshot({ path: 'e2e/shot-at.png' });
+  await setText(p, '#msg', '');
+  await p.evaluate(`window.__TAURI__.event.emit('tauri://drag-enter', { paths: [], position: { x: 1, y: 1 } }).then(() => true)`);
+  await settle();
+  await p.screenshot({ path: 'e2e/shot-drop.png' });
+  await p.evaluate(`window.__TAURI__.event.emit('tauri://drag-leave', {}).then(() => true)`);
   await p.click('#new-room');
   await aiReady(p);
   await setText(p, '#new-topic', '블로그 글');

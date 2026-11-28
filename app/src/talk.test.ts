@@ -241,6 +241,17 @@ describe("넘기기와 교차 검토", () => {
     expect(await backend.getSession("r", "claude", "review")).toBe("claude-3");
   });
 
+  it("붙인 파일은 글 뒤에 경로로 가고, 이미지는 코덱스에게 옵션으로도 간다", async () => {
+    const { backend, talk } = await setupDuo([HANDOFF, "만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>", "다 됐어요."]);
+    await talk.say(duo, "이 색으로 만들어 줘", ["첨부/pic.png", "메모.txt"]);
+    const [lead, build] = backend.runs;
+    expect(lead.prompt.endsWith("이 색으로 만들어 줘\n\n[붙인 파일]\n- 첨부/pic.png\n- 메모.txt")).toBe(true);
+    expect(lead.args).not.toContain("-i");
+    expect(build.args.slice(-2)).toEqual(["-i", "/b/방/첨부/pic.png"]);
+    const saved = (await backend.listMessages("r"))[0];
+    expect([saved.body, saved.attachments]).toEqual(["이 색으로 만들어 줘", ["첨부/pic.png", "메모.txt"]]);
+  });
+
   it("중간에 실패하면 거기서 멈추고 문제를 알린다", async () => {
     let n = 0;
     const backend = memoryBackend(async (run, out, c) => {

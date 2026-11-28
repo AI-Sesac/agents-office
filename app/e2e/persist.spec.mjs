@@ -5,7 +5,9 @@ const TRICKY = '첫째 줄 "따옴표" \'x\'\n둘째 줄 🙂 $HOME `ls` 공백 
 
 test('앱을 껐다 켜도 방과 고친 주제가 남는다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#rooms .room');
-  expect(await p.allTextContents('#rooms .room b')).toEqual(['제미나이 방', '혼자 하는 방', '인사 파일', '색깔', '여행 계획', '여행 계획', '우리 가게 홈페이지']);
+  // 새 방이 위에 온다. 다른 시험이 만든 방이 사이에 더 있을 수 있다.
+  const topics = await p.allTextContents('#rooms .room b');
+  expect(topics.filter((t) => ['제미나이 방', '혼자 하는 방', '인사 파일', '색깔', '여행 계획', '우리 가게 홈페이지'].includes(t))).toEqual(['제미나이 방', '혼자 하는 방', '인사 파일', '색깔', '여행 계획', '여행 계획', '우리 가게 홈페이지']);
   await openRoom(p, '우리 가게 홈페이지');
   await expect(p.locator('#log .mine .bubble')).toHaveText(TRICKY);
   expect(await p.count('#room-roles .roles li')).toBe(4);

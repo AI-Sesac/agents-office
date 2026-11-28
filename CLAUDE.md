@@ -29,9 +29,9 @@ for c in claude codex agy grok; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 54건
+npm test                              # 단위 시험 60건
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
-npm run e2e                           # 실제 앱 창을 띄워 41건, 2~3분. 실제 AI를 열댓 번 부른다(모두 생각 깊이 "빠르게")
+npm run e2e                           # 실제 앱 창을 띄워 48건, 3분쯤. 실제 AI를 스무 번 안팎 부른다(모두 생각 깊이 "빠르게")
 cd ..
 
 tools/op-openpencil/install.sh        # 화면 시안용 OpenPencil 래퍼 설치 (맥 전용, 한 번만)
@@ -68,7 +68,7 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 
 ## 다음 할 일
 
-R1(앱 뼈대), R2(클로드와 진짜 대화), R3(역할과 여러 AI, 교차 검토)는 끝났다. 실제 앱은 `app/`에 있다.
+R1(앱 뼈대), R2(클로드와 진짜 대화), R3(역할과 여러 AI, 교차 검토), R4(파일 넣기)는 끝났다. 실제 앱은 `app/`에 있다.
 
-1. `docs/ROADMAP.md`의 **R4. 파일 넣기**, 그다음 R5. R3에서 남긴 것은 로드맵 R3의 "남은 것"에 있다.
+1. `docs/ROADMAP.md`의 **R5. 확인 카드**. R3, R4에서 남긴 것은 로드맵 각 단계의 "남은 것"에 있다.
 2. R5 뒤, R6 전에 교차 검토의 효과를 잰다(구독 사용량이 꽤 든다. 돌리기 전에 알린다). 원래 기기에는 클로드, 코덱스, 제미나이(`agy` 1.5.19)가 모두 깔려 있고 로그인돼 있다.

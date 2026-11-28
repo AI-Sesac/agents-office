@@ -23,6 +23,8 @@ describe("코덱스", () => {
     expect(resumed.slice(0, 4)).toEqual(["exec", "resume", "tid", "-"]);
     expect(resumed).toContain('sandbox_mode="workspace-write"');
     expect(resumed).toContain('model_reasoning_effort="low"');
+    expect(codexArgs({ resume: null, write: false, level: "deep", images: ["/b/첨부/a.png", "/b/b.jpg"] }).slice(-4)).toEqual(["-i", "/b/첨부/a.png", "-i", "/b/b.jpg"]);
+    expect(codexArgs({ resume: "tid", write: false, level: "deep", images: ["/b/a.png"] }).slice(-2)).toEqual(["-i", "/b/a.png"]);
     for (const args of [fresh, resumed]) {
       expect(args.join(" ")).not.toMatch(/danger|bypass|approve-for-me/);
       expect(args).toContain("sandbox_workspace_write.exclude_slash_tmp=true");

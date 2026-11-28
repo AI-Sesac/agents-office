@@ -256,6 +256,54 @@ fn list_files(dir: String) -> Result<Vec<String>, String> {
     Ok(v)
 }
 
+/// 붙인 파일을 두는 자리. 방의 폴더 안이라야 어느 AI든 읽을 수 있다.
+const ATTACH_DIR: &str = "첨부";
+
+/// `dir/name`이 이미 있으면 이름 뒤에 2, 3…을 붙인다.
+fn free_name(dir: &std::path::Path, name: &str) -> String {
+    let p = std::path::Path::new(name);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "파일".into());
+    let ext = p.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
+    let mut out = format!("{stem}{ext}");
+    let mut n = 2;
+    while dir.join(&out).exists() {
+        out = format!("{stem} {n}{ext}");
+        n += 1;
+    }
+    out
+}
+
+/// 파일 하나를 방에 붙인다. 방의 폴더 안에 있는 파일은 그대로 쓰고, 밖의 파일은 `첨부` 아래로 복사한다.
+/// 방의 폴더에서 본 경로를 돌려준다.
+#[tauri::command]
+fn attach_copy(folder: String, source: String) -> Result<String, String> {
+    let folder = std::fs::canonicalize(&folder).map_err(|e| format!("folder_failed:{e}"))?;
+    let src = std::fs::canonicalize(&source).map_err(|_| "not_found".to_string())?;
+    if !src.is_file() {
+        return Err("not_a_file".into());
+    }
+    if let Ok(rel) = src.strip_prefix(&folder) {
+        return Ok(rel.to_string_lossy().into_owned());
+    }
+    let dir = folder.join(ATTACH_DIR);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let name = free_name(&dir, &src.file_name().unwrap_or_default().to_string_lossy());
+    std::fs::copy(&src, dir.join(&name)).map_err(|e| e.to_string())?;
+    Ok(format!("{ATTACH_DIR}/{name}"))
+}
+
+/// 붙여넣은 내용(경로가 없는 이미지 등)을 `첨부` 아래에 파일로 만든다.
+#[tauri::command]
+fn attach_save(folder: String, name: String, bytes: Vec<u8>) -> Result<String, String> {
+    let dir = std::path::Path::new(&folder).join(ATTACH_DIR);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // 이름에 경로가 섞여 와도 마지막 이름만 쓴다.
+    let base = std::path::Path::new(&name).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "붙여넣기".into());
+    let name = free_name(&dir, &base);
+    std::fs::write(dir.join(&name), bytes).map_err(|e| e.to_string())?;
+    Ok(format!("{ATTACH_DIR}/{name}"))
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
@@ -282,6 +330,8 @@ pub fn run() {
             which,
             env_path,
             list_files,
+            attach_copy,
+            attach_save,
             quit,
             base_folder,
             store::room_list,

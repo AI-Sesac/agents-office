@@ -12,6 +12,10 @@ const GLYPH = {
   up: "M12 19 V5 M6 11 L12 5 L18 11",
   check: "M5 12.5 L10 17.5 L19 7.5",
   stop: "M7 7 H17 V17 H7 Z",
+  plus: "M12 5 V19 M5 12 H19",
+  file: "M7 3 H14 L18 7 V21 H7 Z M14 3 V7 H18",
+  image: "M4 5 H20 V19 H4 Z M4 16 L9 11 L13 15 L16 12 L20 16",
+  x: "M6 6 L18 18 M18 6 L6 18",
 };
 
 function Svg({ d, size = 20, width = 2 }: { d: string; size?: number; width?: number }) {

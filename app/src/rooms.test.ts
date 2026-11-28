@@ -36,7 +36,7 @@ describe("가짜 뒤쪽", () => {
     const b = memoryBackend();
     await b.createRoom(room("1", "첫 방"));
     await b.createRoom(room("2", "둘째 방"));
-    const say = (roomId: string, body: string) => b.addMessage({ id: body, roomId, author: "user", ai: null, role: null, body, createdAt: "t" });
+    const say = (roomId: string, body: string) => b.addMessage({ id: body, roomId, author: "user", ai: null, role: null, body, createdAt: "t", attachments: [] });
     expect(await say("1", "가")).toBe(1);
     expect(await say("2", "나")).toBe(1);
     expect(await say("1", "다")).toBe(2);

@@ -22,6 +22,16 @@ export type Backend = {
   which(cmd: string): Promise<string | null>;
   /** 폴더 고르는 창. 취소하면 null. */
   pickFolder(): Promise<string | null>;
+  /** 파일 고르는 창. 취소하면 빈 목록. */
+  pickFiles(): Promise<string[]>;
+  /** 폴더 바로 아래의 파일 이름(정렬됨). 폴더가 없으면 빈 목록. */
+  listFiles(dir: string): Promise<string[]>;
+  /** 파일을 방에 붙인다. 폴더 밖의 파일은 폴더 안 `첨부`로 복사한다. 방의 폴더에서 본 경로를 돌려준다. */
+  attachFile(folder: string, source: string): Promise<string>;
+  /** 붙여넣은 내용을 폴더 안 `첨부`에 파일로 만든다. */
+  attachBytes(folder: string, name: string, bytes: Uint8Array): Promise<string>;
+  /** 창 위로 파일을 끌고 들어오고, 나가고, 놓는 것을 알린다. 돌려주는 함수를 부르면 그만 듣는다. */
+  onDrag(cb: (e: { type: "enter" | "leave" } | { type: "drop"; paths: string[] }) => void): () => void;
   /**
    * 명령을 띄운다. stdout은 줄마다 onLine으로 온다. 종료 코드 0이면 끝나고, 아니면 오류 문자열을 던진다:
    * `spawn_failed:…`, `exit:<코드>:<stderr 끝>`, `cancelled`, `killed`.
@@ -51,6 +61,21 @@ export async function tauriBackend(): Promise<Backend> {
     pickFolder: async () => {
       const p = await open({ directory: true, canCreateDirectories: true });
       return typeof p === "string" ? p : null;
+    },
+    pickFiles: async () => {
+      const p = await open({ multiple: true });
+      return Array.isArray(p) ? p : p ? [p] : [];
+    },
+    listFiles: (dir) => invoke<string[]>("list_files", { dir }).catch(() => []),
+    attachFile: (folder, source) => invoke("attach_copy", { folder, source }),
+    attachBytes: (folder, name, bytes) => invoke("attach_save", { folder, name, bytes: Array.from(bytes) }),
+    onDrag: (cb) => {
+      const offs = [
+        listen("tauri://drag-enter", () => cb({ type: "enter" })),
+        listen("tauri://drag-leave", () => cb({ type: "leave" })),
+        listen<{ paths: string[] }>("tauri://drag-drop", (e) => cb({ type: "drop", paths: e.payload.paths ?? [] })),
+      ];
+      return () => offs.forEach((p) => p.then((off) => off()));
     },
     runCli: async (run, onLine) => {
       taps.set(run.runId, onLine);
@@ -118,6 +143,11 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     baseFolder: async () => "/문서/택권 비서실",
     which: async (cmd) => `/usr/local/bin/${cmd}`,
     pickFolder: async () => null,
+    pickFiles: async () => [],
+    listFiles: async () => [],
+    attachFile: async (_folder, source) => `첨부/${source.split("/").pop()}`,
+    attachBytes: async (_folder, name) => `첨부/${name}`,
+    onDrag: () => () => {},
     runCli: async (run, onLine) => {
       runs.push(run);
       let stopped = false;
