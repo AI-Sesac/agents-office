@@ -33,7 +33,14 @@ npm test                              # 단위 시험 5건
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
 e2e/run.sh app.spec.mjs               # 실제 앱 창을 띄워 17건 통과, 1건 건너뜀이면 정상
 e2e/run.sh persist.spec.mjs           # 재시작 후 저장 유지
+cd ../..
+
+tools/op-openpencil/install.sh        # 화면 시안용 OpenPencil 래퍼 설치 (맥 전용, 한 번만)
+design/build.sh                       # 시안을 다시 만들어 본다
+git status --short design/            # PNG 6장에 변경이 없으면 한글 글꼴까지 정상
 ```
+
+위 명령을 순서대로 돌리고 결과를 대표님께 알린 뒤 다음 할 일로 넘어간다. `install.sh`는 원래 기기에서 돌려 보지 않았으므로, 실패하면 오류를 그대로 알리고 고친다.
 
 - 각 AI CLI는 그 기기에서 한 번 로그인해야 한다. 제미나이는 `gemini`가 아니라 `agy`(Antigravity CLI)다.
 - 기기마다 CLI의 기본 권한 설정이 다를 수 있다. 원래 기기에서는 넷 다 기본값이 넓었다.
@@ -51,7 +58,7 @@ e2e/run.sh persist.spec.mjs           # 재시작 후 저장 유지
 
 ## 화면 시안 고치기
 
-`design/screens.py`를 고치고 `design/build.sh`를 돌리면 `agents-office-pc.fig`와 PNG 6장이 다시 만들어진다. 한글이 빈칸으로 나오지 않게 하는 OpenPencil 래퍼가 `tools/op-openpencil/`에 들어 있다. 새 기기에서는 `tools/op-openpencil/install.sh`를 한 번 돌린다(맥 전용).
+`design/screens.py`를 고치고 `design/build.sh`를 돌리면 `agents-office-pc.fig`와 PNG 6장이 다시 만들어진다. 한글이 빈칸으로 나오지 않게 하는 OpenPencil 래퍼가 `tools/op-openpencil/`에 들어 있다(설치는 위 "새 기기에서 먼저 확인할 것" 참고). `.fig` 파일은 만들 때마다 바이트가 달라지므로, 시안을 고치지 않았다면 `git checkout design/agents-office-pc.fig`로 되돌린다.
 
 ## 다음 할 일
 
