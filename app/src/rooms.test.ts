@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { cleanTopic, folderName, leaf, uniqueFolder } from "./rooms";
+import { memoryBackend } from "./backend";
+import { recommendRoles } from "./roles";
+
+describe("주제와 폴더", () => {
+  it("주제의 공백과 줄바꿈을 정리한다", () => {
+    expect(cleanTopic("  가게\n 홈페이지  ")).toBe("가게 홈페이지");
+  });
+  it("폴더 이름에 쓸 수 없는 글자를 뺀다", () => {
+    expect(folderName("가게/홈페이지: 2차")).toBe("가게 홈페이지 2차");
+    expect(folderName("..숨김")).toBe("숨김");
+    expect(folderName(" / ")).toBe("방");
+  });
+  it("같은 폴더가 있으면 번호를 붙인다", () => {
+    expect(uniqueFolder("/b", "여행", [])).toBe("/b/여행");
+    expect(uniqueFolder("/b/", "여행", ["/b/여행", "/b/여행 2"])).toBe("/b/여행 3");
+    // 맥의 파일 이름은 풀어쓴 한글(NFD)로 올 수 있다.
+    expect(uniqueFolder("/b", "여행", ["/b/여행".normalize("NFD")])).toBe("/b/여행 2");
+  });
+  it("경로의 마지막 이름만 뽑는다", () => {
+    expect(leaf("/Users/x/문서/가게 홈페이지/")).toBe("가게 홈페이지");
+  });
+});
+
+describe("가짜 뒤쪽", () => {
+  const room = (id: string, topic: string) => ({ id, topic, folder: `/b/${topic}`, createdAt: id, ais: ["claude" as const], roles: recommendRoles(["claude"]) });
+  it("방을 만들고 주제를 고치면 목록에 남는다", async () => {
+    const b = memoryBackend();
+    await b.createRoom(room("1", "첫 방"));
+    await b.createRoom(room("2", "둘째 방"));
+    await b.setTopic("1", "고친 방");
+    expect((await b.listRooms()).map((r) => r.topic)).toEqual(["둘째 방", "고친 방"]);
+  });
+  it("말은 방마다 따로 쌓이고 순번이 붙는다", async () => {
+    const b = memoryBackend();
+    await b.createRoom(room("1", "첫 방"));
+    await b.createRoom(room("2", "둘째 방"));
+    const say = (roomId: string, body: string) => b.addMessage({ id: body, roomId, author: "user", ai: null, role: null, body, createdAt: "t" });
+    expect(await say("1", "가")).toBe(1);
+    expect(await say("2", "나")).toBe(1);
+    expect(await say("1", "다")).toBe(2);
+    expect((await b.listMessages("1")).map((m) => m.body)).toEqual(["가", "다"]);
+    expect((await b.listRooms()).find((r) => r.id === "1")?.last).toBe("다");
+  });
+  it("빈 주제는 받지 않는다", async () => {
+    const b = memoryBackend();
+    await expect(b.createRoom(room("1", "  "))).rejects.toThrow();
+  });
+});

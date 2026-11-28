@@ -1,0 +1,48 @@
+import type { Ai, Roles } from "./roles";
+
+export type Room = {
+  id: string;
+  topic: string;
+  folder: string;
+  createdAt: string;
+  ais: Ai[];
+  roles: Roles;
+  /** 마지막 말. 방 목록의 둘째 줄. */
+  last?: string | null;
+};
+
+export type Message = {
+  id: string;
+  roomId: string;
+  seq: number;
+  author: "user" | "ai";
+  ai: Ai | null;
+  role: keyof Roles | null;
+  body: string;
+  createdAt: string;
+};
+
+/** 주제의 앞뒤 공백을 떼고 줄바꿈과 겹친 공백을 한 칸으로 줄인다. */
+export function cleanTopic(s: string): string {
+  return s.replace(/\s+/g, " ").trim();
+}
+
+/** 주제로 폴더 이름을 만든다. 폴더 이름에 쓸 수 없는 글자는 빼고, 남는 것이 없으면 "방". */
+export function folderName(topic: string): string {
+  const name = cleanTopic(topic.replace(/[/\\:\u0000-\u001f]/g, " ")).replace(/^\.+/, "").trim();
+  return name || "방";
+}
+
+/** 경로의 마지막 이름. 화면에는 경로 대신 이것만 보인다. */
+export function leaf(path: string): string {
+  return path.replace(/\/+$/, "").split("/").pop() ?? "";
+}
+
+/** 다른 방과 겹치지 않는 폴더 경로. 같은 이름이 있으면 뒤에 2, 3…을 붙인다. */
+export function uniqueFolder(base: string, topic: string, taken: string[]): string {
+  const used = new Set(taken.map((p) => p.normalize("NFC")));
+  const root = `${base.replace(/\/+$/, "")}/${folderName(topic)}`;
+  let path = root;
+  for (let n = 2; used.has(path.normalize("NFC")); n++) path = `${root} ${n}`;
+  return path;
+}

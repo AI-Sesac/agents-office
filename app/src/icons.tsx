@@ -1,0 +1,25 @@
+import type { Role } from "./roles";
+
+// 그림은 design/screens.py의 것과 같다.
+const ROLE_PATH: Record<Role, string> = {
+  lead: "M6 21 L6 4 L18 4 L15 8 L18 12 L6 12",
+  design: "M4 4 H20 V20 H4 Z M4 10 H20 M10 10 V20",
+  build: "M14 4 L20 10 L17 13 L11 7 Z M12.5 9.5 L4 18 L6 20 L14.5 11.5",
+  review: "M10.5 4 A6.5 6.5 0 1 0 10.5 17 A6.5 6.5 0 1 0 10.5 4 Z M15.5 15.5 L20 20",
+};
+const GLYPH = {
+  pencil: "M4 20 L4 16 L15 5 L19 9 L8 20 Z M13 7 L17 11",
+  up: "M12 19 V5 M6 11 L12 5 L18 11",
+  check: "M5 12.5 L10 17.5 L19 7.5",
+};
+
+function Svg({ d, size = 20, width = 2 }: { d: string; size?: number; width?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+      <path d={d} stroke="currentColor" strokeWidth={width} fill="none" />
+    </svg>
+  );
+}
+
+export const RoleIcon = ({ role, size }: { role: Role; size?: number }) => <Svg d={ROLE_PATH[role]} size={size} />;
+export const Glyph = ({ name, size, width }: { name: keyof typeof GLYPH; size?: number; width?: number }) => <Svg d={GLYPH[name]} size={size} width={width} />;

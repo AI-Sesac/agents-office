@@ -18,6 +18,7 @@
 | 스택 실험 결과 | [`docs/실험결과.md`](docs/실험결과.md) |
 | AI CLI 실측 | [`docs/CLI_FLAGS.md`](docs/CLI_FLAGS.md) |
 | PC 화면 시안 | [`design/`](design/) |
+| 앱 | [`app/`](app/) |
 | 실험 앱 | [`spike/tauri-lab/`](spike/tauri-lab/) |
 | AI 세션용 작업 안내 | [`CLAUDE.md`](CLAUDE.md) |
 
@@ -25,16 +26,16 @@
 
 Tauri 2, React, TypeScript, SQLite. 화면과 뒤쪽이 한 앱 안에서 직접 통신하며, 서버와 포트를 쓰지 않습니다.
 
-## 실험 앱 돌리기
+## 앱 시험 돌리기
 
 맥, Rust, Node 22 이상이 필요합니다.
 
 ```bash
-cd spike/tauri-lab
+cd app
 npm install
 npm test                      # 로직 단위 시험
 npm run e2e:build             # 시험용 빌드
-e2e/run.sh app.spec.mjs       # 실제 앱 창을 띄워 돌리는 시험
+npm run e2e                   # 실제 앱 창을 띄워 돌리는 시험
 ```
 
 ## 저장소 구성
@@ -43,6 +44,7 @@ e2e/run.sh app.spec.mjs       # 실제 앱 창을 띄워 돌리는 시험
 agents-office/
 ├─ docs/               문서
 ├─ design/             화면 시안 (OpenPencil 파일과 PNG)
+├─ app/                실제 앱
 ├─ spike/tauri-lab/    스택을 검증한 실험 앱
 └─ src/ bridge/ index.html build.py
                        이전 프로토타입 (브라우저 화면 + Node 서버). 새 앱에서 실제 대화가 되면 지웁니다.
