@@ -1,107 +1,50 @@
-# 🏢 택권 비서실 (Agents Office)
+# 택권 비서실
 
-> 1인 개발자를 위한 **AI 에이전트 오피스** — 5명의 비서와 한 방에서 지시하고, 바통 터치로 일을 넘기고, 결과를 확인합니다.
+내가 이미 구독 중인 AI(클로드, 코덱스, 제미나이)를 한 화면에 모아, 메신저처럼 말하면 AI들이 역할을 나눠 내 컴퓨터에서 일하는 PC용 앱입니다.
 
-피클(5분 폴링) · 그록봇(실시간 웹훅) · 클로드 · 코덱스 · 제미나이(로컬 CLI)를 하나의 사무실 화면에 모았습니다.
-따뜻한 클레이 미니어처 오피스 위에 비서들이 있고, 방을 눌러 들어가 지시를 내립니다.
+- 구독 하나만 있어도 씁니다. 추가 요금이 없습니다.
+- 방마다 주제, 폴더, 쓸 AI, 역할(팀장, 설계, 만들기, 검토)을 가집니다.
+- 되돌리기 어려운 일은 확인 카드로 묻고, 승인해야 진행합니다.
 
-- **앱 (단일 파일)**: [`index.html`](index.html) — 서버 없이 열려도 동작하고, 로컬 브릿지를 붙이면 실제 실행까지 이어집니다.
-- **실행 엔진**: [`bridge/`](bridge/) — Node 18+, 무의존성(패키지 설치 없음).
-- **라이브**: <https://agents-office-9x4q.deed.page/> (deed.page, 영구)
-- **GitHub Pages**: 저장소 Settings → Pages → Source `main` / `/` 로 한 번 켜면 <https://cheng80.github.io/agents-office/> 에서도 열립니다. `index.html` 이 루트에 있어 별도 빌드가 필요 없습니다.
+## 지금 상태
 
----
+기획과 화면 시안, 기술 스택 검증까지 끝났고 실제 앱은 아직 시작 전입니다.
 
-## 화면 구성 (6개 탭)
-
-| 탭 | 내용 |
+| 무엇 | 어디 |
 | --- | --- |
-| 🗺️ **오피스 맵** | 클레이 아이소메트릭 사무실 + 방 핀(대회의실·지휘실·라운지) + 비서 위치 점. 방 필터로 방을 비추고, 움직임 ON/OFF 로 부유 애니메이션을 켭니다. |
-| 💬 **회의실** | 방 3개 채널. 대표님 말풍선(우측 분홍) / 비서 말풍선(좌측 크림). 발신자 선택, `@all`·`@피클`·`@그록봇`·`@클로드`·`@코덱스`·`@제미나이` 원탭 멘션. |
-| 📋 **작업실** | 작업 폴더(cwd) 관리 + 태스크 보드(대기·진행중·리뷰·완료). 카드의 **🪄 바통 터치** 로 담당 AI에게 일을 넘깁니다. |
-| 📊 **비서현황** | 5명 카드 — **팀장 AI**(피클) / **담당 AI**(나머지), 역할 편집, ON/OFF, 연동 테스트. |
-| ⚡ **AI한도 & 연동** | 클로드·코덱스·제미나이 세션/주간 한도 게이지(수동 슬라이더), 자동 실행 보호 규칙, 브릿지·웹훅·공유 DB 설정. |
-| 📝 **확정 메모** | 우리 방 기준으로 확정된 사실(room-facts)과 대표님 지시사항. 추가·수정·삭제. |
+| 기획 | [`docs/기획서.md`](docs/기획서.md) |
+| 구조와 구현 계약 | [`docs/기술명세.md`](docs/기술명세.md) |
+| 작업 순서 | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
+| 스택 실험 결과 | [`docs/실험결과.md`](docs/실험결과.md) |
+| AI CLI 실측 | [`docs/CLI_FLAGS.md`](docs/CLI_FLAGS.md) |
+| PC 화면 시안 | [`design/`](design/) |
+| 실험 앱 | [`spike/tauri-lab/`](spike/tauri-lab/) |
 
-PC(≥1024px)에서는 **오피스 맵과 회의실이 좌우 2열**로 함께 보입니다. 모바일에서는 탭으로 전환합니다.
+## 기술 스택
 
-## 용어
+Tauri 2, React, TypeScript, SQLite. 화면과 뒤쪽이 한 앱 안에서 직접 통신하며, 서버와 포트를 쓰지 않습니다.
 
-- **팀장 AI / 담당 AI** — 화면에 보이는 이름. (내부적으로는 오케스트레이터/워커 = 피클/나머지)
-- **바통 터치** — 작업을 담당 AI에게 넘기는 동작. 작업실 카드에서 누르면 회의실에 지시가 생기고 담당 AI가 답합니다.
-- **확인 카드** — 피클이 실행 전에 대표님 확인을 기다리는 카드. 승인하면 진행, 보류하면 멈춥니다.
-- **확정 메모** — 방 공통 사실과 지시사항. 모든 비서가 이 기준으로 움직입니다.
-- **실행 엔진(브릿지)** — PC에서 CLI를 실제로 돌리는 로컬 서버. 고급 설정에서만 보입니다.
+## 실험 앱 돌리기
 
-## 어떻게 동작하나
-
-```
-[브라우저 앱 index.html]
-   │  localStorage: 대화·작업·메모·설정 (서버 없이도 유지)
-   ├─ @피클     → 대기열 등록 → 5분 폴링(pickle-poll.js) 또는 체험 응답
-   ├─ @그록봇   → Webhook URL 로 POST (없으면 체험 응답)
-   ├─ @클로드/@코덱스/@제미나이 → POST /api/baton/run → 로컬 CLI 실행
-   └─ 공유 DB   → Supabase REST / Firebase RTDB (기기 간 동기화, 선택)
-```
-
-- 모든 메시지는 `localStorage`에 먼저 저장됩니다. 연동이 없어도 화면은 완전히 동작합니다.
-- 연동이 없을 때의 답변에는 **체험 응답** 배지가 붙습니다. 실제 실행 결과와 섞이지 않습니다.
-- 피클 대기열·승인(`확인 카드`)은 실제 실행 전 사람의 확인을 남기는 장치입니다.
-
-## 로컬에서 열기
+맥, Rust, Node 22 이상이 필요합니다.
 
 ```bash
-# 1) 그냥 보기 (파일 하나로 동작)
-python3 -m http.server 8000   # → http://localhost:8000
-# 또는 index.html 을 브라우저로 직접 열기
-
-# 2) 실행 엔진까지 (CLI 실제 실행 + 피클 폴링)
-cd bridge
-node server.js        # → http://localhost:4100  (앱 + API 동시 서빙)
-node pickle-poll.js   # 다른 터미널: @피클 멘션 5분 감시
+cd spike/tauri-lab
+npm install
+npm test                      # 로직 단위 시험
+npm run e2e:build             # 시험용 빌드
+e2e/run.sh app.spec.mjs       # 실제 앱 창을 띄워 돌리는 시험
 ```
 
-브릿지가 앱을 직접 서빙하면 페이지와 API가 같은 출처라 CORS·HTTPS 혼합 문제가 없습니다.
-같은 Wi-Fi의 폰에서 쓰려면 `HOST=0.0.0.0 node server.js` 후 `http://<PC-IP>:4100`.
-
-## 저장소 구조
+## 저장소 구성
 
 ```
 agents-office/
-├─ index.html            # 빌드 결과(단일 파일) — Pages 진입점
-├─ src/
-│  ├─ shell.html         # 마크업 + CSS (__OFFICE_IMG__, //__APP_JS__ 자리표시자)
-│  ├─ app.js             # 앱 로직(상태·렌더·어댑터)
-│  └─ office.webp        # 클레이 아이소메트릭 오피스 일러스트
-├─ build.py              # src → index.html 단일 파일 빌드(이미지 base64 인라인)
-└─ bridge/
-   ├─ server.js          # 메시지 저장 · 피클 대기열 · 배턴 CLI · 그록 프록시 · 정적 서빙
-   ├─ pickle-poll.js     # 5분 감시 스크립트
-   ├─ package.json       # 의존성 없음
-   └─ README.md          # API 표·환경변수
+├─ docs/               문서
+├─ design/             화면 시안 (OpenPencil 파일과 PNG)
+├─ spike/tauri-lab/    스택을 검증한 실험 앱
+└─ src/ bridge/ index.html build.py
+                       이전 프로토타입 (브라우저 화면 + Node 서버). 새 앱에서 실제 대화가 되면 지웁니다.
 ```
 
-문서는 [`docs/`](docs/)에 있습니다. 지금 할 일과 순서는 [`docs/ROADMAP.md`](docs/ROADMAP.md)부터 보세요.
-
-빌드: `python3 build.py` (이미지 인라인 + `index.html` 생성)
-
-## API 요약 (bridge)
-
-| 엔드포인트 | 설명 |
-| --- | --- |
-| `GET /api/health` | 앱의 연결 테스트 |
-| `GET·POST /api/messages` | 회의실 메시지 (`messages.json` 영속화) |
-| `GET /api/pickle/pending?since=` | 대표님 메시지 중 `@피클` 멘션만 |
-| `POST /api/baton/run` | `{agent, prompt, cwd}` → `claude`/`codex`/`gemini` CLI 실행 |
-| `POST /api/baton/ping` | CLI 설치·로그인 확인 |
-| `POST /api/grok` | 웹훅 프록시(CORS 우회, 토큰은 서버에만) |
-
-## 보안·한도
-
-- 브릿지는 기본적으로 `127.0.0.1` 에만 열립니다. 외부에 열 때는 `HQ_TOKEN` 을 켜세요.
-- 웹훅 토큰·브릿지 주소는 브라우저 `localStorage` 와 서버 환경변수에만 저장됩니다.
-- 자동 실행 보호 규칙(80% 중단, 동시 1개, 야간 금지)으로 구독 한도를 지킵니다.
-
-## 라이선스
-
-개인용. © 2026 김택권 (FastMake)
+이전 프로토타입은 <https://cheng80.github.io/agents-office/>에서 볼 수 있습니다. 지금의 기획과는 구성이 다릅니다.

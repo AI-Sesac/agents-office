@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import { recommendRoles, turnOff, type Ai } from "./roles";
+
+describe("역할 추천", () => {
+  it("구독 1개면 한 AI가 네 역할을 모두 맡는다", () => {
+    expect(recommendRoles(["codex"])).toEqual({ lead: "codex", design: "codex", build: "codex", review: "codex" });
+  });
+  it("2개 이상이면 팀장과 만들기가 다르다", () => {
+    const sets: Ai[][] = [["claude", "codex"], ["codex", "gemini"], ["claude", "codex", "gemini"]];
+    for (const s of sets) { const r = recommendRoles(s); expect(r.lead).not.toBe(r.build); }
+  });
+  it("추천은 켜진 AI만 쓴다", () => {
+    const r = recommendRoles(["claude", "gemini"]);
+    expect(Object.values(r)).not.toContain("codex");
+  });
+  it("AI를 꺼도 빈 역할이 없고, 꺼진 AI는 남지 않는다", () => {
+    const on: Ai[] = ["claude", "codex", "gemini"];
+    const out = turnOff(recommendRoles(on), on, "codex");
+    expect(Object.values(out.roles)).not.toContain("codex");
+    expect(Object.values(out.roles).every(Boolean)).toBe(true);
+  });
+  it("마지막 하나는 끌 수 없다", () => {
+    const out = turnOff(recommendRoles(["claude"]), ["claude"], "claude");
+    expect(out.on).toEqual(["claude"]);
+  });
+});

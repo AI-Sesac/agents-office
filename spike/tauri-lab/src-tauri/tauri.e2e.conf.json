@@ -1,0 +1,21 @@
+{
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "capabilities": [
+        "default",
+        {
+          "identifier": "e2e",
+          "description": "시험 빌드 전용",
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "playwright:default",
+            "mcp-bridge:default"
+          ]
+        }
+      ]
+    }
+  }
+}

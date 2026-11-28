@@ -1,0 +1,274 @@
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+
+/// 실행 중인 CLI: 실행 id -> 프로세스 그룹 id
+#[derive(Default)]
+struct Runs(Mutex<HashMap<String, u32>>);
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Line {
+    run_id: String,
+    line: String,
+}
+
+/// pid의 모든 자손. 부모가 죽으면 관계가 끊기므로 반드시 죽이기 전에 모은다.
+fn descendants(root: u32) -> Vec<u32> {
+    let out = Command::new("ps").args(["-axo", "pid=,ppid="]).output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let pairs: Vec<(u32, u32)> = text
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+        })
+        .collect();
+    let mut found = vec![root];
+    let mut i = 0;
+    while i < found.len() {
+        let parent = found[i];
+        found.extend(pairs.iter().filter(|(_, pp)| *pp == parent).map(|(p, _)| *p));
+        i += 1;
+    }
+    found.split_off(1)
+}
+
+fn kill_group(pid: u32) {
+    // codex처럼 도구 명령을 자기 프로세스 그룹으로 띄우는 CLI가 있어, 그룹 신호만으로는 남는다.
+    let kids = descendants(pid);
+    // 음수 pid = 프로세스 그룹 전체.
+    unsafe { libc::kill(-(pid as i32), libc::SIGTERM) };
+    for k in kids {
+        unsafe { libc::kill(k as i32, libc::SIGTERM) };
+    }
+}
+
+/// 돌고 있는 CLI를 파일에 적어 둔다. 앱이 강제로 죽으면 다음 실행 때 이 목록으로 남은 것을 치운다.
+fn pid_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let dir = app.path().app_data_dir().ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join("running.pids"))
+}
+
+fn write_pids(app: &AppHandle, rows: &[(u32, String)]) {
+    if let Some(f) = pid_file(app) {
+        let _ = std::fs::write(f, rows.iter().map(|(p, c)| format!("{p}\t{c}\n")).collect::<String>());
+    }
+}
+
+fn read_pids(app: &AppHandle) -> Vec<(u32, String)> {
+    pid_file(app)
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once('\t').and_then(|(p, c)| Some((p.parse().ok()?, c.to_string()))))
+        .collect()
+}
+
+fn track(app: &AppHandle, pid: u32, cmd: &str) {
+    let mut rows = read_pids(app);
+    rows.push((pid, cmd.to_string()));
+    write_pids(app, &rows);
+}
+
+fn untrack(app: &AppHandle, pid: u32) {
+    let rows: Vec<_> = read_pids(app).into_iter().filter(|(p, _)| *p != pid).collect();
+    write_pids(app, &rows);
+}
+
+/// 지난 실행이 남긴 CLI를 끝낸다. pid가 다른 프로그램에 다시 쓰였을 수 있으므로 이름이 같을 때만 끝낸다.
+fn sweep_orphans(app: &AppHandle) -> usize {
+    let mut n = 0;
+    for (pid, cmd) in read_pids(app) {
+        let out = Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output();
+        let comm = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        let base = |s: &str| s.rsplit('/').next().unwrap_or("").to_string();
+        if !comm.is_empty() && base(&comm) == base(&cmd) {
+            kill_group(pid);
+            n += 1;
+        }
+    }
+    write_pids(app, &[]);
+    n
+}
+
+/// 아이콘으로 띄운 앱은 터미널의 PATH를 물려받지 않는다. 로그인 셸에 물어 채운다.
+fn fix_path() {
+    if std::env::var("LAB_NO_PATHFIX").is_ok() {
+        return;
+    }
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    let out = Command::new(shell)
+        .args(["-ilc", "printf '__P__%s__P__' \"$PATH\""])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    if let Ok(o) = out {
+        if let Some(p) = String::from_utf8_lossy(&o.stdout).split("__P__").nth(1) {
+            if !p.is_empty() {
+                unsafe { std::env::set_var("PATH", p) };
+            }
+        }
+    }
+}
+
+/// CLI 하나를 띄운다. 프롬프트는 stdin, 출력은 줄 단위 이벤트(`cli-line`)로 흘린다.
+#[tauri::command]
+async fn run_cli(
+    app: AppHandle,
+    run_id: String,
+    cmd: String,
+    args: Vec<String>,
+    prompt: String,
+    cwd: Option<String>,
+) -> Result<i32, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut c = Command::new(&cmd);
+        c.args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        if let Some(d) = cwd {
+            c.current_dir(d);
+        }
+        let mut child = c.spawn().map_err(|e| format!("spawn_failed:{:?}:{e}", e.kind()))?;
+        let pid = child.id();
+        app.state::<Runs>().0.lock().unwrap().insert(run_id.clone(), pid);
+        track(&app, pid, &cmd);
+
+        // stdin, stderr를 따로 돌려야 큰 입력·큰 오류 출력에서 서로 막히지 않는다.
+        let mut stdin = child.stdin.take().unwrap();
+        let writer = std::thread::spawn(move || {
+            let _ = stdin.write_all(prompt.as_bytes());
+        });
+        let mut stderr = child.stderr.take().unwrap();
+        let err_reader = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stderr.read_to_end(&mut buf);
+            let s = String::from_utf8_lossy(&buf).into_owned();
+            let start = s.len().saturating_sub(2000);
+            s[s.char_indices().map(|(i, _)| i).find(|&i| i >= start).unwrap_or(0)..].to_string()
+        });
+
+        let mut reader = BufReader::new(child.stdout.take().unwrap());
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            match reader.read_until(b'\n', &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    let line = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_string();
+                    let _ = app.emit("cli-line", Line { run_id: run_id.clone(), line });
+                }
+            }
+        }
+        let _ = writer.join();
+        let err = err_reader.join().unwrap_or_default();
+        let status = child.wait().map_err(|e| e.to_string())?;
+        untrack(&app, pid);
+        // 취소되면 cancel()이 먼저 목록에서 지운다.
+        let cancelled = app.state::<Runs>().0.lock().unwrap().remove(&run_id).is_none();
+        if cancelled {
+            return Err("cancelled".into());
+        }
+        match status.code() {
+            Some(0) => Ok(0),
+            Some(code) => Err(format!("exit:{code}:{}", err.trim())),
+            None => Err("killed".into()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn cancel(runs: State<Runs>, run_id: String) -> bool {
+    match runs.0.lock().unwrap().remove(&run_id) {
+        Some(pid) => {
+            kill_group(pid);
+            true
+        }
+        None => false,
+    }
+}
+
+#[tauri::command]
+fn which(cmd: String) -> Option<String> {
+    std::env::var("PATH").ok()?.split(':').map(|d| std::path::Path::new(d).join(&cmd)).find(|p| p.is_file()).map(|p| p.display().to_string())
+}
+
+#[tauri::command]
+fn env_path() -> String {
+    std::env::var("PATH").unwrap_or_default()
+}
+
+fn db(app: &AppHandle) -> Result<rusqlite::Connection, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let c = rusqlite::Connection::open(dir.join("lab.db")).map_err(|e| e.to_string())?;
+    c.execute_batch("pragma journal_mode=wal; create table if not exists m(id integer primary key, body text not null);")
+        .map_err(|e| e.to_string())?;
+    Ok(c)
+}
+
+#[tauri::command]
+fn db_add(app: AppHandle, body: String) -> Result<i64, String> {
+    let c = db(&app)?;
+    c.execute("insert into m(body) values (?1)", [&body]).map_err(|e| e.to_string())?;
+    Ok(c.last_insert_rowid())
+}
+
+#[tauri::command]
+fn db_list(app: AppHandle) -> Result<Vec<String>, String> {
+    let c = db(&app)?;
+    let mut st = c.prepare("select body from m order by id").map_err(|e| e.to_string())?;
+    let rows = st.query_map([], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_files(dir: String) -> Result<Vec<String>, String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    Ok(v)
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    fix_path();
+    let builder = tauri::Builder::default().manage(Runs::default()).plugin(tauri_plugin_dialog::init());
+    #[cfg(feature = "e2e")]
+    let builder = builder.plugin(tauri_plugin_playwright::init()).plugin(tauri_plugin_mcp_bridge::init());
+    builder
+        .setup(|app| {
+            let n = sweep_orphans(app.handle());
+            println!("orphans_swept={n}");
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![run_cli, cancel, which, env_path, db_add, db_list, list_files, quit])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // 앱이 끝날 때 돌던 CLI를 남기지 않는다.
+            if let RunEvent::Exit = event {
+                for (_, pid) in app.state::<Runs>().0.lock().unwrap().drain() {
+                    kill_group(pid);
+                }
+            }
+        });
+}

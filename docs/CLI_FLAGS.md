@@ -1,0 +1,451 @@
+# AI 코딩 CLI 헤드리스 동작 실측 결과
+
+측정일 2026-11-29, macOS (Darwin 25.6.0, arm64). 아래 내용은 전부 이 맥에서 실제로 실행해 관찰한 것이다. 실행하지 못한 항목은 "미확인"으로 표시하고 이유를 적었다.
+
+## 0. 측정 방법과 전제
+
+- 작업 폴더: `.../scratchpad/cli-probe/` 안에서만 작업했다. CLI의 cwd는 그 아래 `w/` (파일 `zebra-quokka-7391.txt`, `pic.png` 두 개만 있음)로 줬다. 로그와 프롬프트 파일이 모델 눈에 띄지 않게 하려고 하위 폴더를 썼다.
+- 실행기: `tools/run.py`. 자식 프로세스를 새 세션(프로세스 그룹)으로 띄우고, stdin은 프롬프트 파일, stdout은 줄 단위로 시각을 기록, stderr는 별도 파일로 받았다. 환경변수는 `HOME USER LANG TMPDIR SHELL LOGNAME PATH`만 넘겼다 (부모 Claude Code 세션의 `CLAUDE_*` 변수가 섞이지 않게 하려는 것으로, 데스크톱 앱이 띄우는 상황과 비슷하다).
+- 원본 로그: `logs/<라벨>.out` (stdout), `.err` (stderr), `.meta` (종료 코드, 시간), `.ts` (줄별 도착 시각).
+- 이 맥의 사용자 설정이 결과에 영향을 준다. 다른 PC에서는 기본값이 다를 수 있다.
+
+| CLI | 사용자 설정에서 확인한 기본값 | 영향 |
+|---|---|---|
+| claude | `~/.claude/settings.json` 의 `permissions.defaultMode = "auto"` | 플래그 없이 띄우면 `permissionMode: "auto"` 로 시작한다 (init 줄에서 확인) |
+| codex | `~/.codex/config.toml` 의 `approval_policy = "never"`, `sandbox_mode = "danger-full-access"` | 플래그 없이 `codex exec` 하면 샌드박스 없이 전체 권한이다. 그래서 파일 관련 테스트는 전부 `-s` 를 명시했다 |
+| grok | `~/.grok/config.toml` 의 `[ui] permission_mode = "always-approve"` | `--permission-mode default` 를 줘도 파일 쓰기와 셸 실행이 승인 없이 통과했다 (원인이 이 설정인지는 미확인) |
+
+gemini 는 설치되어 있지 않아 (`which gemini` 실패) 테스트하지 않았다. 설치도 하지 않았다.
+
+## 1. 정체
+
+| CLI | 실체 | 버전 |
+|---|---|---|
+| claude | `~/.local/bin/claude` → `~/.local/share/claude/versions/2.1.332` 심볼릭 링크. Mach-O arm64 네이티브 실행 파일 | `2.1.332` |
+| codex | 이 기기에서는 **sh 스크립트 래퍼**를 거쳐 공식 npm 패키지 `@openai/codex`의 `bin/codex.js`(node 스크립트)가 실행되고, 그것이 네이티브 실행 파일(Mach-O arm64)을 띄운다. 기기마다 설치 방식이 다를 수 있으므로 앱은 PATH에서 찾은 `codex`를 그대로 실행한다 | `codex-cli 0.172.0` |
+| grok | `~/.local/bin/grok` → `~/.grok/bin/grok` 심볼릭 링크. Mach-O arm64 네이티브 | `grok 1.0.92 (b06756fd6256) [stable]` |
+
+
+## 2. stdin 프롬프트로 비대화형 실행
+
+세 CLI 모두 stdin 프롬프트가 된다. 프롬프트 파일이나 argv 로 물러날 필요가 없었다.
+
+```bash
+# claude
+claude -p --output-format stream-json --verbose < prompt.txt
+
+# codex  (PROMPT 인자를 생략하면 stdin 을 읽는다. stderr 에 "Reading prompt from stdin..." 출력)
+codex exec --json --skip-git-repo-check -s read-only < prompt.txt
+
+# grok   (-p 뒤에 단어가 하나도 없으면 stdin 을 읽는다. -p 를 맨 뒤에 두는 것이 안전하다)
+grok --output-format streaming-json --permission-mode default -p < prompt.txt
+```
+
+- codex 는 git 저장소가 아닌 폴더에서 `--skip-git-repo-check` 를 붙여 실행했다 (붙이지 않은 경우는 테스트하지 않음).
+- stdin 이 비어 있을 때 (`/dev/null`): claude 는 종료 코드 1, stderr `Error: Input must be provided either through stdin or as a prompt argument when using --print`. codex 는 종료 코드 1, stderr `No prompt provided via stdin.`. grok 은 종료 코드 1, stderr `grok: -p -: prompt is empty`.
+
+## 3. 스트리밍 출력 형식
+
+### claude: `--output-format stream-json --verbose` (+ `--include-partial-messages`)
+
+한 줄에 JSON 하나. 대표 줄 (긴 필드는 잘랐다):
+
+```
+{"type":"system","subtype":"hook_started","hook_id":"...","hook_name":"SessionStart:startup","session_id":"4155f437-..."}
+{"type":"system","subtype":"init","cwd":".../cli-probe/w","session_id":"4155f437-...","tools":[...141개],"model":"claude-fable-5-2","permissionMode":"auto","claude_code_version":"2.1.332",...}
+{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"OK"}},"session_id":"...","parent_tool_use_id":null,"uuid":"...","api_message_id":"msg_..."}
+{"type":"assistant","message":{"model":"claude-fable-5-2","id":"msg_...","role":"assistant","content":[{"type":"text","text":"OK"}],"usage":{...}},"session_id":"..."}
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1795894200,"rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.34,...},"seven_day":{"utilization":0.28,...}}},"session_id":"..."}
+{"type":"result","subtype":"success","is_error":false,"result":"OK","session_id":"...","total_cost_usd":0.4716874,"usage":{...},"permission_denials":[],"num_turns":1,"duration_ms":4750,...}
+```
+
+`--include-partial-messages` 를 붙이면 `stream_event` 줄이 추가된다. 관찰한 순서: `message_start` → `content_block_start` (thinking) → `content_block_delta` (`thinking_delta`, 본문은 빈 문자열이고 `estimated_tokens` 만 있음) → `signature_delta` → `content_block_stop` → `content_block_start` (text) → `content_block_delta` (`text_delta`) → `content_block_stop` → `message_delta` (stop_reason, usage) → `message_stop`. 이와 별도로 `{"type":"system","subtype":"thinking_tokens","estimated_tokens":150,...}` 줄도 나온다.
+
+| 용도 | 필드 |
+|---|---|
+| (a) 증분 텍스트 | `type=stream_event` 이고 `event.type=content_block_delta`, `event.delta.type=text_delta` 일 때 `event.delta.text` (`--include-partial-messages` 필요) |
+| (b) 최종 답 | `type=result` 줄의 `result`. 중간 완성본은 `type=assistant` 의 `message.content[].text` |
+| (c) 도구 사용 | `type=assistant` 의 `message.content[]` 중 `type=tool_use` (`id`, `name`, `input`). 결과는 `type=user` 의 `message.content[]` 중 `type=tool_result` (`tool_use_id`, `content`, `is_error`) |
+| (d) 세션 id | 모든 줄의 `session_id`. 첫 줄(hook_started)부터 들어 있다 |
+| (e) 사용량/한도 | `type=rate_limit_event` 의 `rate_limit_info`, `result` 줄의 `usage`, `total_cost_usd`, `modelUsage` |
+| (f) 오류 | `result` 줄의 `is_error=true`, `subtype` (예: `error_during_execution`). 권한 거부는 `{"type":"system","subtype":"permission_denied","tool_name":"Write","message":"..."}` 와 `result.permission_denials` |
+
+주의: 한 줄이 매우 길다. `commands_changed` 줄이 131,947 바이트, `init` 줄이 24,398 바이트였다. 사용자 훅 출력(`hook_response`)과 스킬 목록도 그대로 stdout 에 나온다. 첫 20줄은 전부 SessionStart 훅 줄이었다.
+
+### codex: `--json`
+
+```
+{"type":"thread.started","thread_id":"01a222ff-6312-7f40-a46d-5451c5c56009"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc \"printf '안녕' > hello.txt\"","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"...","aggregated_output":"","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"완료\n..."}}
+{"type":"turn.completed","usage":{"input_tokens":53162,"cached_input_tokens":33408,"cache_write_input_tokens":0,"output_tokens":312,"reasoning_output_tokens":240}}
+```
+
+| 용도 | 필드 |
+|---|---|
+| (a) 증분 텍스트 | **없음.** 토큰 단위 델타 줄이 나오지 않았다. 메시지 하나가 완성되면 `item.completed` 한 줄로 온다 (에코 테스트 답 전체가 17.0초 시점에 한 줄로 도착) |
+| (b) 최종 답 | 마지막 `item.completed` 중 `item.type=agent_message` 의 `item.text`. 전용 "result" 줄은 없다. 도구 실행 전 중간 안내 문장도 같은 형태로 온다 |
+| (c) 도구 사용 | `item.started` / `item.completed` 의 `item.type=command_execution` (`command`, `aggregated_output`, `exit_code`, `status`) |
+| (d) 세션 id | 첫 줄 `thread.started` 의 `thread_id` |
+| (e) 사용량/한도 | `turn.completed` 의 `usage`. 한도(rate limit) 정보 줄은 관찰되지 않았다 |
+| (f) 오류 | 스트림 안의 오류 이벤트는 관찰하지 못했다 (미확인: 모델 호출 중 오류를 일으키지 못함). 잘못된 resume id 는 stdout 이 0줄이고 stderr 에 `Error: thread/resume: thread/resume failed: no rollout found for thread id ... (code -32600)`, 종료 코드 1 |
+
+### grok: `--output-format streaming-json` (기본 형식) 또는 `streaming-messages-json`
+
+`streaming-json` 대표 줄:
+
+```
+{"type":"available_commands","tools":["run_terminal_command","read_file",...],...}        ← 5~7KB, 한 실행에 3~4번 반복
+{"type":"thought","data":"사용자가 지정한 두 줄을 코드 블록 "}
+{"type":"text","data":"OK"}
+{"type":"tool_call","toolCallId":"call-66a5...-0","title":"write","kind":"write","status":"pending","toolName":"write","rawInput":{"file_path":".../w/hello.txt","content":"안녕\n"},"content":[],"locations":[]}
+{"type":"tool_call_update","toolCallId":"call-66a5...-0","status":"completed","content":[{"type":"diff","path":"...","oldText":"","newText":"안녕\n"}],...}
+{"type":"usage","usage":{"input_tokens":35195,"output_tokens":74,"cache_read_input_tokens":7040,"reasoning_tokens":73},"signature":"..."}
+{"type":"end","stopReason":"end_turn","sessionId":"01a22302-2263-7952-b7ac-b3627e5d2884","requestId":"...","cwd":"...","usage":{...},"num_turns":1,"total_cost_usd":0.02528036,"modelUsage":{"grok-4.7-build":{...}}}
+```
+
+`streaming-messages-json` 은 claude 의 stream-json 과 같은 모양이다. `{"type":"system","subtype":"init","session_id":...,"permissionMode":"default",...}` → `{"type":"assistant","message":{...}}` → `{"type":"user","message":{"content":[{"type":"tool_result",...}]}}` → `{"type":"result","subtype":"success","is_error":false,"result":"파랑","total_cost_usd":...,"usage":{...}}`. `--include-partial-messages` 를 붙이면 `stream_event` 줄 (`message_start`, `content_block_delta` 의 `text_delta` / `thinking_delta`, `message_stop`)도 나온다. claude 와 달리 `thinking_delta.thinking` 에 실제 생각 글이 들어 있었다.
+
+| 용도 | `streaming-json` | `streaming-messages-json` |
+|---|---|---|
+| (a) 증분 텍스트 | `type=text` 의 `data` (조각 단위) | `stream_event` 의 `event.delta.text` (`--include-partial-messages` 필요) |
+| (b) 최종 답 | **전용 필드 없음.** `text` 조각을 이어 붙여야 한다. `end` 줄에는 답 본문이 없다 | `type=result` 의 `result` |
+| (c) 도구 사용 | `tool_call` (`toolName`, `rawInput`, `status`), `tool_call_update` (`status`: `in_progress` / `completed` / `failed`) | `assistant` 의 `tool_use`, `user` 의 `tool_result` |
+| (d) 세션 id | **마지막 `end` 줄의 `sessionId` 에만** 있다 | 첫 줄 `init` 의 `session_id`, 이후 모든 줄 |
+| (e) 사용량/한도 | `usage` 줄, `end` 줄의 `usage`, `total_cost_usd`, `modelUsage`. 한도 정보는 없음 | `result` 줄의 `usage`, `total_cost_usd`, `modelUsage` |
+| (f) 오류 | `{"type":"error","message":"..."}` (잘못된 resume id 에서 관찰). 취소 시 `{"type":"end","stopReason":"cancelled",...,"usage_is_incomplete":true}` | 미확인 (이 형식으로 오류를 일으켜 보지 않음) |
+
+관찰한 특이점: `streaming-json` 에서 `thought` 조각은 실시간으로 왔지만, 에코 테스트의 `text` 조각 49개는 전부 같은 밀리초(58.569~58.571초)에 한꺼번에 도착했다. `streaming-messages-json` + partial 실행(g2)에서도 첫 줄(init)이 4.57초에야 나왔고 모든 줄이 0.35초 안에 몰려 나왔다. 글자 단위 타이핑 효과가 항상 보장된다고 볼 수 없다.
+
+## 4. 프롬프트 충실도
+
+보낸 프롬프트 (`in/fid.txt`, stdin):
+
+```
+아래 두 줄을 한 글자도 바꾸지 말고 코드 블록 안에 그대로 다시 출력해. 다른 말은 하지 마.
+첫째 줄: "큰따옴표" '작은따옴표' 🙂 $HOME `백틱`   공백   셋
+둘째 줄: 끝\n아님 100% ~/x && echo $(whoami)
+```
+
+| CLI | 에코 결과 | 판정 |
+|---|---|---|
+| claude | 두 줄이 바이트 단위로 동일하게 돌아옴 (`result` 필드) | 온전 |
+| codex | 두 줄이 동일하게 돌아옴 (`agent_message.text`) | 온전 |
+| grok | `"큰따옴표" '작은따옴표' 🙂 $HOME \`백틱\`   공백   셋` / `끝\n아님 100% ~/x && echo $(whoami)` 로 돌아옴. 특수문자, 이모지, 공백 3칸, `\n` 리터럴 모두 그대로. 다만 "첫째 줄: ", "둘째 줄: " 머리말은 빠졌다 | 문자 전달은 온전. 머리말 누락은 모델의 해석이다 (thought 에 "라벨이며 출력 대상이 아니다" 라고 적혀 있음) |
+
+세 CLI 모두 `$HOME`, `$(whoami)`, 백틱이 셸에서 확장되지 않았다. stdin 으로 넘기면 이스케이프가 필요 없다.
+
+## 5. 멀티턴 (다른 프로세스에서 이어가기)
+
+```bash
+# claude: 1턴 출력의 session_id 를 받아서
+claude -p --output-format stream-json --verbose --resume 4155f437-38e2-49d8-b295-981791a73573 < turn2.txt
+
+# codex: 1턴 thread.started 의 thread_id 를 받아서. 프롬프트 자리에 "-" 를 주면 stdin
+codex exec resume 01a222ff-6312-7f40-a46d-5451c5c56009 - --json --skip-git-repo-check -c 'sandbox_mode="read-only"' < turn2.txt
+
+# grok: 1턴 end 줄의 sessionId 를 받아서
+grok -r 01a22302-2263-7952-b7ac-b3627e5d2884 --output-format streaming-messages-json --permission-mode default -p < turn2.txt
+```
+
+| CLI | 2턴 답 | 세션 id 유지 |
+|---|---|---|
+| claude | `파랑` | 같은 `session_id` 유지 |
+| codex | `파랑` | 같은 `thread_id` 유지 |
+| grok | `파랑` | 같은 `session_id` 유지 |
+
+- `codex exec resume` 에는 `-s` 와 `-C` 옵션이 없다 (help 에서 확인). 샌드박스는 `-c 'sandbox_mode="..."'` 로 줬다.
+- 없는 세션 id 로 resume 하면 세 CLI 모두 종료 코드 1. claude 는 stdout 에 `{"type":"result","subtype":"error_during_execution","is_error":true,...}` 한 줄 + stderr `No conversation found with session ID: ...`. grok 은 stdout `{"type":"error","message":"No saved copy of session ... was found remotely. ..."}` + stderr 에도 같은 내용 (원격 복원을 시도한다).
+- claude 와 grok 에는 새 대화의 id 를 앱이 정해 주는 `--session-id <uuid>` 플래그가 있다 (help 에서 확인, 실행은 미확인).
+
+## 6. 역할 / 시스템 프롬프트
+
+| CLI | 플래그 | 새 세션에서 | resume 에서 |
+|---|---|---|---|
+| claude | `--append-system-prompt '모든 답 끝에 [검토] 라고 붙여라'` | 확인됨: 답 끝에 `[검토]` 가 붙음 (c4) | **적용 안 됨**: 답이 `파랑` 뿐 (c2). help 에 따르면 `--system-prompt-snapshot` 기본값이 on 이라 첫 요청 때의 시스템 프롬프트를 기록해 resume 에서도 그대로 쓴다. `--system-prompt-snapshot off` 로 바뀌는지는 미확인 |
+| codex | `-c 'developer_instructions="모든 답 끝에 [검토] 라고 붙여라"'` | 확인됨: 답 끝에 `[검토]` 가 붙음 (x3) | 미확인 (호출 수 절약) |
+| grok | `--rules '모든 답 끝에 [검토] 라고 붙여라'` | 확인됨: 코드 블록 뒤에 `[검토]` 가 붙음 (g3) | **적용 안 됨**: 답이 `파랑` 뿐 (g2) |
+
+resume 에서 안 붙은 두 경우는 2턴 프롬프트가 "한 단어로" 였기 때문에 모델이 사용자 지시를 우선했을 가능성도 있다. 다만 grok 은 새 세션에서 비슷한 충돌("다른 말은 하지 마")이 있을 때 규칙을 따랐다. 안전한 설계는 역할을 대화의 첫 턴에 넣는 것이다.
+
+사용자 전역 설정이 답에 섞인다. codex 답 끝에 `생략한 작업·알려진 위험 없음.` 같은 문장이 붙었는데, 이는 사용자가 설치한 플러그인(ponytail)의 지시로 보인다. claude 도 SessionStart 훅 10개가 매 실행마다 돈다.
+
+## 7. 작업 폴더
+
+| CLI | 방법 | 검증 |
+|---|---|---|
+| claude | 프로세스 cwd | 확인됨: `init` 줄의 `cwd` 가 `.../cli-probe/w`, `ls` 결과에 `zebra-quokka-7391.txt` (c4). 별도 cwd 플래그는 help 에 없다 |
+| codex | 프로세스 cwd, 또는 `-C <DIR>` | 확인됨: 프로세스 cwd 를 `in/` 으로 두고 `-C .../w` 를 줬더니 `zebra-quokka-7391.txt`, `pic.png` 를 나열 (x4). 프로세스 cwd 만으로도 동작 (x5 에서 `w/hello.txt` 생성) |
+| grok | 프로세스 cwd, 또는 `--cwd <DIR>` | 확인됨: 프로세스 cwd 를 `in/` 으로 두고 `--cwd .../w` 를 줬더니 `w/` 의 파일을 나열하고 `init.cwd` 도 `w` (g4). 프로세스 cwd 만으로도 동작 (g5) |
+
+## 8. 파일 편집 권한
+
+| CLI | 가장 좁은 허용 방법 (검증) | 그 플래그 없이 |
+|---|---|---|
+| claude | `--permission-mode acceptEdits` → `hello.txt` 생성됨, 내용 `ec95 88eb 8595` (= `안녕`), `permission_denials: []` (c5) | `--permission-mode manual` 로 실행하면 **멈추지 않고 자동 거부**: `{"type":"system","subtype":"permission_denied","tool_name":"Write",...}` 줄이 나오고 모델이 "쓰기 권한이 승인되지 않았다" 고 답한 뒤 종료 코드 0 으로 끝남 (c4). 같은 실행에서 `ls` (Bash) 와 Read 는 허용됐다. 이 맥에서 플래그를 아예 안 주면 설정 때문에 `auto` 모드가 된다 (auto 모드에서의 쓰기는 테스트하지 않음) |
+| codex | `-s workspace-write` → 셸 명령 `printf '안녕' > hello.txt` 로 생성됨, 내용 `ec95 88eb 8595` (x5) | `-s read-only` 로 실행하면 **멈추지 않고** 모델이 시도 없이 "파일 시스템이 읽기 전용이어서 만들 수 없다" 고 답함, 종료 코드 0 (x4). 쓰기 명령이 실제로 샌드박스에 막히는 모습은 관찰하지 못했다. 이 맥에서 `-s` 를 아예 안 주면 설정상 `danger-full-access` 다 (테스트하지 않음) |
+| grok | 플래그가 필요 없었다. `--permission-mode default` 만으로 `hello.txt` 가 생성됨 (g4: `search_replace`, g5: `write` 도구). 셸 명령 `sleep 45` 도 승인 없이 실행됨 (g9). `acceptEdits` 는 따로 테스트하지 않았다 | 막는 방법으로 `--deny Write --deny Edit` 를 검증: `search_replace`, `write`, 그리고 `printf > hello.txt` 셸 명령까지 모두 `tool_call_update.status = "failed"` 로 **자동 거부**, 멈추지 않고 "편집 권한이 거부되어 파일을 쓸 수 없습니다" 로 종료 코드 0 (g8). 파일은 생기지 않았다 |
+
+grok 관련 미확인 사항:
+- 로컬 문서(`~/.grok/docs/user-guide/14-headless-mode.md`)는 "승인이 필요한 도구 호출은 `--always-approve` 없이는 거부된다" 고 적고 있는데 실제로는 통과했다. 원인이 `config.toml` 의 `permission_mode = "always-approve"` 인지는 설정을 바꿔야 확인할 수 있어서 하지 않았다.
+- `--sandbox read-only` 를 줘도 `hello.txt` 가 생성됐다 (g5). 이 프로필은 문서상 `/tmp` 쓰기를 허용하고 테스트 폴더가 `/private/tmp` 아래라서 결론을 낼 수 없다. 일반 프로젝트 폴더에서의 동작은 미확인.
+
+## 9. 이미지 입력
+
+64x64 단색 빨강 PNG (`w/pic.png`, 168바이트)로 테스트.
+
+| CLI | 방법 | 결과 |
+|---|---|---|
+| claude | 프롬프트에 파일 이름을 적음 ("pic.png 이미지를 열어 보고...") → 모델이 `Read` 도구로 읽음 (tool_result 에 base64 이미지가 실림) | 확인됨: "전체가 단색 빨간색" (c4). 이미지 전용 플래그는 help 에 없다. `--input-format stream-json` 으로 이미지 블록을 넣는 방법은 미확인 |
+| codex | `-i <FILE>` 플래그 + stdin 프롬프트 | 확인됨: "이미지 색상: 빨간색" (x4). `-i` 는 여러 값을 받으므로 프롬프트를 argv 로 줄 때는 순서에 주의해야 한다 (stdin 이면 문제없음) |
+| grok | 프롬프트에 파일 이름을 적음 → 모델이 `read_file` 도구로 읽음 | 확인됨: "밝은 빨강(solid red)" (g4). `--prompt-json` 으로 이미지 블록을 넣는 방법은 미확인 |
+
+## 10. 취소 (SIGTERM)
+
+프롬프트: "셸에서 sleep 45 를 실행하고, 끝나면 완료라고 답해." 프로세스는 자기만의 프로세스 그룹으로 띄웠다.
+
+| 실험 | claude | codex | grok |
+|---|---|---|---|
+| 2초 후 PID 에 SIGTERM | 종료 코드 **143**, 0.87초 뒤 종료. MCP 서버 자식 3개 모두 사라짐 | 시그널로 종료 (**종료 코드 없음, signal 15**. 셸에서는 143 으로 보임), 즉시 종료. 이 시점은 아직 sh 래퍼 단계라 stdout 0줄. 남은 자식 없음 | 종료 코드 **143**, 1.5초 뒤 종료. stdout 에 `{"type":"end","stopReason":"cancelled",...}` 줄을 남김. MCP 자식 3개 사라짐 |
+| 2초 후 프로세스 그룹에 SIGTERM | 종료 코드 143, 1.0초, 남은 자식 없음 | signal 15, 즉시, 남은 자식 없음 | 종료 코드 143, 1.3초, 남은 자식 없음 |
+| 도구 실행 중 (`sleep 45` 가 돌고 있을 때) PID 에 SIGTERM | 10초 시점. 종료 코드 143, 0.72초. `sleep 45` 와 그 부모 zsh (별도 프로세스 그룹) 까지 **모두 정리됨** | 14초 시점. signal 15, 즉시 종료. **`sleep 45` 가 살아남음** (1.5초 뒤 확인). MCP 서버들은 사라짐 | 12초 시점. 종료 코드 143, 1.3초. `sleep 45` 와 zsh **모두 정리됨**, `end`/`cancelled` 줄 출력 |
+| 도구 실행 중 프로세스 그룹에 SIGTERM | 미확인 (하지 않음) | 14초 시점. signal 15. **`sleep 45` 가 6.5초 뒤에도 살아 있음** | 미확인 (하지 않음) |
+
+codex 는 도구 명령과 MCP 서버를 각각 자기 프로세스 그룹(pgid = 자기 pid)으로 띄운다. 그래서 `killpg` 로도 실행 중인 명령이 죽지 않았다. 살아남은 `sleep` 은 테스트 후 직접 SIGKILL 했다. codex 를 취소할 때는 앱이 자손 프로세스 트리를 직접 훑어서 죽여야 한다. SIGINT 로 보냈을 때 codex 가 스스로 정리하는지는 미확인.
+
+## 11. 종료 코드와 stderr
+
+| 상황 | claude | codex | grok |
+|---|---|---|---|
+| 정상 완료 | 0 | 0 | 0 |
+| 잘못된 플래그 | 1, stderr `error: unknown option '--no-such-flag'`, stdout 없음 | 2, stderr 에 clap 사용법 메시지, stdout 없음 | 2, stderr 에 clap 사용법 메시지, stdout 없음 |
+| 빈 stdin | 1 | 1 | 1 |
+| 없는 세션 resume | 1 | 1 | 1 |
+| 권한 거부가 있었던 실행 | 0 (`result.permission_denials` 로 판단) | 0 | 0 |
+| SIGTERM | 143 | 시그널 15 로 종료 | 143 |
+| 정상 실행 중 stderr | 0 바이트 | **매번 있음**: `Reading prompt from stdin...` 과 `ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket`, `ERROR rmcp::transport::worker: ... AuthRequired(...)` 같은 로그 줄 (431~702 바이트). 실행은 정상 완료됨 | 0 바이트 |
+| 정상 실행 중 stdout | JSON 줄만 | JSON 줄만 (4~7줄) | JSON 줄만 |
+
+stdout 과 stderr 는 합치지 말아야 한다. codex 의 stderr 는 `ERROR` 라는 글자가 있어도 실패가 아니었다. 실패 판정은 종료 코드와 stdout 의 result/turn.completed/end 줄 유무로 해야 한다.
+
+## 12. 기동 시간
+
+짧은 프롬프트 기준, spawn 시점부터의 초.
+
+| CLI | 첫 stdout 줄 | 세션 시작 줄 | 첫 답 텍스트 | 마지막 줄 | 프로세스 종료 |
+|---|---|---|---|---|---|
+| claude (1턴, c1) | 0.49 (훅 줄) | 약 2.7 (`init`, c2/c3/c5 기준) | 약 7.3 | 7.38 | 8.17 |
+| claude (resume, c2) | 0.55 | 2.78 | 3.61 | 3.70 | 4.46 |
+| codex (1턴, x1) | 3.26 (`thread.started`) | 3.26 | 12.98 | 13.06 | 14.00 |
+| codex (resume, x2) | 2.99 | 2.99 | 6.87 | 6.95 | 8.01 |
+| grok streaming-json (1턴, g1) | 0.95 (`available_commands`) | 해당 줄 없음 (`sessionId` 는 `end` 줄) | 6.73 | 7.28 | **10.02** |
+| grok messages-json (resume, g2) | 4.57 (`init`) | 4.57 | 4.76 | 4.93 | 7.06 |
+
+- codex 는 첫 줄까지 약 3초가 걸린다 (sh 래퍼의 프록시 확인 + node + 네이티브 기동). 잘못된 플래그 오류도 2.8초 뒤에 나왔다.
+- grok 은 마지막 줄(`end`/`result`)을 낸 뒤 프로세스가 끝나기까지 2.1~2.7초가 더 걸렸다. 앱은 프로세스 종료를 기다리지 말고 마지막 줄에서 턴 완료 처리를 해야 한다.
+- claude 는 마지막 줄 뒤 약 0.7~0.8초, codex 는 약 1초 뒤에 종료했다.
+- grok 은 추론이 길어지면 오래 걸린다. 에코 테스트는 61.6초 (reasoning 토큰 4,148개)였다.
+
+---
+
+## agy (Antigravity CLI) 1.5.19
+
+측정일 2026-11-29, macOS (Darwin 25.6.0, arm64). 전부 이 맥에서 실제로 실행해 관찰한 내용이다. 실행하지 못한 것은 "미확인"으로 적었다.
+
+### 0. 가장 중요한 질문: 구독 로그인만으로 헤드리스가 되는가
+
+**된다.** API 키 없이, TTY 없이, 프롬프트를 stdin 으로 주고, 최소 환경변수(`HOME USER LANG TMPDIR SHELL LOGNAME PATH`)만으로 띄운 `agy` 가 답을 돌려줬다. 대체 경로 (a) argv, (b) 전체 환경 상속, (c) 가짜 TTY 는 시도할 필요가 없었다.
+
+- 시작 전 `env | grep -iE 'gemini|google|antigravity|agy'` 결과는 0줄이었다. API 키가 환경에 없다.
+- `~/.gemini/**` 와 agy 설정 파일은 수정하지 않았다. 로그인 흐름도 일으키지 않았다.
+- 단, **`-p` 를 쓰면 stdin 프롬프트가 안 된다.** `-p` 는 값을 반드시 받는 플래그다. stdin 으로 주려면 `-p` 를 아예 빼야 한다 (아래 2번).
+
+측정 방법은 앞선 세 CLI 와 같다. `tools/run.py` 로 새 프로세스 그룹에 띄우고, stdout 줄별 시각과 stderr 를 따로 기록했다. cwd 는 새 폴더 `w2/` (`okapi-lynx-4582.txt`, `pic.png`) 와 `w3/` (여기에 `AGENTS.md` 추가)를 썼다. 로그는 `logs/a*.out|err|meta|ts`.
+
+이 맥의 사용자 설정 (`agy -p "/config"` 로 읽음, 파일은 건드리지 않음): `agentMode = auto`, `toolPermission = request-review`, `enableTerminalSandbox = false`, `trustedWorkspaces` 에는 실제 프로젝트 폴더만 있다. 그래서 `--mode` 를 주지 않은 실행은 설정상 auto 모드로 돈다. `--mode auto` 와 `--dangerously-skip-permissions` 플래그는 한 번도 쓰지 않았다.
+
+### 1. 정체
+
+`~/.local/bin/agy` 는 Mach-O 64-bit arm64 네이티브 실행 파일이다 (229,574,304 바이트, 심볼릭 링크 아님). `agy --version` 출력은 `1.5.19`. Go 로 만든 바이너리로 보인다 (플래그 오류 문구, TUI 라이브러리 bubbletea 오류 문구에서 추정).
+
+### 2. stdin 프롬프트로 비대화형 실행
+
+```bash
+# 동작 확인: -p 없이, stdin 에 프롬프트를 파이프
+agy --output-format stream-json < prompt.txt
+```
+
+| 시도 | 결과 |
+|---|---|
+| `agy --output-format stream-json < prompt.txt` (`-p` 없음) | 확인됨: 종료 코드 0, 답 `OK` |
+| `agy --output-format stream-json -p < prompt.txt` | 실패: 종료 코드 2, stderr `flag needs an argument: -p` + 사용법 전체 |
+| `agy --output-format stream-json -p '' < prompt.txt` | 실패: 종료 코드 1. stdin 을 읽지 않는다. stdout 에 `{"event":"result","result":{"status":"ERROR","error":"Error: empty prompt. Usage: agy --print \"your prompt here\"",...}}`, stderr 에 `error: Error: empty prompt. ...` |
+| `agy --output-format stream-json < /dev/null` (stdin 비어 있음, `-p` 없음) | **종료 코드 0** 인데 stdout 에 JSON 이 아닌 한 줄 `CLI error: bubbletea: error opening TTY: bubbletea: could not open TTY: open /dev/tty: device not configured`. 대화형 화면을 열려다 실패한 것이다 |
+| `agy -p "/usage"` 같은 argv 프롬프트 | 확인됨 (슬래시 명령으로만 실행해 봤다. 일반 프롬프트를 argv 로 준 모델 호출은 하지 않았다) |
+
+앱은 빈 프롬프트를 절대 보내면 안 된다. 빈 stdin 은 종료 코드 0 과 JSON 이 아닌 stdout 을 만든다.
+
+`--input-format stream-json` (stdin 에 NDJSON 메시지를 한 줄씩 넣어 한 프로세스로 여러 턴)은 메시지 형식을 알아내지 못했다. `{}` 는 `error: stream input message is missing the "event" field` (종료 코드 1), `{"event":"x"}` 와 `{"event":"user_input"}` 은 `warning: ignoring unsupported stream input message event "..."` (종료 코드 0, 모델 호출 없음). 올바른 `event` 값은 미확인.
+
+### 3. 스트리밍 출력 형식
+
+플래그: `--output-format stream-json`. 한 줄에 JSON 하나. **첫 JSON 줄 앞에 다른 stdout 출력은 없었다** (정상 실행 9회 모두 첫 줄이 `init`).
+
+대표 줄 (긴 필드는 잘랐다):
+
+```
+{"event":"init","conversation_id":"c6bb93ff-4c65-4c41-8c53-68bb181ed941","init":{"cwd":".../cli-probe/w2","tools":["ask_custom_permission",...60개],"permission_mode":"request-review"}}
+{"event":"step_update","step_update":{"conversation_id":"c6bb...","step_index":0,"state":"DONE","step_type":"user_input"}}
+{"event":"step_update","step_update":{"conversation_id":"c6bb...","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"OK"}}
+{"event":"step_update","step_update":{"conversation_id":"1fe0...","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"ls -la"}}}}
+{"event":"step_update","step_update":{"conversation_id":"1fe0...","step_index":2,"state":"DONE","step_type":"tool","tool_name":"run_command","duration_seconds":1.233667,"tool_info":{"name":"run_command","parameters":{"CommandLine":"ls -la"},"output":"Created At: ...\nCommand exited with code 0.\n\nCommand output:\ntotal 24\r\n..."}}}
+{"event":"step_update","step_update":{"conversation_id":"c6bb...","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\n","duration_seconds":2.673604,"usage":{"input_tokens":17598,"output_tokens":44,"thinking_tokens":39,"cache_read_tokens":0,"total_tokens":17642}}}
+{"event":"result","result":{"conversation_id":"c6bb...","status":"SUCCESS","response":"OK\n","duration_seconds":2.694087,"num_turns":1,"usage":{"input_tokens":17598,"output_tokens":44,"thinking_tokens":39,"cache_read_tokens":0,"total_tokens":17642}}}
+```
+
+| 용도 | 필드 |
+|---|---|
+| (a) 증분 텍스트 | `event=step_update` 이고 `step_update.step_type=agent_response` 일 때 `step_update.text_delta`. 별도 플래그 없이 기본으로 나온다 |
+| (b) 최종 답 | `event=result` 의 `result.response` (끝에 `\n` 이 붙는다) |
+| (c) 도구 사용 | `step_update.step_type=tool`, `tool_name`, `tool_info.parameters`, 완료 시 `tool_info.output`. `state` 는 `ACTIVE` → `DONE` 또는 `ERROR`. 실패하면 `tool_info.error.type` / `.message` |
+| (d) 대화 id | 첫 줄 `init` 의 `conversation_id`. 이후 모든 `step_update` 와 `result` 에도 있다 |
+| (e) 사용량/한도 | `agent_response` 의 `DONE` 줄과 `result` 의 `usage` (토큰 수). 비용과 한도 정보는 스트림에 없다. 한도는 `agy -p "/usage"` 로 따로 읽힌다 (탭 구분 텍스트: `Gemini Models	Weekly Limit Remaining	98%	2026-12-05T17:19:14Z`) |
+| (f) 오류 | `result.status="ERROR"`, `result.error`, `result.finished_reason` (`error`, `interrupted` 관찰). 권한 거부는 `result.denied_actions` 배열 (예: `[{"action":"command","display_name":"Bash"}]`) |
+
+관찰한 특이점:
+- 생각(thinking) 내용은 스트림에 나오지 않는다. 토큰 수만 `usage.thinking_tokens` 로 나온다.
+- 도구를 부르기 전의 `agent_response` 단계는 `text_delta` 없이 `DONE` 줄 하나만 온다.
+- `write_file` 의 `tool_info.parameters` 에는 `Path` 만 있고 쓴 내용은 없다.
+- 셸 출력은 줄 끝이 `\r\n` 이다.
+- 텍스트 조각은 약 26ms 간격으로 고르게 도착했다 (실시간 타이핑 효과에 적합).
+- 답 본문에서 파일 이름을 `[pic.png](file:///private/tmp/.../pic.png)` 같은 마크다운 링크로 바꿔 쓴다. 채팅 UI 에서 처리가 필요하다.
+- **가장 긴 줄은 1,470 바이트** (init 줄). claude 의 131KB 줄 같은 것은 없었다.
+- resume 한 실행의 `result.duration_seconds` 는 25.3 이었는데 실제 실행은 7.8초였다. `num_turns` 도 2 였다. 대화 전체 누적값으로 보인다.
+
+### 4. 프롬프트 충실도
+
+`in/fid.txt` (한글, 두 줄, 큰따옴표·작은따옴표, 🙂, `$HOME`, 백틱, 공백 3칸, `\n` 리터럴, `$(whoami)`)를 stdin 으로 보냈다.
+
+```bash
+agy --output-format stream-json < in/fid.txt
+```
+
+`result.response` 가 두 줄 모두 원문과 한 글자도 다르지 않게 돌아왔다 ("첫째 줄:", "둘째 줄:" 머리말 포함). 판정: 온전. 셸 확장도 없었다.
+
+### 5. 멀티턴
+
+```bash
+# 1턴: init 줄의 conversation_id 를 받는다
+agy --output-format stream-json < turn1.txt
+# 2턴: 다른 프로세스에서
+agy --conversation c6bb93ff-4c65-4c41-8c53-68bb181ed941 --output-format stream-json < turn2.txt
+```
+
+확인됨: 2턴 답이 `파랑`. `conversation_id` 가 유지됐고 `step_index` 가 이어서 증가했다 (2, 3, 4). 과거 대화를 다시 출력하지 않고 새 답만 나왔다.
+
+**함정: 없는 대화 id 를 주면 실패하지 않는다.** `--conversation 00000000-0000-4000-8000-000000000000` 으로 실행했더니 stderr 에 `warning: conversation "..." not found` 만 찍고 **새 대화를 만들어 프롬프트를 그대로 보냈다.** 종료 코드 0, 답은 "모릅니다. 이번 대화에서는 좋아하는 색을 말씀하신 적이 없습니다." 앱은 `init.conversation_id` 가 요청한 id 와 같은지 직접 비교해야 한다.
+
+`-c` / `--continue` (가장 최근 대화 이어가기)는 실행하지 않았다 (미확인).
+
+### 6. 역할 / 시스템 프롬프트
+
+**시스템 프롬프트를 넣는 전용 플래그는 없다.** `agy --help` 전체에 system prompt, rules, instructions 에 해당하는 플래그가 없다.
+
+확인된 방법: cwd 에 `AGENTS.md` 파일을 둔다.
+
+```bash
+printf '모든 답 끝에 [검토] 라고 붙여라\n' > w3/AGENTS.md
+cd w3 && agy --output-format stream-json < prompt.txt
+```
+
+확인됨: 답 마지막이 `[검토]` 로 끝났다. `w3/` 는 `trustedWorkspaces` 에 없는 폴더인데도 적용됐다.
+
+미확인인 다른 경로:
+- `--agent <이름>`: 사용자 정의 에이전트(마크다운 파일)를 지정한다. `agy agents` 출력이 0줄이라 이 맥에 정의된 에이전트가 없다. 에이전트 파일을 두는 위치를 help 에서 확인하지 못해 테스트하지 않았다.
+- `--settings <JSON>`: `/config` 에 나온 설정 키 목록에 시스템 프롬프트나 규칙에 해당하는 키가 없었다.
+- 변경 기록에는 `~/.gemini/GEMINI.md`, `~/.gemini/AGENTS.md` 전역 규칙 파일이 언급되지만 `~/.gemini` 는 건드리지 않기로 해서 테스트하지 않았다.
+- resume 한 대화에서 `AGENTS.md` 를 바꾸면 반영되는지도 미확인.
+
+앱 설계상 의미: 역할마다 `AGENTS.md` 가 든 폴더가 필요하다. 사용자의 실제 프로젝트 폴더를 cwd 로 쓰면 그 프로젝트의 `AGENTS.md` 를 덮어쓸 수 없으므로, 역할 지시는 첫 턴 프롬프트 앞에 붙이는 편이 안전하다 (이 방식 자체는 따로 테스트하지 않았다).
+
+### 7. 작업 폴더
+
+확인됨: 프로세스 cwd 를 따른다. `init.cwd` 가 `.../cli-probe/w3` 였고, `ls -la` 결과에 `okapi-lynx-4582.txt` 가 나왔다. cwd 를 지정하는 플래그는 help 에 없다. `--add-dir` (작업 폴더 추가)는 실행하지 않았다 (미확인).
+
+### 8. 파일 편집 권한
+
+프롬프트: "hello.txt 파일을 만들고 내용은 안녕 으로 해. 끝나면 완료라고만 답해."
+
+| 모드 | 명령 | 결과 |
+|---|---|---|
+| 플래그 없음 (이 맥에서는 설정상 `agentMode = auto`) | `agy --output-format stream-json` | `hello.txt` 생성됨. 셸 `ls -la` 와 `sleep 45` 도 승인 없이 실행됨 |
+| `--mode accept-edits` | `agy --mode accept-edits --output-format stream-json` | 확인됨: `write_file` 로 `hello.txt` 생성, 내용 `ec95 88eb 8595` (= `안녕`). **가장 좁은 허용 모드** |
+| `--mode plan` | `agy --mode plan --output-format stream-json` | 모델이 먼저 `ls -la` 를 시도했고 **자동 거부**됐다 (멈춤 없음). `tool_info.error.message`: `permission check failed for unsandboxed "ls -la": user denied permission to run command: ...`. 파일은 생기지 않음 |
+| `--sandbox --mode accept-edits` | `agy --sandbox --mode accept-edits --output-format stream-json` | `hello.txt` 생성됨. **`--sandbox` 는 `write_file` 도구를 막지 않았다.** help 문구대로 터미널(셸 명령) 제한이며, 셸 명령이 샌드박스에서 어떻게 막히는지는 미확인 |
+
+`--mode plan` 실행의 끝 모습이 중요하다:
+- 종료 코드 **0**, `result.status` 는 **`SUCCESS`**, `result.response` 는 **빈 문자열**.
+- `result.denied_actions: [{"action":"command","display_name":"Bash"}]`.
+- stderr: `jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied. Add an allow-rule under permissions.allow in settings.json (e.g. command(<target>)). Alternatively, re-run with --dangerously-skip-permissions to auto-approve all tools.`
+- 거부 한 번에 턴이 바로 끝났다. claude 처럼 모델이 "거부됐다" 고 설명하는 답을 쓰지 않는다. 앱은 `denied_actions` 를 보고 직접 안내 문구를 띄워야 한다.
+
+미확인: `--mode accept-edits` 에서 셸 명령이 거부되는지 (plan 모드에서만 확인), 세 모드 모두 `init.permission_mode` 가 `request-review` 로 같게 나와서 이 필드로는 모드를 구분할 수 없다는 점은 확인됨.
+
+### 9. 이미지 입력
+
+이미지 첨부 플래그는 help 에 없다. 프롬프트에 파일 이름을 적었더니 ("pic.png 이미지를 열어 보고 무슨 색인지 말해") 모델이 `read_file` 도구로 읽었다.
+
+확인됨: "pic.png 이미지는 **빨간색**입니다." (64x64 단색 빨강 PNG)
+
+`--input-format stream-json` 이나 ACP (`agy acp`) 로 이미지 블록을 직접 넣는 방법은 미확인.
+
+### 10. 취소 (SIGTERM)
+
+프롬프트: "셸에서 sleep 45 를 실행하고, 끝나면 완료라고 답해." `--mode` 없이 실행했다 (셸이 승인 없이 돌아야 도구 실행 중 취소를 볼 수 있어서다. 설정상 auto 모드).
+
+| 실험 | 결과 |
+|---|---|
+| 2초 후 PID 에 SIGTERM (init 줄 이전) | 종료 코드 **1** (143 이 아니다), 1.04초 뒤 종료. stdout 에 `{"event":"result","result":{"conversation_id":"","status":"ERROR","error":"context canceled",...,"finished_reason":"interrupted"}}`, stderr `error: context canceled`. 자식 프로세스 없음 |
+| `sleep 45` 실행 중 (13초) PID 에 SIGTERM | 종료 코드 1, 0.94초 뒤 종료. stdout 에 `result` 줄 (`status:"ERROR"`, `error:"interrupted"`, `finished_reason:"interrupted"`, 그때까지의 `usage` 포함), stderr `error: interrupted`. **`sleep 45` 는 6.5초 뒤에도 살아 있었다** (고아) |
+| `sleep 45` 실행 중 (13초) 프로세스 그룹에 SIGTERM | 종료 코드 1, 1.87초 뒤 종료, 같은 `result` 줄. `sleep 45` 는 사라졌다 (남은 프로세스 없음) |
+
+- 도구 명령 `sleep 45` 는 agy 와 다른 프로세스 그룹(pgid = 자기 pid)이었다. 그런데도 그룹 SIGTERM 에서는 정리됐다. 각 1회 실행이라 항상 그런지는 알 수 없다.
+- 안전한 설계: SIGTERM 후 자손 프로세스를 직접 훑어 죽인다. 살아남은 `sleep` 은 테스트 후 SIGKILL 했다.
+- 취소해도 마지막에 `result` 줄이 나온다. 취소 여부는 `finished_reason == "interrupted"` 로 판단할 수 있다.
+- MCP 서버 자식 프로세스는 없었다 (claude, codex, grok 과 다른 점).
+
+### 11. 종료 코드와 stderr
+
+| 상황 | 종료 코드 | stdout | stderr |
+|---|---|---|---|
+| 정상 완료 | 0 | JSON 줄만 | 0 바이트 |
+| 정의되지 않은 플래그 | 2 | 없음 | `flags provided but not defined: -no-such-flag` + 사용법 전체 (약 3.5KB) |
+| `-p` 에 값이 없음 | 2 | 없음 | `flag needs an argument: -p` + 사용법 |
+| `-p ''` (빈 프롬프트) | 1 | `result` 줄 (`status:"ERROR"`) | `error: Error: empty prompt. ...` |
+| 빈 stdin, `-p` 없음 | **0** | **JSON 아님**: `CLI error: bubbletea: error opening TTY: ...` | 0 바이트 |
+| 없는 대화 id 로 resume | **0** (새 대화로 진행) | 정상 JSON | `warning: conversation "..." not found` |
+| 권한 자동 거부 (`--mode plan`) | **0** | `result` (`status:"SUCCESS"`, 빈 `response`, `denied_actions`) | `jetski: no output produced — ...` |
+| SIGTERM | 1 | `result` (`status:"ERROR"`, `finished_reason:"interrupted"`) | `error: interrupted` 또는 `error: context canceled` |
+| 모델·서버 오류 | 미확인 (일으키지 못함). 변경 기록에는 종료 코드 3 과 stderr 의 `AGY_ERROR: {...}` 줄이 적혀 있다 | | |
+
+stdout 과 stderr 는 합치지 말아야 한다. 종료 코드 0 이 성공을 뜻하지 않는 경우가 셋이나 있다 (빈 stdin, 없는 대화 id, 권한 거부). 성공 판정은 `result.status == "SUCCESS"` 이고 `denied_actions` 가 없고 `response` 가 비어 있지 않은지로 해야 한다.
+
+### 12. 기동 시간
+
+spawn 시점부터의 초.
+
+| 실행 | 첫 stdout 줄 (`init`) | 첫 `text_delta` | `result` 줄 | 프로세스 종료 |
+|---|---|---|---|---|
+| 1턴 "OK" (a3) | 4.49 | 6.91 | 7.22 | 7.87 |
+| resume "파랑" (a4) | 4.48 | 6.91 | 7.16 | 7.84 |
+| 에코 테스트 (a5) | 3.78 | 8.97 | 9.56 | 10.41 |
+| 파일 쓰기, accept-edits (a-accept-edits) | 3.76 | 10.06 | 10.22 | 11.10 |
+| 파일 쓰기, sandbox (a9) | 3.30 | 10.74 | 10.92 | 13.02 |
+| 목록+이미지+쓰기 (a6) | 4.05 | 16.19 | 17.86 | 18.52 |
+
+- 첫 줄까지 3.3~4.5초가 걸린다. 그동안 stdout 에 아무것도 나오지 않는다. claude(0.5초), grok(0.3~1.0초)보다 느리고 codex(약 3초)와 비슷하다.
+- 마지막 줄 이후 프로세스 종료까지 0.65~0.9초였다. `--sandbox` 실행만 2.1초였다. 앱은 `result` 줄에서 턴 완료 처리를 하면 된다.
+- 슬래시 명령(`-p "/usage"` 등)도 4.0~5.4초가 걸렸다.
+- 잘못된 플래그 오류는 0.07초 만에 나왔다.

@@ -6,3 +6,11 @@ node_modules/
 dist/
 .env.local
 .baton/
+
+# AI 도구용 개인 말투 규칙 (caveman). 필요하면 /caveman:caveman-init 으로 다시 만든다.
+AGENTS.md
+.cursor/
+.windsurf/
+.clinerules/
+.opencode/
+.github/copilot-instructions.md
