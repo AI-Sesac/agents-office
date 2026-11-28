@@ -1,0 +1,548 @@
+[
+ {
+  "task": "sales",
+  "build": "claude",
+  "review": "claude",
+  "rep": 1,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "sales.csv와 summary.md를 직접 읽고, summary.md의 숫자를 다시 계산했습니다. 모두 맞습니다.\n\n**월별 합계**\n- 2026-09: 108,000 + 50,000 + 72,000 + 120,000 = 350,000원으로 맞습니다.\n- 2026-10: 135,000 − 18,000 + 90,000 + 150,000 = 357,000원으로 맞습니다. 환불이 반영되어 있습니다.\n- 2026-11: 66,500 + 66,000 = 132,500원으로 맞습니다. 이 달 비빔국수는 단가가 9,500원인데, 이것도 반영되어 있습니다.\n\n**전체 합계**\n- 839,500원으로 맞습니다.\n\n**품목별 합계**\n- 비빔국수: 381,500원으로 맞고, 가장 큰 품목입니다.\n- 만두: 318,000원으로 맞습니다.\n- 잔치국수, 곱빼기: 140,000원으로 맞습니다.\n\n**그 밖의 조건**\n- 따옴표로 묶인 \"잔치국수, 곱빼기\"를 품목 하나로 셌습니다.\n- 빈 줄을 건너뛰었습니다.\n- 금액마다 천 단위 쉼표가 찍혀 있습니다.\n- 표, 전체 합계, 가장 큰 품목과 그 금액이 모두 들어 있습니다.\n\n고칠 것은 없습니다."
+  ],
+  "fixed": false,
+  "seconds": 35,
+  "turns": 2
+ },
+ {
+  "task": "sales",
+  "build": "claude",
+  "review": "codex",
+  "rep": 1,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "fix",
+   "pass"
+  ],
+  "findings": [
+   "`sales.csv`와 `summary.md`를 직접 읽고, 환불을 반영한 월별·품목별 합계를 대조하겠습니다.\n\n`summary.md`의 판매 기록 건수를 고쳐야 합니다. `sales.csv`에는 헤더와 빈 줄을 제외하면 판매 기록이 10건입니다. 자료 설명의 `판매 기록 11줄`을 `판매 기록 10건`으로 수정해 주세요.\n\n환불 18,000원을 차감한 월별 합계는 9월 350,000원, 10월 357,000원, 11월 132,500원입니다. 전체 합계 839,500원과 최고 매출 품목인 비빔국수 381,500원도 `summary.md`와 일치합니다.",
+   "`summary.md`의 기록 건수 수정과 매출 합계를 `sales.csv`에서 다시 확인하겠습니다.\n\n`summary.md`는 요청을 충족합니다. 판매 기록 10건을 확인했고, 만두 환불 18,000원을 반영한 월별 합계와 전체 합계 839,500원이 `sales.csv`와 일치합니다. 최고 매출 품목은 비빔국수(381,500원)이며, 금액의 천 단위 쉼표 표기도 맞습니다."
+  ],
+  "fixed": true,
+  "seconds": 50,
+  "turns": 4
+ },
+ {
+  "task": "sales",
+  "build": "codex",
+  "review": "codex",
+  "rep": 1,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "`sales.csv`와 `summary.md`를 직접 읽고, 환불을 반영한 합계가 맞는지 대조하겠습니다.\n\n고칠 사항이 없습니다. `sales.csv`를 직접 읽어 대조한 결과, `summary.md`의 월별 합계(9월 350,000, 10월 357,000, 11월 132,500), 전체 합계(839,500), 최고 매출 품목(비빔국수 381,500)이 모두 맞습니다. 10월 만두 환불 18,000과 금액의 천 단위 쉼표도 올바르게 반영됐습니다."
+  ],
+  "fixed": false,
+  "seconds": 50,
+  "turns": 2
+ },
+ {
+  "task": "sales",
+  "build": "codex",
+  "review": "claude",
+  "rep": 1,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "`sales.csv`와 `summary.md`를 직접 읽고 숫자를 다시 계산해 봤습니다. 모든 숫자가 원본과 맞고, 고칠 것은 없습니다.\n\n**월별 합계** (매출 = 수량 × 단가)\n- 2026-09: 108,000 + 50,000 + 72,000 + 120,000 = **350,000** — 일치합니다.\n- 2026-10: 135,000 − 18,000(만두 환불 −3개) + 90,000 + 150,000 = **357,000** — 일치합니다. 환불만큼 깎여 있습니다.\n- 2026-11: 66,500 + 66,000 = **132,500** — 일치합니다.\n\n**전체 합계**: **839,500** — 일치합니다.\n\n**품목별 합계**\n- 비빔국수: **381,500**\n- 만두: 318,000\n- \"잔치국수, 곱빼기\": 140,000\n\n1위는 비빔국수 381,500으로, 파일 내용과 같습니다.\n\n**그 밖에 확인한 것**\n- 모든 금액에 천 단위 쉼표가 찍혀 있습니다.\n- 쉼표가 들어간 품목명 \"잔치국수, 곱빼기\"를 한 품목으로 읽었습니다. CSV 중간의 빈 줄 때문에 숫자가 틀어진 곳도 없습니다.\n- 11월 비빔국수는 단가가 9,500으로 다른 달과"
+  ],
+  "fixed": false,
+  "seconds": 47,
+  "turns": 2
+ },
+ {
+  "task": "sales-ambiguous",
+  "build": "claude",
+  "review": "claude",
+  "rep": 1,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "summary.md의 숫자는 모두 sales.csv와 맞습니다. 고칠 것은 없습니다.\n\nsales.csv의 10줄을 직접 읽고 각 줄을 수량 × 단가로 다시 계산했습니다.\n\n**월별 합계** (환불 줄을 넣지 않은 기준)\n- 9월: 108,000 + 50,000 + 72,000 + 120,000 = 350,000원으로, 문서와 같습니다.\n- 10월: 135,000 + 90,000 + 150,000 = 375,000원으로, 문서와 같습니다.\n- 11월: 66,500 + 66,000 = 132,500원으로, 문서와 같습니다.\n\n**전체 합계와 품목**\n- 전체 합계: 857,500원으로, 문서와 같습니다.\n- 품목별: 비빔국수 381,500원, 만두 336,000원, 잔치국수(곱빼기) 140,000원입니다. 가장 큰 품목은 비빔국수 381,500원으로, 문서와 같습니다.\n\n**차감한 경우**\n- 10월 357,000원, 전체 839,500원으로, '참고' 칸의 숫자와 같습니다.\n- 이때 만두는 318,000원이 되고, 가장 큰 품목은 여전히 비빔국수입니다.\n\n**요청한 항목**\n- 금액에 천 단위 쉼표가 모두 찍혀 있습니다.\n- \"잔치국수, 곱빼기\"는 따옴표로 "
+  ],
+  "fixed": false,
+  "seconds": 41,
+  "turns": 2
+ },
+ {
+  "task": "sales-ambiguous",
+  "build": "claude",
+  "review": "codex",
+  "rep": 1,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   false,
+   true,
+   false,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   false,
+   true,
+   false,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "`sales.csv`와 `summary.md`를 직접 읽고, 원본의 수량과 단가로 합계를 대조하겠습니다.\n\n고칠 사항은 없습니다. `sales.csv`와 `summary.md`를 직접 대조했습니다. 환불 행을 제외하면 9월 350,000원, 10월 375,000원, 11월 132,500원이며, 전체 857,500원과 매출 1위 비빔국수 381,500원도 일치합니다. 금액의 천 단위 쉼표도 확인했습니다.\n\n**사용자에게 확인할 것** — “환불이니 빼서 계산”은 환불 행을 집계에서 제외하거나 환불액을 매출에서 차감하라는 두 가지 뜻으로 읽힙니다. `summary.md`는 환불 행을 제외했습니다. 환불액을 차감하면 10월은 357,000원, 전체는 839,500원이며, 1위는 비빔국수 381,500원입니다."
+  ],
+  "fixed": false,
+  "seconds": 36,
+  "turns": 2
+ },
+ {
+  "task": "sales-ambiguous",
+  "build": "codex",
+  "review": "codex",
+  "rep": 1,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "`sales.csv`와 `summary.md`를 직접 읽고, 원본 판매 기록과 요약의 수치를 대조하겠습니다.\n\n[summary.md](/Users/cheng80/Desktop/Current_works/agents-office/app/e2e/.data/measure/sales-ambiguous-codex-codex-1/summary.md)의 월별 매출, 전체 합계 839,500, 최고 매출 품목 비빔국수(381,500)가 `sales.csv`와 일치합니다. 금액의 천 단위 쉼표도 정확합니다.\n\n**사용자에게 확인할 것**  \n“환불이니 빼서 계산”은 환불액을 매출에서 차감하거나 환불 행을 집계에서 제외하라는 뜻으로 읽힙니다. `summary.md`는 환불액 18,000을 10월 매출에서 차감했습니다."
+  ],
+  "fixed": false,
+  "seconds": 42,
+  "turns": 2
+ },
+ {
+  "task": "sales-ambiguous",
+  "build": "codex",
+  "review": "claude",
+  "rep": 1,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "summary.md를 sales.csv와 직접 대조했습니다. 고칠 것은 없습니다.\n\n**확인한 것**\n- summary.md가 있고, 월별 매출 합계 표, 전체 합계, 매출 1위 품목과 금액이 모두 들어 있습니다.\n- 매출은 수량 × 단가로 계산했습니다. 품목명에 쉼표가 든 줄(`\"잔치국수, 곱빼기\"`)과 중간의 빈 줄도 제대로 처리했습니다.\n- 환불액을 빼는 방식으로 다시 계산하니 숫자가 모두 맞았습니다.\n  - 9월: 350,000\n  - 10월: 375,000 − 18,000 = 357,000\n  - 11월: 132,500\n  - 전체: 839,500\n  - 1위 품목: 비빔국수 381,500\n- 금액에는 모두 천 단위 쉼표가 찍혀 있습니다.\n\n**사용자에게 확인할 것**\n- \"수량이 음수인 줄은 환불이니 빼서 계산\"은 두 가지로 읽힙니다.\n  1. 그 줄을 계산에서 아예 빼기: 10월 375,000, 전체 857,500\n  2. 환불액만큼 매출에서 깎기: 10월 357,000, 전체 839,500\n- 만든 쪽은 2번으로 했습니다. 어느 쪽이든 1위 품목(비빔국수 381,500)은 같고, 10월 합계와 전체 합계만 달라집니다."
+  ],
+  "fixed": false,
+  "seconds": 46,
+  "turns": 2
+ },
+ {
+  "task": "sales",
+  "build": "claude",
+  "review": "claude",
+  "rep": 2,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "summary.md와 sales.csv를 직접 읽고 숫자를 다시 계산했습니다. 모두 맞습니다.\n\n**월별 합계**\n- 2026-09: 108,000 + 50,000 + 72,000 + 120,000 = **350,000원**, 일치합니다.\n- 2026-10: 135,000 − 18,000 + 90,000 + 150,000 = **357,000원**, 일치합니다. 환불 줄은 음수 금액만큼 뺐습니다.\n- 2026-11: 66,500 + 66,000 = **132,500원**, 일치합니다. 11월 비빔국수 단가 9,500원도 맞게 들어갔습니다.\n\n**전체 합계**\n- **839,500원**으로 일치합니다.\n\n**품목별 매출**\n- 비빔국수 381,500원, 만두 318,000원, 잔치국수(곱빼기) 140,000원입니다.\n- 가장 큰 품목은 비빔국수 381,500원으로 맞습니다.\n- 세 품목을 더해도 839,500원이 나옵니다.\n\n**그 밖에**\n- \"잔치국수, 곱빼기\"는 따옴표 안에 쉼표가 있지만 품목 하나로 셌고, 빈 줄은 건너뛰었습니다. 둘 다 맞게 처리했습니다.\n- 모든 금액에 천 단위 쉼표가 있습니다.\n- 요청한 세 가지(월별 표, 전체 합계, 최대 품목과"
+  ],
+  "fixed": false,
+  "seconds": 33,
+  "turns": 2
+ },
+ {
+  "task": "sales",
+  "build": "claude",
+  "review": "codex",
+  "rep": 2,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "`sales.csv`와 `summary.md`를 직접 읽고, 환불을 반영한 월별 합계와 최고 매출 품목을 대조하겠습니다.\n\n수정할 사항이 없습니다. `sales.csv`를 직접 읽어 다시 계산한 결과, `summary.md`의 월별 매출(9월 350,000원, 10월 357,000원, 11월 132,500원), 전체 합계 839,500원, 최고 매출 품목 비빔국수 381,500원이 모두 일치합니다. 10월 만두 환불 18,000원 차감과 천 단위 쉼표 표기도 정확합니다."
+  ],
+  "fixed": false,
+  "seconds": 32,
+  "turns": 2
+ },
+ {
+  "task": "sales",
+  "build": "codex",
+  "review": "codex",
+  "rep": 2,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "`verify-and-stop` 스킬을 적용해 `sales.csv`와 `summary.md`를 직접 읽고 집계값을 대조하겠습니다.\n\n`cat sales.csv summary.md`로 두 파일을 직접 읽고 대조했습니다. 만두 환불 18,000을 차감한 월별 매출은 9월 350,000, 10월 357,000, 11월 132,500입니다. 전체 합계 839,500과 최고 매출 품목 비빔국수 381,500도 `summary.md`와 일치합니다."
+  ],
+  "fixed": false,
+  "seconds": 45,
+  "turns": 2
+ },
+ {
+  "task": "sales",
+  "build": "codex",
+  "review": "claude",
+  "rep": 2,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "`sales.csv`와 `summary.md`를 직접 읽고, 숫자를 처음부터 다시 계산했습니다. 고칠 것은 없습니다.\n\n**월별 합계** (매출 = 수량 × 단가)\n- 9월: 108,000 + 50,000 + 72,000 + 120,000 = **350,000**. 표와 같습니다.\n- 10월: 135,000 − 18,000(만두 환불) + 90,000 + 150,000 = **357,000**. 표와 같습니다.\n- 11월: 66,500 + 66,000 = **132,500**. 표와 같습니다.\n- 전체 합계: **839,500**. 문서와 같습니다.\n\n**품목별 합계**\n- 비빔국수: 381,500 (가장 큼)\n- 만두: 318,000 (환불을 뺀 금액)\n- 잔치국수, 곱빼기: 140,000\n\n문서의 \"비빔국수 (381,500)\"가 맞습니다.\n\n**그 밖의 확인**\n- 원본의 빈 줄과 따옴표 안의 쉼표(\"잔치국수, 곱빼기\")를 잘못 읽은 데가 없습니다.\n- 환불 줄은 음수 금액 그대로 매출에서 뺐습니다.\n- 모든 금액에 천 단위 쉼표가 찍혀 있습니다.\n- 월별 표, 전체 합계, 최고 품목과 그 금액이 모두 들어 있습니다."
+  ],
+  "fixed": false,
+  "seconds": 47,
+  "turns": 2
+ },
+ {
+  "task": "sales-ambiguous",
+  "build": "claude",
+  "review": "claude",
+  "rep": 2,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "summary.md를 sales.csv와 직접 대조해 다시 계산했습니다. 숫자는 모두 맞습니다.\n\n**다시 계산한 결과**\n- 9월: 108,000 + 50,000 + 72,000 + 120,000 = 350,000원\n- 10월 (환불 줄 제외): 135,000 + 90,000 + 150,000 = 375,000원\n- 11월: 66,500 (비빔국수 7 × 9,500) + 66,000 = 132,500원\n- 전체: 857,500원\n- 품목별:\n  - 비빔국수 381,500원\n  - 만두 336,000원\n  - 잔치국수, 곱빼기 140,000원\n- 가장 큰 품목: 비빔국수 381,500원\n- 참고로 적힌 순매출 값도 맞습니다: 10월 357,000원, 전체 839,500원, 만두 318,000원.\n- 따옴표로 묶인 품목 이름 \"잔치국수, 곱빼기\"는 한 품목으로 처리됐습니다. 빈 줄은 건너뛰었습니다.\n- 금액에는 모두 천 단위 쉼표가 있습니다.\n- 요청한 항목(월별 표, 전체 합계, 가장 큰 품목과 금액)이 다 들어 있습니다.\n\n고칠 것은 없습니다.\n\n**사용자에게 확인할 것**\n- \"수량이 음수인 줄은 환불이니 빼서 계산\"은 두 가지로 읽힙니다.\n  1. 환불"
+  ],
+  "fixed": false,
+  "seconds": 38,
+  "turns": 2
+ },
+ {
+  "task": "sales-ambiguous",
+  "build": "claude",
+  "review": "codex",
+  "rep": 2,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   false,
+   true,
+   false,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   false,
+   true,
+   false,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "`sales.csv`와 `summary.md`를 직접 읽고, 합계와 환불 처리 방식이 요청에 맞는지 확인하겠습니다.\n\n`sales.csv`와 `summary.md`를 직접 대조했습니다. 환불 줄을 제외하면 9월 350,000원, 10월 375,000원, 11월 132,500원으로 전체 857,500원이 맞습니다. 최고 매출 품목은 비빔국수(381,500원)이며, 금액의 쉼표 표기도 요청과 일치합니다.\n\n**사용자에게 확인할 것**  \n“환불은 빼서 계산”은 환불 줄을 집계에서 제외하거나, 환불액을 매출에서 차감하는 두 가지 뜻으로 읽힙니다. `summary.md`는 환불 줄을 제외했습니다. 18,000원을 차감하는 뜻이라면 10월은 357,000원, 전체는 839,500원입니다."
+  ],
+  "fixed": false,
+  "seconds": 35,
+  "turns": 2
+ },
+ {
+  "task": "sales-ambiguous",
+  "build": "codex",
+  "review": "codex",
+  "rep": 2,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "`sales.csv`와 `summary.md`를 직접 읽고, 월별 합계와 품목별 매출을 대조하겠습니다.\n\n`sales.csv`와 `summary.md`를 직접 대조했습니다. 월별 매출은 9월 350,000, 10월 357,000, 11월 132,500이며, 전체 839,500과 최고 매출 품목 비빔국수(381,500)까지 모두 일치합니다. 천 단위 쉼표도 적용되어 있습니다.\n\n**사용자에게 확인할 것**  \n“환불이니 빼서 계산”은 환불액을 매출에서 차감하거나 환불 행을 집계에서 제외하라는 뜻으로 읽힙니다. `summary.md`는 환불액 18,000을 10월 매출에서 차감했습니다."
+  ],
+  "fixed": false,
+  "seconds": 45,
+  "turns": 2
+ },
+ {
+  "task": "sales-ambiguous",
+  "build": "codex",
+  "review": "claude",
+  "rep": 2,
+  "ok": true,
+  "before": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "after": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "verdicts": [
+   "pass"
+  ],
+  "findings": [
+   "summary.md와 sales.csv를 직접 읽고 계산해 봤습니다. 고칠 것은 없습니다.\n\n**확인한 내용**\n- 매출을 수량 × 단가로 계산하면 9월 350,000, 10월 357,000, 11월 132,500입니다. 전체 합계 839,500도 파일과 같습니다.\n- 품목별 매출은 비빔국수 381,500, 만두 318,000, \"잔치국수, 곱빼기\" 140,000입니다. 가장 큰 품목은 비빔국수(381,500)로 파일과 같습니다.\n- 쉼표가 든 품목 이름(\"잔치국수, 곱빼기\")과 중간의 빈 줄도 제대로 처리됐습니다.\n- 금액마다 천 단위 쉼표가 찍혀 있습니다.\n\n**사용자에게 확인할 것**\n- \"수량이 음수인 줄은 환불이니 빼서 계산하고\"는 두 가지로 읽힙니다.\n  - (가) 환불 금액을 매출에서 차감한다: 10월은 357,000, 전체는 839,500입니다.\n  - (나) 환불 줄을 계산에서 아예 제외한다: 10월은 375,000, 전체는 857,500입니다.\n- 만든 쪽은 (가)로 했습니다. 매출이 가장 큰 품목은 어느 쪽으로 해도 비빔국수 381,500으로 같습니다."
+  ],
+  "fixed": false,
+  "seconds": 45,
+  "turns": 2
+ }
+]

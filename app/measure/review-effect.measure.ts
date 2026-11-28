@@ -1,0 +1,111 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { expect, it } from "vitest";
+import { ADAPTERS } from "../src/ai/adapter";
+import { AI_NAME, type Ai, type Level, type Role } from "../src/roles";
+import { INSTRUCTIONS, MAX_FIXES, PROMPTS, parseVerdict, visible } from "../src/team";
+import { TASKS, type Task } from "./tasks";
+
+/**
+ * 교차 검토의 효과 측정.
+ * 앱과 같은 지시문, 같은 옵션, 같은 순서(만들기 → 검토 → 고치기 → 검토)로 실제 AI를 돌리고,
+ * 검토 전과 후의 결과물을 기계로 채점한다. 팀장은 빼고 정해 둔 지시를 쓴다(편차와 사용량을 줄이려는 것이다).
+ * 구성: 같은 AI가 검토 / 다른 AI가 검토. 생각 깊이는 앱의 추천값(만들기 보통, 검토 깊게).
+ */
+const REPS = Number(process.env.MEASURE_REPS ?? 2);
+const ONLY = process.env.MEASURE_ONLY?.split(",");
+const LEVELS: Record<"build" | "review", Level> = { build: "normal", review: "deep" };
+const CONFIGS: { build: Ai; review: Ai }[] = [
+  { build: "claude", review: "claude" },
+  { build: "claude", review: "codex" },
+  { build: "codex", review: "codex" },
+  { build: "codex", review: "claude" },
+];
+const ROOT = path.resolve("e2e/.data/measure");
+const OUT = path.resolve(process.env.MEASURE_OUT ?? "measure/results.json");
+
+type Turn = { ok: boolean; text: string; session: string | null; seconds: number; claudeUse: number | null };
+
+function runAi(ai: Ai, role: Role, cwd: string, prompt: string, resume: string | null): Promise<Turn> {
+  const adapter = ADAPTERS[ai];
+  const args = adapter.args({ resume, write: role === "build", level: LEVELS[role as "build" | "review"] });
+  const env = Object.fromEntries(["HOME", "USER", "LANG", "TMPDIR", "SHELL", "LOGNAME", "PATH", "CLAUDE_CONFIG_DIR"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])));
+  const started = Date.now();
+  return new Promise((resolve) => {
+    const child = spawn(adapter.cmd, args, { cwd, env, stdio: ["pipe", "pipe", "ignore"] });
+    const blocks: string[] = [];
+    let session: string | null = null, ok = false, failed = false, rest = "", claudeUse: number | null = null;
+    const timer = setTimeout(() => child.kill("SIGTERM"), 8 * 60 * 1000);
+    child.stdout.on("data", (chunk) => {
+      const lines = (rest + chunk).split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) {
+        // 클로드는 5시간 한도를 얼마나 썼는지 알려 준다. 넘치기 전에 멈추려고 본다.
+        const use = /"five_hour":\{"utilization":([\d.]+)/.exec(line);
+        if (use) claudeUse = Number(use[1]);
+        for (const e of adapter.parse(line)) {
+          if (e.kind === "session") session = e.id;
+          else if (e.kind === "message") blocks.push(e.text);
+          else if (e.kind === "fail") failed = true;
+          else if (e.kind === "done") ok = e.ok;
+        }
+      }
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ ok: ok && !failed && code === 0, text: blocks.join("\n\n"), session, seconds: Math.round((Date.now() - started) / 1000), claudeUse });
+    });
+    child.stdin.end(prompt);
+  });
+}
+
+const score = (task: Task, dir: string) => task.checks.map((c) => { try { return c.pass(dir); } catch { return false; } });
+const first = (role: Role, text: string) => `${INSTRUCTIONS[role]}\n\n---\n\n${text}`;
+
+type Row = {
+  task: string; build: Ai; review: Ai; rep: number; ok: boolean;
+  before: boolean[]; after: boolean[]; verdicts: string[]; findings: string[]; fixed: boolean; seconds: number; turns: number;
+};
+
+it("교차 검토의 효과", async () => {
+  const rows: Row[] = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, "utf8")) : [];
+  const done = (t: string, b: Ai, r: Ai, n: number) => rows.some((x) => x.task === t && x.build === b && x.review === r && x.rep === n);
+  let claudeUse = 0;
+  outer: for (let rep = 1; rep <= REPS; rep++) {
+    for (const task of TASKS.filter((t) => !ONLY || ONLY.includes(t.id))) {
+      for (const cfg of CONFIGS) {
+        if (done(task.id, cfg.build, cfg.review, rep)) continue;
+        if (claudeUse > 0.9) { console.log(`클로드 한도 사용률 ${claudeUse}. 여기서 멈춘다.`); break outer; }
+        const dir = path.join(ROOT, `${task.id}-${cfg.build}-${cfg.review}-${rep}`);
+        fs.rmSync(dir, { recursive: true, force: true });
+        fs.mkdirSync(dir, { recursive: true });
+        for (const [name, body] of Object.entries(task.files)) fs.writeFileSync(path.join(dir, name), body);
+        const row: Row = { task: task.id, ...cfg, rep, ok: true, before: [], after: [], verdicts: [], findings: [], fixed: false, seconds: 0, turns: 0 };
+        const note = (t: Turn) => { row.seconds += t.seconds; row.turns++; if (t.claudeUse !== null) claudeUse = t.claudeUse; if (!t.ok) row.ok = false; return t; };
+
+        let build = note(await runAi(cfg.build, "build", dir, first("build", PROMPTS.task(task.task)), null));
+        row.before = score(task, dir);
+        let reviewSession: string | null = null;
+        for (let fixes = 0; row.ok; fixes++) {
+          const prompt = PROMPTS.review(task.request, task.task, visible(build.text));
+          const review = note(await runAi(cfg.review, "review", dir, reviewSession ? prompt : first("review", prompt), reviewSession));
+          if (!review.ok) break;
+          reviewSession = review.session;
+          const verdict = parseVerdict(review.text);
+          row.verdicts.push(verdict);
+          row.findings.push(visible(review.text).slice(0, 600));
+          if (verdict === "pass" || fixes >= MAX_FIXES) break;
+          build = note(await runAi(cfg.build, "build", dir, PROMPTS.fix(visible(review.text)), build.session));
+          row.fixed = true;
+        }
+        row.after = score(task, dir);
+        rows.push(row);
+        fs.writeFileSync(OUT, JSON.stringify(rows, null, 1));
+        const n = (b: boolean[]) => `${b.filter(Boolean).length}/${b.length}`;
+        console.log(`${task.name} | 만들기 ${AI_NAME[cfg.build]} · 검토 ${AI_NAME[cfg.review]} | ${rep}회차 | 검토 전 ${n(row.before)} → 후 ${n(row.after)} | 판정 ${row.verdicts.join(",")} | ${row.seconds}초, ${row.turns}턴${row.ok ? "" : " | 실패"} | 클로드 한도 ${claudeUse}`);
+      }
+    }
+  }
+  expect(rows.length).toBeGreaterThan(0);
+});

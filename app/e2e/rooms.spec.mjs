@@ -68,7 +68,8 @@ test('말을 하면 손실 없이 남는다', async ({ tauriPage: p }) => {
   await say(p, TRICKY);
   await expect(p.locator('#log .mine .bubble')).toHaveText(TRICKY);
   expect(await p.inputValue('#msg')).toBe('');
-  await expect(p.locator('#rooms .room small')).toHaveText(TRICKY);
+  // 방 목록의 둘째 줄은 미리 보기다. 굵게나 코드 표시(**, `)는 떼고 보여 준다.
+  await expect(p.locator('#rooms .room small')).toHaveText(TRICKY.replaceAll('`', ''));
 });
 
 test('방을 바꾸면 그 방의 대화가 보인다', async ({ tauriPage: p }) => {

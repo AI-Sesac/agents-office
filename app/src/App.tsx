@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
+import { parseMd, type Inline } from "./md";
 import type { Backend } from "./backend";
 import { ACTION, EFFECT, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Roles, type Team } from "./roles";
 import { cleanTopic, leaf, uniqueFolder, type Message, type Room } from "./rooms";
-import { checkAll, LOGIN, type AiStatus, type Statuses } from "./status";
+import { checkAll, LOGIN, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
@@ -416,6 +417,23 @@ function Card({ card, busy, onDecide }: { card: Confirm; busy: boolean; onDecide
   );
 }
 
+const inline = (parts: Inline[]) => parts.map((p, i) => (p.code ? <code key={i}>{p.text}</code> : p.bold ? <b key={i}>{p.text}</b> : p.text));
+
+/** AI의 답. 굵게, 코드, 목록 같은 모양을 살려 보여 준다. */
+function Md({ text }: { text: string }) {
+  return (
+    <div className="bubble md">
+      {parseMd(text).map((b, i) =>
+        b.kind === "pre" ? <pre key={i}>{b.text}</pre>
+        : b.kind === "h" ? <h3 key={i}>{inline(b.text)}</h3>
+        : b.kind === "p" ? <p key={i}>{b.lines.map((l, n) => [n > 0 && "\n", ...inline(l)])}</p>
+        : b.kind === "ul" ? <ul key={i}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ul>
+        : <ol key={i}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ol>,
+      )}
+    </div>
+  );
+}
+
 function AiSays({ ai, role, text, note }: { ai: Ai; role: Role; text: string; note?: string }) {
   return (
     <div className="line theirs">
@@ -425,7 +443,7 @@ function AiSays({ ai, role, text, note }: { ai: Ai; role: Role; text: string; no
           <span className="role"><RoleIcon role={role} size={16} />{ROLE_NAME[role]}</span>
           {note && <span className="note">{note}</span>}
         </div>
-        {text && <p className="bubble">{text}</p>}
+        {text && <Md text={text} />}
       </div>
     </div>
   );
@@ -453,6 +471,8 @@ function AiList({ statuses, action }: { statuses: Statuses | null; action?: (ai:
 function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; statuses: Statuses | null; onFind: () => void; onClose: () => void }) {
   // 로그인하는 중인 AI와 그 실행. 브라우저에서 허용하면 명령이 스스로 끝난다.
   const [login, setLogin] = useState<{ ai: Ai; runId: string } | null>(null);
+  // 설치 방법을 보고 있는 AI.
+  const [guide, setGuide] = useState<Ai | null>(null);
   async function start(ai: Ai) {
     const runId = `login-${crypto.randomUUID()}`;
     setLogin({ ai, runId });
@@ -467,6 +487,7 @@ function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; sta
   const button = (ai: Ai, status: AiStatus) => {
     if (login?.ai === ai) return <button type="button" className="small" data-login-cancel={ai} onClick={() => backend.cancel(login.runId)}>취소</button>;
     if (status === "login" && LOGIN[ai]) return <button type="button" className="small" data-login={ai} disabled={!!login} onClick={() => start(ai)}>로그인</button>;
+    if (status === "missing") return <button type="button" className="small" data-guide={ai} aria-expanded={guide === ai} onClick={() => setGuide(guide === ai ? null : ai)}>설치 방법</button>;
     return null;
   };
   return (
@@ -474,6 +495,13 @@ function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; sta
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h2 id="ai-setup-title">AI 연결</h2>
         <div id="ai-setup"><AiList statuses={statuses} action={button} /></div>
+        {guide && statuses?.[guide] === "missing" && (
+          <ol className="guide" id="ai-guide">
+            <li>{OFFICIAL_APP[guide]} 맥용 공식 앱을 설치합니다.</li>
+            <li>{OFFICIAL_APP[guide]} 앱을 열어 로그인합니다.</li>
+            <li>여기서 다시 찾기를 누릅니다.</li>
+          </ol>
+        )}
         <div className="actions spread">
           <button type="button" id="ai-find" onClick={onFind} disabled={!statuses}>다시 찾기</button>
           <button type="button" id="ai-close" className="primary" autoFocus onClick={onClose}>닫기</button>
@@ -557,7 +585,7 @@ export default function App({ backend }: { backend: Backend }) {
             <li key={r.id}>
               <button className="room" aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)}>
                 <b>{r.topic}</b>
-                {r.last && <small>{r.last}</small>}
+                {r.last && <small>{r.last.replace(/\*\*|`/g, "")}</small>}
               </button>
             </li>
           ))}
@@ -572,6 +600,11 @@ export default function App({ backend }: { backend: Backend }) {
       </nav>
 
       <main className="chat">
+        {rooms && rooms.length === 0 && (
+          <div className="empty" id="empty">
+            <button className="primary" onClick={() => setSheet("room")}>새 방</button>
+          </div>
+        )}
         {room && (
           <>
             <Topic room={room} onSave={saveTopic} />

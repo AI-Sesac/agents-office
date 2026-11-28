@@ -20,6 +20,10 @@ test('화면 캡처', async ({ tauriPage: p }) => {
   await settle();
   await p.screenshot({ path: 'e2e/shot-roles.png' });
   await p.click('#team-cancel');
+  await openRoom(p, '카드 방');
+  await p.waitForSelector('#cards .card');
+  await settle();
+  await p.screenshot({ path: 'e2e/shot-card.png' });
   await openRoom(p, '색 묻기');
   await p.waitForSelector('#log .bubble');
   await setText(p, '#msg', '이것도 봐 줘 @영');

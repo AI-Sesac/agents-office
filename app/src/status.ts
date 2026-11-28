@@ -32,6 +32,9 @@ export async function checkAi(backend: Backend, ai: Ai): Promise<AiStatus> {
  */
 export const LOGIN: Partial<Record<Ai, string[]>> = { claude: ["auth", "login"] };
 
+/** 그 AI가 들어 있는 공식 맥 앱의 이름. 앱은 공식 앱 안의 AI를 찾아 쓴다. 설치 방법을 알릴 때 쓴다. */
+export const OFFICIAL_APP: Record<Ai, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
+
 export async function checkAll(backend: Backend): Promise<Statuses> {
   const list = await Promise.all(AIS.map((ai) => checkAi(backend, ai)));
   return Object.fromEntries(AIS.map((ai, i) => [ai, list[i]])) as Statuses;

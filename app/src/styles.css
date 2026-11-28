@@ -158,3 +158,14 @@ button.bare { width: 24px; height: 24px; padding: 0; border: 0; background: none
 .card.later { background: var(--side); }
 .card.later button:not(.primary) { background: var(--side); }
 button.grow { flex: 1; }
+
+.bubble.md { white-space: normal; display: flex; flex-direction: column; gap: 10px; }
+.md p { white-space: pre-wrap; }
+.md h3 { margin: 0; font-size: 17px; font-weight: 700; }
+.md ul, .md ol { list-style: revert; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+.md code { font: 15px ui-monospace, Menlo, monospace; background: var(--sel); border-radius: 4px; padding: 1px 5px; }
+.md pre { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 15px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.empty { flex: 1; display: grid; place-items: center; }
+.empty button { height: 54px; padding: 0 28px; font-size: 17px; }
+
+.guide { margin: 0; padding: 16px 18px 16px 40px; background: var(--side); border-radius: 8px; list-style: decimal; display: flex; flex-direction: column; gap: 6px; }

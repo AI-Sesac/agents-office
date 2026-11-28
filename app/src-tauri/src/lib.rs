@@ -141,6 +141,38 @@ fn fix_path() {
     }
 }
 
+/// 공식 데스크톱 앱 안에 든 CLI의 자리. PATH에서 못 찾을 때 쓰도록 PATH의 맨 뒤에 붙인다.
+/// 따로 설치한 CLI가 있으면 그것이 앞서므로 먼저 쓰인다. (docs/ROADMAP.md R6, 2026-11-29 확인)
+fn bundled_dirs() -> Vec<std::path::PathBuf> {
+    let mut out = vec![
+        // ChatGPT 앱의 codex
+        std::path::PathBuf::from("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin"),
+        // Gemini 앱의 agy
+        std::path::PathBuf::from("/Applications/Gemini.app/Contents/Helpers"),
+    ];
+    // Claude 앱의 claude: 버전과 해시 폴더 아래에 있다. 가장 새 버전을 쓴다.
+    if let Ok(home) = std::env::var("HOME") {
+        let root = std::path::Path::new(&home).join("Library/Application Support/Claude/claude-code");
+        let mut versions: Vec<_> = std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        versions.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>()));
+        if let Some(newest) = versions.last() {
+            for hash in std::fs::read_dir(newest).into_iter().flatten().flatten() {
+                out.push(hash.path().join("claude.app/Contents/MacOS"));
+            }
+        }
+    }
+    out.into_iter().filter(|p| p.is_dir()).collect()
+}
+
+fn add_bundled_path() {
+    let mut path = std::env::var("PATH").unwrap_or_default();
+    for dir in bundled_dirs() {
+        path.push(':');
+        path.push_str(&dir.to_string_lossy());
+    }
+    unsafe { std::env::set_var("PATH", path) };
+}
+
 /// 이 앱을 AI 도구의 터미널에서 띄우면 그 도구의 세션 변수가 딸려 온다. 아이콘으로 띄운 것과 같게 지운다.
 /// 로그인 자리(`CLAUDE_CONFIG_DIR`)는 사용자가 정한 것이므로 남긴다.
 fn scrub_env() {
@@ -369,6 +401,7 @@ fn quit(app: AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     fix_path();
+    add_bundled_path();
     scrub_env();
     let builder = tauri::Builder::default().manage(Runs::default()).plugin(tauri_plugin_dialog::init());
     #[cfg(feature = "e2e")]

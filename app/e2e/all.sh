@@ -11,3 +11,8 @@ mkdir -p e2e/.data/nologin
 e2e/run.sh login.spec.mjs env CLAUDE_CONFIG_DIR=$PWD/e2e/.data/nologin || exit 1
 # 아이콘으로 띄운 것과 같은 최소 환경에서 AI를 찾는지 본다.
 e2e/run.sh path.spec.mjs env -i HOME=$HOME PATH=/usr/bin:/bin || exit 1
+# CLI를 따로 설치하지 않은 사람처럼: 로그인 셸에 묻지 않고 공식 앱 안의 CLI만으로.
+e2e/run.sh bundled.spec.mjs env -i HOME=$HOME USER=$USER PATH=/usr/bin:/bin OFFICE_NO_PATHFIX=1 || exit 1
+# 클로드가 어디에도 없는 사람처럼: 홈을 빈 폴더로 바꾼다.
+mkdir -p e2e/.data/nohome
+e2e/run.sh missing.spec.mjs env -i HOME=$PWD/e2e/.data/nohome USER=$USER PATH=/usr/bin:/bin OFFICE_NO_PATHFIX=1 || exit 1

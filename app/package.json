@@ -10,7 +10,8 @@
     "tauri": "tauri",
     "test": "vitest run",
     "e2e:build": "tauri build --debug --no-bundle --features e2e --config src-tauri/tauri.e2e.conf.json",
-    "e2e": "e2e/all.sh"
+    "e2e": "e2e/all.sh",
+    "measure": "vitest run --config measure/vitest.config.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "~2.12.0",
