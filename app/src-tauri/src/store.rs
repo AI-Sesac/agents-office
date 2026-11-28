@@ -7,6 +7,8 @@ use tauri::State;
 pub struct Db(pub Mutex<Connection>);
 
 const ROLES: [&str; 4] = ["lead", "design", "build", "review"];
+/// 생각 깊이 (docs/기획서.md 6.3.1).
+const LEVELS: [&str; 3] = ["fast", "normal", "deep"];
 
 const SCHEMA: &str = "
 pragma journal_mode = wal;
@@ -27,6 +29,7 @@ create table if not exists room_roles (
   room_id text not null references rooms(id),
   role text not null,
   ai text not null,
+  level text not null,
   primary key (room_id, role)
 );
 create table if not exists messages (
@@ -79,6 +82,8 @@ pub struct Room {
     created_at: String,
     ais: Vec<String>,
     roles: BTreeMap<String, String>,
+    /// 역할마다의 생각 깊이.
+    levels: BTreeMap<String, String>,
     /// 마지막 말. 방 목록의 둘째 줄에 쓴다.
     #[serde(default)]
     last: Option<String>,
@@ -117,6 +122,7 @@ pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
                 created_at: r.get(3)?,
                 ais: vec![],
                 roles: BTreeMap::new(),
+                levels: BTreeMap::new(),
                 last: r.get(4)?,
             })
         })
@@ -126,12 +132,13 @@ pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
     for room in &mut rooms {
         let mut st = c.prepare("select ai from room_ais where room_id = ?1 order by rowid").map_err(err)?;
         room.ais = st.query_map([&room.id], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-        let mut st = c.prepare("select role, ai from room_roles where room_id = ?1").map_err(err)?;
-        room.roles = st
-            .query_map([&room.id], |r| Ok((r.get(0)?, r.get(1)?)))
-            .map_err(err)?
-            .collect::<Result<_, _>>()
-            .map_err(err)?;
+        let mut st = c.prepare("select role, ai, level from room_roles where room_id = ?1").map_err(err)?;
+        let rows: Vec<(String, String, String)> =
+            st.query_map([&room.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+        for (role, ai, level) in rows {
+            room.roles.insert(role.clone(), ai);
+            room.levels.insert(role, level);
+        }
     }
     Ok(rooms)
 }
@@ -148,6 +155,9 @@ pub fn room_create(db: State<Db>, room: Room) -> Result<(), String> {
     if room.roles.len() != ROLES.len() || !ROLES.iter().all(|r| room.roles.get(*r).is_some_and(|a| room.ais.contains(a))) {
         return Err("bad_roles".into());
     }
+    if room.levels.len() != ROLES.len() || !ROLES.iter().all(|r| room.levels.get(*r).is_some_and(|l| LEVELS.contains(&l.as_str()))) {
+        return Err("bad_levels".into());
+    }
     std::fs::create_dir_all(&room.folder).map_err(|e| format!("folder_failed:{e}"))?;
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(err)?;
@@ -160,7 +170,11 @@ pub fn room_create(db: State<Db>, room: Room) -> Result<(), String> {
         tx.execute("insert into room_ais(room_id, ai) values (?1, ?2)", params![room.id, ai]).map_err(err)?;
     }
     for (role, ai) in &room.roles {
-        tx.execute("insert into room_roles(room_id, role, ai) values (?1, ?2, ?3)", params![room.id, role, ai]).map_err(err)?;
+        tx.execute(
+            "insert into room_roles(room_id, role, ai, level) values (?1, ?2, ?3, ?4)",
+            params![room.id, role, ai, room.levels[role]],
+        )
+        .map_err(err)?;
     }
     tx.commit().map_err(err)
 }
@@ -172,6 +186,55 @@ pub fn room_set_topic(db: State<Db>, id: String, topic: String) -> Result<(), St
     }
     let n = db.0.lock().unwrap().execute("update rooms set topic = ?1 where id = ?2", params![topic.trim(), id]).map_err(err)?;
     if n == 1 { Ok(()) } else { Err("no_room".into()) }
+}
+
+/// 역할 하나의 AI와 생각 깊이를 바꾼다. 그 역할의 이어가던 대화는 버린다(역할이 바뀌면 새 대화로 시작한다).
+#[tauri::command]
+pub fn room_role_set(db: State<Db>, room_id: String, role: String, ai: String, level: String) -> Result<(), String> {
+    if !ROLES.contains(&role.as_str()) {
+        return Err("bad_roles".into());
+    }
+    if !LEVELS.contains(&level.as_str()) {
+        return Err("bad_levels".into());
+    }
+    let mut c = db.0.lock().unwrap();
+    let tx = c.transaction().map_err(err)?;
+    let on: Option<i64> = tx.query_row("select 1 from room_ais where room_id = ?1 and ai = ?2", params![room_id, ai], |r| r.get(0)).optional().map_err(err)?;
+    if on.is_none() {
+        return Err("bad_roles".into());
+    }
+    let before: String = tx.query_row("select ai from room_roles where room_id = ?1 and role = ?2", params![room_id, role], |r| r.get(0)).map_err(err)?;
+    tx.execute("update room_roles set ai = ?3, level = ?4 where room_id = ?1 and role = ?2", params![room_id, role, ai, level]).map_err(err)?;
+    if before != ai {
+        tx.execute("delete from sessions where room_id = ?1 and role = ?2", params![room_id, role]).map_err(err)?;
+    }
+    tx.commit().map_err(err)
+}
+
+/// 이어서 대화하기 위한 대화 id.
+#[tauri::command]
+pub fn session_get(db: State<Db>, room_id: String, ai: String, role: String) -> Result<Option<String>, String> {
+    db.0.lock()
+        .unwrap()
+        .query_row("select session_id from sessions where room_id = ?1 and ai = ?2 and role = ?3", params![room_id, ai, role], |r| r.get(0))
+        .optional()
+        .map_err(err)
+}
+
+/// 대화 id를 적는다. `None`이면 지운다(다음 말은 새 대화로 시작한다).
+#[tauri::command]
+pub fn session_set(db: State<Db>, room_id: String, ai: String, role: String, session_id: Option<String>) -> Result<(), String> {
+    let c = db.0.lock().unwrap();
+    match session_id {
+        Some(id) => c.execute(
+            "insert into sessions(room_id, ai, role, session_id) values (?1, ?2, ?3, ?4)
+             on conflict(room_id, ai, role) do update set session_id = excluded.session_id",
+            params![room_id, ai, role, id],
+        ),
+        None => c.execute("delete from sessions where room_id = ?1 and ai = ?2 and role = ?3", params![room_id, ai, role]),
+    }
+    .map(|_| ())
+    .map_err(err)
 }
 
 #[tauri::command]

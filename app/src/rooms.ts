@@ -1,4 +1,4 @@
-import type { Ai, Roles } from "./roles";
+import type { Ai, Levels, Roles } from "./roles";
 
 export type Room = {
   id: string;
@@ -7,6 +7,8 @@ export type Room = {
   createdAt: string;
   ais: Ai[];
   roles: Roles;
+  /** 역할마다의 생각 깊이. */
+  levels: Levels;
   /** 마지막 말. 방 목록의 둘째 줄. */
   last?: string | null;
 };

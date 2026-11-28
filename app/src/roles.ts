@@ -9,6 +9,18 @@ export const AI_NAME: Record<Ai, string> = { claude: "클로드", codex: "코덱
 export const ROLE_NAME: Record<Role, string> = { lead: "팀장", design: "설계", build: "만들기", review: "검토" };
 /** AI를 띄우는 명령. 제미나이는 Antigravity CLI다. */
 export const AI_CMD: Record<Ai, string> = { claude: "claude", codex: "codex", gemini: "agy" };
+/** 지금 대화까지 되는 AI. 나머지는 연결되는 대로 넣는다(docs/ROADMAP.md R3). */
+export const READY: Ai[] = ["claude"];
+/** 방의 폴더 안 파일을 고칠 수 있는 역할. 나머지는 읽기만 한다. */
+export const WRITES: Role[] = ["build"];
+
+/** 생각 깊이 (docs/기획서.md 6.3.1). AI별 모델과 추론 단계로 바뀐다. */
+export type Level = "fast" | "normal" | "deep";
+export type Levels = Record<Role, Level>;
+export const LEVELS: Level[] = ["fast", "normal", "deep"];
+export const LEVEL_NAME: Record<Level, string> = { fast: "빠르게", normal: "보통", deep: "깊게" };
+/** 추천: 지시를 내리는 쪽과 확인하는 쪽은 깊게, 지시대로 만드는 쪽은 보통. */
+export const recommendLevels = (): Levels => ({ lead: "deep", design: "deep", build: "normal", review: "deep" });
 
 /** 방에서 켠 AI 목록으로 역할 추천을 만든다. 빈 역할이 생기지 않는다. (docs/기획서.md 6.3 추천 규칙) */
 export function recommendRoles(on: Ai[]): Roles {

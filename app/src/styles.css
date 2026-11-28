@@ -1,7 +1,7 @@
 /* 색은 design/screens.py와 같다: 무채색 바탕에 AI 식별색만. */
 :root {
   --bg: #ffffff; --side: #f4f5f6; --sel: #e4e7ea; --ink: #1c1f23; --muted: #59616b;
-  --line: #dadde1; --border: #7f8791; --off: #b4bac1;
+  --line: #dadde1; --border: #7f8791; --off: #b4bac1; --ok: #1f7a4d; --warn: #8a5300;
   --claude: #c2410c; --codex: #2563eb; --gemini: #7c3aed;
   font: 17px/1.45 -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif;
   color: var(--ink);
@@ -34,12 +34,14 @@ input, .box {
 .box { display: flex; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .row { display: flex; align-items: center; gap: 8px; }
 .row.end { justify-content: flex-end; }
+.row.between { justify-content: space-between; }
+button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 
 .app { height: 100%; display: grid; grid-template-columns: 300px minmax(0, 1fr) 340px; }
 
 .side { background: var(--side); border-right: 1px solid var(--line); padding: 22px 16px; display: flex; flex-direction: column; gap: 24px; min-height: 0; }
 .brand { font-size: 22px; font-weight: 700; padding: 0 4px; }
-.rooms { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; min-height: 0; }
+.rooms { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; min-height: 0; flex: 1; }
 .room {
   width: 100%; height: auto; padding: 12px 14px; border: 0; background: none; text-align: left;
   display: flex; flex-direction: column; gap: 4px; font-size: 17px;
@@ -90,3 +92,21 @@ input, .box {
 .pick input:focus-visible + .tick { outline: 2px solid var(--ink); outline-offset: 2px; }
 .panel { background: var(--side); border-radius: 8px; padding: 18px 20px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.mine h2 { font-size: 15px; font-weight: 600; color: var(--muted); }
+section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px; }
+.ais { display: flex; flex-direction: column; gap: 14px; }
+.ais li { display: flex; justify-content: space-between; align-items: center; }
+.status { font-size: 15px; color: var(--muted); }
+.status.ok { color: var(--ok); }
+.status.login { color: var(--warn); }
+#ai-setup .ais { gap: 0; border-top: 1px solid var(--line); }
+#ai-setup .ais li { height: 80px; border-bottom: 1px solid var(--line); font-size: 19px; }
+.actions.spread { justify-content: space-between; }
+
+.said { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; max-width: 70%; }
+.said .bubble { max-width: 100%; }
+.by { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.by .role { gap: 6px; }
+.note { color: var(--muted); }
+.problem { display: flex; align-items: center; gap: 12px; color: var(--warn); font-size: 15px; }

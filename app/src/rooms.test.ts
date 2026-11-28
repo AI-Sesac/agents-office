@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleanTopic, folderName, leaf, uniqueFolder } from "./rooms";
 import { memoryBackend } from "./backend";
-import { recommendRoles } from "./roles";
+import { recommendLevels, recommendRoles } from "./roles";
 
 describe("주제와 폴더", () => {
   it("주제의 공백과 줄바꿈을 정리한다", () => {
@@ -24,7 +24,7 @@ describe("주제와 폴더", () => {
 });
 
 describe("가짜 뒤쪽", () => {
-  const room = (id: string, topic: string) => ({ id, topic, folder: `/b/${topic}`, createdAt: id, ais: ["claude" as const], roles: recommendRoles(["claude"]) });
+  const room = (id: string, topic: string) => ({ id, topic, folder: `/b/${topic}`, createdAt: id, ais: ["claude" as const], roles: recommendRoles(["claude"]), levels: recommendLevels() });
   it("방을 만들고 주제를 고치면 목록에 남는다", async () => {
     const b = memoryBackend();
     await b.createRoom(room("1", "첫 방"));

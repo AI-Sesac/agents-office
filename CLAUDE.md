@@ -29,9 +29,9 @@ for c in claude codex agy grok; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 12건
+npm test                              # 단위 시험 33건
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
-npm run e2e                           # 실제 앱 창을 띄워 뒤쪽 12건, 방 9건, 재시작 후 유지 2건
+npm run e2e                           # 실제 앱 창을 띄워 33건. 실제 클로드를 6번 부른다(가벼운 모델)
 cd ..
 
 tools/op-openpencil/install.sh        # 화면 시안용 OpenPencil 래퍼 설치 (맥 전용, 한 번만)
@@ -54,7 +54,9 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 - Tauri는 2.12대, `@tauri-apps/api`는 `~2.12`로 묶여 있다(`docs/기술명세.md` 8장).
 - 여러 줄 입력칸은 시험 도구의 `fill`, `type`이 실패한다. `e2e/fixtures.mjs`의 `setText`를 쓴다.
 - 실제 앱 시험은 자료를 `app/e2e/.data`에 둔다(`OFFICE_DATA_DIR`, 시험용 빌드에서만 듣는다). 실제 자료와 문서 폴더는 건드리지 않는다. `npm run e2e`는 이 폴더를 비우고 시작한다.
-- `e2e/run.sh persist.spec.mjs`만 따로 돌리면 실패한다. `rooms.spec.mjs`가 만든 자료가 있어야 한다.
+- 시험 파일은 `e2e/all.sh`의 순서대로 앞의 것이 만든 자료를 쓴다. 하나만 따로 돌리면 실패할 수 있다.
+- 실제 앱 시험은 클로드에 로그인돼 있어야 통과한다. 앱은 `CLAUDE_CONFIG_DIR`의 로그인을 쓴다. 원래 기기는 `~/.claude`의 로그인이 만료돼 있어, 아이콘으로 띄우면 "로그인 필요"가 뜬다.
+- 화면을 바꾼 뒤에는 `npm run e2e:build`를 다시 돌려야 시험에 반영된다.
 - 화면 모양을 직접 보려면 `e2e/run.sh shot.spec.mjs`. `app/e2e/shot-*.png`가 생긴다.
 - 프로세스를 이름으로 끝낼 때 느슨한 식(`pkill -f vite`, `pkill -f "node server.js"`)을 쓰지 않는다. 대표님의 다른 작업이 함께 꺼진다.
 
@@ -64,6 +66,7 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 
 ## 다음 할 일
 
-R1(앱 뼈대)은 끝났다. 실제 앱은 `app/`에 있다.
+R1(앱 뼈대)과 R2(클로드와 진짜 대화)는 끝났다. 실제 앱은 `app/`에 있다.
 
-`docs/ROADMAP.md`의 **R2. AI 하나와 진짜 대화**. 클로드부터 한다. AI 찾기와 상태 판정, 클로드 출력 해석기, 이어서 대화하기, 취소, 권한. 끝났다는 기준은 "클로드만 연결된 상태에서 방에 말하면 실제 답이 흘러나오고, 다음 말이 앞의 대화를 기억한다"이다. 실제 AI를 부르는 시험은 구독 사용량이 나가므로 짧게, 적게.
+1. 대표님께 확인받을 것: 이전 프로토타입(`src/`, `bridge/`, `index.html`, `build.py`) 삭제와 GitHub Pages 공개 페이지 내리기. 로그인 버튼(`claude auth login`) 시험.
+2. `docs/ROADMAP.md`의 **R3. 역할과 여러 AI**. 코덱스와 제미나이 해석기, 역할 지시문, 팀장이 일을 넘기는 방식, 역할 화면(AI와 생각 깊이 바꾸기). 이 기기에는 `agy`가 없다. 제미나이를 붙이려면 먼저 설치와 로그인이 필요하다.

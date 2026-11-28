@@ -11,6 +11,7 @@ const GLYPH = {
   pencil: "M4 20 L4 16 L15 5 L19 9 L8 20 Z M13 7 L17 11",
   up: "M12 19 V5 M6 11 L12 5 L18 11",
   check: "M5 12.5 L10 17.5 L19 7.5",
+  stop: "M7 7 H17 V17 H7 Z",
 };
 
 function Svg({ d, size = 20, width = 2 }: { d: string; size?: number; width?: number }) {

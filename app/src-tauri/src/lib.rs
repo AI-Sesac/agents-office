@@ -141,6 +141,18 @@ fn fix_path() {
     }
 }
 
+/// 이 앱을 AI 도구의 터미널에서 띄우면 그 도구의 세션 변수가 딸려 온다. 아이콘으로 띄운 것과 같게 지운다.
+/// 로그인 자리(`CLAUDE_CONFIG_DIR`)는 사용자가 정한 것이므로 남긴다.
+fn scrub_env() {
+    let drop: Vec<String> = std::env::vars()
+        .map(|(k, _)| k)
+        .filter(|k| k != "CLAUDE_CONFIG_DIR" && (k.starts_with("CLAUDE_") || k == "CLAUDECODE"))
+        .collect();
+    for k in drop {
+        unsafe { std::env::remove_var(k) };
+    }
+}
+
 /// CLI 하나를 띄운다. 프롬프트는 stdin, 출력은 줄 단위 이벤트(`cli-line`)로 흘린다.
 #[tauri::command]
 async fn run_cli(
@@ -252,6 +264,7 @@ fn quit(app: AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     fix_path();
+    scrub_env();
     let builder = tauri::Builder::default().manage(Runs::default()).plugin(tauri_plugin_dialog::init());
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_playwright::init()).plugin(tauri_plugin_mcp_bridge::init());
@@ -274,6 +287,9 @@ pub fn run() {
             store::room_list,
             store::room_create,
             store::room_set_topic,
+            store::room_role_set,
+            store::session_get,
+            store::session_set,
             store::message_list,
             store::message_add
         ])

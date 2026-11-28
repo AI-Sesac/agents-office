@@ -1,52 +1,97 @@
+import type { Ai, Level, Role } from "./roles";
 import type { Message, Room } from "./rooms";
+
+export type Run = { runId: string; cmd: string; args: string[]; prompt: string; cwd?: string };
 
 /** 뒤쪽 창구. 화면과 로직은 이것만 쓴다. 시험과 브라우저에서는 가짜로 바꿔 끼운다. */
 export type Backend = {
   listRooms(): Promise<Room[]>;
   createRoom(room: Room): Promise<void>;
   setTopic(id: string, topic: string): Promise<void>;
+  setRole(roomId: string, role: Role, ai: Ai, level: Level): Promise<void>;
   listMessages(roomId: string): Promise<Message[]>;
   /** 방의 끝에 붙이고 순번을 돌려준다. */
   addMessage(message: Omit<Message, "seq">): Promise<number>;
+  /** 이어서 대화하기 위한 대화 id. */
+  getSession(roomId: string, ai: Ai, role: Role): Promise<string | null>;
+  setSession(roomId: string, ai: Ai, role: Role, sessionId: string | null): Promise<void>;
   /** 방의 폴더를 만드는 자리. */
   baseFolder(): Promise<string>;
   which(cmd: string): Promise<string | null>;
   /** 폴더 고르는 창. 취소하면 null. */
   pickFolder(): Promise<string | null>;
+  /**
+   * 명령을 띄운다. stdout은 줄마다 onLine으로 온다. 종료 코드 0이면 끝나고, 아니면 오류 문자열을 던진다:
+   * `spawn_failed:…`, `exit:<코드>:<stderr 끝>`, `cancelled`, `killed`.
+   */
+  runCli(run: Run, onLine: (line: string) => void): Promise<void>;
+  cancel(runId: string): Promise<boolean>;
 };
 
 export async function tauriBackend(): Promise<Backend> {
   const { invoke } = await import("@tauri-apps/api/core");
+  const { listen } = await import("@tauri-apps/api/event");
   const { open } = await import("@tauri-apps/plugin-dialog");
+  const taps = new Map<string, (line: string) => void>();
+  await listen<{ runId: string; line: string }>("cli-line", (e) => taps.get(e.payload.runId)?.(e.payload.line));
   return {
     listRooms: () => invoke("room_list"),
     createRoom: (room) => invoke("room_create", { room }),
     setTopic: (id, topic) => invoke("room_set_topic", { id, topic }),
+    setRole: (roomId, role, ai, level) => invoke("room_role_set", { roomId, role, ai, level }),
     listMessages: (roomId) => invoke("message_list", { roomId }),
     addMessage: (message) => invoke("message_add", { message }),
+    getSession: (roomId, ai, role) => invoke("session_get", { roomId, ai, role }),
+    setSession: (roomId, ai, role, sessionId) => invoke("session_set", { roomId, ai, role, sessionId }),
     baseFolder: () => invoke("base_folder"),
     which: (cmd) => invoke("which", { cmd }),
     pickFolder: async () => {
       const p = await open({ directory: true, canCreateDirectories: true });
       return typeof p === "string" ? p : null;
     },
+    runCli: async (run, onLine) => {
+      taps.set(run.runId, onLine);
+      try {
+        await invoke("run_cli", run);
+      } finally {
+        taps.delete(run.runId);
+      }
+    },
+    cancel: (runId) => invoke("cancel", { runId }),
   };
 }
 
-export function memoryBackend(): Backend {
+/** 가짜 명령. 줄을 내보내고, 오류 문자열을 던지면 실패다. cancelled는 취소될 때까지 기다리는 약속이다. */
+export type FakeCli = (run: Run, onLine: (line: string) => void, cancelled: Promise<void>) => Promise<void>;
+
+export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[] } {
   const rooms: Room[] = [];
   const messages: Message[] = [];
+  const sessions = new Map<string, string>();
+  const stops = new Map<string, () => void>();
+  const runs: Run[] = [];
+  const room = (id: string) => {
+    const r = rooms.find((x) => x.id === id);
+    if (!r) throw new Error("no_room");
+    return r;
+  };
   return {
+    runs,
     listRooms: async () => rooms.map((r) => ({ ...r, last: messages.filter((m) => m.roomId === r.id).at(-1)?.body ?? null })),
-    createRoom: async (room) => {
-      if (!room.topic.trim()) throw new Error("empty_topic");
-      rooms.unshift({ ...room, topic: room.topic.trim() });
+    createRoom: async (r) => {
+      if (!r.topic.trim()) throw new Error("empty_topic");
+      rooms.unshift({ ...r, topic: r.topic.trim() });
     },
     setTopic: async (id, topic) => {
-      const room = rooms.find((r) => r.id === id);
-      if (!room) throw new Error("no_room");
       if (!topic.trim()) throw new Error("empty_topic");
-      room.topic = topic.trim();
+      room(id).topic = topic.trim();
+    },
+    setRole: async (roomId, role, ai, level) => {
+      const r = room(roomId);
+      if (!r.ais.includes(ai)) throw new Error("bad_roles");
+      if (r.roles[role] !== ai) for (const k of [...sessions.keys()]) if (k.startsWith(`${roomId}|`) && k.endsWith(`|${role}`)) sessions.delete(k);
+      r.roles = { ...r.roles, [role]: ai };
+      r.levels = { ...r.levels, [role]: level };
     },
     listMessages: async (roomId) => messages.filter((m) => m.roomId === roomId),
     addMessage: async (message) => {
@@ -54,9 +99,30 @@ export function memoryBackend(): Backend {
       messages.push({ ...message, seq });
       return seq;
     },
+    getSession: async (roomId, ai, role) => sessions.get(`${roomId}|${ai}|${role}`) ?? null,
+    setSession: async (roomId, ai, role, id) => {
+      if (id) sessions.set(`${roomId}|${ai}|${role}`, id);
+      else sessions.delete(`${roomId}|${ai}|${role}`);
+    },
     baseFolder: async () => "/문서/택권 비서실",
     which: async (cmd) => `/usr/local/bin/${cmd}`,
     pickFolder: async () => null,
+    runCli: async (run, onLine) => {
+      runs.push(run);
+      let stopped = false;
+      const cancelled = new Promise<void>((resolve) => stops.set(run.runId, () => { stopped = true; resolve(); }));
+      try {
+        await cli(run, onLine, cancelled);
+      } finally {
+        stops.delete(run.runId);
+      }
+      if (stopped) throw "cancelled";
+    },
+    cancel: async (runId) => {
+      const stop = stops.get(runId);
+      stop?.();
+      return !!stop;
+    },
   };
 }
 
