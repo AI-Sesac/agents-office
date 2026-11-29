@@ -111,7 +111,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       r = await turn(room, role, again ? prompt : first(prompt), again, live, images, null);
     }
     const cancelled = stopped.has(room.id);
-    const text = visible(r.raw);
+    // 검토가 판정 한 줄만 쓰면 보이는 글이 비어 검토의 말이 사라진다(가벼운 모델에서 있었다). 판정을 글로 남긴다.
+    const bare = visible(r.raw);
+    const text = bare || (role === "review" && r.ok && /<verdict>/i.test(r.raw) ? (parseVerdict(r.raw) === "fix" ? "고칠 것이 있습니다." : "고칠 것이 없습니다.") : "");
     // 멈추면 그때까지 흘러나온 글은 남긴다.
     if (text && (r.ok || cancelled)) {
       // 1:1 방의 말에는 역할이 없다.

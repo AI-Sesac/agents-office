@@ -312,6 +312,13 @@ describe("넘기기와 교차 검토", () => {
     expect(backend.runs[5].prompt).toContain("[만들기의 보고]\n'안녕'으로 고쳤습니다.");
   });
 
+  it("검토가 판정 한 줄만 써도 검토의 말이 남는다", async () => {
+    const { backend, talk, log } = await setupDuo([HANDOFF, "만들었습니다.", "<verdict>pass</verdict>", "다 됐어요."]);
+    await talk.say(duo, "인사 파일 만들어 줘");
+    expect((await log())[3]).toBe("review/claude: 고칠 것이 없습니다.");
+    expect(backend.runs[3].prompt).toContain("[검토 결과: 통과]\n고칠 것이 없습니다.");
+  });
+
   it("고친 뒤에도 남으면 더 돌리지 않고 팀장에게 그대로 알린다", async () => {
     const { backend, talk } = await setupDuo([HANDOFF, "만들었습니다.", "틀렸습니다.\n<verdict>fix</verdict>", "고쳤습니다.", "아직 틀렸습니다.\n<verdict>fix</verdict>", "문제가 남았어요."]);
     await talk.say(duo, "인사 파일 만들어 줘");
