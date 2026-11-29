@@ -79,9 +79,13 @@ export function createStage(canvas: HTMLCanvasElement, onDraw: (project: Project
   function tick(now: number) {
     frame = 0;
     if (gone) return;
-    const loop = motions.length > 0 && !still.matches;
-    // 일하는 로봇이 없으면 느린 움직임뿐이라 초당 15장이면 된다.
-    if (loop && !dirty && !motions.some((m) => m.state === "working") && now - last < 1000 / 15) {
+    const working = motions.some((m) => m.state === "working");
+    // 앱 창을 보고 있지 않으면 쉬는 움직임은 멈춘다. 일하는 모습만 느리게 이어 간다.
+    const seen = document.visibilityState === "visible" && document.hasFocus();
+    const loop = motions.length > 0 && !still.matches && (seen || working);
+    // 일하는 로봇이 없으면 느린 움직임뿐이라 초당 10장이면 된다. 창을 보고 있지 않으면 일하는 모습도 초당 15장.
+    const fps = working ? (seen ? 60 : 15) : 10;
+    if (loop && !dirty && fps < 60 && now - last < 1000 / fps) {
       frame = requestAnimationFrame(tick);
       return;
     }
@@ -130,6 +134,10 @@ export function createStage(canvas: HTMLCanvasElement, onDraw: (project: Project
   watch.observe(canvas);
   controls.addEventListener("change", redraw);
   still.addEventListener("change", redraw);
+  // 창을 다시 보면 멈췄던 움직임을 잇는다.
+  const wake = () => { if (!frame) frame = requestAnimationFrame(tick); };
+  window.addEventListener("focus", wake);
+  document.addEventListener("visibilitychange", wake);
   fit(false);
 
   return {
@@ -152,6 +160,8 @@ export function createStage(canvas: HTMLCanvasElement, onDraw: (project: Project
       watch.disconnect();
       controls.dispose();
       still.removeEventListener("change", redraw);
+      window.removeEventListener("focus", wake);
+      document.removeEventListener("visibilitychange", wake);
       renderer.dispose();
     },
   };
