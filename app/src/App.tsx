@@ -629,7 +629,7 @@ export default function App({ backend }: { backend: Backend }) {
   return (
     <div className="app">
       <nav className="side">
-        <div className="brand">택권 비서실</div>
+        <div className="brand">에이전트 오피스</div>
         <button id="new-room" className="wide" onClick={() => setSheet("room")}>새 방</button>
         <ul className="rooms" id="rooms">
           {rooms?.map((r) => (

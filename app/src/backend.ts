@@ -205,7 +205,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       if (c.status !== "running") throw "not_running";
       Object.assign(c, { status: ok ? "done" : "failed", result });
     },
-    baseFolder: async () => "/문서/택권 비서실",
+    baseFolder: async () => "/문서/에이전트 오피스",
     which: async (cmd) => `/usr/local/bin/${cmd}`,
     pickFolder: async () => null,
     pickFiles: async () => [],

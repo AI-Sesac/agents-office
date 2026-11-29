@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "택권 비서실",
+  "productName": "에이전트 오피스",
   "mainBinaryName": "agents-office",
   "version": "0.1.0",
   "identifier": "com.cheng80.agents-office",
@@ -13,7 +13,7 @@
   "app": {
     "windows": [
       {
-        "title": "택권 비서실",
+        "title": "에이전트 오피스",
         "width": 1440,
         "height": 900,
         "minWidth": 1100,

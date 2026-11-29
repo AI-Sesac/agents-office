@@ -63,7 +63,7 @@ def screen1(mode="normal"):
         return F("방 "+n,T(n,B,600),T(sub,S2,400,MUTED),w="fill",h="hug",flex="col",gap=4,px=14,py=12,bg=SEL if act else SIDE,rounded=6)
     def sub(ai,status,color): return F("AI줄 "+ai,who(ai,B,600,color!=MUTED),T(status,S2,400,color),w="fill",h="hug",flex="row",justify="between",items="center")
     side=F("사이드바",
-        F("머리",T("택권 비서실",22,700),w="fill",h="hug",flex="row",px=4),
+        F("머리",T("에이전트 오피스",22,700),w="fill",h="hug",flex="row",px=4),
         btn("새 방",False,"fill"),
         F("방 목록",room("가게 홈페이지","코덱스: 영업시간을 넣었어요",True),room("블로그 글","클로드: 초안이에요"),room("여행 계획","어제"),w="fill",h="hug",flex="col",gap=4),
         F("빈칸",w="fill",h="fill",grow=1),
