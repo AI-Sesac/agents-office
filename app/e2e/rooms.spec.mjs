@@ -115,3 +115,29 @@ test('뒤쪽은 빈 역할과 꺼진 AI가 맡은 역할을 받지 않는다', a
   expect((await inv(p, 'room_list')).ok.length).toBe(3);
   expect(folders()).not.toContain('잘못된 방');
 });
+
+test('입력창은 글이 길면 안에서 스크롤되고, 스크롤 막대가 보인다', async ({ tauriPage: p }) => {
+  const size = () => p.evaluate(`(() => { const el = document.querySelector('#msg'); return [el.clientHeight, el.scrollHeight, getComputedStyle(el).overflowY, getComputedStyle(el, '::-webkit-scrollbar').width]; })()`);
+  // 짧은 글에서는 넘치지 않는다.
+  await setText(p, '#msg', '짧은 글');
+  const [h1, s1] = await size();
+  expect(s1).toBe(h1);
+  expect(h1).toBeLessThan(40);
+  // 몇 줄이면 그만큼 커진다.
+  await setText(p, '#msg', '하나\n둘\n셋');
+  const [h3, s3] = await size();
+  expect(h3).toBeGreaterThan(h1 * 2.5);
+  expect(s3).toBe(h3);
+  // 길어지면 정해진 높이까지만 커지고 그 뒤로는 안에서 스크롤된다. 막대의 자리가 잡힌다.
+  await setText(p, '#msg', Array.from({ length: 40 }, (_, i) => `${i + 1}번째 줄`).join('\n'));
+  const [h2, s2, overflow, bar] = await size();
+  expect(h2).toBe(200);
+  expect(s2).toBeGreaterThan(h2);
+  expect([overflow, bar]).toEqual(['auto', '12px']);
+  // 대화 영역과 같은 막대를 쓴다.
+  expect(await p.evaluate(`getComputedStyle(document.querySelector('#log'), '::-webkit-scrollbar').width`)).toBe('12px');
+  // 화면 모양을 그림으로 남긴다. 바뀐 직후에 찍으면 바뀌기 전 모습이 찍힌다.
+  await new Promise((r) => setTimeout(r, 500));
+  await p.screenshot({ path: 'e2e/shot-composer.png' });
+  await setText(p, '#msg', '');
+});

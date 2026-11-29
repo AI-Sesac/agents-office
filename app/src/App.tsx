@@ -363,6 +363,13 @@ function Composer({ backend, room, busy, reply, onReply, onSend, onStop }: { bac
   const body = text.trim();
   const add = (paths: string[]) => setFiles((list) => [...list, ...paths.filter((p) => !list.includes(p))]);
   const attach = async (sources: string[]) => add(await Promise.all(sources.map((s) => backend.attachFile(room.folder, s))));
+  // 글의 줄 수에 맞춰 입력칸을 키운다. 정해진 높이를 넘으면 안에서 스크롤된다. (CSS의 field-sizing은 앱 창에서 듣지 않는다.)
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [text]);
   // 답글을 고르면 바로 칠 수 있게 입력칸으로 간다.
   useEffect(() => { if (reply) input.current?.focus(); }, [reply?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
