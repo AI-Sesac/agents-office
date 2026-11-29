@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { recommendLevels, recommendRoles, type Ai } from "../roles";
 import type { Room } from "../rooms";
-import { SEAT_GAP, seatsOf, themeOf } from "./layout";
+import { LOOKS, SEAT_GAP, lookOf, seatsOf } from "./layout";
 
 const room = (id: string, ais: Ai[]): Room => ({ id, topic: `방 ${id}`, folder: `/b/${id}`, createdAt: "t", ais, roles: recommendRoles(ais), levels: recommendLevels(), last: null });
 
@@ -18,10 +18,17 @@ describe("오피스의 자리", () => {
     expect(seats.map((s) => [s.state, s.role])).toEqual([["idle", null], ["working", "build"], ["off", null]]);
   });
 
-  it("방의 분위기는 id로 정해져 다시 열어도 같다", () => {
-    expect(themeOf("abc", 5)).toBe(themeOf("abc", 5));
-    const all = new Set(Array.from({ length: 40 }, (_, i) => themeOf(`room-${i}`, 5)));
-    expect(all.size).toBe(5);
-    expect([...all].every((n) => n >= 0 && n < 5)).toBe(true);
+  it("방의 생김새는 id로 정해져 다시 열어도 같고, 요소마다 고르게 나뉜다", () => {
+    expect(lookOf("abc")).toEqual(lookOf("abc"));
+    const ids = Array.from({ length: 600 }, () => crypto.randomUUID());
+    const looks = ids.map(lookOf);
+    for (const key of Object.keys(LOOKS) as (keyof typeof LOOKS)[]) {
+      const seen = new Set(looks.map((l) => l[key]));
+      expect([key, seen.size]).toEqual([key, LOOKS[key]]);
+      expect([...seen].every((n) => Number.isInteger(n) && n >= 0 && n < LOOKS[key])).toBe(true);
+    }
+    // 방이 수백 개여도 거의 겹치지 않는다.
+    expect(new Set(looks.map((l) => JSON.stringify(l))).size).toBeGreaterThan(520);
+    expect(Object.values(LOOKS).reduce((a, b) => a * b)).toBe(3456);
   });
 });

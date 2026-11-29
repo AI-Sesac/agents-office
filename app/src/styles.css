@@ -208,6 +208,9 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .office { position: relative; grid-column: 2 / -1; min-width: 0; min-height: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 45%, #fdfaf5 0%, #f1ece4 100%); }
 .office canvas { width: 100%; height: 100%; display: block; cursor: grab; }
 .office canvas:active { cursor: grabbing; }
+/* 대화 화면 옆의 작은 오피스. 누르면 큰 오피스로 간다. */
+.office.mini { grid-column: auto; width: 100%; height: 250px; padding: 0; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 22px; display: block; flex: none; }
+.office.mini canvas, .office.mini canvas:active { cursor: pointer; border-radius: 12px; }
 .tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .tag { position: absolute; left: 0; top: 0; white-space: nowrap; }
 .seat-tag { height: 34px; padding: 0 12px; display: inline-flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 600; background: var(--bg); border-radius: 8px; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }

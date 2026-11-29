@@ -21,9 +21,25 @@ export function seatsOf(room: Room, usable: Ai[], working: { ai: Ai; role: Role 
   });
 }
 
-/** 방마다 분위기가 다르다. 방의 id로 정해 두어 다시 열어도 같다. */
-export function themeOf(roomId: string, count: number): number {
-  let h = 0;
-  for (const ch of roomId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return h % count;
+/**
+ * 방의 생김새. 색, 쉬는 자리, 벽 장식, 창, 바닥, 구석의 소품을 따로 고른다. 곱하면 3,456가지다.
+ * 책상과 로봇의 자리는 모든 방에서 같다(AI의 상태를 찾는 자리가 바뀌지 않게).
+ */
+export const LOOKS = { color: 6, lounge: 4, wall: 4, window: 3, floor: 3, prop: 4 };
+export type Look = Record<keyof typeof LOOKS, number>;
+
+/** 방의 id로 생김새를 정한다. 다시 열어도 같은 방이 나온다. */
+export function lookOf(roomId: string): Look {
+  // FNV-1a. 비슷한 id도 고르게 흩어진다.
+  let h = 0x811c9dc5;
+  for (let i = 0; i < roomId.length; i++) h = Math.imul(h ^ roomId.charCodeAt(i), 0x01000193) >>> 0;
+  // 섞은 값을 요소마다 나눠 쓴다. 모두 곱해도 32비트 안이다.
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  const look = {} as Look;
+  for (const key of Object.keys(LOOKS) as (keyof typeof LOOKS)[]) {
+    look[key] = h % LOOKS[key];
+    h = Math.floor(h / LOOKS[key]);
+  }
+  return look;
 }

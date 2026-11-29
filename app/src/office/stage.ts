@@ -5,14 +5,14 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Ai } from "../roles";
-import { ROOM, THEMES, buildRoom, type Typing } from "./diorama";
-import type { Seat } from "./layout";
+import { ROOM, buildRoom, type Typing } from "./diorama";
+import type { Look, Seat } from "./layout";
 
 /** 화면의 점. 장면의 자리를 이름표가 놓일 화면 좌표로 바꾼 것. */
 export type Project = (x: number, y: number, z: number) => { x: number; y: number };
 export type Stage = {
-  /** 방을 그린다. theme은 방의 분위기(THEMES의 번호)다. null이면 비운다. */
-  show(room: { seats: Seat[]; theme: number } | null): void;
+  /** 방을 그린다. look은 방의 생김새다. null이면 비운다. */
+  show(room: { seats: Seat[]; look: Look } | null): void;
   /** 다시 그린다. 이름표가 새로 생긴 뒤에 자리를 맞출 때 쓴다. */
   refresh(): void;
   dispose(): void;
@@ -22,7 +22,8 @@ export const DESK_Z = -ROOM.d / 2 + 1.75;
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-export function createStage(canvas: HTMLCanvasElement, onDraw: (project: Project) => void): Stage {
+/** movable이 false이면 끌거나 확대하지 못한다(대화 화면 옆의 작은 오피스). */
+export function createStage(canvas: HTMLCanvasElement, onDraw: (project: Project) => void, movable = true): Stage {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -32,6 +33,7 @@ export function createStage(canvas: HTMLCanvasElement, onDraw: (project: Project
   const VIEW = new THREE.Vector3(1, 0.82, 1).normalize();
   const CENTER = new THREE.Vector3(-0.1, ROOM.h / 2 - 0.25, -0.1);
   const controls = new OrbitControls(camera, canvas);
+  controls.enabled = movable;
   controls.enableRotate = false;
   controls.screenSpacePanning = true;
   controls.zoomToCursor = true;
@@ -129,7 +131,7 @@ export function createStage(canvas: HTMLCanvasElement, onDraw: (project: Project
       world.clear();
       typing = [];
       if (room) {
-        const built = buildRoom(room.seats, THEMES[room.theme % THEMES.length], (ai: Ai) => css(`--${ai}`));
+        const built = buildRoom(room.seats, room.look, (ai: Ai) => css(`--${ai}`));
         world.add(built.group);
         typing = built.typing;
       }

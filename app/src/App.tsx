@@ -9,7 +9,7 @@ import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, othe
 import { cleanTopic, showPath, uniqueFolder, type Message, type Room } from "./rooms";
 import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
-import { seatsOf, themeOf } from "./office/layout";
+import { lookOf, seatsOf } from "./office/layout";
 import { checkAll, LOGIN, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
 
@@ -29,8 +29,6 @@ function doing(live: Live): string {
 
 // 오피스는 3D 그리기 도구가 커서, 처음 열 때 따로 불러온다.
 const Office = lazy(() => import("./office/Office"));
-/** 방의 분위기 가짓수. office/diorama.ts의 THEMES와 같다. */
-const THEME_COUNT = 5;
 const newId = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 
@@ -791,7 +789,7 @@ export default function App({ backend }: { backend: Backend }) {
 
       {view === "office" ? (
         <Suspense fallback={<div className="office" />}>
-          <Office roomId={room?.id ?? null} seats={room ? seatsOf(room, usable(statuses), live) : []} theme={room ? themeOf(room.id, THEME_COUNT) : 0} />
+          <Office roomId={room?.id ?? null} seats={room ? seatsOf(room, usable(statuses), live) : []} look={lookOf(room?.id ?? "")} />
         </Suspense>
       ) : (
         <>
@@ -835,6 +833,11 @@ export default function App({ backend }: { backend: Backend }) {
       </main>
 
       <aside className="info">
+        {room && (
+          <Suspense fallback={<div className="office mini" />}>
+            <Office roomId={room.id} seats={seatsOf(room, usable(statuses), live)} look={lookOf(room.id)} onOpen={() => setView("office")} />
+          </Suspense>
+        )}
         {room && (
           <section id="room-roles">
             <div className="row between">

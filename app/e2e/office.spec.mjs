@@ -11,6 +11,10 @@ test('오피스로 바꾸면 지금 방이 그려지고, 켠 AI마다 자리가 
   await openRoom(p, '인사 파일');
   expect(await p.getAttribute('#view-chat', 'aria-pressed')).toBe('true');
   await expect(p.locator('#view-office')).toHaveText('오피스');
+  // 대화 화면에는 그 방의 작은 오피스가 함께 보인다.
+  await p.waitForSelector(`#office-mini[data-ready][data-room="${two.id}"]`, 30000);
+  expect(await p.getAttribute('#office-mini', 'aria-label')).toBe('오피스');
+  expect(await p.count('#office-mini [data-office-ai]')).toBe(0);
   await p.click('#view-office');
   // 한 번 그리면 준비가 끝난다.
   await p.waitForSelector(`#office[data-ready][data-room="${two.id}"]`, 30000);
@@ -33,6 +37,12 @@ test('목록에서 다른 방을 누르면 그 방의 오피스로 바뀐다', a
   await p.click('#view-chat');
   await expect(p.locator('#topic')).toHaveText('제미나이 방');
   expect(await p.count('#office')).toBe(0);
+  // 작은 오피스를 누르면 큰 오피스로 간다.
+  await p.waitForSelector(`#office-mini[data-ready][data-room="${one.id}"]`, 30000);
+  await p.click('#office-mini');
+  await p.waitForSelector(`#office[data-ready][data-room="${one.id}"]`, 30000);
+  expect(await p.count('#office-mini')).toBe(0);
+  await p.click('#view-chat');
 });
 
 test('답하는 AI는 일하는 중으로 보이고, 끝나면 대기로 돌아온다. 목록에도 표시된다', async ({ tauriPage: p }) => {
@@ -43,6 +53,8 @@ test('답하는 AI는 일하는 중으로 보이고, 끝나면 대기로 돌아�
   await setText(p, '#msg', '1부터 200까지 숫자를 한 줄에 하나씩 써 줘.');
   await p.click('#send');
   await p.waitForSelector('#live');
+  // 대화하는 동안에도 옆의 작은 오피스에서 일하는 모습이 보인다.
+  await p.waitForSelector('#office-mini[data-working="claude"]', 30000);
   await p.click('#view-office');
   await p.waitForSelector('#office [data-office-ai="claude"][data-state="working"]', 30000);
   expect(await seats(p)).toEqual([['claude', 'working', '팀장']]);
@@ -52,6 +64,7 @@ test('답하는 AI는 일하는 중으로 보이고, 끝나면 대기로 돌아�
   await p.click('#stop');
   await p.waitForSelector('#send');
   expect(await p.count('#rooms [data-busy]')).toBe(0);
+  await p.waitForSelector('#office-mini[data-working=""]', 30000);
   await p.click('#view-office');
   await p.waitForSelector('#office [data-office-ai="claude"][data-state="idle"]', 30000);
   await p.click('#view-chat');
