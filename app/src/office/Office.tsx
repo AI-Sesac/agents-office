@@ -48,7 +48,7 @@ export default function Office({ roomId, seats, look, solo, onOpen }: { roomId: 
         {/* 자리가 좁아 역할은 그림으로 보인다(아래 역할 목록의 그림과 같다). 상태는 점으로 보인다. */}
         <span className="tags" ref={tags}>
           {ready && seats.map((s) => (
-            <span key={s.role} className={"tag chip-tag " + s.state} data-office-role={s.role} data-office-ai={s.ai} data-state={s.state} title={`${solo ? AI_NAME[s.ai] : ROLE_NAME[s.role]}: ${STATE_NAME[s.state]}`} data-at={`${s.x},${s.state === "off" ? 1.2 : 1.42},${DESK_Z - 0.6}`}>
+            <span key={s.role} className={"tag chip-tag " + s.state} data-office-role={s.role} data-office-ai={s.ai} data-state={s.state} title={`${solo ? AI_NAME[s.ai] : ROLE_NAME[s.role]}: ${STATE_NAME[s.state]}`} data-at={`${s.x},${s.state === "off" ? 0.95 : 1.22},${DESK_Z - 0.6}`}>
               {!solo && <RoleIcon role={s.role} size={16} />}
               <i className={"dot s-" + s.state} />
             </span>
