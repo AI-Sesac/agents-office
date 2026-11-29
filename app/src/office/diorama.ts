@@ -8,7 +8,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import type { Look, Seat } from "./layout";
 import { makeRobot } from "./robot";
 
-export const ROOM = { w: 5.6, d: 4.4, h: 2.7, wall: 0.2, floor: 0.28 };
+export const ROOM = { w: 6.2, d: 4.4, h: 2.7, wall: 0.2, floor: 0.28 };
 /** 방마다 고르는 분위기: 벽, 깔개, 소파의 색. */
 export const THEMES = [
   { wall: "#f3d9c8", wallSide: "#e7c3ae", rug: "#e9a98f", sofa: "#6f8fa6", cushion: "#f4d58d" },

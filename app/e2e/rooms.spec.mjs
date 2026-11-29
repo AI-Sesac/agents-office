@@ -46,6 +46,15 @@ test('방을 만들면 목록과 제목에 뜨고 폴더가 생긴다', async ({
   await expect(p.locator('#topic')).toHaveText('가게 홈페이지');
   expect(await topics(p)).toEqual(['가게 홈페이지']);
   expect(await p.count('#room-roles .roles li')).toBe(4);
+  // 역할마다 모델과 추론 수준이 한 줄로 보인다.
+  // 모델 목록은 각 AI에 물어 오므로 잠깐 뒤에 채워진다. 그 전에는 추론 수준만 보인다.
+  await p.waitForFunction(`[...document.querySelectorAll('#room-roles .detail')].every((el) => /^.+ \\((낮음|중간|높음|매우 높음|최대)\\)$/.test(el.textContent))`, 30000);
+  const details = await p.allTextContents('#room-roles .detail');
+  expect(details.length).toBe(4);
+  expect(details[0].endsWith(' (높음)')).toBe(true);
+  expect(details[2].endsWith(' (중간)')).toBe(true);
+  // 이름 끝의 영어 추론 표시는 떼고 우리말로만 적는다.
+  expect(details.some((d) => /\((High|Medium|Low|XHigh)\)/.test(d))).toBe(false);
   expect(folders()).toEqual(['가게 홈페이지']);
 });
 

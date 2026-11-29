@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { parseMd, type Inline } from "./md";
 import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, type Catalog } from "./models";
@@ -32,29 +32,42 @@ const Office = lazy(() => import("./office/Office"));
 const newId = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 
-function Who({ ai, off }: { ai: Ai; off?: boolean }) {
+/** AI의 이름과 상태 점. busy이면 점 대신 돌아가는 고리를 보인다(일하는 중). */
+function Who({ ai, off, busy }: { ai: Ai; off?: boolean; busy?: boolean }) {
   return (
     <span className={"who" + (off ? " off" : "")}>
-      <i className={"dot " + ai} />
+      <i className={"dot " + ai + (busy ? " spin" : "")} />
       {AI_NAME[ai]}
     </span>
   );
 }
 
-function RoleList({ roles }: { roles: Roles }) {
+/** 역할마다 맡은 AI. detail을 주면 그 아래에 모델과 추론 수준을 한 줄로 보인다. 역할, AI, 모델의 왼쪽 끝을 줄마다 맞춘다. */
+function RoleList({ roles, detail, working }: { roles: Roles; detail?: (role: Role) => string; working?: Role | null }) {
   return (
-    <ul className="roles">
+    <ul className={"roles" + (detail ? " detailed" : "")}>
       {ROLES.map((role) => (
-        <li key={role} data-role={role}>
+        <li key={role} data-role={role} data-working={role === working || undefined}>
           <span className="role">
             <RoleIcon role={role} />
             {ROLE_NAME[role]}
           </span>
-          <Who ai={roles[role]} />
+          <Who ai={roles[role]} busy={role === working} />
+          {detail && <small className="detail">{detail(role)}</small>}
         </li>
       ))}
     </ul>
   );
+}
+
+/** 역할 목록에 보일 모델과 추론 수준. 예: "Opus (높음)". 제미나이는 모델에 추론 수준이 붙어 있어 그것을 따른다. */
+function roleDetail(room: Room, role: Role, catalog: Catalog): string {
+  const ai = room.roles[role];
+  const model = resolveModel(ai, room.levels[role], room.models?.[role], catalog);
+  const level = LEVEL_NAME[(ai === "gemini" && levelOf(model)) || room.levels[role]];
+  // 이름 끝에 붙은 "(High)" 같은 표시는 뗀다. 추론 수준은 우리말로 따로 적는다.
+  const name = modelName(ai, model, catalog).replace(/\s*\([^)]*\)$/, "");
+  return name ? `${name} (${level})` : level;
 }
 
 function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Backend; rooms: Room[]; statuses: Statuses | null; onClose: () => void; onCreated: (room: Room) => void }) {
@@ -747,7 +760,8 @@ export default function App({ backend }: { backend: Backend }) {
       { label: "복사", run: () => void backend.copyText(m.body) },
       { label: "아이디 복사", run: () => void backend.copyText(msgRef(m.id)) },
     ]);
-  useEffect(() => {
+  // 그리기 전에 맞춘다. 그린 뒤에 맞추면 방을 열 때 맨 위가 잠깐 보였다가 내려간다.
+  useLayoutEffect(() => {
     // 다른 방의 말을 찾아온 것이면 끝이 아니라 그 말로 간다.
     if (pending.current && jump(pending.current)) return void (pending.current = null);
     end.current?.scrollIntoView({ block: "end" });
@@ -772,7 +786,7 @@ export default function App({ backend }: { backend: Backend }) {
             <li key={r.id}>
               <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "아이디 복사", run: () => void backend.copyText(roomRef(r.id)) }])}>
                 <b>{r.topic}</b>
-                {talk.state(r.id).live && <i className={"dot busy " + talk.state(r.id).live!.ai} data-busy={talk.state(r.id).live!.ai} />}
+                {talk.state(r.id).live && <i className={"dot spin busy " + talk.state(r.id).live!.ai} data-busy={talk.state(r.id).live!.ai} />}
                 {r.last && <small>{r.last.replace(/\*\*|`/g, "")}</small>}
               </button>
             </li>
@@ -844,7 +858,7 @@ export default function App({ backend }: { backend: Backend }) {
               <h2>역할</h2>
               <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("roles")}>바꾸기</button>
             </div>
-            <RoleList roles={room.roles} />
+            <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} working={live?.role ?? null} />
           </section>
         )}
         {room && cards.length > 0 && (

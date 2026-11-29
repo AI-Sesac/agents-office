@@ -72,6 +72,10 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 
 .roles { display: flex; flex-direction: column; gap: 10px; }
 .roles li { display: flex; justify-content: space-between; align-items: center; }
+/* 모델과 추론 수준까지 보이는 목록. 역할 칸의 너비를 고정해 AI와 모델의 왼쪽 끝을 맞춘다. */
+.roles.detailed { gap: 14px; }
+.roles.detailed li { display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 8px; row-gap: 2px; align-items: center; }
+.roles .detail { grid-column: 2; padding-left: 18px; font-size: 15px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .role { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
 .who { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .who.off { color: var(--muted); }
@@ -214,12 +218,24 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .tag { position: absolute; left: 0; top: 0; white-space: nowrap; }
 .seat-tag { height: 34px; padding: 0 12px; display: inline-flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 600; background: var(--bg); border-radius: 8px; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
-.seat-tag small { font-size: 15px; font-weight: 400; color: var(--muted); }
+.seat-tag small { font-size: 15px; font-weight: 400; color: var(--muted); margin-left: -2px; }
+.seat-tag em { font-style: normal; font-size: 15px; font-weight: 400; color: var(--muted); padding-left: 8px; border-left: 1px solid var(--line); }
+.seat-tag.working { box-shadow: 0 0 0 2px var(--ink), 0 1px 4px rgba(0, 0, 0, .12); }
+.seat-tag.working em { color: var(--ink); font-weight: 600; }
 .seat-tag.off { color: var(--muted); }
+/* 작은 오피스의 이름표: 역할 그림과 상태 점. */
+.chip-tag { height: 26px; padding: 0 7px 0 5px; display: inline-flex; align-items: center; gap: 4px; color: var(--ink); background: var(--bg); border-radius: 13px; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+.chip-tag.working { z-index: 1; box-shadow: 0 0 0 2px var(--ink), 0 1px 3px rgba(0, 0, 0, .18); }
+.chip-tag.off { color: var(--off); }
 .views { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .views button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 /* 방 목록에서, 지금 AI가 일하고 있는 방. */
 .room { position: relative; }
-.dot.busy { position: absolute; right: 12px; top: 14px; animation: busy 1.2s ease-in-out infinite; }
-@keyframes busy { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .dot.busy { animation: none; } }
+.dot.busy { position: absolute; right: 12px; top: 14px; }
+/* 상태 점. 일하는 중은 식별색 고리가 돌고, 꺼짐은 빈 고리다. */
+.dot { flex: none; box-sizing: border-box; }
+.dot.claude { --c: var(--claude); } .dot.codex { --c: var(--codex); } .dot.gemini { --c: var(--gemini); }
+.dot.spin { width: 14px; height: 14px; background: none; border: 2.5px solid color-mix(in srgb, var(--c, var(--ink)) 22%, transparent); border-top-color: var(--c, var(--ink)); animation: spin .8s linear infinite; }
+.dot.hollow { background: none; border: 2px solid var(--off); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dot.spin { animation: none; } }
