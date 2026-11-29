@@ -494,22 +494,43 @@ pub fn confirm_add(db: State<Db>, confirm: Confirm) -> Result<(), String> {
     if confirm.summary.trim().is_empty() || confirm.detail.trim().is_empty() {
         return Err("empty_confirm".into());
     }
-    db.0.lock()
-        .unwrap()
-        .execute(
-            "insert into confirms(id, room_id, kind, summary, detail, status, created_at) values (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
-            params![confirm.id, confirm.room_id, confirm.kind, confirm.summary.trim(), confirm.detail.trim(), confirm.created_at],
-        )
-        .map(|_| ())
-        .map_err(err)
+    let c = db.0.lock().unwrap();
+    // 이미 실행을 마친 일을 묻던 옛 카드는 닫는다. 목록에서는 이미 빠져 있다. 열어 두면 아래에서 새 물음을 막는다.
+    c.execute(
+        "update confirms set status = 'done', result = '같은 일이 이미 실행됨' where room_id = ?1 and kind = ?2 and detail = ?3 and status in ('pending', 'later')
+         and exists (select 1 from confirms d where d.room_id = confirms.room_id and d.kind = confirms.kind and d.detail = confirms.detail and d.status = 'done' and d.decided_at >= confirms.created_at)",
+        params![confirm.room_id, confirm.kind, confirm.detail.trim()],
+    )
+    .map_err(err)?;
+    // 같은 일을 묻는 카드가 아직 열려 있으면 또 만들지 않는다. AI가 답을 기다리다 같은 확인을 다시 구하는 일이 있다.
+    let open: bool = c
+        .prepare("select 1 from confirms where room_id = ?1 and kind = ?2 and detail = ?3 and status in ('pending', 'later', 'approved', 'running')")
+        .map_err(err)?
+        .exists(params![confirm.room_id, confirm.kind, confirm.detail.trim()])
+        .map_err(err)?;
+    if open {
+        return Ok(());
+    }
+    c.execute(
+        "insert into confirms(id, room_id, kind, summary, detail, status, created_at) values (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
+        params![confirm.id, confirm.room_id, confirm.kind, confirm.summary.trim(), confirm.detail.trim(), confirm.created_at],
+    )
+    .map(|_| ())
+    .map_err(err)
 }
 
 /// 방의 카드. 끝난 것(done, failed)은 빼고 오래된 것부터.
+/// 같은 일을 묻는 다른 카드가 이 카드가 생긴 뒤에 승인돼 실행을 마쳤으면, 이 카드도 뺀다(이미 한 일을 또 묻지 않는다).
 #[tauri::command]
 pub fn confirm_list(db: State<Db>, room_id: String) -> Result<Vec<Confirm>, String> {
     let c = db.0.lock().unwrap();
     let mut st = c
-        .prepare(&format!("select {CONFIRM_COLS} from confirms where room_id = ?1 and status in ('pending', 'later', 'approved', 'running') order by created_at, rowid"))
+        .prepare(&format!(
+            "select {CONFIRM_COLS} from confirms c where room_id = ?1 and status in ('pending', 'later', 'approved', 'running')
+             and not (status in ('pending', 'later') and exists (
+               select 1 from confirms d where d.room_id = c.room_id and d.kind = c.kind and d.detail = c.detail and d.status = 'done' and d.decided_at >= c.created_at))
+             order by created_at, rowid"
+        ))
         .map_err(err)?;
     st.query_map([&room_id], confirm_row).map_err(err)?.collect::<Result<_, _>>().map_err(err)
 }

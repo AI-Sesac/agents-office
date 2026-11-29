@@ -148,3 +148,26 @@ test('설치한 것을 지우는 카드는 제거로 보인다. 설치로 적혀
     await p.waitForSelector(`[data-card="${c.id}"][data-status="later"]`);
   }
 });
+
+test('같은 일을 묻는 카드는 하나만 뜬다. 이미 실행한 일을 묻는 옛 카드는 사라진다', async ({ tauriPage: p }) => {
+  const list = async () => (await inv(p, 'confirm_list', { roomId: room.id })).ok.filter((c) => c.detail === 'echo 한번만 > once.txt').map((c) => c.id);
+  const a = { ...card('install', '글꼴을 설치할까요?', 'echo 한번만 > once.txt'), id: `card-dup-a-${Date.now()}` };
+  await show(p, a);
+  // AI가 답을 기다리다 같은 확인을 다시 구한 경우. 카드는 늘지 않는다.
+  expect(await inv(p, 'confirm_add', { confirm: { ...a, id: `card-dup-b-${Date.now()}`, summary: '글꼴을 이 폴더에 설치할까요?' } })).toEqual({ ok: null });
+  expect(await list()).toEqual([a.id]);
+
+  // 예전 판에서 이미 둘이 생겨 있던 경우: 하나가 실행을 마치면, 그보다 먼저 생긴 같은 카드도 목록에서 빠진다.
+  const at = new Date().toISOString();
+  expect(await inv(p, 'confirm_decide', { id: a.id, approve: true, at })).toEqual({ ok: null });
+  expect((await inv(p, 'confirm_run', { id: a.id })).ok).toBe('echo 한번만 > once.txt');
+  expect(await inv(p, 'confirm_finish', { id: a.id, ok: true, result: '' })).toEqual({ ok: null });
+  const old = { ...a, id: `card-dup-old-${Date.now()}`, createdAt: new Date(Date.parse(at) - 60000).toISOString() };
+  expect(await inv(p, 'confirm_add', { confirm: old })).toEqual({ ok: null });
+  expect(await list()).toEqual([]);
+  // 실행을 마친 뒤에 새로 구한 것은 새 물음이다.
+  const fresh = { ...a, id: `card-dup-new-${Date.now()}`, createdAt: new Date(Date.parse(at) + 60000).toISOString() };
+  expect(await inv(p, 'confirm_add', { confirm: fresh })).toEqual({ ok: null });
+  expect(await list()).toEqual([fresh.id]);
+  expect(await inv(p, 'confirm_decide', { id: fresh.id, approve: false, at: new Date().toISOString() })).toEqual({ ok: null });
+});

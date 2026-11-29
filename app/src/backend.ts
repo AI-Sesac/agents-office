@@ -194,13 +194,17 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       else sessions.delete(`${roomId}|${ai}|${role}`);
     },
     addConfirm: async (c) => {
-      confirms.push({ ...c, status: "pending", result: null, decidedAt: null });
+      // 같은 일을 묻는 카드가 아직 열려 있으면 또 만들지 않는다.
+      const same = (x: Confirm) => x.roomId === c.roomId && x.kind === c.kind && x.detail === c.detail.trim();
+      if (confirms.some((x) => same(x) && !["done", "failed"].includes(x.status))) return;
+      confirms.push({ ...c, detail: c.detail.trim(), status: "pending", result: null, decidedAt: null });
     },
     listConfirms: async (roomId) => confirms.filter((c) => c.roomId === roomId && !["done", "failed"].includes(c.status)).map((c) => ({ ...c })),
     decideConfirm: async (id, approve) => {
       const c = card(id);
       if (c.status !== "pending" && c.status !== "later") throw "not_pending";
       c.status = approve ? "approved" : "later";
+      c.decidedAt = new Date().toISOString();
     },
     runConfirm: async (id) => {
       const c = card(id);

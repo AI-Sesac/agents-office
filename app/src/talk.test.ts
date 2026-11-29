@@ -322,6 +322,19 @@ describe("확인 카드", () => {
     return { backend, talk, card: (await backend.listConfirms("r"))[0] };
   }
 
+  it("AI가 같은 확인을 다시 구해도 카드는 하나다. 실행을 마친 뒤에 구하면 새 카드가 생긴다", async () => {
+    const { backend, talk, card } = await setupCard([ASK, ASK, "지웠습니다.", ASK]);
+    await talk.say(room, "아직이야?");
+    expect((await backend.listConfirms("r")).map((c) => c.id)).toEqual([card.id]);
+    await talk.decide(room, card, true);
+    expect(await backend.listConfirms("r")).toEqual([]);
+    // 끝난 뒤에 같은 일을 또 구하면 그것은 새 물음이다.
+    await talk.say(room, "한 번 더 정리해 줘");
+    const again = await backend.listConfirms("r");
+    expect(again.length).toBe(1);
+    expect(again[0].id).not.toBe(card.id);
+  });
+
   it("AI가 확인을 구하면 카드가 생기고, 그 모양은 대화에 남지 않는다", async () => {
     const { backend, card } = await setupCard([ASK]);
     expect([card.kind, card.summary, card.detail, card.status]).toEqual(["delete", "옛 파일 2개를 지울까요?", "old/a.txt\nold/b.txt", "pending"]);
