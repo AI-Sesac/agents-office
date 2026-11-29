@@ -1,6 +1,7 @@
 import type { Confirm } from "./confirm";
 import type { Ai, Level, Role, Team } from "./roles";
 import type { Message, Room } from "./rooms";
+import type { Skill } from "./skills";
 
 /** keepStdin이면 입력을 닫지 않고 두었다가 cliInput으로 한 줄을 넣는다(로그인 명령에 인증 코드를 넘길 때). */
 export type Run = { runId: string; cmd: string; args: string[]; prompt: string; cwd?: string; keepStdin?: boolean };
@@ -65,6 +66,8 @@ export type Backend = {
   cliInput(runId: string, text: string): Promise<void>;
   /** 로그인 주소를 브라우저로 연다. Google 로그인 주소만 연다. */
   openLoginUrl(url: string): Promise<void>;
+  /** AI 하나가 이 방(폴더)에서 읽는 사용자 스킬. 입력창의 `/` 목록에 쓴다. */
+  listSkills(ai: Ai, folder: string): Promise<Skill[]>;
   cancel(runId: string): Promise<boolean>;
 };
 
@@ -125,6 +128,7 @@ export async function tauriBackend(): Promise<Backend> {
     },
     cliInput: (runId, text) => invoke("cli_input", { runId, text }),
     openLoginUrl: (url) => invoke("open_login_url", { url }),
+    listSkills: (ai, folder) => invoke("list_skills", { ai, folder }),
     cancel: (runId) => invoke("cancel", { runId }),
   };
 }
@@ -265,6 +269,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       inputs.delete(runId);
       put(text.trim());
     },
+    listSkills: async () => [],
     openLoginUrl: async (url) => {
       if (!url.startsWith("https://accounts.google.com/")) throw "bad_url";
       opened.push(url);

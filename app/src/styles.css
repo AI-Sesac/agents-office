@@ -164,6 +164,11 @@ button.bare { width: 24px; height: 24px; padding: 0; border: 0; background: none
 .at li { height: 46px; padding: 0 12px; display: flex; align-items: center; gap: 10px; border-radius: 6px; color: var(--muted); overflow: hidden; white-space: nowrap; }
 .at li { color: var(--ink); } .at li svg { color: var(--muted); flex: none; }
 .at li[aria-selected="true"] { background: var(--sel); font-weight: 600; }
+/* 스킬 목록: 이름과 한 줄 설명. 설명은 넘치면 줄임표. */
+.at.skills { width: 560px; max-height: 420px; overflow-y: auto; }
+.at.skills li { height: auto; min-height: 46px; padding: 8px 12px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
+.at.skills li b { font-weight: 600; }
+.at.skills li span { font-size: 15px; color: var(--muted); font-weight: 400; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drop { position: absolute; inset: 69px 0 0 0; padding: 28px; background: var(--bg); z-index: 3; }
 .drop > div { height: 100%; border: 1px solid var(--ink); border-radius: 12px; background: var(--sel); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; font-size: 22px; }
 

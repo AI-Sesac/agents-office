@@ -289,6 +289,112 @@ fn open_login_url(url: String) -> Result<(), String> {
     Command::new("open").arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+#[derive(serde::Serialize, PartialEq, Debug)]
+struct Skill {
+    name: String,
+    description: String,
+}
+
+/// SKILL.md 머리말에서 이름과 설명을 읽는다. 설명이 여러 줄(`>`, `|`)이면 한 줄로 잇는다.
+fn read_skill(path: &std::path::Path, fallback: &str) -> Option<Skill> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut lines = text.lines();
+    if lines.next()?.trim() != "---" {
+        return Some(Skill { name: fallback.into(), description: String::new() });
+    }
+    let head: Vec<&str> = lines.take_while(|l| l.trim() != "---").collect();
+    let unquote = |v: &str| v.trim().trim_matches('"').trim_matches('\'').to_string();
+    let mut name = fallback.to_string();
+    let mut description = String::new();
+    let mut i = 0;
+    while i < head.len() {
+        let line = head[i];
+        if let Some(v) = line.strip_prefix("name:") {
+            name = unquote(v);
+        } else if let Some(v) = line.strip_prefix("description:") {
+            let v = v.trim();
+            if v.is_empty() || v.starts_with('>') || v.starts_with('|') {
+                let mut parts = vec![];
+                while i + 1 < head.len() && (head[i + 1].starts_with(' ') || head[i + 1].starts_with('\t')) {
+                    i += 1;
+                    parts.push(head[i].trim());
+                }
+                description = parts.join(" ");
+            } else {
+                description = unquote(v);
+            }
+        }
+        i += 1;
+    }
+    Some(Skill { name, description })
+}
+
+/// 폴더 아래의 `<스킬>/SKILL.md`를 모두 읽는다. prefix가 있으면 이름 앞에 붙인다(플러그인 스킬).
+fn skills_in(dir: &std::path::Path, prefix: &str, out: &mut Vec<Skill>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let fallback = e.file_name().to_string_lossy().to_string();
+        if let Some(mut s) = read_skill(&e.path().join("SKILL.md"), &fallback) {
+            if !prefix.is_empty() {
+                s.name = format!("{prefix}:{}", s.name);
+            }
+            out.push(s);
+        }
+    }
+}
+
+/// 클로드에 켜 둔 플러그인의 스킬. 설정의 enabledPlugins와 설치 목록의 설치 위치를 본다.
+fn claude_plugin_skills(cfg: &std::path::Path, out: &mut Vec<Skill>) {
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let Some(settings) = read(cfg.join("settings.json")) else { return };
+    let Some(installed) = read(cfg.join("plugins/installed_plugins.json")) else { return };
+    let Some(enabled) = settings.get("enabledPlugins").and_then(|v| v.as_object()) else { return };
+    for (key, on) in enabled {
+        if on.as_bool() != Some(true) {
+            continue;
+        }
+        let plugin = key.split('@').next().unwrap_or(key);
+        for inst in installed.pointer(&format!("/plugins/{}", key.replace('~', "~0").replace('/', "~1"))).and_then(|v| v.as_array()).into_iter().flatten() {
+            if let Some(path) = inst.get("installPath").and_then(|v| v.as_str()) {
+                skills_in(&std::path::Path::new(path).join("skills"), plugin, out);
+            }
+        }
+    }
+}
+
+/// AI 하나가 이 방에서 읽는 사용자 스킬. 각 AI의 CLI가 원래 읽는 자리만 본다(docs/기술명세.md 4장 표). 기본 스킬은 넣지 않는다.
+#[tauri::command]
+fn list_skills(ai: String, folder: String) -> Vec<Skill> {
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let room = std::path::PathBuf::from(&folder);
+    let mut out = vec![];
+    match ai.as_str() {
+        "claude" => {
+            let cfg = std::env::var("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| home.join(".claude"));
+            skills_in(&room.join(".claude/skills"), "", &mut out);
+            skills_in(&cfg.join("skills"), "", &mut out);
+            claude_plugin_skills(&cfg, &mut out);
+        }
+        "codex" => {
+            let codex = std::env::var("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|_| home.join(".codex"));
+            for d in [room.join(".agents/skills"), room.join(".codex/skills"), codex.join("skills"), home.join(".agents/skills")] {
+                skills_in(&d, "", &mut out);
+            }
+        }
+        "gemini" => {
+            for d in [room.join(".agents/skills"), room.join(".agent/skills"), home.join(".agents/skills"), home.join(".gemini/antigravity-cli/skills")] {
+                skills_in(&d, "", &mut out);
+            }
+        }
+        _ => {}
+    }
+    // 같은 이름은 먼저 찾은 것(방 폴더)을 남긴다.
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|s| seen.insert(s.name.clone()));
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
 #[tauri::command]
 fn cancel(runs: State<Runs>, run_id: String) -> bool {
     match runs.0.lock().unwrap().remove(&run_id) {
@@ -480,6 +586,7 @@ pub fn run() {
             run_cli,
             cli_input,
             open_login_url,
+            list_skills,
             cancel,
             which,
             env_path,

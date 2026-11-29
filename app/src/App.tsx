@@ -12,6 +12,7 @@ import { cleanTopic, showPath, uniqueFolder, type Message, type Room } from "./r
 import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
 import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState } from "./office/layout";
+import { matchSkills, putSkill, slashQuery, type Skill } from "./skills";
 import { checkAll, LOGIN, LOGIN_CODE, loginUrl, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
 
@@ -472,6 +473,28 @@ function Composer({ backend, room, busy, reply, onReply, onSend, onStop }: { bac
     input.current?.focus();
   };
 
+  // 글 맨 앞에 /를 치면 이 방에서 내 말을 받는 AI(팀장, 1:1의 AI)의 스킬 목록을 읽는다.
+  const slash = slashQuery(text, caret);
+  const [skills, setSkills] = useState<Skill[] | null>(null);
+  useEffect(() => {
+    if (slash === null) return setSkills(null);
+    let stale = false;
+    backend.listSkills(room.roles.lead, room.folder).then((list) => { if (!stale) setSkills(list); });
+    return () => { stale = true; };
+  }, [slash === null, backend, room.folder, room.roles.lead]); // eslint-disable-line react-hooks/exhaustive-deps
+  const skillHits = slash !== null && skills ? matchSkills(skills, slash) : [];
+  const pickSkill = (name: string) => {
+    const next = putSkill(text, name);
+    setText(next);
+    setCaret(name.length + 2);
+    requestAnimationFrame(() => { input.current?.setSelectionRange(name.length + 2, name.length + 2); input.current?.focus(); });
+  };
+  // 한 번에 하나의 목록만 뜬다. 키보드는 뜬 목록을 고른다.
+  const choices = skillHits.length > 0 ? skillHits.map((s) => s.name) : matches;
+  const choose = (n: string) => (skillHits.length > 0 ? pickSkill(n) : pickAt(n));
+  // 키보드로 고른 스킬이 목록 밖에 있으면 보이게 한다.
+  useEffect(() => { document.querySelector('#slash-list [aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [active, skillHits.length]);
+
   function send() {
     if ((!body && files.length === 0) || busy) return;
     setText("");
@@ -488,7 +511,17 @@ function Composer({ backend, room, busy, reply, onReply, onSend, onStop }: { bac
 
   return (
     <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-      {matches.length > 0 && (
+      {skillHits.length > 0 && (
+        <ul className="at skills" id="slash-list" role="listbox">
+          {skillHits.map((s, i) => (
+            <li key={s.name} role="option" aria-selected={i === active % skillHits.length} data-skill={s.name} onMouseDown={(e) => { e.preventDefault(); pickSkill(s.name); }}>
+              <b>/{s.name}</b>
+              {s.description && <span>{s.description}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {skillHits.length === 0 && matches.length > 0 && (
         <ul className="at" id="at-list" role="listbox">
           {matches.map((n, i) => (
             <li key={n} role="option" aria-selected={i === active % matches.length} data-file={n} onMouseDown={(e) => { e.preventDefault(); pickAt(n); }}>
@@ -525,9 +558,9 @@ function Composer({ backend, room, busy, reply, onReply, onSend, onStop }: { bac
           onPaste={paste}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return; // 한글을 조합하는 중의 Enter는 글자를 확정하는 것이다.
-            if (matches.length > 0) {
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return setActive((active + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length); }
-              if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return pickAt(matches[active % matches.length]); }
+            if (choices.length > 0) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return setActive((active + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length); }
+              if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return choose(choices[active % choices.length]); }
             }
             if (e.key === "Escape" && reply) { e.preventDefault(); return onReply(null); }
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
