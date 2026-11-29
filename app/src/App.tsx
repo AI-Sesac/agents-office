@@ -3,7 +3,7 @@ import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { parseMd, type Inline } from "./md";
 import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, type Catalog } from "./models";
 import type { Backend } from "./backend";
-import { ACTION, EFFECT, takesFiles, type Confirm } from "./confirm";
+import { ACTION, EFFECT, shownKind, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
 import { cleanTopic, showPath, uniqueFolder, type Message, type Room } from "./rooms";
@@ -481,7 +481,7 @@ function Card({ card, busy, onDecide }: { card: Confirm; busy: boolean; onDecide
   return (
     <li className={"card " + card.status} data-card={card.id} data-kind={card.kind} data-status={card.status}>
       <b>{card.summary}</b>
-      <span className="effect">{EFFECT[card.kind]}</span>
+      <span className="effect">{EFFECT[shownKind(card)]}</span>
       {takesFiles(card.kind) ? (
         <ul className="files">{card.detail.split("\n").map((f) => <li key={f}>{fileName(f)}</li>)}</ul>
       ) : (
@@ -492,7 +492,7 @@ function Card({ card, busy, onDecide }: { card: Confirm; busy: boolean; onDecide
       )}
       {waiting ? (
         <div className="row">
-          <button className="primary grow" data-approve disabled={busy} onClick={() => onDecide(true)}>{ACTION[card.kind]}</button>
+          <button className="primary grow" data-approve disabled={busy} onClick={() => onDecide(true)}>{ACTION[shownKind(card)]}</button>
           {card.status === "pending" && <button data-later disabled={busy} onClick={() => onDecide(false)}>나중에</button>}
         </div>
       ) : (

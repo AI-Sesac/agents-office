@@ -5,7 +5,7 @@ const seats = (p) => p.evaluate(`[...document.querySelectorAll('#office [data-of
 let rooms;
 
 test('오피스로 바꾸면 지금 방이 그려지고, 역할마다 자리가 있다', async ({ tauriPage: p }) => {
-  for (const ai of ['claude', 'codex', 'gemini']) await p.waitForSelector(`#my-ais [data-ai="${ai}"][data-status="ok"]`, 30000);
+  for (const ai of ['claude', 'codex']) await p.waitForSelector(`#my-ais [data-ai="${ai}"][data-status="ok"]`, 30000);
   rooms = (await inv(p, 'room_list')).ok;
   const two = rooms.find((r) => r.topic === '인사 파일');
   await openRoom(p, '인사 파일');
@@ -35,16 +35,17 @@ test('오피스로 바꾸면 지금 방이 그려지고, 역할마다 자리가 
 });
 
 test('목록에서 다른 방을 누르면 그 방의 오피스로 바뀐다', async ({ tauriPage: p }) => {
-  const one = rooms.find((r) => r.topic === '제미나이 방');
+  // 클로드 하나만 켠 방. 앞에서 팀장, 만들기, 검토가 일을 마쳤다. (제미나이의 한도와 상관없이 볼 수 있는 방을 쓴다.)
+  const one = rooms.find((r) => r.topic === '혼자 하는 방');
   await p.evaluate(`(document.querySelector('#rooms [data-room="${one.id}"]').click(), true)`);
   await p.waitForSelector(`#office[data-room="${one.id}"]`);
   // AI가 하나뿐인 방도 역할마다 대화를 따로 이어가므로 로봇이 넷이다.
-  await p.waitForFunction(`[...document.querySelectorAll('#office [data-office-role]')].every((el) => el.dataset.officeAi === 'gemini')`);
-  // 그 방의 대화를 읽어 온 뒤에 상태가 정해진다. 이 방은 팀장이 바로 답했다.
+  await p.waitForFunction(`[...document.querySelectorAll('#office [data-office-role]')].every((el) => el.dataset.officeAi === 'claude')`);
+  // 그 방의 대화를 읽어 온 뒤에 상태가 정해진다.
   await p.waitForSelector('#office [data-office-role="lead"][data-state="done"]', 15000);
-  expect(await seats(p)).toEqual([['lead', 'gemini', 'done'], ['design', 'gemini', 'sleep'], ['build', 'gemini', 'sleep'], ['review', 'gemini', 'sleep']]);
+  expect(await seats(p)).toEqual([['lead', 'claude', 'done'], ['design', 'claude', 'sleep'], ['build', 'claude', 'done'], ['review', 'claude', 'done']]);
   await p.click('#view-chat');
-  await expect(p.locator('#topic')).toHaveText('제미나이 방');
+  await expect(p.locator('#topic')).toHaveText('혼자 하는 방');
   expect(await p.count('#office')).toBe(0);
   // 작은 오피스를 누르면 큰 오피스로 간다.
   await p.waitForSelector(`#office-mini[data-ready][data-room="${one.id}"]`, 30000);

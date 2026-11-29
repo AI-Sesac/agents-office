@@ -353,7 +353,7 @@ fn confirm_files(folder: &str, detail: &str) -> Result<Vec<std::path::PathBuf>, 
 /// 승인된 카드를 실행한다. 승인되지 않은 카드는 `not_approved`로 거절한다.
 /// - delete: 적힌 파일을 휴지통으로 옮긴다(되살릴 수 있다).
 /// - export: 적힌 파일을 `dest`(사용자가 고른 폴더)로 복사한다.
-/// - install, publish, pay: 여기서 실행하지 않는다. 실행할 명령을 돌려주고, 부른 쪽이 방의 폴더에서 돌린다.
+/// - install, uninstall, publish, pay: 여기서 실행하지 않는다. 실행할 명령을 돌려주고, 부른 쪽이 방의 폴더에서 돌린다.
 /// 돌려주는 값은 한 일의 요약이거나 실행할 명령이다. delete와 export는 여기서 끝남(done/failed)까지 적는다.
 #[tauri::command]
 fn confirm_run(db: State<store::Db>, id: String, dest: Option<String>) -> Result<String, String> {

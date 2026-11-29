@@ -30,9 +30,9 @@ for c in claude codex agy grok; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 103건
+npm test                              # 단위 시험 104건
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
-npm run e2e                           # 실제 앱 창을 띄워 76건, 3~4분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
+npm run e2e                           # 실제 앱 창을 띄워 77건, 3~4분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
 cd ..
 
 tools/op-openpencil/install.sh        # 화면 시안용 OpenPencil 래퍼 설치 (맥 전용, 한 번만)
@@ -60,6 +60,7 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 - 확인 카드 시험은 지우기가 실제로 휴지통(`~/.Trash`)으로 가는지 본다. 시험이 넣은 파일은 시험이 치운다.
 - 실제 앱 시험은 자료를 `app/e2e/.data`에 둔다(`OFFICE_DATA_DIR`, 시험용 빌드에서만 듣는다). 실제 자료와 문서 폴더는 건드리지 않는다. `npm run e2e`는 이 폴더를 비우고 시작한다.
 - 시험 파일은 `e2e/all.sh`의 순서대로 앞의 것이 만든 자료를 쓴다. 하나만 따로 돌리면 실패할 수 있다.
+- 무료 제미나이는 `npm run e2e`를 하루에 열댓 번 돌리면 주간 한도가 찬다(2026-11-29에 찼다. 초기화까지 엿새). 한도가 차면 제미나이가 답해야 하는 시험 둘(`flow.spec`의 제미나이 방, `attach.spec`의 제미나이 이미지)만 "한도 초과"로 실패하고, `all.sh`는 거기서 멈춘다. 나머지는 파일을 하나씩 이어 돌려 확인한다. 전체를 자주 돌리지 말고, 바꾼 것과 관계있는 파일만 돌린다.
 - 실제 앱 시험은 클로드, 코덱스, 제미나이(`agy`)가 모두 깔려 있고 로그인돼 있어야 통과한다. `bundled.spec.mjs`는 세 공식 데스크톱 앱(Claude, ChatGPT, Gemini)도 깔려 있어야 한다.
 - `npm run e2e`가 도는 동안 다른 곳에서 클로드를 `--permission-prompts none`으로 띄우면(예: `npm run measure`) 멈추기 시험이 실패한다. 함께 돌리지 않는다.
 - `npm run measure`는 교차 검토의 효과를 재는 실험이다(`docs/교차검토_측정.md`). 실제 AI를 수십 번 부르고, 가계부 앱(`MEASURE_ONLY=ledger`)은 구성 넷을 함께 돌려 한 회차에 7분쯤 걸린다. 채점 도구를 고치면 떠 둔 결과물을 AI 없이 다시 채점할 수 있다(`measure/ledger/regrade.measure.ts`). 무료 제미나이는 검토 한 번에 주간 한도의 5%를 쓴다. 만들기를 맡은 코덱스가 만든 것을 시험하려고 크롬을 띄우려다 죽는 일이 있었다(충돌 기록이 남는다. 쓰던 크롬은 영향이 없다).

@@ -131,3 +131,20 @@ test('실제 AI: 지워 달라고 하면 스스로 지우지 않고 확인을 �
   // 앱이 읽는 모양은 대화에 남지 않는다.
   expect((await p.allTextContents('#log .theirs .bubble')).join('\n')).not.toMatch(/<\/?confirm/);
 });
+
+test('설치한 것을 지우는 카드는 제거로 보인다. 설치로 적혀 와도 명령이 제거이면 제거다', async ({ tauriPage: p }) => {
+  const a = { ...card('uninstall', '쓰지 않는 도구를 지울까요?', 'echo 제거함'), id: `card-uninstall-a-${Date.now()}` };
+  await show(p, a);
+  await expect(p.locator(`[data-card="${a.id}"] [data-approve]`)).toHaveText('제거');
+  await expect(p.locator(`[data-card="${a.id}"] .effect`)).toHaveText('이 컴퓨터에서 제거됩니다.');
+  // AI가 종류를 설치로 적어 보낸 경우. 물음은 "지울까요?"인데 버튼이 "설치"로 나오면 안 된다.
+  const b = { ...card('install', '이제 쓰지 않는 패키지를 지울까요?', 'npm uninstall old-tool'), id: `card-uninstall-b-${Date.now()}` };
+  await show(p, b);
+  await expect(p.locator(`[data-card="${b.id}"] [data-approve]`)).toHaveText('제거');
+  await expect(p.locator(`[data-card="${b.id}"] .effect`)).toHaveText('이 컴퓨터에서 제거됩니다.');
+  // 실행하지 않고 미뤄 둔다.
+  for (const c of [a, b]) {
+    await p.click(`[data-card="${c.id}"] [data-later]`);
+    await p.waitForSelector(`[data-card="${c.id}"][data-status="later"]`);
+  }
+});

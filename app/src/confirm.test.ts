@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseConfirms } from "./confirm";
+import { ACTION, EFFECT, parseConfirms, shownKind, type ConfirmKind } from "./confirm";
 import { visible } from "./team";
 
 describe("확인 요청 읽기", () => {
@@ -18,5 +18,19 @@ describe("확인 요청 읽기", () => {
     expect(visible(text)).toBe("옛 사진을 정리할게요.");
     expect(visible('정리할게요.\n<confirm kind="delete" summary="지울')).toBe("정리할게요.");
     expect(visible("정리할게요.\n<conf")).toBe("정리할게요.");
+  });
+
+  it("설치한 것을 지우는 일은 제거로 보인다. 설치로 적혀 와도 명령이 제거이면 제거다", () => {
+    expect(parseConfirms('<confirm kind="uninstall" summary="옛 도구를 지울까요?">npm uninstall old-tool</confirm>')).toEqual([{ kind: "uninstall", summary: "옛 도구를 지울까요?", detail: "npm uninstall old-tool" }]);
+    expect([ACTION.uninstall, EFFECT.uninstall]).toEqual(["제거", "이 컴퓨터에서 제거됩니다."]);
+    const shown = (kind: ConfirmKind, detail: string) => shownKind({ kind, detail });
+    expect(shown("install", "npm uninstall @tiptap/core @tiptap/react")).toBe("uninstall");
+    expect(shown("install", "brew remove ffmpeg")).toBe("uninstall");
+    expect(shown("install", "pip uninstall -y requests")).toBe("uninstall");
+    expect(shown("install", "npm install left-pad")).toBe("install");
+    // 지우고 다시 까는 명령은 설치로 둔다.
+    expect(shown("install", "npm uninstall a && npm install b")).toBe("install");
+    expect(shown("uninstall", "npm uninstall a")).toBe("uninstall");
+    expect(shown("pay", "remove card")).toBe("pay");
   });
 });
