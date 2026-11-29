@@ -24,4 +24,7 @@ describe("답의 모양 다듬기", () => {
     expect(parseMd("파랑\n1 2 3 4 5")).toEqual([{ kind: "p", lines: [[{ text: "파랑" }], [{ text: "1 2 3 4 5" }]] }]);
     expect(parseMd("")).toEqual([]);
   });
+  it("제목의 단계를 읽는다", () => {
+    expect(parseMd("# 큰 제목\n## 작은 제목").map((b) => (b.kind === "h" ? b.level : 0))).toEqual([1, 2]);
+  });
 });

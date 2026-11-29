@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { parseMd, type Inline } from "./md";
+import MANUAL from "./help/manual.md?raw";
+import FAQ from "./help/faq.md?raw";
 import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, type Catalog } from "./models";
 import type { Backend } from "./backend";
 import { ACTION, EFFECT, shownKind, takesFiles, type Confirm } from "./confirm";
@@ -594,6 +596,39 @@ function Md({ text }: { text: string }) {
   );
 }
 
+/** 도움말: 설명서와 자주 묻는 질문. 왼쪽 위의 물음표로 연다. */
+function Help({ onClose }: { onClose: () => void }) {
+  const [tab, setTab] = useState<"manual" | "faq">("manual");
+  const body = useRef<HTMLDivElement>(null);
+  // 탭을 바꾸면 맨 위부터 보인다.
+  useLayoutEffect(() => { body.current?.scrollTo(0, 0); }, [tab]);
+  return (
+    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="sheet wide help" id="help-sheet" role="dialog" aria-modal="true" aria-labelledby="help-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+        <div className="help-head">
+          <h2 id="help-title">도움말</h2>
+          <div className="views" role="group" aria-labelledby="help-title">
+            <button type="button" id="help-manual" aria-pressed={tab === "manual"} onClick={() => setTab("manual")}>설명서</button>
+            <button type="button" id="help-faq" aria-pressed={tab === "faq"} onClick={() => setTab("faq")}>자주 묻는 질문</button>
+          </div>
+        </div>
+        <div className="help-body md" id="help-body" data-tab={tab} ref={body}>
+          {parseMd(tab === "manual" ? MANUAL : FAQ).map((b, i) =>
+            b.kind === "pre" ? <pre key={i}>{b.text}</pre>
+            : b.kind === "h" ? (b.level === 1 ? <h3 key={i}>{inline(b.text)}</h3> : <h4 key={i}>{inline(b.text)}</h4>)
+            : b.kind === "p" ? <p key={i}>{b.lines.map((l, n) => [n > 0 && " ", ...inline(l)])}</p>
+            : b.kind === "ul" ? <ul key={i}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ul>
+            : <ol key={i}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ol>,
+          )}
+        </div>
+        <div className="actions">
+          <button type="button" id="help-close" className="primary" autoFocus onClick={onClose}>닫기</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** 말 아래의 버튼 줄: 답글, 복사. 평소에는 숨어 있다가 그 말에 포인터를 올리거나 키보드로 닿으면 보인다. */
 function Acts({ id, onReply, onCopy }: { id: string; onReply: () => void; onCopy: () => Promise<void> }) {
   const [copied, setCopied] = useState(false);
@@ -752,7 +787,7 @@ export default function App({ backend }: { backend: Backend }) {
   // AI마다 확인이 끝나는 대로 채운다. 제미나이는 5초 남짓 걸려 다른 AI를 기다리게 하지 않는다.
   const [statuses, setStatuses] = useState<Partial<Statuses>>({});
   const findRun = useRef(0);
-  const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | null>(null);
+  const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | "help" | null>(null);
   const [, redraw] = useState(0);
   // 대화 화면과 오피스 화면.
   const [view, setView] = useState<"chat" | "office">("chat");
@@ -862,7 +897,10 @@ export default function App({ backend }: { backend: Backend }) {
   return (
     <div className="app">
       <nav className="side">
-        <div className="brand">에이전트 오피스</div>
+        <div className="brand">
+          <span>에이전트 오피스</span>
+          <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
+        </div>
         <div className="views" role="group">
           <button id="view-chat" aria-pressed={view === "chat"} onClick={() => setView("chat")}>대화</button>
           <button id="view-office" aria-pressed={view === "office"} onClick={() => setView("office")}>오피스</button>
@@ -1053,6 +1091,7 @@ export default function App({ backend }: { backend: Backend }) {
           }}
         />
       )}
+      {sheet === "help" && <Help onClose={() => setSheet(null)} />}
       {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={find} onClose={() => setSheet(null)} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
     </div>

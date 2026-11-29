@@ -18,6 +18,7 @@ const GLYPH = {
   x: "M6 6 L18 18 M18 6 L6 18",
   copy: "M9 9 H20 V20 H9 Z M5 15 V4 H16",
   reply: "M10 6 L4 12 L10 18 M4 12 H14 A6 6 0 0 1 20 18 V19",
+  help: "M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 Z M9.3 9.4 A2.8 2.8 0 1 1 13.4 11.9 C12.5 12.4 12 13 12 14 M12 16.6 V17.4",
 };
 
 function Svg({ d, size = 20, width = 2 }: { d: string; size?: number; width?: number }) {

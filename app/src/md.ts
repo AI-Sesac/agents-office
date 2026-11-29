@@ -5,7 +5,7 @@
 export type Inline = { text: string; bold?: boolean; code?: boolean };
 export type Block =
   | { kind: "p"; lines: Inline[][] }
-  | { kind: "h"; text: Inline[] }
+  | { kind: "h"; text: Inline[]; level: number }
   | { kind: "ul" | "ol"; items: Inline[][] }
   | { kind: "pre"; text: string };
 
@@ -45,10 +45,10 @@ export function parseMd(text: string): Block[] {
       blocks.push({ kind: "pre", text: body.join("\n") });
       continue;
     }
-    const h = /^\s{0,3}#{1,6}\s+(.+?)\s*#*$/.exec(line);
+    const h = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*$/.exec(line);
     const li = /^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/.exec(line);
     if (!line.trim()) flush();
-    else if (h) { flush(); blocks.push({ kind: "h", text: parseInline(h[1]) }); }
+    else if (h) { flush(); blocks.push({ kind: "h", level: h[1].length, text: parseInline(h[2]) }); }
     else if (li) {
       flush();
       const kind = li[1] ? "ul" : "ol";
