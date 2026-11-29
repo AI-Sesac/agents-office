@@ -45,6 +45,15 @@ describe("클로드 옵션", () => {
       for (const bad of ALL) expect(args).not.toContain(bad);
     }
   });
+  it("스킬은 읽고, 훅, MCP 서버, 지침은 끈다", () => {
+    const args = claudeArgs({ resume: null, write: true, level: "high" });
+    expect(args).not.toContain("--safe-mode");
+    expect(args).not.toContain("--bare");
+    expect(args).not.toContain("--disable-slash-commands");
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe("user,project");
+    expect(args).toContain("--strict-mcp-config");
+    expect(JSON.parse(args[args.indexOf("--settings") + 1])).toEqual({ disableAllHooks: true, claudeMdExcludes: ["**/*"] });
+  });
   it("추론 수준을 그대로 넘긴다", () => {
     const effort = (level: "low" | "medium" | "high") => {
       const args = claudeArgs({ resume: null, write: false, level });

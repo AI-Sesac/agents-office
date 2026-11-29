@@ -2,6 +2,9 @@ import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
 import type { AiEvent } from "./events";
 
+/** 사용자 설정 위에 덮는 값. 훅을 모두 끄고, 어느 자리의 CLAUDE.md도 읽지 않는다. */
+export const CLAUDE_SETTINGS = JSON.stringify({ disableAllHooks: true, claudeMdExcludes: ["**/*"] });
+
 /** claude에 넘기는 옵션. 권한과 추론 수준를 항상 명시한다. (docs/기술명세.md 4장, 실측은 docs/CLI_FLAGS.md) */
 export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null }): string[] {
   return [
@@ -9,8 +12,11 @@ export function claudeArgs(o: { resume: string | null; write: boolean; level: Le
     "--output-format", "stream-json",
     "--verbose",
     "--include-partial-messages",
-    // 사용자가 깔아 둔 훅, 플러그인, 지침을 끈다. 앱이 정한 대로만 움직이게 한다.
-    "--safe-mode",
+    // 사용자의 스킬(사용자 폴더와 방 폴더)은 읽고, 훅, MCP 서버, 지침(CLAUDE.md)은 끈다. 앱이 정한 대로만 움직이게 한다.
+    // --safe-mode는 스킬까지 끄고, --bare는 구독 로그인을 읽지 않아 쓰지 않는다. (실측은 docs/CLI_FLAGS.md 13번)
+    "--setting-sources", "user,project",
+    "--strict-mcp-config",
+    "--settings", CLAUDE_SETTINGS,
     // 물어볼 사람이 없다. 승인이 필요한 일은 멈추지 않고 바로 거부된다.
     "--permission-prompts", "none",
     // manual: 읽기만. acceptEdits: 방의 폴더 안 파일 고치기까지.

@@ -254,19 +254,24 @@ stdout 과 stderr 는 합치지 말아야 한다. codex 의 stderr 는 `ERROR` �
 
 ```bash
 claude -p --output-format stream-json --verbose --include-partial-messages \
-  --safe-mode --permission-prompts none --permission-mode <manual|acceptEdits> \
+  --setting-sources user,project --strict-mcp-config \
+  --settings '{"disableAllHooks":true,"claudeMdExcludes":["**/*"]}' \
+  --permission-prompts none --permission-mode <manual|acceptEdits> \
   [--model sonnet] --effort <low|medium|high> [--resume <session_id>] < prompt.txt
 ```
 
 | 항목 | 결과 |
 |---|---|
-| `--safe-mode` | 사용자의 훅, 플러그인, 스킬, MCP 서버가 꺼진다. `init` 줄이 24,398바이트에서 3,526바이트로 줄고, 도구 25개, MCP 0개. 구독 로그인은 그대로 쓴다. 짧은 물음이 1.9초에 끝났다(전에는 8초) |
+| `--safe-mode` (처음에 쓰던 것) | 사용자의 훅, 플러그인, 스킬, MCP 서버가 꺼진다. `init` 줄이 24,398바이트에서 3,526바이트로 줄고, 도구 25개, MCP 0개. 구독 로그인은 그대로 쓴다. 짧은 물음이 1.9초에 끝났다(전에는 8초). 스킬까지 꺼져 2026-11-29에 아래 조합으로 바꿨다 |
+| 지금의 조합 | `--setting-sources user,project --strict-mcp-config --settings '{"disableAllHooks":true,"claudeMdExcludes":["**/*"]}'`. 스킬 66개(기본 24, 사용자 폴더의 스킬, 플러그인 스킬, 방 폴더의 `.claude/skills`)를 읽는다. 훅 줄 0, MCP 0, 사용자와 방 폴더의 CLAUDE.md가 빠진다. `init` 6,433바이트, 짧은 물음 1.8초(`--safe-mode`와 같다). 사용자 설정의 `defaultMode: bypassPermissions`는 `--permission-mode`에 덮여 섞이지 않는다. 방 폴더의 `.claude/settings.json`에 허용 규칙, `bypassPermissions`, SessionStart 훅을 넣어도 듣지 않았다 |
+| `--bare` | 훅과 CLAUDE.md를 끄지만 구독 로그인(OAuth)을 읽지 않는다. 쓸 수 없다 |
+| `--setting-sources ""` | 사용자와 방 폴더의 스킬이 모두 빠진다(기본 24개만). `project`만 주면 방 폴더의 스킬만 읽는다 |
 | `--permission-mode manual` | 2.1.332에는 `default`라는 값이 없고 `manual`이 그 자리다. `init` 줄에는 `permissionMode: "default"`로 찍힌다 |
 | `--permission-prompts none` + `manual` | Read는 통과. Write와 셸의 `echo > 파일`은 자동 거부(`system/permission_denied`, `result.permission_denials`). 파일이 생기지 않았다. 종료 코드 0 |
-| `--permission-prompts none` + `acceptEdits` | 작업 폴더 안 Write는 통과(`hello.txt` 생성). **폴더 밖 `../outside.txt` Write는 거부**되고 파일이 생기지 않았다. **셸 명령은 `ls`도 거부**된다. 만들기 역할이 시험을 돌리려면 허용할 명령을 따로 정해야 한다(R3) |
+| `--permission-prompts none` + `acceptEdits` | 작업 폴더 안 Write는 통과(`hello.txt` 생성). **폴더 밖 `../outside.txt` Write는 거부**되고 파일이 생기지 않았다. **셸 명령은 `ls`도 거부**된다. 만들기 역할이 시험을 돌리려면 허용할 명령을 따로 정해야 한다(R3). **2.1.332에서 다시 재니(2026-11-29) 달랐다**: 폴더 안의 `touch`, `ls`, `echo hi > 파일`은 통과하고, `python3 -c ...`와 폴더 밖 `touch ../x`, Write는 거부됐다. `--safe-mode`를 켜도 끄도 같았다 |
 | `--model`, `--effort` | `--model sonnet --effort low`로 시작한 대화를 `--model haiku --effort medium --resume`으로 이어도 앞의 답을 기억했다. 대화 id는 그대로다. 생각 깊이를 바꿔도 새 대화로 시작할 필요가 없다 |
 | 없는 모델 이름 | `--model no-such-model-x`: 종료 코드 1. `init` 줄의 `model`에는 준 이름이 그대로 찍힌다. `assistant` 줄에 `"error":"model_not_found"`, 글은 `There's an issue with the selected model (…). It may not exist or you may not have access to it.` `result` 줄은 `is_error: true`, `api_error_status: 404`, 비용 0. 쓸 수 없는 모델(구독 등급)도 같은 문구로 보이나 직접 재지는 못했다 |
-| 모델 별칭 | `--model opus` → `claude-opus-5-5`, `--model sonnet` → `claude-sonnet-5-5`. 옵션을 주지 않고 `--safe-mode`로 띄우면 `claude-opus-5-5`였다(사용자 설정의 모델 지정이 빠진다) |
+| 모델 별칭 | `--model opus` → `claude-opus-5-5`, `--model sonnet` → `claude-sonnet-5-5`. 옵션을 주지 않고 `--safe-mode`로 띄우면 `claude-opus-5-5`였다(사용자 설정의 모델 지정이 빠진다). 지금의 조합은 사용자 설정을 읽으므로 모델 옵션이 없으면 사용자 설정의 `model`을 따른다 |
 | 로그인 안 됨 | 0.5초 만에 끝난다. 모델을 부르지 않는다. `assistant` 줄에 `"error":"authentication_failed"`, 글은 `Not logged in · Please run /login`(한 번도 안 한 경우) 또는 `Failed to authenticate: OAuth session expired and could not be refreshed`(만료). `result` 줄은 `is_error: true`인데 `subtype`은 `success`다. 종료 코드 1 |
 | `claude auth status` | 모델을 부르지 않고 JSON을 낸다: `loggedIn`, `authMethod`(`claude.ai`면 구독), `subscriptionType` 등. 로그인 안 됐으면 `"loggedIn": false`. 앱은 이것으로 연결됨/로그인 필요를 가른다 |
 | 설정 폴더 | 로그인은 `CLAUDE_CONFIG_DIR`(없으면 `~/.claude`)을 따른다. 이 기기는 `~/.claude`의 로그인이 만료돼 있고, 쓰는 로그인은 다른 설정 폴더에 있다. 앱은 이 변수를 그대로 넘긴다 |
