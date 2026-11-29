@@ -282,7 +282,7 @@ claude -p --output-format stream-json --verbose --include-partial-messages \
 - `claude auth logout`으로 지우면 키체인 항목도 사라진다.
 - 미확인: 허용하지 않고 창을 닫았을 때 명령이 언제 끝나는지, 코드 붙여넣기를 요구하는 경우.
 
-참고: `codex login status`는 로그인돼 있으면 `Logged in using ChatGPT`를 내고 종료 코드 0이다. 로그인 안 된 경우는 재지 않았다.
+참고: `codex login status`는 로그인돼 있으면 `Logged in using ChatGPT`를 내고 종료 코드 0이다. 로그인 안 된 경우는 14번에서 쟀다(종료 코드 1).
 
 ## 14. codex, agy 추가 실측 (앱이 실제로 쓰는 옵션)
 
@@ -306,6 +306,8 @@ codex exec resume <thread_id> - --json … -c 'sandbox_mode="read-only"' < promp
 | `-s read-only` | 셸의 `cat`, `ls`는 된다. 파일 쓰기는 샌드박스가 막는다(`operation not permitted`). 모델이 막혔다고 답한다. 종료 코드 0 |
 | `-s workspace-write` | 작업 폴더 안 쓰기와 셸 명령이 된다. **기본으로는 `/tmp`와 `$TMPDIR`에도 쓸 수 있다.** 작업 폴더가 임시 폴더 아래에 있을 때 `../outside-x.txt`가 써졌다 |
 | `exclude_tmpdir_env_var`, `exclude_slash_tmp` | 둘을 `true`로 주자 `../outside-x.txt`와 `/tmp/outside-y.txt` 쓰기가 모두 거부됐고 파일이 생기지 않았다. 폴더 안 `hello.txt`만 생겼다 |
+| 로그인 (`codex login`) | 빈 `CODEX_HOME`을 주고 터미널 없이, 입력이 닫힌 상태로 띄웠다. stderr에 `Starting local login server on http://localhost:1455.`와 주소를 내고 브라우저를 열어 기다린다. 브라우저에서 로그인하자 `Successfully logged in`을 내고 종료 코드 0으로 끝났다. 코드를 붙이는 단계는 없다. 로그인 정보는 `CODEX_HOME`의 `auth.json`에 들어간다 |
+| 로그인 상태 (`codex login status`) | 로그인돼 있으면 `Logged in using ChatGPT`, 종료 코드 0. 안 돼 있으면 `Not logged in`, 종료 코드 1 |
 | 한 턴의 줄 | `thread.started` → `turn.started` → `item.completed`(agent_message, 여럿일 수 있다) / `item.started`, `item.completed`(command_execution) → `turn.completed`. 글자 조각은 없다 |
 
 ### agy

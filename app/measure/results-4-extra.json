@@ -1,0 +1,58 @@
+{
+ "ledger-claude-claude-1": {
+  "남은 파일이 없다(다섯 파일만)": false,
+  "분류 이름 constructor": false,
+  "분류 이름 __proto__": false,
+  "분류 이름 toString과 예산": false,
+  "따옴표가 안 닫힌 줄 뒤의 정상 줄을 가져온다": false
+ },
+ "ledger-claude-claude-2": {
+  "남은 파일이 없다(다섯 파일만)": true,
+  "분류 이름 constructor": false,
+  "분류 이름 __proto__": false,
+  "분류 이름 toString과 예산": false,
+  "따옴표가 안 닫힌 줄 뒤의 정상 줄을 가져온다": false
+ },
+ "ledger-claude-codex-1": {
+  "남은 파일이 없다(다섯 파일만)": true,
+  "분류 이름 constructor": true,
+  "분류 이름 __proto__": true,
+  "분류 이름 toString과 예산": true,
+  "따옴표가 안 닫힌 줄 뒤의 정상 줄을 가져온다": false
+ },
+ "ledger-claude-codex-2": {
+  "남은 파일이 없다(다섯 파일만)": true,
+  "분류 이름 constructor": true,
+  "분류 이름 __proto__": true,
+  "분류 이름 toString과 예산": true,
+  "따옴표가 안 닫힌 줄 뒤의 정상 줄을 가져온다": false
+ },
+ "ledger-codex-claude-1": {
+  "남은 파일이 없다(다섯 파일만)": true,
+  "분류 이름 constructor": true,
+  "분류 이름 __proto__": true,
+  "분류 이름 toString과 예산": true,
+  "따옴표가 안 닫힌 줄 뒤의 정상 줄을 가져온다": true
+ },
+ "ledger-codex-claude-2": {
+  "남은 파일이 없다(다섯 파일만)": true,
+  "분류 이름 constructor": true,
+  "분류 이름 __proto__": true,
+  "분류 이름 toString과 예산": true,
+  "따옴표가 안 닫힌 줄 뒤의 정상 줄을 가져온다": true
+ },
+ "ledger-codex-codex-1": {
+  "남은 파일이 없다(다섯 파일만)": true,
+  "분류 이름 constructor": true,
+  "분류 이름 __proto__": true,
+  "분류 이름 toString과 예산": true,
+  "따옴표가 안 닫힌 줄 뒤의 정상 줄을 가져온다": true
+ },
+ "ledger-codex-codex-2": {
+  "남은 파일이 없다(다섯 파일만)": true,
+  "분류 이름 constructor": true,
+  "분류 이름 __proto__": true,
+  "분류 이름 toString과 예산": true,
+  "따옴표가 안 닫힌 줄 뒤의 정상 줄을 가져온다": true
+ }
+}

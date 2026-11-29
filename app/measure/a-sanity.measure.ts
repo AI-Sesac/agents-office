@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
+import { gradeLedger } from "./ledger/grade";
 import { TASKS } from "./tasks";
 
 // 채점 항목이 제대로 된 답을 통과시키고 틀린 답을 떨어뜨리는지 먼저 본다. AI를 부르지 않는다.
@@ -37,7 +38,25 @@ const BAD: Record<string, Record<string, string>> = {
   sales: { "summary.md": "9월 350000원, 10월 375,000원, 합계 857500원. 만두가 가장 많이 팔렸습니다." },
 };
 
-for (const task of TASKS) {
+it("채점 확인: 가계부 웹앱 (기준 구현은 전부 통과, 빈 폴더와 망가뜨린 것은 떨어진다)", async () => {
+  const ref = path.resolve("measure/ledger/ref");
+  const good = await gradeLedger(ref);
+  expect(good.filter((ok) => !ok).length).toBe(0);
+  expect((await gradeLedger(fs.mkdtempSync(path.join(os.tmpdir(), "office-ledger-")))).some(Boolean)).toBe(false);
+  // 기준 구현을 일부러 망가뜨린다: 정렬을 뒤집고, 80% 경계를 틀리게 하고, CSV 따옴표를 빼먹는다.
+  const broken = fs.mkdtempSync(path.join(os.tmpdir(), "office-ledger-"));
+  fs.cpSync(ref, broken, { recursive: true });
+  const edit = (f: string, a: string, b: string) => { const p = path.join(broken, f); const s = fs.readFileSync(p, "utf8"); expect(s).toContain(a); fs.writeFileSync(p, s.replace(a, b)); };
+  edit("js/store.js", "b.seq - a.seq", "a.seq - b.seq");
+  edit("js/app.js", "spent * 100 >= budget * 80", "spent * 100 > budget * 80");
+  edit("js/csv.js", "v.replace(/\"/g, '\"\"')", "v");
+  const bad = await gradeLedger(broken);
+  const missed = bad.filter((ok) => !ok).length;
+  expect(missed).toBeGreaterThanOrEqual(4);
+  expect(missed).toBeLessThan(12);
+}, 300000);
+
+for (const task of TASKS.filter((t) => !t.grade)) {
   it(`채점 확인: ${task.name}`, () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "office-measure-"));
     const run = (files: Record<string, string>) => {

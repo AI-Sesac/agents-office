@@ -23,7 +23,8 @@ const CONFIGS: { build: Ai; review: Ai }[] = [
   { build: "codex", review: "codex" },
   { build: "codex", review: "claude" },
 ];
-const ROOT = path.resolve("e2e/.data/measure");
+// 일하는 폴더는 저장소 밖에 둔다. 폴더를 거슬러 올라가 채점 시험이나 기준 구현을 보는 일이 없게.
+const ROOT = path.join(process.env.TMPDIR ?? "/tmp", "office-measure");
 const OUT = path.resolve(process.env.MEASURE_OUT ?? "measure/results.json");
 
 type Turn = { ok: boolean; text: string; session: string | null; seconds: number; claudeUse: number | null };
@@ -37,7 +38,7 @@ function runAi(ai: Ai, role: Role, cwd: string, prompt: string, resume: string |
     const child = spawn(adapter.cmd, args, { cwd, env, stdio: ["pipe", "pipe", "ignore"] });
     const blocks: string[] = [];
     let session: string | null = null, ok = false, failed = false, rest = "", claudeUse: number | null = null;
-    const timer = setTimeout(() => child.kill("SIGTERM"), 8 * 60 * 1000);
+    const timer = setTimeout(() => child.kill("SIGTERM"), 20 * 60 * 1000);
     child.stdout.on("data", (chunk) => {
       const lines = (rest + chunk).split("\n");
       rest = lines.pop() ?? "";
@@ -61,7 +62,7 @@ function runAi(ai: Ai, role: Role, cwd: string, prompt: string, resume: string |
   });
 }
 
-const score = (task: Task, dir: string) => task.checks.map((c) => { try { return c.pass(dir); } catch { return false; } });
+const score = async (task: Task, dir: string) => (task.grade ? task.grade(dir) : task.checks.map((c) => { try { return c.pass(dir); } catch { return false; } }));
 const first = (role: Role, text: string) => `${INSTRUCTIONS[role]}\n\n---\n\n${text}`;
 
 type Row = {
@@ -86,7 +87,7 @@ it("교차 검토의 효과", async () => {
         const note = (t: Turn) => { row.seconds += t.seconds; row.turns++; if (t.claudeUse !== null) claudeUse = t.claudeUse; if (!t.ok) row.ok = false; return t; };
 
         let build = note(await runAi(cfg.build, "build", dir, first("build", PROMPTS.task(task.task)), null));
-        row.before = score(task, dir);
+        row.before = await score(task, dir);
         let reviewSession: string | null = null;
         for (let fixes = 0; row.ok; fixes++) {
           const prompt = PROMPTS.review(task.request, task.task, visible(build.text));
@@ -100,7 +101,10 @@ it("교차 검토의 효과", async () => {
           build = note(await runAi(cfg.build, "build", dir, PROMPTS.fix(visible(review.text)), build.session));
           row.fixed = true;
         }
-        row.after = score(task, dir);
+        row.after = await score(task, dir);
+        const names = task.names ?? task.checks.map((c) => c.name);
+        (row as Row & { missedBefore: string[]; missedAfter: string[] }).missedBefore = names.filter((_, i) => !row.before[i]);
+        (row as Row & { missedBefore: string[]; missedAfter: string[] }).missedAfter = names.filter((_, i) => !row.after[i]);
         rows.push(row);
         fs.writeFileSync(OUT, JSON.stringify(rows, null, 1));
         const n = (b: boolean[]) => `${b.filter(Boolean).length}/${b.length}`;

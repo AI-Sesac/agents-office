@@ -27,10 +27,10 @@ export async function checkAi(backend: Backend, ai: Ai): Promise<AiStatus> {
 }
 
 /**
- * 로그인 명령. 앱이 띄우면 브라우저가 열리고, 사용자가 허용하면 명령이 스스로 끝난다. (docs/CLI_FLAGS.md 13번)
+ * 로그인 명령. 앱이 띄우면 브라우저가 열리고, 사용자가 허용하면 명령이 스스로 끝난다. (docs/CLI_FLAGS.md 13, 14번)
  * 확인한 AI만 넣는다. 없는 AI는 화면에 로그인 버튼이 나오지 않는다.
  */
-export const LOGIN: Partial<Record<Ai, string[]>> = { claude: ["auth", "login"] };
+export const LOGIN: Partial<Record<Ai, string[]>> = { claude: ["auth", "login"], codex: ["login"] };
 
 /** 그 AI가 들어 있는 공식 맥 앱의 이름. 앱은 공식 앱 안의 AI를 찾아 쓴다. 설치 방법을 알릴 때 쓴다. */
 export const OFFICIAL_APP: Record<Ai, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };

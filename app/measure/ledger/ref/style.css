@@ -1,0 +1,11 @@
+body { font: 17px/1.5 sans-serif; margin: 16px; max-width: 760px; }
+form, .bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+input, select, button, textarea { font: inherit; padding: 6px 8px; }
+textarea { width: 100%; box-sizing: border-box; }
+#error { color: #b00020; min-height: 1.5em; }
+ul { list-style: none; padding: 0; }
+[data-entry], [data-category] { display: flex; gap: 12px; padding: 6px 0; border-bottom: 1px solid #ddd; flex-wrap: wrap; }
+.e-memo { flex: 1; }
+.negative { color: #b00020; }
+.warn { background: #fff4d6; }
+.over { background: #ffd9d9; }

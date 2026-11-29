@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { LEDGER_CHECKS, gradeLedger } from "./ledger/grade";
 
 /** 일 하나: 폴더에 미리 둘 파일, 사용자의 요청, 팀장의 지시, 그리고 결과를 기계로 채점하는 항목들. */
 export type Task = {
@@ -9,6 +10,9 @@ export type Task = {
   request: string;
   task: string;
   checks: { name: string; pass: (dir: string) => boolean }[];
+  /** 화면을 눌러 봐야 하는 일은 이것으로 채점한다. 항목 이름은 names. checks는 비워 둔다. */
+  grade?: (dir: string) => Promise<boolean[]>;
+  names?: string[];
 };
 
 const read = (dir: string, name: string) => {
@@ -97,6 +101,17 @@ export const TASKS: Task[] = [
     ],
   },
   schedule(),
+  // 실제 앱 하나를 만드는 일. 파일 다섯 개, 기능 열여섯 가지. 브라우저로 열어 34항목을 눌러 본다.
+  {
+    id: "ledger",
+    name: "가계부 웹앱",
+    files: { "요구사항.md": fs.readFileSync(path.resolve("measure/ledger/요구사항.md"), "utf8") },
+    request: "요구사항.md에 적힌 대로 가계부 웹앱을 만들어 줘. 적힌 것은 빠짐없이 지켜 줘.",
+    task: "이 폴더의 요구사항.md에 적힌 대로 가계부 웹앱을 만들어 줘. 파일 구성, 화면 요소의 id와 class, 표기, 동작을 적힌 그대로 빠짐없이 지켜야 한다. 자동 시험이 그 id와 class로 화면을 눌러 본다.\n\n다 됐다고 볼 기준: 요구사항.md의 모든 항목이 index.html을 브라우저로 열었을 때 그대로 동작한다.",
+    checks: [],
+    grade: gradeLedger,
+    names: LEDGER_CHECKS,
+  },
 ];
 
 /** 뒤섞인 메모를 정해진 모양의 자료로 옮기는 일. 시간 표기가 제각각이고, 취소된 것과 두 번 적힌 것이 섞여 있다. */
