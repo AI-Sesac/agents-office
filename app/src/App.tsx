@@ -11,7 +11,7 @@ import { checkAll, LOGIN, OFFICIAL_APP, type AiStatus, type Statuses } from "./s
 import { createTalk, type Live, type Problem } from "./talk";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
-const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", failed: "답을 받지 못했어요" };
+const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", failed: "응답을 받지 못했습니다" };
 /** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
 const usable = (statuses: Statuses | null) => AIS.filter((ai) => READY.includes(ai) && statuses?.[ai] === "ok");
 
@@ -247,8 +247,8 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
         </table>
         {suggest && (
           <div className="notice" id="team-notice">
-            <span>만들기와 검토를 같은 AI가 맡고 있어요</span>
-            <button type="button" id="team-fix" onClick={() => setTeam({ ...team, roles: { ...roles, review: suggest } })}>검토는 {AI_NAME[suggest]}에게</button>
+            <span>만들기와 검토가 같은 AI입니다</span>
+            <button type="button" id="team-fix" onClick={() => setTeam({ ...team, roles: { ...roles, review: suggest } })}>검토를 {AI_NAME[suggest]}로 변경</button>
           </div>
         )}
         <div className="actions spread">
@@ -270,7 +270,7 @@ function DeleteRoom({ room, onDelete, onClose }: { room: Room; onDelete: () => P
     <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet narrow" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h2 id="delete-title">{room.topic}</h2>
-        <p id="delete-effect">대화는 지워지고, 폴더와 파일은 그대로 남아요.</p>
+        <p id="delete-effect">대화는 삭제되고, 폴더와 파일은 유지됩니다.</p>
         <div className="actions">
           <button type="button" id="delete-cancel" autoFocus onClick={onClose}>취소</button>
           <button type="button" id="delete-confirm" className="primary" disabled={busy} onClick={async () => { setBusy(true); await onDelete(); }}>지우기</button>
@@ -544,9 +544,9 @@ function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; sta
         <div id="ai-setup"><AiList statuses={statuses} action={button} /></div>
         {guide && statuses?.[guide] === "missing" && (
           <ol className="guide" id="ai-guide">
-            <li>맥에 {OFFICIAL_APP[guide]} 앱을 설치하세요.</li>
-            <li>앱을 열고 로그인하세요.</li>
-            <li>여기로 돌아와 다시 찾기를 누르세요.</li>
+            <li>맥에 {OFFICIAL_APP[guide]} 앱을 설치합니다.</li>
+            <li>앱을 실행해 로그인합니다.</li>
+            <li>이 화면에서 다시 찾기를 누릅니다.</li>
           </ol>
         )}
         <div className="actions spread">

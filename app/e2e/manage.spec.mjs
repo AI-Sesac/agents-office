@@ -40,7 +40,7 @@ test('지우기 전에 묻고, 취소하면 그대로다', async ({ tauriPage: p
   await inv(p, 'session_set', { roomId: room.id, ai: 'claude', role: 'lead', sessionId: 'sid' });
   await p.click('#room-delete');
   await expect(p.locator('#delete-title')).toHaveText('지울 방');
-  await expect(p.locator('#delete-effect')).toHaveText('대화는 지워지고, 폴더와 파일은 그대로 남아요.');
+  await expect(p.locator('#delete-effect')).toHaveText('대화는 삭제되고, 폴더와 파일은 유지됩니다.');
   await p.click('#delete-cancel');
   await p.waitForFunction(`!document.querySelector('#delete-title')`);
   expect(await topics(p)).toContain('지울 방');
