@@ -333,7 +333,9 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 | `--effort` | `low`로 시작해 `medium`으로 이어도 앞의 대화를 기억했다 |
 | `--settings`의 `agentMode` | `request-review`는 받지 않는다(`unrecognized value`). 설정 키 목록은 `agy -p "/config"` |
 | 답 안의 파일 링크 | 파일 이름을 `[이름](file:///절대경로)`로 쓴다. 앱은 경로를 지우고 이름만 남긴다 |
-| 로그인 확인 | `agy -p "/usage"`가 로그인돼 있으면 한도를 낸다. 로그인 명령은 도움말에 없다 |
+| 로그인 확인 | `agy -p "/usage"`가 로그인돼 있으면 한도를 낸다. `auth` 하위 명령은 없다(1.5.20에서 `agy auth status`는 `Error: unexpected argument "auth".`) |
+| 로그인 (`agy acp --login`, 1.5.20) | `agy acp --help`에만 있다("Log in with Google interactively, then exit"). 브라우저를 스스로 열지 않는다. `Open this link in a browser to log in with Google:` 다음 줄에 `https://accounts.google.com/o/oauth2/auth?...&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback...`를 내고, `Then paste the authorization code, or the full URL of the page you land on, and press Enter:`로 표준 입력을 기다린다. 입력이 닫히면 `login cancelled: no authorization code was entered`, 종료 코드 1. 이미 로그인된 상태에서 취소해도 기존 로그인은 그대로였다. 앱은 입력을 열어 두고 띄워, 주소를 브라우저로 열고 인증 코드 창에서 받은 코드를 넣는다. 실제 코드를 넣어 끝까지 간 것은 아직 보지 못했다 |
+| 로그아웃 | 대화형 화면의 `/logout`뿐이다 |
 | 모델 목록 (`agy models`) | 첫 줄 `Fetching available models...` 다음에 `이름<탭>보이는 이름`이 줄마다. 이름 끝에 추론 단계가 붙는다(`gemini-4-hydrogen-high`, `gemini-3.8-flash-low`). 제미나이가 아닌 모델도 섞여 나온다(`claude-sonnet-4-6` 등) |
 | 모델 지정 (`--model`) | `--model gemini-3.8-flash-low --effort low`로 정상 응답. `init` 줄에 `model`이 찍힌다. 없는 모델은 종료 코드 1, `result.status`가 `ERROR`, `error`가 `invalid model selection (--model "…" --effort "low"): --effort is not supported for model "…"`. 모델을 부르지 않는다 |
 

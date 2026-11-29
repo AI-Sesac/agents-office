@@ -12,7 +12,7 @@ import { cleanTopic, showPath, uniqueFolder, type Message, type Room } from "./r
 import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
 import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState } from "./office/layout";
-import { checkAll, LOGIN, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
+import { checkAll, LOGIN, LOGIN_CODE, loginUrl, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
@@ -736,16 +736,28 @@ function AiList({ statuses, action }: { statuses: Partial<Statuses>; action?: (a
 function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; statuses: Partial<Statuses>; onFind: () => void; onClose: () => void }) {
   // 로그인하는 중인 AI와 그 실행. 브라우저에서 허용하면 명령이 스스로 끝난다.
   const [login, setLogin] = useState<{ ai: Ai; runId: string } | null>(null);
+  // 인증 코드를 받는 중인 로그인(제미나이). 코드를 넣으면 그 실행의 입력으로 넘긴다.
+  const [ask, setAsk] = useState<{ ai: Ai; runId: string } | null>(null);
   // 설치 방법을 보고 있는 AI.
   const [guide, setGuide] = useState<Ai | null>(null);
   async function start(ai: Ai) {
     const runId = `login-${crypto.randomUUID()}`;
     setLogin({ ai, runId });
+    const code = !!LOGIN_CODE[ai];
+    let opened = false;
     try {
-      await backend.runCli({ runId, cmd: AI_CMD[ai], args: LOGIN[ai]!, prompt: "" }, () => {});
+      await backend.runCli({ runId, cmd: AI_CMD[ai], args: LOGIN[ai]!, prompt: "", keepStdin: code }, (line) => {
+        // 로그인 주소가 나오면 브라우저로 열고 인증 코드 창을 띄운다.
+        const url = code && !opened ? loginUrl(line) : null;
+        if (!url) return;
+        opened = true;
+        backend.openLoginUrl(url).catch(() => {});
+        setAsk({ ai, runId });
+      });
     } catch {
-      // 취소했거나 실패했다. 어느 쪽이든 상태를 다시 보면 드러난다.
+      // 취소했거나 실패했다(코드가 틀린 경우 포함). 어느 쪽이든 상태를 다시 보면 드러난다.
     }
+    setAsk(null);
     setLogin(null);
     onFind();
   }
@@ -756,6 +768,7 @@ function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; sta
     return null;
   };
   return (
+    <>
     <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h2 id="ai-setup-title">AI 연결</h2>
@@ -772,6 +785,46 @@ function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; sta
           <button type="button" id="ai-close" className="primary" autoFocus onClick={onClose}>닫기</button>
         </div>
       </div>
+    </div>
+    {ask && <LoginCode ai={ask.ai} onSubmit={(code) => backend.cliInput(ask.runId, code)} onCancel={() => backend.cancel(ask.runId)} />}
+    </>
+  );
+}
+
+/** 인증 코드 창. 브라우저에서 로그인을 마치면 나오는 코드를 받는다. 입력은 가려서 보이고 어디에도 남기지 않는다. */
+function LoginCode({ ai, onSubmit, onCancel }: { ai: Ai; onSubmit: (code: string) => Promise<void>; onCancel: () => void }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    if (!code.trim() || busy) return;
+    setBusy(true);
+    try {
+      await onSubmit(code.trim());
+    } catch {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="veil">
+      <form
+        className="sheet narrow"
+        id="login-code"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="login-code-title"
+        onSubmit={(e) => { e.preventDefault(); submit(); }}
+        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}
+      >
+        <h2 id="login-code-title">{AI_NAME[ai]} 로그인</h2>
+        <label className="field">
+          <span>인증 코드</span>
+          <input id="login-code-input" type="password" autoFocus autoComplete="off" spellCheck={false} disabled={busy} value={code} onChange={(e) => setCode(e.target.value)} />
+        </label>
+        <div className="actions">
+          <button type="button" id="login-code-cancel" onClick={onCancel}>취소</button>
+          <button type="submit" id="login-code-ok" className="primary" disabled={!code.trim() || busy}>확인</button>
+        </div>
+      </form>
     </div>
   );
 }

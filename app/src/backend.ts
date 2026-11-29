@@ -2,7 +2,8 @@ import type { Confirm } from "./confirm";
 import type { Ai, Level, Role, Team } from "./roles";
 import type { Message, Room } from "./rooms";
 
-export type Run = { runId: string; cmd: string; args: string[]; prompt: string; cwd?: string };
+/** keepStdin이면 입력을 닫지 않고 두었다가 cliInput으로 한 줄을 넣는다(로그인 명령에 인증 코드를 넘길 때). */
+export type Run = { runId: string; cmd: string; args: string[]; prompt: string; cwd?: string; keepStdin?: boolean };
 
 /** 뒤쪽 창구. 화면과 로직은 이것만 쓴다. 시험과 브라우저에서는 가짜로 바꿔 끼운다. */
 export type Backend = {
@@ -60,6 +61,10 @@ export type Backend = {
    * `spawn_failed:…`, `exit:<코드>:<stderr 끝>`, `cancelled`, `killed`.
    */
   runCli(run: Run, onLine: (line: string) => void): Promise<void>;
+  /** keepStdin으로 띄운 실행에 한 줄을 넣고 입력을 닫는다. */
+  cliInput(runId: string, text: string): Promise<void>;
+  /** 로그인 주소를 브라우저로 연다. Google 로그인 주소만 연다. */
+  openLoginUrl(url: string): Promise<void>;
   cancel(runId: string): Promise<boolean>;
 };
 
@@ -118,14 +123,19 @@ export async function tauriBackend(): Promise<Backend> {
         taps.delete(run.runId);
       }
     },
+    cliInput: (runId, text) => invoke("cli_input", { runId, text }),
+    openLoginUrl: (url) => invoke("open_login_url", { url }),
     cancel: (runId) => invoke("cancel", { runId }),
   };
 }
 
 /** 가짜 명령. 줄을 내보내고, 오류 문자열을 던지면 실패다. cancelled는 취소될 때까지 기다리는 약속이다. */
-export type FakeCli = (run: Run, onLine: (line: string) => void, cancelled: Promise<void>) => Promise<void>;
+/** input은 keepStdin으로 띄운 실행에 cliInput으로 넣은 글이다. */
+export type FakeCli = (run: Run, onLine: (line: string) => void, cancelled: Promise<void>, input?: Promise<string>) => Promise<void>;
 
-export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[] } {
+export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[]; opened: string[] } {
+  const inputs = new Map<string, (text: string) => void>();
+  const opened: string[] = [];
   const rooms: Room[] = [];
   const messages: Message[] = [];
   const sessions = new Map<string, string>();
@@ -144,6 +154,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   };
   return {
     runs,
+    opened,
     // 최근에 말한 방이 위. 말이 없는 방은 만든 때로 친다.
     listRooms: async () => {
       const at = (r: Room) => messages.filter((m) => m.roomId === r.id).at(-1)?.createdAt ?? r.createdAt;
@@ -239,12 +250,24 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       runs.push(run);
       let stopped = false;
       const cancelled = new Promise<void>((resolve) => stops.set(run.runId, () => { stopped = true; resolve(); }));
+      const input = new Promise<string>((resolve) => { if (run.keepStdin) inputs.set(run.runId, resolve); });
       try {
-        await cli(run, onLine, cancelled);
+        await cli(run, onLine, cancelled, input);
       } finally {
         stops.delete(run.runId);
+        inputs.delete(run.runId);
       }
       if (stopped) throw "cancelled";
+    },
+    cliInput: async (runId, text) => {
+      const put = inputs.get(runId);
+      if (!put) throw "no_input";
+      inputs.delete(runId);
+      put(text.trim());
+    },
+    openLoginUrl: async (url) => {
+      if (!url.startsWith("https://accounts.google.com/")) throw "bad_url";
+      opened.push(url);
     },
     cancel: async (runId) => {
       const stop = stops.get(runId);

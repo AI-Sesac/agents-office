@@ -3,7 +3,7 @@ import L from "./ai/claude.lines.json";
 import { memoryBackend, type FakeCli } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
-import { checkAll } from "./status";
+import { checkAll, loginUrl } from "./status";
 import { createTalk } from "./talk";
 
 const room: Room = { id: "r", topic: "방", folder: "/b/방", createdAt: "t", ais: ["claude"], roles: recommendRoles(["claude"]), levels: recommendLevels(), last: null };
@@ -479,6 +479,22 @@ describe("AI 상태", () => {
     expect(await checkAll(backend)).toEqual({ claude: "login", codex: "login", gemini: "missing" });
     const ok = memoryBackend(async (run, out) => { if (run.cmd === "claude") out('{ "loggedIn": true }'); });
     expect(await checkAll(ok)).toEqual({ claude: "ok", codex: "ok", gemini: "login" });
+  });
+  it("제미나이 로그인 출력에서 Google 로그인 주소만 찾는다", () => {
+    const url = "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=1&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&state=x";
+    expect(loginUrl(`  ${url}`)).toBe(url);
+    expect(loginUrl("Open this link in a browser to log in with Google:")).toBeNull();
+    expect(loginUrl("  https://evil.example.com/o/oauth2/auth")).toBeNull();
+  });
+  it("입력을 열어 둔 실행에 인증 코드를 한 줄 넣는다", async () => {
+    let got = "";
+    const backend = memoryBackend(async (_run, out, _c, input) => { out("  https://accounts.google.com/x"); got = await input!; });
+    const done = backend.runCli({ runId: "l", cmd: "agy", args: ["acp", "--login"], prompt: "", keepStdin: true }, () => {});
+    await backend.cliInput("l", "  code-1  ");
+    await done;
+    expect(got).toBe("code-1");
+    await expect(backend.cliInput("l", "again")).rejects.toBe("no_input");
+    await expect(backend.openLoginUrl("https://evil.example.com/")).rejects.toBe("bad_url");
   });
   it("느린 AI를 기다리지 않고 끝난 AI부터 알린다", async () => {
     let release = () => {};

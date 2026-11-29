@@ -11,6 +11,10 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 #[derive(Default)]
 struct Runs(Mutex<HashMap<String, u32>>);
 
+/// 입력을 열어 둔 실행: 실행 id -> 표준 입력. 로그인 명령처럼 실행 중에 사용자의 입력을 받아야 하는 경우에 쓴다.
+#[derive(Default)]
+struct Inputs(Mutex<HashMap<String, std::process::ChildStdin>>);
+
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Line {
@@ -194,6 +198,7 @@ async fn run_cli(
     args: Vec<String>,
     prompt: String,
     cwd: Option<String>,
+    keep_stdin: Option<bool>,
 ) -> Result<i32, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut c = Command::new(&cmd);
@@ -212,9 +217,17 @@ async fn run_cli(
 
         // stdin, stderr를 따로 돌려야 큰 입력·큰 오류 출력에서 서로 막히지 않는다.
         let mut stdin = child.stdin.take().unwrap();
-        let writer = std::thread::spawn(move || {
+        let keep = keep_stdin.unwrap_or(false);
+        let writer = if keep {
+            // 입력을 닫지 않고 둔다. 나중에 cli_input이 한 번 쓰고 닫는다.
             let _ = stdin.write_all(prompt.as_bytes());
-        });
+            app.state::<Inputs>().0.lock().unwrap().insert(run_id.clone(), stdin);
+            std::thread::spawn(|| {})
+        } else {
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(prompt.as_bytes());
+            })
+        };
         let mut stderr = child.stderr.take().unwrap();
         let err_reader = std::thread::spawn(move || {
             let mut buf = Vec::new();
@@ -239,6 +252,7 @@ async fn run_cli(
         let _ = writer.join();
         let err = err_reader.join().unwrap_or_default();
         let status = child.wait().map_err(|e| e.to_string())?;
+        app.state::<Inputs>().0.lock().unwrap().remove(&run_id);
         untrack(&app, pid);
         // 취소되면 cancel()이 먼저 목록에서 지운다.
         let cancelled = app.state::<Runs>().0.lock().unwrap().remove(&run_id).is_none();
@@ -253,6 +267,26 @@ async fn run_cli(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// 입력을 열어 둔 실행에 한 줄을 넣고 입력을 닫는다. 로그인 명령에 인증 코드를 넘길 때 쓴다. 넣은 글은 어디에도 남기지 않는다.
+#[tauri::command]
+fn cli_input(inputs: State<Inputs>, run_id: String, text: String) -> Result<(), String> {
+    let mut stdin = inputs.0.lock().unwrap().remove(&run_id).ok_or("no_input")?;
+    stdin.write_all(text.trim().as_bytes()).and_then(|_| stdin.write_all(b"\n")).map_err(|e| e.to_string())
+}
+
+/// 로그인 주소를 브라우저로 연다. Google 로그인 주소만 연다(아무 주소나 열게 하지 않는다).
+/// 시험용 빌드에서 자료 폴더를 따로 준 경우에는 창을 띄우지 않는다.
+#[tauri::command]
+fn open_login_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://accounts.google.com/") || url.chars().any(|c| c.is_whitespace()) {
+        return Err("bad_url".into());
+    }
+    if cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok() {
+        return Ok(());
+    }
+    Command::new("open").arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -431,7 +465,7 @@ pub fn run() {
     fix_path();
     add_bundled_path();
     scrub_env();
-    let builder = tauri::Builder::default().manage(Runs::default()).plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default().manage(Runs::default()).manage(Inputs::default()).plugin(tauri_plugin_dialog::init());
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_playwright::init()).plugin(tauri_plugin_mcp_bridge::init());
     builder
@@ -444,6 +478,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             run_cli,
+            cli_input,
+            open_login_url,
             cancel,
             which,
             env_path,

@@ -27,10 +27,19 @@ export async function checkAi(backend: Backend, ai: Ai): Promise<AiStatus> {
 }
 
 /**
- * 로그인 명령. 앱이 띄우면 브라우저가 열리고, 사용자가 허용하면 명령이 스스로 끝난다. (docs/CLI_FLAGS.md 13, 14번)
+ * 로그인 명령. 클로드와 코덱스는 앱이 띄우면 브라우저가 열리고, 사용자가 허용하면 명령이 스스로 끝난다. (docs/CLI_FLAGS.md 13, 14번)
  * 확인한 AI만 넣는다. 없는 AI는 화면에 로그인 버튼이 나오지 않는다.
  */
-export const LOGIN: Partial<Record<Ai, string[]>> = { claude: ["auth", "login"], codex: ["login"] };
+export const LOGIN: Partial<Record<Ai, string[]>> = { claude: ["auth", "login"], codex: ["login"], gemini: ["acp", "--login"] };
+
+/**
+ * 로그인 주소를 내고 인증 코드를 입력으로 받는 AI. 제미나이(`agy acp --login`)는 브라우저를 스스로 열지 않고,
+ * 주소를 출력한 뒤 로그인을 마친 페이지의 인증 코드(또는 그 페이지의 주소)를 표준 입력으로 기다린다. (docs/CLI_FLAGS.md)
+ */
+export const LOGIN_CODE: Partial<Record<Ai, true>> = { gemini: true };
+
+/** 로그인 명령의 출력 한 줄에서 Google 로그인 주소를 찾는다. */
+export const loginUrl = (line: string): string | null => /https:\/\/accounts\.google\.com\/\S+/.exec(line)?.[0] ?? null;
 
 /** 그 AI가 들어 있는 공식 맥 앱의 이름. 앱은 공식 앱 안의 AI를 찾아 쓴다. 설치 방법을 알릴 때 쓴다. */
 export const OFFICIAL_APP: Record<Ai, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
