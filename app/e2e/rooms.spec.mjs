@@ -36,7 +36,10 @@ test('방을 만들면 목록과 제목에 뜨고 폴더가 생긴다', async ({
   await p.click('#new-room');
   await aiReady(p);
   await setText(p, '#new-topic', '가게 홈페이지');
-  await expect(p.locator('#new-folder')).toHaveText('가게 홈페이지');
+  // 방이 어디에 생기는지 경로가 그대로 보인다. 홈 폴더는 ~로 줄인다.
+  const shown = (await p.textContent('#new-folder')).normalize('NFC');
+  expect(shown.startsWith('~/')).toBe(true);
+  expect(shown.endsWith('/방/가게 홈페이지')).toBe(true);
   expect(await p.count('.sheet .roles li')).toBe(4);
   await p.click('#new-create');
 

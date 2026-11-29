@@ -176,3 +176,6 @@ select:disabled { background: var(--side); color: var(--muted); border-color: va
 .grow { flex: 1; }
 .sheet.narrow { width: 460px; }
 .sheet.narrow h2 { overflow-wrap: anywhere; }
+
+/* 폴더 경로는 길다. 잘리지 않게 줄을 바꾼다. */
+.box.path { height: auto; min-height: 50px; padding: 12px 14px; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }

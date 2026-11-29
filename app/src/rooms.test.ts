@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanTopic, folderName, leaf, uniqueFolder } from "./rooms";
+import { cleanTopic, folderName, leaf, showPath, uniqueFolder } from "./rooms";
 import { memoryBackend } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
 
@@ -17,6 +17,12 @@ describe("주제와 폴더", () => {
     expect(uniqueFolder("/b/", "여행", ["/b/여행", "/b/여행 2"])).toBe("/b/여행 3");
     // 맥의 파일 이름은 풀어쓴 한글(NFD)로 올 수 있다.
     expect(uniqueFolder("/b", "여행", ["/b/여행".normalize("NFD")])).toBe("/b/여행 2");
+  });
+  it("폴더 경로는 홈 폴더를 ~로 줄여 보인다", () => {
+    expect(showPath("/Users/me/Documents/택권 비서실/가게 홈페이지")).toBe("~/Documents/택권 비서실/가게 홈페이지");
+    expect(showPath("/Users/me/")).toBe("~");
+    expect(showPath("/Volumes/외장/작업")).toBe("/Volumes/외장/작업");
+    expect(showPath("")).toBe("");
   });
   it("경로의 마지막 이름만 뽑는다", () => {
     expect(leaf("/Users/x/문서/가게 홈페이지/")).toBe("가게 홈페이지");

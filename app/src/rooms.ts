@@ -39,7 +39,12 @@ export function folderName(topic: string): string {
   return name || "방";
 }
 
-/** 경로의 마지막 이름. 화면에는 경로 대신 이것만 보인다. */
+/** 화면에 보일 폴더 경로. 홈 폴더는 ~로 줄인다. 방이 어디에 생기는지 사용자가 알 수 있게 경로를 그대로 보인다. */
+export function showPath(path: string): string {
+  return path.replace(/\/+$/, "").replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
+}
+
+/** 경로의 마지막 이름. */
 export function leaf(path: string): string {
   return path.replace(/\/+$/, "").split("/").pop() ?? "";
 }

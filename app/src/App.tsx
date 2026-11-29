@@ -6,7 +6,7 @@ import type { Backend } from "./backend";
 import { ACTION, EFFECT, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
-import { cleanTopic, leaf, uniqueFolder, type Message, type Room } from "./rooms";
+import { cleanTopic, showPath, uniqueFolder, type Message, type Room } from "./rooms";
 import { checkAll, LOGIN, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
 
@@ -103,7 +103,7 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
         <div className="field">
           <span id="new-folder-label">폴더</span>
           <div className="row">
-            <output id="new-folder" className="box" aria-labelledby="new-folder-label">{leaf(folder)}</output>
+            <output id="new-folder" className="box path" aria-labelledby="new-folder-label">{showPath(folder)}</output>
             <button type="button" id="new-folder-pick" onClick={pick}>바꾸기</button>
           </div>
         </div>
@@ -292,7 +292,7 @@ function Topic({ room, busy, onSave, onFolder, onDelete }: { room: Room; busy: b
           <Glyph name="pencil" />
         </button>
         <span className="grow" />
-        <button id="room-folder" className="small" onClick={onFolder}>폴더</button>
+        <button id="room-folder" className="small" title={showPath(room.folder)} onClick={onFolder}>폴더</button>
         <button id="room-delete" className="small" disabled={busy} onClick={onDelete}>삭제</button>
       </header>
     );
