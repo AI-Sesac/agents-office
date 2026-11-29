@@ -23,11 +23,11 @@ export const KINDS: ConfirmKind[] = ["delete", "export", "install", "publish", "
 export const ACTION: Record<ConfirmKind, string> = { delete: "지우기", export: "내보내기", install: "설치", publish: "올리기", pay: "결제" };
 /** 하면 어떻게 되는지 한 줄. */
 export const EFFECT: Record<ConfirmKind, string> = {
-  delete: "지우면 휴지통으로 가요.",
-  export: "고른 곳에 복사돼요.",
+  delete: "지우면 휴지통으로 옮겨져요.",
+  export: "고른 곳에 복사해 둬요.",
   install: "이 컴퓨터에 설치돼요.",
   publish: "올리면 누구나 볼 수 있어요.",
-  pay: "돈이 나가요.",
+  pay: "실제로 돈이 나가요.",
 };
 /** 파일 목록을 받는 종류. 나머지는 명령을 받는다. */
 export const takesFiles = (kind: ConfirmKind) => kind === "delete" || kind === "export";

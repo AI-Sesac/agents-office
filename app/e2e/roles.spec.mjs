@@ -43,8 +43,8 @@ test('만들기와 검토가 같은 AI면 알려 주고, 한 번 눌러 고친�
   await p.click('#roles-edit');
   expect(await p.count('#team-notice')).toBe(0);
   await pick(p, 'review', 'codex');
-  await expect(p.locator('#team-notice span')).toHaveText('만들기와 검토가 같아요');
-  await expect(p.locator('#team-fix')).toHaveText('검토를 클로드에게');
+  await expect(p.locator('#team-notice span')).toHaveText('만들기와 검토를 같은 AI가 맡고 있어요');
+  await expect(p.locator('#team-fix')).toHaveText('검토는 클로드에게');
   await p.click('#team-fix');
   expect(await picked(p, 'review')).toBe('claude');
   expect(await p.count('#team-notice')).toBe(0);
@@ -81,14 +81,14 @@ test('모델: 처음은 추천이고, 그 AI의 모델 가운데 직접 고를 �
   console.log('코덱스 모델:', codex.join(' | '));
   console.log('클로드 모델:', claude.join(' | '));
   // 첫 줄은 추천이고 그 AI의 주력 모델 이름이 함께 보인다. 가벼운 줄과 가장 비싼 줄은 추천하지 않는다.
-  expect(codex[0]).toMatch(/^=추천 · GPT-.*Sol$/);
-  expect(claude[0]).toBe('=추천 · Opus');
+  expect(codex[0]).toMatch(/^=추천: GPT-.*Sol$/);
+  expect(claude[0]).toBe('=추천: Opus');
   expect(claude.map((o) => o.split('=')[0])).toEqual(['', 'opus', 'fable', 'sonnet', 'haiku']);
   expect(codex.some((o) => /astra/.test(o))).toBe(true);
   // 모델마다 어떤 일에 맞는지 한 줄이 붙는다.
-  expect(claude.slice(1)).toEqual(['opus=Opus — 복잡한 일과 일상 작업', 'fable=Fable — 가장 어려운 일', 'sonnet=Sonnet — 간단한 일에 효율적', 'haiku=Haiku — 빠른 답']);
-  expect(codex.find((o) => /^gpt-[\d.]+-sol=/.test(o))).toMatch(/ — 코딩과 일상 작업의 주력$/);
-  expect(codex.find((o) => /astra/.test(o))).toMatch(/ — (이전 세대 · )?복잡한 일에 가장 유능$/);
+  expect(claude.slice(1)).toEqual(['opus=Opus: 복잡한 일부터 평소 작업까지', 'fable=Fable: 가장 어려운 일에', 'sonnet=Sonnet: 간단한 일을 가볍게', 'haiku=Haiku: 빠른 답이 필요할 때']);
+  expect(codex.find((o) => /^gpt-[\d.]+-sol=/.test(o))).toMatch(/: 코딩과 평소 작업에 두루$/);
+  expect(codex.find((o) => /astra/.test(o))).toMatch(/: 복잡한 일에 가장 강함( \(이전 세대\))?$/);
   // 추론 수준은 공식 앱과 같은 다섯 단계다.
   expect(await p.evaluate(`[...document.querySelectorAll('#team tr[data-role="lead"] select[data-level] option')].map((o) => o.value + '=' + o.textContent)`)).toEqual(['low=낮음', 'medium=중간', 'high=높음', 'xhigh=매우 높음', 'max=최대']);
 
@@ -126,14 +126,14 @@ test('제미나이: 모델마다 추론 수준이 정해져 있어, 추론 수�
   // 추천은 주력 줄에서 그 역할의 추론 수준에 맞는 모델이다. 추론 수준 칸은 잠긴다.
   const options = await modelOptions(p, 'review');
   console.log('제미나이 모델:', options.join(' | '));
-  expect(options[0]).toMatch(/^=추천 · Gemini .*\(High\)$/);
+  expect(options[0]).toMatch(/^=추천: Gemini .*\(High\)$/);
   expect(options[0]).not.toMatch(/Flash/);
   expect(await levelOf(p, 'review')).toBe('high:잠김');
   // 다른 모델을 고르면 추론 수준이 그 모델의 것으로 바뀐다.
   const flashLow = options.map((o) => o.split('=')[0]).find((id) => /flash-low$/.test(id));
   await setModel(p, 'review', flashLow);
   expect(await levelOf(p, 'review')).toBe('low:잠김');
-  expect(options.find((o) => o.startsWith(flashLow + '='))).toMatch(/\(Low\) — 빠르고 가벼운 일$/);
+  expect(options.find((o) => o.startsWith(flashLow + '='))).toMatch(/\(Low\): 가볍고 빠른 일에$/);
   // 다른 AI의 줄은 잠기지 않는다. 다른 AI로 돌리면 다시 풀린다.
   expect(await levelOf(p, 'lead')).not.toMatch(/잠김/);
   await pick(p, 'review', 'claude');

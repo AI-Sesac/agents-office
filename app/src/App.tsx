@@ -236,8 +236,8 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
                     value={models[role] ?? ""}
                     onChange={(e) => setTeam({ ...team, models: { ...models, [role]: e.target.value || null } })}
                   >
-                    <option value="">{["추천", modelName(roles[role], resolveModel(roles[role], levels[role], null, catalog), catalog)].filter(Boolean).join(" · ")}</option>
-                    {catalog[roles[role]].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(" — ")}</option>)}
+                    <option value="">{["추천", modelName(roles[role], resolveModel(roles[role], levels[role], null, catalog), catalog)].filter(Boolean).join(": ")}</option>
+                    {catalog[roles[role]].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
                     {models[role] && !catalog[roles[role]].some((m) => m.id === models[role]) && <option value={models[role]!}>{models[role]}</option>}
                   </select>
                 </td>
@@ -247,8 +247,8 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
         </table>
         {suggest && (
           <div className="notice" id="team-notice">
-            <span>만들기와 검토가 같아요</span>
-            <button type="button" id="team-fix" onClick={() => setTeam({ ...team, roles: { ...roles, review: suggest } })}>검토를 {AI_NAME[suggest]}에게</button>
+            <span>만들기와 검토를 같은 AI가 맡고 있어요</span>
+            <button type="button" id="team-fix" onClick={() => setTeam({ ...team, roles: { ...roles, review: suggest } })}>검토는 {AI_NAME[suggest]}에게</button>
           </div>
         )}
         <div className="actions spread">
@@ -270,7 +270,7 @@ function DeleteRoom({ room, onDelete, onClose }: { room: Room; onDelete: () => P
     <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet narrow" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h2 id="delete-title">{room.topic}</h2>
-        <p id="delete-effect">대화가 지워져요. 폴더와 파일은 남아요.</p>
+        <p id="delete-effect">대화는 지워지고, 폴더와 파일은 그대로 남아요.</p>
         <div className="actions">
           <button type="button" id="delete-cancel" autoFocus onClick={onClose}>취소</button>
           <button type="button" id="delete-confirm" className="primary" disabled={busy} onClick={async () => { setBusy(true); await onDelete(); }}>지우기</button>
@@ -458,7 +458,7 @@ function Card({ card, busy, onDecide }: { card: Confirm; busy: boolean; onDecide
           {card.status === "pending" && <button data-later disabled={busy} onClick={() => onDecide(false)}>나중에</button>}
         </div>
       ) : (
-        <span className="note">하는 중</span>
+        <span className="note">실행 중</span>
       )}
     </li>
   );
@@ -544,9 +544,9 @@ function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; sta
         <div id="ai-setup"><AiList statuses={statuses} action={button} /></div>
         {guide && statuses?.[guide] === "missing" && (
           <ol className="guide" id="ai-guide">
-            <li>{OFFICIAL_APP[guide]} 맥용 공식 앱을 설치합니다.</li>
-            <li>{OFFICIAL_APP[guide]} 앱을 열어 로그인합니다.</li>
-            <li>여기서 다시 찾기를 누릅니다.</li>
+            <li>맥에 {OFFICIAL_APP[guide]} 앱을 설치하세요.</li>
+            <li>앱을 열고 로그인하세요.</li>
+            <li>여기로 돌아와 다시 찾기를 누르세요.</li>
           </ol>
         )}
         <div className="actions spread">

@@ -122,7 +122,7 @@ def screen3():
     def row(role,pick): return F("행 "+role,F("역할",rolelabel(role,H,700,INK,22),w="fill",grow=1,h="fill",flex="row",items="center"),*[cell(a,a==pick) for a in cols],w="fill",h=64,flex="row",items="center")
     rows=[]
     for r in [("팀장","클로드"),("설계","클로드"),("만들기","코덱스"),("검토","코덱스")]: rows+=[hline(),row(*r)]
-    notice=F("알림",T("만들기와 검토가 같아요",B,600,INK),gap(),btn("검토를 클로드에게",False,"hug",42,WARNBG),w="fill",h="hug",flex="row",items="center",gap=12,px=18,py=12,bg=WARNBG,rounded=8)
+    notice=F("알림",T("만들기와 검토를 같은 AI가 맡고 있어요",B,600,INK),gap(),btn("검토는 클로드에게",False,"hug",42,WARNBG),w="fill",h="hug",flex="row",items="center",gap=12,px=18,py=12,bg=WARNBG,rounded=8)
     modal=F("역할",T("역할",26,700),
         F("표",head,*rows,hline(),w="fill",h="hug",flex="col"),
         notice,

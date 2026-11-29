@@ -14,10 +14,10 @@ export type Catalog = Record<Ai, ModelOption[]>;
 
 // 클로드는 목록을 내는 명령이 없어 별칭을 적어 둔다. 설명은 공식 앱의 모델 고르기에 적힌 것을 옮겼다.
 const CLAUDE: ModelOption[] = [
-  { id: "opus", name: "Opus", note: "복잡한 일과 일상 작업" },
-  { id: "fable", name: "Fable", note: "가장 어려운 일" },
-  { id: "sonnet", name: "Sonnet", note: "간단한 일에 효율적" },
-  { id: "haiku", name: "Haiku", note: "빠른 답" },
+  { id: "opus", name: "Opus", note: "복잡한 일부터 평소 작업까지" },
+  { id: "fable", name: "Fable", note: "가장 어려운 일에" },
+  { id: "sonnet", name: "Sonnet", note: "간단한 일을 가볍게" },
+  { id: "haiku", name: "Haiku", note: "빠른 답이 필요할 때" },
 ];
 export const EMPTY: Catalog = { claude: CLAUDE, codex: [], gemini: [] };
 const ORDER: Level[] = ["low", "medium", "high", "xhigh", "max"];
@@ -25,14 +25,14 @@ const LEVEL = /-(low|medium|high|xhigh|max)$/;
 
 // 코덱스의 설명은 CLI가 영어로 준다. 줄 이름으로 우리말 한 줄을 붙이고, 모르는 줄은 CLI의 설명을 그대로 보인다.
 const CODEX_NOTE: [RegExp, string][] = [
-  [/sol/, "코딩과 일상 작업의 주력"],
-  [/astra/, "복잡한 일에 가장 유능"],
-  [/luna/, "쉬운 일에 빠르고 저렴"],
-  [/terra/, "화면 이해와 컴퓨터 조작"],
+  [/sol/, "코딩과 평소 작업에 두루"],
+  [/astra/, "복잡한 일에 가장 강함"],
+  [/luna/, "쉬운 일을 빠르고 싸게"],
+  [/terra/, "화면을 보고 컴퓨터를 다루는 일에"],
 ];
 function codexNote(slug: string, description: string): string {
   const base = CODEX_NOTE.find(([re]) => re.test(slug))?.[1] ?? description.replace(/\.$/, "");
-  return /^previous generation/i.test(description) ? `이전 세대 · ${base}` : /^legacy/i.test(description) ? `옛 모델 · ${base}` : base;
+  return /^previous generation/i.test(description) ? `${base} (이전 세대)` : /^legacy/i.test(description) ? `${base} (예전 모델)` : base;
 }
 
 /** `codex debug models --bundled`의 출력에서 고를 수 있는 모델을 추천 순서(priority)대로 뽑는다. */
@@ -51,11 +51,11 @@ export function parseCodexModels(json: string): ModelOption[] {
 
 // 제미나이는 CLI가 설명을 주지 않는다. 줄 이름으로 붙인다(Gemini 4의 구분: carbon 최상위, neon 프런티어급, hydrogen 일상 효율, argon 속도·토큰 효율).
 const GEMINI_NOTE: [RegExp, string][] = [
-  [/carbon/, "최상위 추론"],
-  [/neon/, "빠른 프런티어급"],
-  [/hydrogen/, "일상 코딩과 에이전트 작업의 효율 모델"],
-  [/argon/, "속도와 토큰 효율"],
-  [/flash/, "빠르고 가벼운 일"],
+  [/carbon/, "가장 깊이 생각함"],
+  [/neon/, "최상급인데 빠름"],
+  [/hydrogen/, "평소 코딩과 자동 작업에 알맞음"],
+  [/argon/, "빠르고 사용량이 적음"],
+  [/flash/, "가볍고 빠른 일에"],
 ];
 /** 제미나이에서 추천하지 않는 줄: 가장 비싼 쪽(carbon, neon)과 가벼운 쪽(flash, argon). */
 const GEMINI_SKIP = /carbon|neon|flash|argon/;

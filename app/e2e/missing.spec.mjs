@@ -7,7 +7,7 @@ test('깔려 있지 않은 AI는 설치 필요로 보이고, 설치 방법을 �
   await p.click('#ai-manage');
   expect(await p.count('#ai-guide')).toBe(0);
   await p.click('#ai-setup [data-guide="claude"]');
-  expect(await p.allTextContents('#ai-guide li')).toEqual(['Claude 맥용 공식 앱을 설치합니다.', 'Claude 앱을 열어 로그인합니다.', '여기서 다시 찾기를 누릅니다.']);
+  expect(await p.allTextContents('#ai-guide li')).toEqual(['맥에 Claude 앱을 설치하세요.', '앱을 열고 로그인하세요.', '여기로 돌아와 다시 찾기를 누르세요.']);
   // 설치 방법 버튼은 설치가 필요한 AI에만 있다.
   expect(await p.count('#ai-setup [data-guide]')).toBe(await p.count('#ai-setup [data-status="missing"]'));
   await p.click('#ai-close');
