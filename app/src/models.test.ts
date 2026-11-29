@@ -40,6 +40,7 @@ describe("모델 목록 읽기", () => {
     expect(note("codex", "gpt-5.6-luna")).toBe("옛 모델 · 쉬운 일에 빠르고 저렴");
     expect(note("codex", "gpt-5.5")).toBe("옛 모델 · Legacy coding model");
     expect(note("gemini", "gemini-3.8-flash-low")).toBe("빠르고 가벼운 일");
+    expect(note("gemini", "gemini-4-hydrogen-high")).toBe("일상 코딩과 에이전트 작업의 효율 모델");
   });
 });
 
@@ -48,8 +49,17 @@ describe("모델 추천", () => {
     expect([recommend("claude", catalog), recommend("codex", catalog)]).toEqual(["opus", "gpt-6.2-sol"]);
     expect([recommend("gemini", catalog, "medium"), recommend("gemini", catalog, "high")]).toEqual(["gemini-4-hydrogen-medium", "gemini-4-hydrogen-high"]);
   });
+  it("제미나이: 더 비싼 줄이 목록 앞에 와도 hydrogen을 추천한다", () => {
+    // 유료 계정에서 보일 것으로 아는 줄(carbon, neon, argon)을 앞에 둔 목록. 이 기기의 무료 계정에서는 보이지 않아 실제 출력은 아니다.
+    const paid: Catalog = { ...EMPTY, gemini: parseAgyModels("gemini-4-carbon-high\tGemini 4 Carbon (High)\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-argon-high\tGemini 4 Argon (High)\n" + AGY) };
+    expect(recommend("gemini", paid, "high")).toBe("gemini-4-hydrogen-high");
+    expect(paid.gemini.slice(0, 3).map((m) => m.note)).toEqual(["최상위 추론", "빠른 프런티어급", "속도와 토큰 효율"]);
+    // hydrogen이 없는 목록이면 비싼 쪽과 가벼운 쪽을 뺀 첫 줄. 그것도 없으면 정하지 않는다.
+    const none: Catalog = { ...EMPTY, gemini: parseAgyModels("gemini-4-carbon-high\tGemini 4 Carbon (High)\ngemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n") };
+    expect(recommend("gemini", none, "high")).toBeNull();
+  });
   it("가장 비싼 줄과 가벼운 줄은 추천하지 않는다", () => {
-    for (const ai of ["claude", "codex", "gemini"] as const) expect(recommend(ai, catalog)).not.toMatch(/fable|astra|sonnet|haiku|luna|flash/);
+    for (const ai of ["claude", "codex", "gemini"] as const) expect(recommend(ai, catalog)).not.toMatch(/fable|astra|carbon|neon|sonnet|haiku|luna|flash|argon/);
   });
   it("목록을 모르면 모델을 정하지 않는다", () => {
     expect(recommend("codex", EMPTY)).toBeNull();

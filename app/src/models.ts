@@ -3,8 +3,8 @@ import type { Ai, Level } from "./roles";
 
 /**
  * 모델 고르기. (docs/기획서.md 6.3.1, docs/기술명세.md 4.4)
- * - 기본은 앱의 추천이다. 그 회사가 "복잡한 일과 일상 작업"에 쓰라고 둔 주력 모델을 고른다(opus, sol, 제미나이의 주력).
- * - 더 가벼운 줄(sonnet, haiku, luna, flash)과 가장 비싼 줄(fable, astra)은 추천하지 않는다. 사용자가 역할 화면에서 직접 골라야 쓴다.
+ * - 기본은 앱의 추천이다. 그 회사가 일상 작업에 쓰라고 둔 주력 모델을 고른다(opus, sol, hydrogen).
+ * - 더 가벼운 줄(sonnet, haiku, luna, flash, argon)과 가장 비싼 줄(fable, astra, carbon, neon)은 추천하지 않는다. 사용자가 역할 화면에서 직접 골라야 쓴다.
  * - 모델 이름은 자주 바뀐다. 코덱스와 제미나이는 CLI에 목록을 물어 그 안에서 고른다.
  */
 /** note는 그 모델이 어떤 일에 맞는지 한 줄. 역할 화면의 목록에 이름과 함께 보인다. */
@@ -49,6 +49,17 @@ export function parseCodexModels(json: string): ModelOption[] {
   }
 }
 
+// 제미나이는 CLI가 설명을 주지 않는다. 줄 이름으로 붙인다(Gemini 4의 구분: carbon 최상위, neon 프런티어급, hydrogen 일상 효율, argon 속도·토큰 효율).
+const GEMINI_NOTE: [RegExp, string][] = [
+  [/carbon/, "최상위 추론"],
+  [/neon/, "빠른 프런티어급"],
+  [/hydrogen/, "일상 코딩과 에이전트 작업의 효율 모델"],
+  [/argon/, "속도와 토큰 효율"],
+  [/flash/, "빠르고 가벼운 일"],
+];
+/** 제미나이에서 추천하지 않는 줄: 가장 비싼 쪽(carbon, neon)과 가벼운 쪽(flash, argon). */
+const GEMINI_SKIP = /carbon|neon|flash|argon/;
+
 /**
  * `agy models`의 출력에서 제미나이 모델을 뽑는다.
  * 제미나이는 모델마다 추론 수준이 정해져 있다(이름 끝의 -high 등, 보이는 이름의 "(High)"). 그래서 하나하나를 그대로 고르게 한다.
@@ -58,7 +69,7 @@ export function parseAgyModels(text: string): ModelOption[] {
   for (const line of text.split("\n")) {
     const [id, label] = line.split("\t").map((s) => s?.trim());
     if (!id || !/^gemini-/.test(id)) continue;
-    out.push({ id, name: label || id, note: /flash/.test(id) ? "빠르고 가벼운 일" : "복잡한 일과 일상 작업" });
+    out.push({ id, name: label || id, note: GEMINI_NOTE.find(([re]) => re.test(id))?.[1] });
   }
   return out;
 }
@@ -78,8 +89,8 @@ export function recommend(ai: Ai, catalog: Catalog, level: Level = "high"): stri
   const pick = (test: (id: string) => boolean) => catalog[ai].find((m) => test(m.id))?.id ?? null;
   // 코덱스: sol이 코딩과 일상 작업의 주력이다.
   if (ai === "codex") return pick((id) => /sol/.test(id));
-  // 제미나이: flash가 아닌 첫 번째 줄이 주력이다.
-  const main = pick((id) => !/flash/.test(id));
+  // 제미나이: hydrogen이 일상 작업의 주력이다. 없으면 가장 비싼 쪽과 가벼운 쪽을 뺀 첫 번째 줄.
+  const main = pick((id) => /hydrogen/.test(id)) ?? pick((id) => !GEMINI_SKIP.test(id));
   return main && atLevel(family(main), level, catalog);
 }
 
