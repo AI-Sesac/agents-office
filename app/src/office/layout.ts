@@ -6,20 +6,38 @@
 import { ROLES, type Ai, type Role } from "../roles";
 import type { Room } from "../rooms";
 
-/** 자리의 상태. 일하는 중, 대기, 꺼짐(그 AI를 지금 쓸 수 없다). */
-export type SeatState = "working" | "idle" | "off";
+/**
+ * 자리의 상태.
+ * - working(진행 중): 지금 답하고 있다.
+ * - done(완료): 이번 일에서 제 몫을 마쳤다.
+ * - waiting(대기): 일이 돌고 있고, 제 차례를 기다린다.
+ * - sleep(슬립): 돌고 있는 일이 없고, 지난 일에도 나서지 않았다.
+ * - off(꺼짐): 그 AI를 지금 쓸 수 없다.
+ */
+export type SeatState = "working" | "done" | "waiting" | "sleep" | "off";
+/** 화면에 적는 상태 이름. */
+export const STATE_NAME: Record<SeatState, string> = { working: "진행 중", done: "완료", waiting: "대기", sleep: "슬립", off: "꺼짐" };
 /** 역할 하나의 자리. ai는 그 역할을 맡은 AI, x는 방의 가운데에서 본 책상의 자리다. */
 export type Seat = { role: Role; ai: Ai; state: SeatState; x: number };
 
 /** 책상 사이의 간격. */
 export const SEAT_GAP = 1.4;
 
-/** usable은 지금 쓸 수 있는 AI, working은 이 방에서 지금 답하고 있는 역할이다. */
-export function seatsOf(room: Room, usable: Ai[], working: { role: Role } | null): Seat[] {
-  return ROLES.map((role, n) => {
-    const ai = room.roles[role];
-    return { role, ai, state: working?.role === role ? "working" : usable.includes(ai) ? "idle" : "off", x: (n - (ROLES.length - 1) / 2) * SEAT_GAP };
-  });
+/** 역할마다의 상태. usable은 지금 쓸 수 있는 AI, working은 지금 답하고 있는 역할, spoke는 마지막 사용자의 말 뒤에 답을 남긴 역할이다. */
+export function statesOf(room: Room, usable: Ai[], working: { role: Role } | null, spoke: Role[]): Record<Role, SeatState> {
+  const state = (role: Role): SeatState =>
+    !usable.includes(room.roles[role]) ? "off" : working?.role === role ? "working" : spoke.includes(role) ? "done" : working ? "waiting" : "sleep";
+  return Object.fromEntries(ROLES.map((role) => [role, state(role)])) as Record<Role, SeatState>;
+}
+
+/** 마지막 사용자의 말 뒤에 답을 남긴 역할. 그 일에서 제 몫을 마친 역할이다. */
+export function spokeAfterUser(messages: { author: "user" | "ai"; role: Role | null }[]): Role[] {
+  const from = messages.map((m) => m.author).lastIndexOf("user");
+  return [...new Set(messages.slice(from + 1).flatMap((m) => (m.author === "ai" && m.role ? [m.role] : [])))];
+}
+
+export function seatsOf(room: Room, states: Record<Role, SeatState>): Seat[] {
+  return ROLES.map((role, n) => ({ role, ai: room.roles[role], state: states[role], x: (n - (ROLES.length - 1) / 2) * SEAT_GAP }));
 }
 
 /**

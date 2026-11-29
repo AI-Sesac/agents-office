@@ -1,23 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { recommendLevels, recommendRoles, type Ai } from "../roles";
+import { recommendLevels, recommendRoles, type Ai, type Role } from "../roles";
 import type { Room } from "../rooms";
-import { LOOKS, SEAT_GAP, lookOf, seatsOf } from "./layout";
+import { LOOKS, SEAT_GAP, STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf } from "./layout";
 
 const room = (id: string, ais: Ai[]): Room => ({ id, topic: `방 ${id}`, folder: `/b/${id}`, createdAt: "t", ais, roles: recommendRoles(ais), levels: recommendLevels(), last: null });
 
 describe("오피스의 자리", () => {
   it("역할마다 책상 하나. AI가 하나뿐이어도 네 자리다", () => {
-    const one = seatsOf(room("a", ["claude"]), ["claude"], null);
+    const r = room("a", ["claude"]);
+    const one = seatsOf(r, statesOf(r, ["claude"], null, []));
     expect(one.map((s) => [s.role, s.ai])).toEqual([["lead", "claude"], ["design", "claude"], ["build", "claude"], ["review", "claude"]]);
     expect(one.map((s) => s.x)).toEqual([-1.5 * SEAT_GAP, -0.5 * SEAT_GAP, 0.5 * SEAT_GAP, 1.5 * SEAT_GAP]);
-    const two = seatsOf(room("a", ["claude", "codex"]), ["claude", "codex"], null);
-    expect(two.map((s) => s.ai)).toEqual(["claude", "claude", "codex", "claude"]);
+    const r2 = room("a", ["claude", "codex"]);
+    expect(seatsOf(r2, statesOf(r2, ["claude", "codex"], null, [])).map((s) => s.ai)).toEqual(["claude", "claude", "codex", "claude"]);
   });
 
-  it("답하고 있는 역할만 일하는 중, 쓸 수 있으면 대기, 아니면 꺼짐", () => {
-    // 같은 AI가 여러 역할을 맡아도 지금 답하는 역할의 자리만 일한다.
-    const seats = seatsOf(room("a", ["claude", "codex"]), ["claude"], { role: "review" });
-    expect(seats.map((s) => [s.role, s.state])).toEqual([["lead", "idle"], ["design", "idle"], ["build", "off"], ["review", "working"]]);
+  it("상태: 진행 중, 완료, 대기, 슬립, 꺼짐", () => {
+    const r = room("a", ["claude", "codex"]);
+    const all: Ai[] = ["claude", "codex"];
+    // 돌고 있는 일이 없고 아무도 나서지 않았으면 모두 슬립.
+    expect(Object.values(statesOf(r, all, null, []))).toEqual(["sleep", "sleep", "sleep", "sleep"]);
+    // 팀장이 넘기고 만들기가 일하는 중: 팀장은 완료, 나머지는 차례를 기다린다.
+    expect(statesOf(r, all, { role: "build" }, ["lead"])).toEqual({ lead: "done", design: "waiting", build: "working", review: "waiting" });
+    // 다시 팀장 차례가 오면 팀장은 진행 중이다.
+    expect(statesOf(r, all, { role: "lead" }, ["lead", "build", "review"])).toEqual({ lead: "working", design: "waiting", build: "done", review: "done" });
+    // 일이 끝나면 나선 역할은 완료, 나서지 않은 역할은 슬립.
+    expect(statesOf(r, all, null, ["lead", "build", "review"])).toEqual({ lead: "done", design: "sleep", build: "done", review: "done" });
+    // 쓸 수 없는 AI의 역할은 꺼짐.
+    expect(statesOf(r, ["claude"], { role: "lead" }, [])).toEqual({ lead: "working", design: "waiting", build: "off", review: "waiting" });
+    expect(Object.keys(STATE_NAME).sort()).toEqual(["done", "off", "sleep", "waiting", "working"]);
+  });
+
+  it("마지막 사용자의 말 뒤에 답한 역할을 뽑는다", () => {
+    const m = (author: "user" | "ai", role: Role | null = null) => ({ author, role });
+    expect(spokeAfterUser([])).toEqual([]);
+    expect(spokeAfterUser([m("user"), m("ai", "lead"), m("ai", "build"), m("ai", "lead")])).toEqual(["lead", "build"]);
+    expect(spokeAfterUser([m("user"), m("ai", "lead"), m("user")])).toEqual([]);
+    expect(spokeAfterUser([m("ai", "lead")])).toEqual(["lead"]);
   });
 
   it("방의 생김새는 id로 정해져 다시 열어도 같고, 요소마다 고르게 나뉜다", () => {

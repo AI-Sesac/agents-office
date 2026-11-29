@@ -9,7 +9,7 @@ import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, othe
 import { cleanTopic, showPath, uniqueFolder, type Message, type Room } from "./rooms";
 import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
-import { lookOf, seatsOf } from "./office/layout";
+import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState } from "./office/layout";
 import { checkAll, LOGIN, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
 
@@ -32,27 +32,27 @@ const Office = lazy(() => import("./office/Office"));
 const newId = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 
-/** AI의 이름과 상태 점. busy이면 점 대신 돌아가는 고리를 보인다(일하는 중). */
-function Who({ ai, off, busy }: { ai: Ai; off?: boolean; busy?: boolean }) {
+function Who({ ai, off }: { ai: Ai; off?: boolean }) {
   return (
     <span className={"who" + (off ? " off" : "")}>
-      <i className={"dot " + ai + (busy ? " spin" : "")} />
+      <i className={"dot " + ai} />
       {AI_NAME[ai]}
     </span>
   );
 }
 
-/** 역할마다 맡은 AI. detail을 주면 그 아래에 모델과 추론 수준을 한 줄로 보인다. 역할, AI, 모델의 왼쪽 끝을 줄마다 맞춘다. */
-function RoleList({ roles, detail, working }: { roles: Roles; detail?: (role: Role) => string; working?: Role | null }) {
+/** 역할마다 맡은 AI. detail을 주면 그 아래에 모델과 추론 수준을 한 줄로 보이고, states를 주면 줄 끝에 상태 점을 보인다. 역할, AI, 모델의 왼쪽 끝을 줄마다 맞춘다. AI 이름 앞의 점은 식별색이고, 줄 끝의 점은 상태다. */
+function RoleList({ roles, detail, states }: { roles: Roles; detail?: (role: Role) => string; states?: Record<Role, SeatState> | null }) {
   return (
     <ul className={"roles" + (detail ? " detailed" : "")}>
       {ROLES.map((role) => (
-        <li key={role} data-role={role} data-working={role === working || undefined}>
+        <li key={role} data-role={role} data-state={states?.[role]}>
           <span className="role">
             <RoleIcon role={role} />
             {ROLE_NAME[role]}
           </span>
-          <Who ai={roles[role]} busy={role === working} />
+          <Who ai={roles[role]} />
+          {states && <i className={"dot s-" + states[role]} title={STATE_NAME[states[role]]} />}
           {detail && <small className="detail">{detail(role)}</small>}
         </li>
       ))}
@@ -733,6 +733,8 @@ export default function App({ backend }: { backend: Backend }) {
   const room = rooms?.find((r) => r.id === currentId) ?? null;
   const { live, problem } = talk.state(currentId ?? "");
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
+  // 지금 방의 역할마다의 상태: 진행 중, 완료, 대기, 슬립, 꺼짐.
+  const states = room ? statesOf(room, usable(statuses), live, spokeAfterUser(messages)) : null;
   const refMsg = (key: string) => messages.find((m) => m.id.startsWith(key)) ?? found[key] ?? null;
   useEffect(() => {
     const keys = messages.flatMap((m) => (m.author === "user" ? parseRefs(m.body) : [])).filter((r) => r.kind === "msg" && !(r.key in found) && !messages.some((m) => m.id.startsWith(r.key))).map((r) => r.key);
@@ -786,7 +788,7 @@ export default function App({ backend }: { backend: Backend }) {
             <li key={r.id}>
               <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "아이디 복사", run: () => void backend.copyText(roomRef(r.id)) }])}>
                 <b>{r.topic}</b>
-                {talk.state(r.id).live && <i className={"dot spin busy " + talk.state(r.id).live!.ai} data-busy={talk.state(r.id).live!.ai} />}
+                {talk.state(r.id).live && <i className="dot s-working busy" data-busy={talk.state(r.id).live!.ai} />}
                 {r.last && <small>{r.last.replace(/\*\*|`/g, "")}</small>}
               </button>
             </li>
@@ -803,7 +805,7 @@ export default function App({ backend }: { backend: Backend }) {
 
       {view === "office" ? (
         <Suspense fallback={<div className="office" />}>
-          <Office roomId={room?.id ?? null} seats={room ? seatsOf(room, usable(statuses), live) : []} look={lookOf(room?.id ?? "")} />
+          <Office roomId={room?.id ?? null} seats={room && states ? seatsOf(room, states) : []} look={lookOf(room?.id ?? "")} />
         </Suspense>
       ) : (
         <>
@@ -849,7 +851,7 @@ export default function App({ backend }: { backend: Backend }) {
       <aside className="info">
         {room && (
           <Suspense fallback={<div className="office mini" />}>
-            <Office roomId={room.id} seats={seatsOf(room, usable(statuses), live)} look={lookOf(room.id)} onOpen={() => setView("office")} />
+            <Office roomId={room.id} seats={states ? seatsOf(room, states) : []} look={lookOf(room.id)} onOpen={() => setView("office")} />
           </Suspense>
         )}
         {room && (
@@ -858,7 +860,7 @@ export default function App({ backend }: { backend: Backend }) {
               <h2>역할</h2>
               <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("roles")}>바꾸기</button>
             </div>
-            <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} working={live?.role ?? null} />
+            <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} />
           </section>
         )}
         {room && cards.length > 0 && (

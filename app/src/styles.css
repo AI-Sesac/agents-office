@@ -3,6 +3,8 @@
   --bg: #ffffff; --side: #f4f5f6; --sel: #e4e7ea; --ink: #1c1f23; --muted: #59616b;
   --line: #dadde1; --border: #7f8791; --off: #b4bac1; --ok: #1f7a4d; --warn: #8a5300;
   --claude: #c2410c; --codex: #2563eb; --gemini: #7c3aed;
+  /* 상태의 색: 진행 중과 완료, 대기. */
+  --run: #1f9d57; --wait: #e0a11b;
   font: 17px/1.45 -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif;
   color: var(--ink);
   background: var(--bg);
@@ -74,7 +76,8 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .roles li { display: flex; justify-content: space-between; align-items: center; }
 /* 모델과 추론 수준까지 보이는 목록. 역할 칸의 너비를 고정해 AI와 모델의 왼쪽 끝을 맞춘다. */
 .roles.detailed { gap: 14px; }
-.roles.detailed li { display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 8px; row-gap: 2px; align-items: center; }
+.roles.detailed li { display: grid; grid-template-columns: 104px minmax(0, 1fr) 14px; column-gap: 8px; row-gap: 2px; align-items: center; }
+.roles.detailed li > .dot { justify-self: center; }
 .roles .detail { grid-column: 2; padding-left: 18px; font-size: 15px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .role { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
 .who { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
@@ -232,10 +235,12 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 /* 방 목록에서, 지금 AI가 일하고 있는 방. */
 .room { position: relative; }
 .dot.busy { position: absolute; right: 12px; top: 14px; }
-/* 상태 점. 일하는 중은 식별색 고리가 돌고, 꺼짐은 빈 고리다. */
+/* 상태 점. AI의 식별색과 따로, 상태마다 색이 있다: 진행 중은 돌아가는 초록 고리, 완료는 초록, 대기는 노랑, 슬립은 회색, 꺼짐은 빈 고리. */
 .dot { flex: none; box-sizing: border-box; }
-.dot.claude { --c: var(--claude); } .dot.codex { --c: var(--codex); } .dot.gemini { --c: var(--gemini); }
-.dot.spin { width: 14px; height: 14px; background: none; border: 2.5px solid color-mix(in srgb, var(--c, var(--ink)) 22%, transparent); border-top-color: var(--c, var(--ink)); animation: spin .8s linear infinite; }
-.dot.hollow { background: none; border: 2px solid var(--off); }
+.dot.s-working { width: 14px; height: 14px; background: none; border: 2.5px solid color-mix(in srgb, var(--run) 25%, transparent); border-top-color: var(--run); animation: spin .8s linear infinite; }
+.dot.s-done { background: var(--run); }
+.dot.s-waiting { background: var(--wait); }
+.dot.s-sleep { background: var(--off); }
+.dot.s-off { background: none; border: 2px solid var(--off); }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .dot.spin { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dot.s-working { animation: none; } }

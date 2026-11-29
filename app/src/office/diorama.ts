@@ -294,7 +294,8 @@ function desk(g: THREE.Group, s: Seat, color: string, typing: Typing[]) {
   put(d, rod(0.11, 0.02), GREY, -0.05, 0.54, 0.16);
   put(d, box(0.05, 0.2, 0.04, 0.01), GREY, -0.05, 0.63, 0.17);
   put(d, box(0.62, 0.38, 0.05, 0.02), s.state === "off" ? GREY : WHITE, -0.05, 0.86, 0.15);
-  const lit = s.state === "working" ? color : s.state === "idle" ? "#aebccb" : INK;
+  // 화면: 진행 중에는 식별색, 슬립과 꺼짐에는 꺼져 있다.
+  const lit = s.state === "working" ? color : s.state === "done" || s.state === "waiting" ? "#aebccb" : INK;
   put(d, box(0.56, 0.32, 0.01, 0.004), new THREE.MeshBasicMaterial({ color: lit }), -0.05, 0.86, 0.122).castShadow = false;
   put(d, rod(0.035, 0.012).rotateX(Math.PI / 2), s.state === "off" ? GREY : new THREE.MeshBasicMaterial({ color }), -0.05, 0.86, 0.178).castShadow = false;
   // 자판과 컵.
@@ -319,6 +320,8 @@ function desk(g: THREE.Group, s: Seat, color: string, typing: Typing[]) {
   const { arms, head } = robot;
   // 대기 중에는 손을 무릎에 두고, 일하는 중에는 자판에 올린다.
   arms.forEach((arm) => (arm.rotation.x = s.state === "working" ? -1.2 : -0.35));
+  // 슬립이면 고개를 숙이고 있다.
+  if (s.state === "sleep") head.rotation.x = 0.42;
   if (s.state !== "working") return;
   head.rotation.x = 0.1;
   // 일하는 자리의 책상에는 식별색 빛이 번진다.

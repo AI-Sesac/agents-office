@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { RoleIcon } from "../icons";
 import { AI_NAME, ROLE_NAME } from "../roles";
-import type { Look, Seat } from "./layout";
+import { STATE_NAME, type Look, type Seat } from "./layout";
 import { DESK_Z, createStage, type Stage } from "./stage";
 
-const STATE_NAME = { working: "작업 중", idle: "대기", off: "꺼짐" } as const;
-/** 상태 점: 대기는 식별색 점, 일하는 중은 돌아가는 고리, 꺼짐은 빈 고리. */
-const STATE_DOT = { working: "spin ", idle: "", off: "hollow " } as const;
 
 /**
  * 오피스. 지금 고른 방 하나를 디오라마로 그린다. AI가 책상에 앉아 있고, 답하는 AI는 일하는 모습이다.
@@ -53,7 +50,7 @@ export default function Office({ roomId, seats, look, onOpen }: { roomId: string
           {ready && seats.map((s) => (
             <span key={s.role} className={"tag chip-tag " + s.state} data-office-role={s.role} data-office-ai={s.ai} data-state={s.state} title={`${ROLE_NAME[s.role]}: ${STATE_NAME[s.state]}`} data-at={`${s.x},${s.state === "off" ? 1.2 : 1.42},${DESK_Z - 0.6}`}>
               <RoleIcon role={s.role} size={16} />
-              <i className={"dot " + STATE_DOT[s.state] + s.ai} />
+              <i className={"dot s-" + s.state} />
             </span>
           ))}
         </span>
@@ -66,8 +63,8 @@ export default function Office({ roomId, seats, look, onOpen }: { roomId: string
       <div className="tags" ref={tags as React.RefObject<HTMLDivElement>}>
         {ready && seats.map((s) => (
           <span key={s.role} className={"tag seat-tag " + s.state} data-office-role={s.role} data-office-ai={s.ai} data-state={s.state} data-at={`${s.x},${s.state === "off" ? 1.25 : 1.5},${DESK_Z - 0.6}`}>
+            <i className={"dot s-" + s.state} />
             {ROLE_NAME[s.role]}
-            <i className={"dot " + STATE_DOT[s.state] + s.ai} />
             <small>{AI_NAME[s.ai]}</small>
             <em>{STATE_NAME[s.state]}</em>
           </span>
