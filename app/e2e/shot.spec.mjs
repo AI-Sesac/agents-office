@@ -16,6 +16,7 @@ test('화면 캡처', async ({ tauriPage: p }) => {
   await p.screenshot({ path: 'e2e/shot-ai.png' });
   await p.click('#ai-close');
   await p.click('#roles-edit');
+  await p.waitForFunction(`document.querySelectorAll('#team tr[data-role="build"] select[data-model] option').length > 2`, 30000);
   await p.evaluate(`(document.querySelector('#team tr[data-role="review"] input[data-ai="codex"]').click(), true)`);
   await settle();
   await p.screenshot({ path: 'e2e/shot-roles.png' });

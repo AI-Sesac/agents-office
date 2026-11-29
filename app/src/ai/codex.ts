@@ -10,7 +10,7 @@ const EFFORT: Record<Level, string> = { fast: "low", normal: "medium", deep: "hi
  * - read-only: 읽기만. workspace-write: 방의 폴더 안 파일 고치기와 셸 명령까지.
  * - workspace-write는 기본으로 임시 폴더에도 쓸 수 있다. 그것을 막아 방의 폴더만 남긴다.
  */
-export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[] }): string[] {
+export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null }): string[] {
   const sandbox = o.write ? "workspace-write" : "read-only";
   const common = [
     "--json",
@@ -21,6 +21,7 @@ export function codexArgs(o: { resume: string | null; write: boolean; level: Lev
     "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
     "-c", "sandbox_workspace_write.network_access=false",
     "-c", `model_reasoning_effort="${EFFORT[o.level]}"`,
+    ...(o.model ? ["-m", o.model] : []),
   ];
   // 이어가기에는 -s 옵션이 없다. 설정값으로 준다. 프롬프트 자리의 "-"는 stdin을 읽으라는 뜻이다.
   // 이미지는 -i로 줘야 본다. 프롬프트는 stdin으로 가므로 -i가 뒤따르는 글을 삼킬 일은 없다.
@@ -45,10 +46,13 @@ export function parseCodex(line: string): AiEvent[] {
       return j.item?.type === "agent_message" && j.item.text ? [{ kind: "message", text: j.item.text }] : [];
     case "turn.completed":
       return [{ kind: "done", ok: true }];
-    // 아래 두 모양은 실제로 보지 못했다. 나오면 실패로 본다.
+    // 없는 모델이나 이 구독으로 쓸 수 없는 모델을 주면 error와 turn.failed가 온다:
+    // "The '…' model is not supported when using Codex with a ChatGPT account."
     case "turn.failed":
-    case "error":
-      return [{ kind: "fail", reason: "other" }, { kind: "done", ok: false }];
+    case "error": {
+      const message = String(j.message ?? j.error?.message ?? "");
+      return [{ kind: "fail", reason: /model/i.test(message) && /not supported|not found|does not exist/i.test(message) ? "model" : "other" }, { kind: "done", ok: false }];
+    }
     default:
       return [];
   }

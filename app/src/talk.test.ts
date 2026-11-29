@@ -80,6 +80,24 @@ describe("대화", () => {
     expect(talk.state("r").problem).toBeNull();
   });
 
+  it("역할에 직접 고른 모델이 추천보다 앞선다", async () => {
+    const backend = memoryBackend(good);
+    await backend.createRoom({ ...room, models: { lead: "fable" } });
+    const talk = createTalk(backend, () => {});
+    await talk.say(room, "하나");
+    const args = backend.runs[0].args;
+    expect(args[args.indexOf("--model") + 1]).toBe("fable");
+  });
+
+  it("고르지 않았으면 생각 깊이에 맞춘 추천 모델로 띄운다", async () => {
+    const { backend, talk } = await setup(good);
+    await talk.say(room, "하나");
+    const args = backend.runs[0].args;
+    // 팀장의 추천 깊이는 깊게: opus. 가장 비싼 모델은 쓰지 않는다.
+    expect(args[args.indexOf("--model") + 1]).toBe("opus");
+    expect(args.join(" ")).not.toMatch(/fable/);
+  });
+
   it("로그인이 안 돼 있으면 안내문을 답으로 남기지 않는다", async () => {
     const { backend, talk, bodies } = await setup(async (_r, out) => { for (const l of [L.authAssistant, L.authResult]) out(l); throw "exit:1:"; });
     await talk.say(room, "하나");

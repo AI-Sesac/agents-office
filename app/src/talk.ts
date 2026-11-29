@@ -2,6 +2,7 @@ import { ADAPTERS } from "./ai/adapter";
 import type { AiEvent } from "./ai/events";
 import type { Backend } from "./backend";
 import { isImage, withFiles } from "./attach";
+import { EMPTY, resolveModel, type Catalog } from "./models";
 import { parseConfirms, resultPrompt, takesFiles, type Confirm } from "./confirm";
 import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
@@ -30,7 +31,7 @@ class Stop extends Error {
  * 고칠 것이 있으면 만들기가 고친 뒤 팀장이 마무리한다. 역할마다 대화를 따로 이어간다.
  * 방마다 한 번에 하나만 돈다. 답하는 상태가 바뀌면 onChange(방, "live"), 남은 말이 늘면 onChange(방, "log")를 부른다.
  */
-export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log") => void) {
+export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log") => void, catalog: () => Promise<Catalog> = async () => EMPTY) {
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
   const set = (roomId: string, s: TalkState) => {
@@ -39,7 +40,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   };
 
   /** AI를 한 번 띄워 끝까지 읽는다. */
-  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], noModel = false) {
+  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], model: string | null) {
     const blocks: string[] = [];
     let partial = "";
     let session: string | null = null;
@@ -50,7 +51,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     let lost = false;
     const show = (change: Partial<Live>) => set(room.id, { live: Object.assign(live, change), problem: null });
     const adapter = ADAPTERS[live.ai];
-    const args = adapter.args({ resume, write: WRITES.includes(role), level: room.levels[role], images, noModel });
+    const args = adapter.args({ resume, write: WRITES.includes(role), level: room.levels[role], images, model });
     try {
       // 띄우기도 전에 멈췄으면 띄우지 않는다.
       if (stopped.has(room.id)) throw "cancelled";
@@ -85,18 +86,20 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 역할 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
     const first = (text: string) => `${INSTRUCTIONS[role]}\n\n---\n\n${text}`;
     const resume = await backend.getSession(room.id, ai, role);
-    let r = await turn(room, role, resume ? prompt : first(prompt), resume, live, images);
+    // 모델: 사용자가 이 역할에 직접 고른 것, 없으면 생각 깊이에 맞춘 추천.
+    const model = resolveModel(ai, room.levels[role], room.models?.[role], await catalog());
+    let r = await turn(room, role, resume ? prompt : first(prompt), resume, live, images, model);
     // 이어가려던 대화가 사라졌으면(기록이 지워진 경우) 새 대화로 한 번 더 한다.
     if (resume && r.lost && !stopped.has(room.id)) {
       await backend.setSession(room.id, ai, role, null);
       live.runId = crypto.randomUUID();
-      r = await turn(room, role, first(prompt), null, live, images);
+      r = await turn(room, role, first(prompt), null, live, images, model);
     }
-    // 앱이 고른 모델을 이 구독으로 쓸 수 없으면, 모델을 정하지 않고(그 CLI의 기본으로) 한 번 더 한다.
+    // 고른 모델을 이 구독으로 쓸 수 없으면, 모델을 정하지 않고(그 CLI의 기본으로) 한 번 더 한다.
     if (r.fail === "model" && !stopped.has(room.id)) {
       live.runId = crypto.randomUUID();
       const again = resume && !r.lost ? resume : null;
-      r = await turn(room, role, again ? prompt : first(prompt), again, live, images, true);
+      r = await turn(room, role, again ? prompt : first(prompt), again, live, images, null);
     }
     const cancelled = stopped.has(room.id);
     const text = visible(r.raw);

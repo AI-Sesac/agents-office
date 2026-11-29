@@ -33,6 +33,27 @@ describe("코덱스", () => {
   });
 });
 
+describe("모델 지정", () => {
+  it("코덱스: -m으로 넘기고, 쓸 수 없는 모델이라는 답을 가린다", () => {
+    expect(codexArgs({ resume: null, write: false, level: "fast", model: "gpt-6-luna" })).toContain("gpt-6-luna");
+    const resumed = codexArgs({ resume: "tid", write: false, level: "fast", model: "gpt-6-luna" });
+    expect(resumed[resumed.indexOf("-m") + 1]).toBe("gpt-6-luna");
+    expect(codexArgs({ resume: null, write: false, level: "fast" })).not.toContain("-m");
+    // 실제 출력(codex-cli 0.169.1).
+    const line = `{"type":"error","message":"The 'no-such-model-x' model is not supported when using Codex with a ChatGPT account."}`;
+    expect(parseCodex(line)).toEqual([{ kind: "fail", reason: "model" }, { kind: "done", ok: false }]);
+    expect(parseCodex('{"type":"turn.failed","error":{"message":"stream disconnected"}}')).toEqual([{ kind: "fail", reason: "other" }, { kind: "done", ok: false }]);
+  });
+  it("제미나이: --model로 넘기고, 잘못된 모델이라는 답을 가린다", () => {
+    const args = agyArgs({ resume: null, write: true, level: "fast", model: "gemini-3.8-flash-low" });
+    expect(args[args.indexOf("--model") + 1]).toBe("gemini-3.8-flash-low");
+    expect(args[args.indexOf("--effort") + 1]).toBe("low");
+    // 실제 출력(agy 1.5.19).
+    const line = `{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"invalid model selection (--model \\"no-such-model-x\\" --effort \\"low\\"): --effort is not supported for model \\"no-such-model-x\\"","finished_reason":"error"}}`;
+    expect(parseAgy(line)).toEqual([{ kind: "fail", reason: "model" }, { kind: "done", ok: false }]);
+  });
+});
+
 describe("제미나이", () => {
   it("대화 id와 글자 조각을 읽는다", () => {
     expect(parseAgy(A.init)).toEqual([{ kind: "session", id: "22dc87af-85b7-4fe2-b88f-28f401ff0977" }]);

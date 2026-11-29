@@ -112,7 +112,7 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 .note { color: var(--muted); }
 .problem { display: flex; align-items: center; gap: 12px; color: var(--warn); font-size: 15px; }
 
-.sheet.wide { width: 860px; }
+.sheet.wide { width: 1040px; }
 .team { width: 100%; border-collapse: collapse; }
 .team th, .team td { height: 64px; padding: 0 8px; text-align: center; border-bottom: 1px solid var(--line); font-weight: 400; }
 .team thead th, .team thead td { height: 52px; }
@@ -169,3 +169,5 @@ button.grow { flex: 1; }
 .empty button { height: 54px; padding: 0 28px; font-size: 17px; }
 
 .guide { margin: 0; padding: 16px 18px 16px 40px; background: var(--side); border-radius: 8px; list-style: decimal; display: flex; flex-direction: column; gap: 6px; }
+
+.team select { max-width: 210px; }

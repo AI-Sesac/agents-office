@@ -1,7 +1,8 @@
 import { test, expect, inv, openRoom } from './fixtures.mjs';
 
 // 역할 화면. AI를 부르지 않는다. flow 시험이 만든 방(클로드와 코덱스)을 쓴다.
-const team = async (p) => { const r = (await inv(p, 'room_list')).ok.find((x) => x.topic === '인사 파일'); return { id: r.id, ais: r.ais, roles: r.roles, levels: r.levels }; };
+const team = async (p) => { const r = (await inv(p, 'room_list')).ok.find((x) => x.topic === '인사 파일'); return { id: r.id, ais: r.ais, roles: r.roles, levels: r.levels, models: r.models }; };
+const room = {};
 const pick = (p, role, ai) => p.evaluate(`(document.querySelector('#team tr[data-role="${role}"] input[data-ai="${ai}"]').click(), true)`);
 const picked = (p, role) => p.evaluate(`document.querySelector('#team tr[data-role="${role}"] input:checked').dataset.ai`);
 const toggle = (p, ai) => p.evaluate(`(document.querySelector('#team thead input[data-ai="${ai}"]').click(), true)`);
@@ -59,6 +60,53 @@ test('AI를 끄면 맡던 역할이 남은 AI로 옮겨가고, 마지막 하나�
   expect((await team(p)).ais).toEqual(['claude', 'codex']);
 });
 
+const modelOf = (p, role) => p.evaluate(`document.querySelector('#team tr[data-role="${role}"] select[data-model]').value`);
+const modelOptions = (p, role) => p.evaluate(`[...document.querySelectorAll('#team tr[data-role="${role}"] select[data-model] option')].map((o) => o.value + '=' + o.textContent)`);
+const setModel = (p, role, value) => p.evaluate(`(() => { const el = document.querySelector('#team tr[data-role="${role}"] select[data-model]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, '${value}'); el.dispatchEvent(new Event('change', { bubbles: true })); return el.value; })()`);
+
+test('모델: 처음은 추천이고, 그 AI의 모델 가운데 직접 고를 수 있다', async ({ tauriPage: p }) => {
+  await p.click('#roles-edit');
+  // 각 AI에 모델 목록을 물어 채운다. 조금 걸린다.
+  await p.waitForFunction(`document.querySelectorAll('#team tr[data-role="build"] select[data-model] option').length > 2`, 30000);
+  expect(await modelOf(p, 'build')).toBe('');
+  const codex = await modelOptions(p, 'build');
+  const claude = await modelOptions(p, 'lead');
+  console.log('코덱스 모델:', codex.join(' | '));
+  console.log('클로드 모델:', claude.join(' | '));
+  // 첫 줄은 추천이고, 생각 깊이에 맞춘 모델 이름이 함께 보인다. 가장 비싼 줄은 추천하지 않는다.
+  expect(codex[0]).toMatch(/^=추천 · GPT-.*(Sol|Luna)$/);
+  expect(claude[0]).toMatch(/^=추천 · (Sonnet|Opus)$/);
+  expect(claude.map((o) => o.split('=')[0])).toEqual(['', 'haiku', 'sonnet', 'opus', 'fable']);
+  expect(codex.some((o) => /astra/.test(o))).toBe(true);
+  // 생각 깊이를 바꾸면 추천도 따라 바뀐다.
+  await level(p, 'lead', 'fast');
+  expect((await modelOptions(p, 'lead'))[0]).toBe('=추천 · Sonnet');
+  await level(p, 'lead', 'deep');
+  expect((await modelOptions(p, 'lead'))[0]).toBe('=추천 · Opus');
+
+  // 직접 고르면 저장된다.
+  const astra = codex.map((o) => o.split('=')[0]).find((id) => /astra/.test(id));
+  await setModel(p, 'build', astra);
+  await setModel(p, 'review', 'fable');
+  await p.click('#team-save');
+  await p.waitForFunction(`!document.querySelector('#team')`);
+  expect((await team(p)).models).toEqual({ lead: null, design: null, build: astra, review: 'fable' });
+  room.astra = astra;
+});
+
+test('모델: 역할을 맡은 AI를 바꾸면 고른 모델은 추천으로 돌아간다', async ({ tauriPage: p }) => {
+  await p.click('#roles-edit');
+  await p.waitForFunction(`document.querySelectorAll('#team tr[data-role="build"] select[data-model] option').length > 2`, 30000);
+  expect([await modelOf(p, 'build'), await modelOf(p, 'review')]).toEqual([room.astra, 'fable']);
+  await pick(p, 'build', 'claude');
+  expect(await modelOf(p, 'build')).toBe('');
+  expect((await modelOptions(p, 'build')).map((o) => o.split('=')[0])).toEqual(['', 'haiku', 'sonnet', 'opus', 'fable']);
+  // 건드리지 않은 역할의 모델은 그대로다.
+  expect(await modelOf(p, 'review')).toBe('fable');
+  await p.click('#team-cancel');
+  expect((await team(p)).models.build).toBe(room.astra);
+});
+
 test('추천으로 돌리고 저장하면 처음 구성으로 돌아간다', async ({ tauriPage: p }) => {
   await p.click('#roles-edit');
   await p.click('#team-recommend');
@@ -67,6 +115,8 @@ test('추천으로 돌리고 저장하면 처음 구성으로 돌아간다', asy
   const t = await team(p);
   expect(t.roles).toEqual({ lead: 'claude', design: 'claude', build: 'codex', review: 'claude' });
   expect(t.levels).toEqual({ lead: 'deep', design: 'deep', build: 'normal', review: 'deep' });
+  // 직접 고른 모델도 추천으로 돌아간다.
+  expect(t.models).toEqual({ lead: null, design: null, build: null, review: null });
 });
 
 test('뒤쪽은 꺼진 AI가 맡은 역할을 받지 않는다', async ({ tauriPage: p }) => {

@@ -3,7 +3,7 @@ import type { Adapter } from "./adapter";
 import type { AiEvent } from "./events";
 
 /** claude에 넘기는 옵션. 권한과 생각 깊이를 항상 명시한다. (docs/기술명세.md 4장, 실측은 docs/CLI_FLAGS.md) */
-export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; noModel?: boolean }): string[] {
+export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null }): string[] {
   return [
     "-p",
     "--output-format", "stream-json",
@@ -15,16 +15,13 @@ export function claudeArgs(o: { resume: string | null; write: boolean; level: Le
     "--permission-prompts", "none",
     // manual: 읽기만. acceptEdits: 방의 폴더 안 파일 고치기까지.
     "--permission-mode", o.write ? "acceptEdits" : "manual",
-    ...(o.noModel ? [] : ["--model", MODEL[o.level]]),
+    // 별칭(sonnet, opus 등)을 주면 CLI가 최신 모델 이름으로 푼다.
+    ...(o.model ? ["--model", o.model] : []),
     "--effort", EFFORT[o.level],
     ...(o.resume ? ["--resume", o.resume] : []),
   ];
 }
 
-// 모델은 앱이 정한다. CLI의 기본값에 맡기면 CLI가 올라가면서 훨씬 비싼 모델로 바뀔 수 있다.
-// 가장 비싼 모델(fable)은 쓰지 않는다. 사용자가 직접 고르지 않는 한 추천하지 않는다(docs/기획서.md 6.3.1).
-// 별칭을 쓴다. 정확한 모델 이름은 CLI가 최신 것으로 풀어 준다.
-const MODEL: Record<Level, string> = { fast: "sonnet", normal: "opus", deep: "opus" };
 const EFFORT: Record<Level, string> = { fast: "low", normal: "medium", deep: "high" };
 
 /** stdout 한 줄을 사건으로 바꾼다. 모르는 줄은 버린다. */

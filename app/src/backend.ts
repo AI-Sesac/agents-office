@@ -151,7 +151,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
         const [id, ai, role] = k.split("|");
         if (id === roomId && team.roles[role as Role] !== ai) sessions.delete(k);
       }
-      Object.assign(r, { ais: [...team.ais], roles: { ...team.roles }, levels: { ...team.levels } });
+      Object.assign(r, { ais: [...team.ais], roles: { ...team.roles }, levels: { ...team.levels }, models: { ...team.models } });
     },
     listMessages: async (roomId) => messages.filter((m) => m.roomId === roomId),
     addMessage: async (message) => {

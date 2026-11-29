@@ -34,7 +34,9 @@ export function recommendRoles(on: Ai[]): Roles {
 }
 
 /** 방의 팀 구성: 켠 AI, 역할마다의 AI, 역할마다의 생각 깊이. */
-export type Team = { ais: Ai[]; roles: Roles; levels: Levels };
+export type Team = { ais: Ai[]; roles: Roles; levels: Levels; models?: Models };
+/** 역할마다 사용자가 직접 고른 모델. 비어 있으면 앱의 추천을 쓴다(`models.ts`). */
+export type Models = Partial<Record<Role, string | null>>;
 
 /**
  * 만든 쪽과 검토하는 쪽이 같은 AI인데 다른 AI가 켜져 있으면, 검토를 맡길 만한 다른 AI를 돌려준다.

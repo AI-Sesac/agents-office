@@ -52,15 +52,11 @@ describe("클로드 옵션", () => {
     };
     expect([effort("fast"), effort("normal"), effort("deep")]).toEqual(["low", "medium", "high"]);
   });
-  it("모델을 앱이 정하고, 가장 비싼 모델은 고르지 않는다", () => {
-    const model = (level: "fast" | "normal" | "deep") => {
-      const args = claudeArgs({ resume: null, write: false, level });
-      return args[args.indexOf("--model") + 1];
-    };
-    expect([model("fast"), model("normal"), model("deep")]).toEqual(["sonnet", "opus", "opus"]);
-    for (const level of ["fast", "normal", "deep"] as const) expect(claudeArgs({ resume: null, write: false, level }).join(" ")).not.toMatch(/fable/i);
-    // 지정한 모델을 쓸 수 없을 때는 모델 옵션 없이 다시 띄운다. 추론 단계는 그대로 준다.
-    const plain = claudeArgs({ resume: null, write: false, level: "deep", noModel: true });
+  it("받은 모델을 넘기고, 없으면 모델 옵션을 주지 않는다", () => {
+    const withModel = claudeArgs({ resume: null, write: false, level: "deep", model: "opus" });
+    expect(withModel[withModel.indexOf("--model") + 1]).toBe("opus");
+    // 고른 모델을 쓸 수 없을 때는 모델 옵션 없이 다시 띄운다. 추론 단계는 그대로 준다.
+    const plain = claudeArgs({ resume: null, write: false, level: "deep", model: null });
     expect(plain).not.toContain("--model");
     expect(plain[plain.indexOf("--effort") + 1]).toBe("high");
   });

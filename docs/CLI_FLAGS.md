@@ -309,6 +309,8 @@ codex exec resume <thread_id> - --json … -c 'sandbox_mode="read-only"' < promp
 | `exclude_tmpdir_env_var`, `exclude_slash_tmp` | 둘을 `true`로 주자 `../outside-x.txt`와 `/tmp/outside-y.txt` 쓰기가 모두 거부됐고 파일이 생기지 않았다. 폴더 안 `hello.txt`만 생겼다 |
 | 로그인 (`codex login`) | 빈 `CODEX_HOME`을 주고 터미널 없이, 입력이 닫힌 상태로 띄웠다. stderr에 `Starting local login server on http://localhost:1455.`와 주소를 내고 브라우저를 열어 기다린다. 브라우저에서 로그인하자 `Successfully logged in`을 내고 종료 코드 0으로 끝났다. 코드를 붙이는 단계는 없다. 로그인 정보는 `CODEX_HOME`의 `auth.json`에 들어간다 |
 | 로그인 상태 (`codex login status`) | 로그인돼 있으면 `Logged in using ChatGPT`, 종료 코드 0. 안 돼 있으면 `Not logged in`, 종료 코드 1 |
+| 모델 목록 (`codex debug models --bundled`) | AI를 부르지 않고 JSON을 낸다. `models[]`의 `slug`, `display_name`, `description`, `visibility`(`list`/`hide`), `priority`(작을수록 앞). `--bundled`는 실행 파일에 든 목록이다. 빼면 사용자 설정의 목록을 따른다(이 기기에서는 다른 도구가 끼워 넣은 모델이 섞여 나왔다) |
+| 모델 지정 (`-m`) | `-m gpt-6-luna`로 정상 응답. 세션 기록에 그 모델이 찍힌다. 없는 모델(`-m no-such-model-x`)은 종료 코드 1, stdout에 `{"type":"error","message":"The '…' model is not supported when using Codex with a ChatGPT account."}`와 같은 글의 `turn.failed`. 그 앞에 `Model metadata for … not found` 경고가 `item.completed`(type `error`)로 온다 |
 | 한 턴의 줄 | `thread.started` → `turn.started` → `item.completed`(agent_message, 여럿일 수 있다) / `item.started`, `item.completed`(command_execution) → `turn.completed`. 글자 조각은 없다 |
 
 ### agy
@@ -327,6 +329,8 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 | `--settings`의 `agentMode` | `request-review`는 받지 않는다(`unrecognized value`). 설정 키 목록은 `agy -p "/config"` |
 | 답 안의 파일 링크 | 파일 이름을 `[이름](file:///절대경로)`로 쓴다. 앱은 경로를 지우고 이름만 남긴다 |
 | 로그인 확인 | `agy -p "/usage"`가 로그인돼 있으면 한도를 낸다. 로그인 명령은 도움말에 없다 |
+| 모델 목록 (`agy models`) | 첫 줄 `Fetching available models...` 다음에 `이름<탭>보이는 이름`이 줄마다. 이름 끝에 추론 단계가 붙는다(`gemini-4-hydrogen-high`, `gemini-3.8-flash-low`). 제미나이가 아닌 모델도 섞여 나온다(`claude-sonnet-4-6` 등) |
+| 모델 지정 (`--model`) | `--model gemini-3.8-flash-low --effort low`로 정상 응답. `init` 줄에 `model`이 찍힌다. 없는 모델은 종료 코드 1, `result.status`가 `ERROR`, `error`가 `invalid model selection (--model "…" --effort "low"): --effort is not supported for model "…"`. 모델을 부르지 않는다 |
 
 ---
 

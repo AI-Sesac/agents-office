@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { parseMd, type Inline } from "./md";
+import { EMPTY, loadCatalog, modelName, recommend, type Catalog } from "./models";
 import type { Backend } from "./backend";
 import { ACTION, EFFECT, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
-import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Roles, type Team } from "./roles";
+import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
 import { cleanTopic, leaf, uniqueFolder, type Message, type Room } from "./rooms";
 import { checkAll, LOGIN, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
@@ -144,8 +145,15 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
 }
 
 /** 역할 화면: 역할을 행, AI를 열로 둔 표. 행마다 AI 하나와 생각 깊이를 고른다. 열 머리의 체크로 AI를 켜고 끈다. */
-function RoleSheet({ room, statuses, onSave, onClose }: { room: Room; statuses: Statuses | null; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
-  const [team, setTeam] = useState<Team>({ ais: room.ais, roles: room.roles, levels: room.levels });
+function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Statuses | null; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
+  const [team, setRawTeam] = useState<Team>({ ais: room.ais, roles: room.roles, levels: room.levels, models: room.models ?? {} });
+  // 고른 모델은 그 AI의 것이다. 역할을 맡은 AI가 바뀌면 그 역할의 모델은 추천으로 돌아간다.
+  const setTeam = (next: Team) => {
+    const models: Models = { ...next.models };
+    for (const role of ROLES) if (next.roles[role] !== team.roles[role]) models[role] = null;
+    setRawTeam({ ...next, models });
+  };
+  const models = team.models ?? {};
   const [busy, setBusy] = useState(false);
   const { ais: on, roles, levels } = team;
   // 이미 켠 AI는 지금 연결이 끊겼어도 끌 수 있어야 한다. 새로 켜는 것은 연결된 AI만.
@@ -155,7 +163,7 @@ function RoleSheet({ room, statuses, onSave, onClose }: { room: Room; statuses: 
   function toggle(ai: Ai) {
     if (on.includes(ai)) {
       const next = turnOff(roles, on, ai);
-      setTeam({ ais: next.on, roles: next.roles, levels });
+      setTeam({ ...team, ais: next.on, roles: next.roles });
     }
     else setTeam({ ...team, ais: AIS.filter((a) => a === ai || on.includes(a)) });
   }
@@ -189,6 +197,7 @@ function RoleSheet({ room, statuses, onSave, onClose }: { room: Room; statuses: 
                 );
               })}
               <th scope="col" className="plain">생각 깊이</th>
+              <th scope="col" className="plain">모델</th>
             </tr>
           </thead>
           <tbody>
@@ -214,6 +223,18 @@ function RoleSheet({ room, statuses, onSave, onClose }: { room: Room; statuses: 
                     {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
                   </select>
                 </td>
+                <td>
+                  <select
+                    aria-label={`${ROLE_NAME[role]} 모델`}
+                    data-model
+                    value={models[role] ?? ""}
+                    onChange={(e) => setRawTeam({ ...team, models: { ...models, [role]: e.target.value || null } })}
+                  >
+                    <option value="">{["추천", modelName(roles[role], recommend(roles[role], levels[role], catalog), catalog)].filter(Boolean).join(" · ")}</option>
+                    {catalog[roles[role]].map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    {models[role] && !catalog[roles[role]].some((m) => m.id === models[role]) && <option value={models[role]!}>{models[role]}</option>}
+                  </select>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -225,7 +246,7 @@ function RoleSheet({ room, statuses, onSave, onClose }: { room: Room; statuses: 
           </div>
         )}
         <div className="actions spread">
-          <button type="button" id="team-recommend" onClick={() => setTeam({ ais: on, roles: recommendRoles(on), levels: recommendLevels() })}>추천으로</button>
+          <button type="button" id="team-recommend" onClick={() => setRawTeam({ ais: on, roles: recommendRoles(on), levels: recommendLevels(), models: {} })}>추천으로</button>
           <div className="row">
             <button type="button" id="team-cancel" onClick={onClose}>취소</button>
             <button type="submit" id="team-save" className="primary" disabled={busy}>저장</button>
@@ -521,6 +542,10 @@ export default function App({ backend }: { backend: Backend }) {
   // 창 위로 파일을 끌고 들어온 동안에는 대화 영역 전체가 놓는 곳이 된다.
   const [dragging, setDragging] = useState(false);
   const [cards, setCards] = useState<Confirm[]>([]);
+  // 각 AI에서 고를 수 있는 모델. 한 번만 묻는다. 대화를 띄울 때의 추천과 역할 화면이 같은 목록을 쓴다.
+  const catalogOnce = useMemo(() => loadCatalog(backend).catch(() => EMPTY), [backend]);
+  const [catalog, setCatalog] = useState<Catalog>(EMPTY);
+  useEffect(() => { catalogOnce.then(setCatalog); }, [catalogOnce]);
   const end = useRef<HTMLDivElement>(null);
   const current = useRef<string | null>(null);
   current.current = currentId;
@@ -533,8 +558,8 @@ export default function App({ backend }: { backend: Backend }) {
         if (roomId !== current.current) return;
         backend.listMessages(roomId).then((list) => roomId === current.current && setMessages(list));
         backend.listConfirms(roomId).then((list) => roomId === current.current && setCards(list));
-      }),
-    [backend],
+      }, () => catalogOnce),
+    [backend, catalogOnce],
   );
 
   const find = useCallback(() => {
@@ -681,6 +706,7 @@ export default function App({ backend }: { backend: Backend }) {
         <RoleSheet
           room={room}
           statuses={statuses}
+          catalog={catalog}
           onClose={() => setSheet(null)}
           onSave={async (team) => {
             await backend.setTeam(room.id, team);

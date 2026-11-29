@@ -30,6 +30,7 @@ create table if not exists room_roles (
   role text not null,
   ai text not null,
   level text not null,
+  model text,
   primary key (room_id, role)
 );
 create table if not exists messages (
@@ -65,7 +66,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -75,6 +76,13 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
         // 1판의 확인 카드 표에는 내용과 결과 칸이 없었다. 그때는 카드를 만드는 기능이 없어 표가 비어 있다. 새로 만든다.
         c.execute_batch("drop table confirms;").map_err(err)?;
         c.execute_batch(SCHEMA).map_err(err)?;
+    }
+    if version == 1 || version == 2 {
+        // 3판: 역할마다 사용자가 직접 고른 모델. 비어 있으면 앱의 추천을 쓴다.
+        let has: bool = c.prepare("select 1 from pragma_table_info('room_roles') where name = 'model'").map_err(err)?.exists([]).map_err(err)?;
+        if !has {
+            c.execute_batch("alter table room_roles add column model text;").map_err(err)?;
+        }
     }
     if version != VERSION {
         c.execute_batch(&format!("pragma user_version = {VERSION};")).map_err(err)?;
@@ -97,6 +105,9 @@ pub struct Room {
     roles: BTreeMap<String, String>,
     /// 역할마다의 생각 깊이.
     levels: BTreeMap<String, String>,
+    /// 역할마다 사용자가 직접 고른 모델. 없으면 앱의 추천을 쓴다.
+    #[serde(default)]
+    models: BTreeMap<String, Option<String>>,
     /// 마지막 말. 방 목록의 둘째 줄에 쓴다.
     #[serde(default)]
     last: Option<String>,
@@ -139,6 +150,7 @@ pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
                 ais: vec![],
                 roles: BTreeMap::new(),
                 levels: BTreeMap::new(),
+                models: BTreeMap::new(),
                 last: r.get(4)?,
             })
         })
@@ -148,12 +160,13 @@ pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
     for room in &mut rooms {
         let mut st = c.prepare("select ai from room_ais where room_id = ?1 order by rowid").map_err(err)?;
         room.ais = st.query_map([&room.id], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-        let mut st = c.prepare("select role, ai, level from room_roles where room_id = ?1").map_err(err)?;
-        let rows: Vec<(String, String, String)> =
-            st.query_map([&room.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-        for (role, ai, level) in rows {
+        let mut st = c.prepare("select role, ai, level, model from room_roles where room_id = ?1").map_err(err)?;
+        let rows: Vec<(String, String, String, Option<String>)> =
+            st.query_map([&room.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+        for (role, ai, level, model) in rows {
             room.roles.insert(role.clone(), ai);
-            room.levels.insert(role, level);
+            room.levels.insert(role.clone(), level);
+            room.models.insert(role, model);
         }
     }
     Ok(rooms)
@@ -193,8 +206,8 @@ pub fn room_create(db: State<Db>, room: Room) -> Result<(), String> {
     }
     for (role, ai) in &room.roles {
         tx.execute(
-            "insert into room_roles(room_id, role, ai, level) values (?1, ?2, ?3, ?4)",
-            params![room.id, role, ai, room.levels[role]],
+            "insert into room_roles(room_id, role, ai, level, model) values (?1, ?2, ?3, ?4, ?5)",
+            params![room.id, role, ai, room.levels[role], room.models.get(role).cloned().flatten()],
         )
         .map_err(err)?;
     }
@@ -218,8 +231,10 @@ pub fn room_team_set(
     ais: Vec<String>,
     roles: BTreeMap<String, String>,
     levels: BTreeMap<String, String>,
+    models: Option<BTreeMap<String, Option<String>>>,
 ) -> Result<(), String> {
     check_team(&ais, &roles, &levels)?;
+    let models = models.unwrap_or_default();
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(err)?;
     let exists: Option<i64> = tx.query_row("select 1 from rooms where id = ?1", [&room_id], |r| r.get(0)).optional().map_err(err)?;
@@ -233,7 +248,11 @@ pub fn room_team_set(
     for (role, ai) in &roles {
         // 그 역할을 다른 AI가 맡던 대화는 이어갈 수 없다.
         tx.execute("delete from sessions where room_id = ?1 and role = ?2 and ai != ?3", params![room_id, role, ai]).map_err(err)?;
-        tx.execute("update room_roles set ai = ?3, level = ?4 where room_id = ?1 and role = ?2", params![room_id, role, ai, levels[role]]).map_err(err)?;
+        tx.execute(
+            "update room_roles set ai = ?3, level = ?4, model = ?5 where room_id = ?1 and role = ?2",
+            params![room_id, role, ai, levels[role], models.get(role).cloned().flatten().filter(|m| !m.trim().is_empty())],
+        )
+        .map_err(err)?;
     }
     tx.commit().map_err(err)
 }
@@ -256,6 +275,8 @@ pub fn room_role_set(db: State<Db>, room_id: String, role: String, ai: String, l
     let before: String = tx.query_row("select ai from room_roles where room_id = ?1 and role = ?2", params![room_id, role], |r| r.get(0)).map_err(err)?;
     tx.execute("update room_roles set ai = ?3, level = ?4 where room_id = ?1 and role = ?2", params![room_id, role, ai, level]).map_err(err)?;
     if before != ai {
+        // 고른 모델은 그 AI의 것이다. AI가 바뀌면 추천으로 돌아간다.
+        tx.execute("update room_roles set model = null where room_id = ?1 and role = ?2", params![room_id, role]).map_err(err)?;
         tx.execute("delete from sessions where room_id = ?1 and role = ?2", params![room_id, role]).map_err(err)?;
     }
     tx.commit().map_err(err)

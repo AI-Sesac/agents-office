@@ -1,4 +1,4 @@
-import type { Ai, Levels, Roles } from "./roles";
+import type { Ai, Levels, Models, Roles } from "./roles";
 
 export type Room = {
   id: string;
@@ -9,6 +9,8 @@ export type Room = {
   roles: Roles;
   /** 역할마다의 생각 깊이. */
   levels: Levels;
+  /** 역할마다 사용자가 직접 고른 모델. 없으면 앱의 추천을 쓴다. */
+  models?: Models;
   /** 마지막 말. 방 목록의 둘째 줄. */
   last?: string | null;
 };

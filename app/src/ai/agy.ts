@@ -10,11 +10,13 @@ const READ_ONLY = JSON.stringify({ permissions: { deny: ["write_file(*)", "comma
  * agy(Antigravity CLI)에 넘기는 옵션. 프롬프트는 stdin으로 준다(-p를 쓰면 stdin을 읽지 않는다). (실측은 docs/CLI_FLAGS.md)
  * accept-edits: 방의 폴더 안 파일 고치기. 폴더 밖 쓰기는 거부된다.
  */
-export function agyArgs(o: { resume: string | null; write: boolean; level: Level }): string[] {
+export function agyArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null }): string[] {
   return [
     "--output-format", "stream-json",
     "--mode", "accept-edits",
     ...(o.write ? [] : ["--settings", READ_ONLY]),
+    // 제미나이의 모델 이름에는 추론 단계가 붙어 있다(gemini-…-high). 이름과 --effort가 어긋나면 거절하므로 같은 단계를 준다.
+    ...(o.model ? ["--model", o.model] : []),
     "--effort", EFFORT[o.level],
     ...(o.resume ? ["--conversation", o.resume] : []),
   ];
@@ -44,6 +46,7 @@ export function parseAgy(line: string): AiEvent[] {
     const r = j.result ?? {};
     const text = stripFileLinks(String(r.response ?? "")).trim();
     // 종료 코드와 status만으로는 성공을 알 수 없다. 권한이 거부되면 SUCCESS인데 답이 비어 온다.
+    if (/invalid model selection/i.test(String(r.error ?? ""))) return [{ kind: "fail", reason: "model" }, { kind: "done", ok: false }];
     if (r.status !== "SUCCESS" || !text) return [{ kind: "fail", reason: "other" }, { kind: "done", ok: false }];
     return [{ kind: "message", text }, { kind: "done", ok: true, text }];
   }
