@@ -7,6 +7,7 @@ import { ACTION, EFFECT, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
 import { cleanTopic, showPath, uniqueFolder, type Message, type Room } from "./rooms";
+import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
 import { checkAll, LOGIN, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
@@ -516,27 +517,57 @@ function Acts({ id, onReply, onCopy }: { id: string; onReply: () => void; onCopy
 }
 
 /** 답글이 가리킨 말. 누르면 그 말로 간다. */
-function Quote({ to }: { to: Message }) {
-  const jump = () => {
-    const el = document.getElementById(`m-${to.id}`);
-    if (!el) return;
-    el.scrollIntoView({ block: "center", behavior: "smooth" });
-    // 어느 말인지 잠깐 표시한다. 다시 눌러도 표시되게 지웠다가 붙인다.
-    el.classList.remove("flash");
-    void el.offsetWidth;
-    el.classList.add("flash");
-  };
+/** 그 말로 스크롤하고 잠깐 표시한다. 화면에 그 말이 없으면 false. */
+function jump(id: string): boolean {
+  const el = document.getElementById(`m-${id}`);
+  if (!el) return false;
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  // 다시 눌러도 표시되게 지웠다가 붙인다.
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+  return true;
+}
+
+type MenuItem = { label: string; run: () => void };
+type MenuAt = { x: number; y: number; items: MenuItem[] };
+/** 오른쪽 버튼 메뉴. 밖을 누르거나 Esc를 누르면 닫힌다. */
+function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
+  const box = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const out = (e: Event) => { if (!box.current?.contains(e.target as Node)) onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("pointerdown", out, true);
+    window.addEventListener("keydown", key);
+    window.addEventListener("blur", onClose);
+    return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); window.removeEventListener("blur", onClose); };
+  }, [onClose]);
+  // 창 밖으로 나가지 않게 한다.
+  const left = Math.min(menu.x, window.innerWidth - 200);
+  const top = Math.min(menu.y, window.innerHeight - menu.items.length * 44 - 16);
   return (
-    <button type="button" className="quote" data-quote={to.id} onClick={jump}>
+    <ul className="menu" id="menu" role="menu" ref={box} style={{ left, top }}>
+      {menu.items.map((item) => (
+        <li key={item.label} role="none">
+          <button type="button" role="menuitem" onClick={() => { onClose(); item.run(); }}>{item.label}</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Quote({ to }: { to: Message }) {
+  return (
+    <button type="button" className="quote" data-quote={to.id} onClick={() => jump(to.id)}>
       <b>{speaker(to)}</b>
       <span>{snippet(to)}</span>
     </button>
   );
 }
 
-function AiSays({ ai, role, text, note, id, acts }: { ai: Ai; role: Role; text: string; note?: string; id?: string; acts?: React.ReactNode }) {
+function AiSays({ ai, role, text, note, id, acts, onMenu }: { ai: Ai; role: Role; text: string; note?: string; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void }) {
   return (
-    <div className="line theirs" id={id && `m-${id}`}>
+    <div className="line theirs" id={id && `m-${id}`} onContextMenu={onMenu}>
       <div className="said">
         <div className="by">
           <Who ai={ai} />
@@ -629,6 +660,13 @@ export default function App({ backend }: { backend: Backend }) {
   const [catalog, setCatalog] = useState<Catalog>(EMPTY);
   useEffect(() => { catalogOnce.then(setCatalog); }, [catalogOnce]);
   const end = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }); };
+  // 글에서 가리킨 다른 방의 말. 아이디(앞 여덟 글자)로 찾아 둔다. 없으면 null.
+  const [found, setFound] = useState<Record<string, Message | null>>({});
+  // 다른 방의 말로 가려고 방을 바꾼 경우, 그 방의 말이 뜬 뒤에 갈 말.
+  const pending = useRef<string | null>(null);
   const current = useRef<string | null>(null);
   current.current = currentId;
 
@@ -677,7 +715,38 @@ export default function App({ backend }: { backend: Backend }) {
   const room = rooms?.find((r) => r.id === currentId) ?? null;
   const { live, problem } = talk.state(currentId ?? "");
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages, live?.text, problem]);
+  const refMsg = (key: string) => messages.find((m) => m.id.startsWith(key)) ?? found[key] ?? null;
+  useEffect(() => {
+    const keys = messages.flatMap((m) => (m.author === "user" ? parseRefs(m.body) : [])).filter((r) => r.kind === "msg" && !(r.key in found) && !messages.some((m) => m.id.startsWith(r.key))).map((r) => r.key);
+    for (const key of new Set(keys)) backend.findMessage(key).then((m) => setFound((f) => ({ ...f, [key]: m })));
+  }, [backend, messages, found]);
+  const goMsg = (m: Message) => {
+    if (m.roomId === currentId) return void jump(m.id);
+    pending.current = m.id;
+    setCurrentId(m.roomId);
+  };
+  /** 내 말의 글. 가리킨 말과 방은 누를 수 있게 그린다. 찾지 못한 것은 적힌 그대로 둔다. */
+  const withRefs = (text: string) =>
+    splitRefs(text).map((part, i) => {
+      if (typeof part === "string") return part;
+      if (part.kind === "room") {
+        const r = rooms?.find((x) => x.id.startsWith(part.key));
+        return r ? <button key={i} type="button" className="ref" data-ref={part.token} onClick={() => setCurrentId(r.id)}>방: {r.topic}</button> : part.token;
+      }
+      const m = refMsg(part.key);
+      return m ? <button key={i} type="button" className="ref" data-ref={part.token} onClick={() => goMsg(m)}>{speaker(m)}: {snippet(m, 30)}</button> : part.token;
+    });
+  const msgMenu = (m: Message) => (e: React.MouseEvent) =>
+    openMenu(e, [
+      { label: "답글", run: () => setReply(m) },
+      { label: "복사", run: () => void backend.copyText(m.body) },
+      { label: "아이디 복사", run: () => void backend.copyText(msgRef(m.id)) },
+    ]);
+  useEffect(() => {
+    // 다른 방의 말을 찾아온 것이면 끝이 아니라 그 말로 간다.
+    if (pending.current && jump(pending.current)) return void (pending.current = null);
+    end.current?.scrollIntoView({ block: "end" });
+  }, [messages, live?.text, problem]);
 
   async function saveTopic(topic: string) {
     await backend.setTopic(room!.id, topic);
@@ -692,7 +761,7 @@ export default function App({ backend }: { backend: Backend }) {
         <ul className="rooms" id="rooms">
           {rooms?.map((r) => (
             <li key={r.id}>
-              <button className="room" aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)}>
+              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "아이디 복사", run: () => void backend.copyText(roomRef(r.id)) }])}>
                 <b>{r.topic}</b>
                 {r.last && <small>{r.last.replace(/\*\*|`/g, "")}</small>}
               </button>
@@ -720,13 +789,13 @@ export default function App({ backend }: { backend: Backend }) {
             <div className="log" id="log">
               {messages.map((m) =>
                 m.author === "ai" && m.ai && m.role ? (
-                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} acts={<Acts id={m.id} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
+                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} onMenu={msgMenu(m)} acts={<Acts id={m.id} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
                 ) : (
-                  <div key={m.id} className="line mine" id={`m-${m.id}`}>
+                  <div key={m.id} className="line mine" id={`m-${m.id}`} onContextMenu={msgMenu(m)}>
                     <div className="sent">
                       {m.replyTo && byId.has(m.replyTo) && <Quote to={byId.get(m.replyTo)!} />}
                       {m.attachments.length > 0 && <div className="chips">{m.attachments.map((f) => <Chip key={f} path={f} />)}</div>}
-                      {m.body && <p className="bubble">{m.body}</p>}
+                      {m.body && <p className="bubble">{withRefs(m.body)}</p>}
                       <Acts id={m.id} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />
                     </div>
                   </div>
@@ -815,6 +884,7 @@ export default function App({ backend }: { backend: Backend }) {
         />
       )}
       {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={find} onClose={() => setSheet(null)} />}
+      {menu && <Menu menu={menu} onClose={closeMenu} />}
     </div>
   );
 }

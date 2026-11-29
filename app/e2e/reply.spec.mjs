@@ -71,3 +71,65 @@ test('없는 말을 가리키는 답글은 받지 않는다', async ({ tauriPage
   const r = await inv(p, 'message_add', { message: { id: crypto.randomUUID(), roomId: room.id, author: 'user', ai: null, role: null, body: 'x', createdAt: 't', attachments: [], replyTo: 'none' } });
   expect(r).toEqual({ err: 'no_reply' });
 });
+
+// 아이디로 가리키기: 오른쪽 버튼 메뉴에서 말과 방의 아이디를 복사하고, 글에 적으면 어느 방에서든 그 말과 방을 가리킨다.
+const pasted = () => execFileSync('/usr/bin/pbpaste', ['-pboard', 'ruler'], { env: { LANG: 'en_US.UTF-8' } }).toString();
+const rightClick = (p, sel) => p.evaluate(`(document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })), true)`);
+const pick = async (p, label) => {
+  await p.waitForSelector('#menu');
+  await p.evaluate(`([...document.querySelectorAll('#menu button')].find((b) => b.textContent === ${JSON.stringify(label)}).click(), true)`);
+  await p.waitForFunction(`!document.querySelector('#menu')`);
+};
+
+test('말을 오른쪽 버튼으로 누르면 아이디를 복사할 수 있다', async ({ tauriPage: p }) => {
+  await rightClick(p, `#m-${FIRST}`);
+  await p.waitForSelector('#menu');
+  expect(await p.allTextContents('#menu button')).toEqual(['답글', '복사', '아이디 복사']);
+  await pick(p, '아이디 복사');
+  expect(pasted()).toBe('#말:00000000');
+  // 메뉴의 답글도 버튼과 같다.
+  await rightClick(p, `#m-${FIRST}`);
+  await pick(p, '답글');
+  await p.waitForSelector('#replying');
+  await p.click('#reply-cancel');
+});
+
+test('방을 오른쪽 버튼으로 누르면 방의 아이디를 복사할 수 있다', async ({ tauriPage: p }) => {
+  await rightClick(p, `#rooms [data-room="${room.id}"]`);
+  await p.waitForSelector('#menu');
+  expect(await p.allTextContents('#menu button')).toEqual(['아이디 복사']);
+  await pick(p, '아이디 복사');
+  expect(pasted()).toBe(`#방:${room.id.slice(0, 8)}`);
+  // 누르지 않고 닫을 수 있다.
+  await rightClick(p, `#rooms [data-room="${room.id}"]`);
+  await p.waitForSelector('#menu');
+  await p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
+  await p.waitForFunction(`!document.querySelector('#menu')`);
+});
+
+test('글에 적은 아이디는 그 말과 방으로 가는 버튼이 된다. 다른 방의 말도 찾아간다', async ({ tauriPage: p }) => {
+  const other = (await inv(p, 'room_list')).ok.find((r) => r.topic === '지울 방');
+  const add = (roomId, body) => inv(p, 'message_add', { message: { id: crypto.randomUUID(), roomId, author: 'user', ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] } });
+  await add(room.id, `#말:00000000 대로 #방:${other.id.slice(0, 8)} 에 반영하고 #말:ffffffff 는 무시`);
+  await add(other.id, '#말:00000000 참고');
+  expect((await inv(p, 'message_find', { prefix: '00000000' })).ok.id).toBe(FIRST);
+  expect(await inv(p, 'message_find', { prefix: 'ffffffff' })).toEqual({ ok: null });
+  expect(await inv(p, 'message_find', { prefix: '%' })).toEqual({ ok: null });
+
+  await openRoom(p, '지울 방');
+  // 다른 방의 말은 찾아서 보인다.
+  await p.waitForSelector('#log .ref');
+  expect(await p.textContent('#log .ref')).toContain('클로드 (팀장): 메뉴판은');
+  await p.click('#log .ref');
+  await expect(p.locator('#topic')).toHaveText('답글 방');
+  await p.waitForFunction(`!!document.getElementById('m-${FIRST}') && ${inView(FIRST)}`, 10000);
+
+  const refs = await p.allTextContents('#log .ref');
+  expect(refs.length).toBe(2);
+  expect(refs[0]).toContain('클로드 (팀장): 메뉴판은');
+  expect(refs[1]).toBe('방: 지울 방');
+  // 찾지 못한 아이디는 적힌 그대로 둔다.
+  expect((await p.allTextContents('#log .mine .bubble')).at(-1)).toContain('#말:ffffffff 는 무시');
+  await p.evaluate(`(document.querySelectorAll('#log .ref')[1].click(), true)`);
+  await expect(p.locator('#topic')).toHaveText('지울 방');
+});

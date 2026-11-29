@@ -376,6 +376,40 @@ pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, Stri
     Ok(list)
 }
 
+/// id가 이 글자로 시작하는 말 하나. 어느 방의 것이든 찾는다. 글에 적은 아이디(앞 여덟 글자)로 말을 찾을 때 쓴다.
+#[tauri::command]
+pub fn message_find(db: State<Db>, prefix: String) -> Result<Option<Message>, String> {
+    if prefix.len() < 8 || !prefix.chars().all(|ch| ch.is_ascii_hexdigit() || ch == '-') {
+        return Ok(None);
+    }
+    let c = db.0.lock().unwrap();
+    let found: Option<Message> = c
+        .query_row(
+            "select id, room_id, seq, author, ai, role, body, created_at, reply_to from messages where id like ?1 || '%' order by rowid limit 1",
+            [&prefix],
+            |r| {
+                Ok(Message {
+                    id: r.get(0)?,
+                    room_id: r.get(1)?,
+                    seq: r.get(2)?,
+                    author: r.get(3)?,
+                    ai: r.get(4)?,
+                    role: r.get(5)?,
+                    body: r.get(6)?,
+                    created_at: r.get(7)?,
+                    attachments: vec![],
+                    reply_to: r.get(8)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(err)?;
+    let Some(mut m) = found else { return Ok(None) };
+    let mut st = c.prepare("select path from attachments where message_id = ?1 order by rowid").map_err(err)?;
+    m.attachments = st.query_map([&m.id], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    Ok(Some(m))
+}
+
 /// 말 하나를 방의 끝에 붙이고 순번을 돌려준다.
 #[tauri::command]
 pub fn message_add(db: State<Db>, message: Message) -> Result<i64, String> {

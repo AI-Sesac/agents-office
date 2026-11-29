@@ -6,6 +6,7 @@ import { EMPTY, resolveModel, type Catalog } from "./models";
 import { parseConfirms, resultPrompt, takesFiles, type Confirm } from "./confirm";
 import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
+import { refNotes } from "./ref";
 import { withReply } from "./reply";
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, parseHandoff, parseVerdict, visible } from "./team";
 
@@ -140,7 +141,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 붙인 파일은 글 뒤에 경로로 적어 건넨다. 이미지는 옵션으로 받는 AI를 위해 절대 경로도 함께 준다.
     // 답글이면 가리킨 말을 앞에 인용으로 적는다.
     const target = replyTo ? (await backend.listMessages(stale.id)).find((m) => m.id === replyTo) : null;
-    const request = withFiles(withReply(body, target), attachments);
+    // 글에 다른 말이나 방의 아이디를 적었으면 그 내용을 찾아 뒤에 적는다.
+    const request = withFiles(join([withReply(body, target), await refNotes(body, backend)]), attachments);
     const images = attachments.filter(isImage).map((p) => `${room.folder}/${p}`);
     try {
       let toLead = first ?? request;

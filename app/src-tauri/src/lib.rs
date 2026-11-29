@@ -464,6 +464,7 @@ pub fn run() {
             store::session_set,
             store::message_list,
             store::message_add,
+            store::message_find,
             store::confirm_add,
             store::confirm_list,
             store::confirm_decide,

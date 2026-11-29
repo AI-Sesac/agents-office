@@ -21,6 +21,8 @@ export type Backend = {
   listMessages(roomId: string): Promise<Message[]>;
   /** 방의 끝에 붙이고 순번을 돌려준다. */
   addMessage(message: Omit<Message, "seq">): Promise<number>;
+  /** id가 이 글자로 시작하는 말. 어느 방의 것이든 찾는다. 없으면 null. */
+  findMessage(prefix: string): Promise<Message | null>;
   /** 이어서 대화하기 위한 대화 id. */
   getSession(roomId: string, ai: Ai, role: Role): Promise<string | null>;
   setSession(roomId: string, ai: Ai, role: Role, sessionId: string | null): Promise<void>;
@@ -76,6 +78,7 @@ export async function tauriBackend(): Promise<Backend> {
     setTeam: (roomId, team) => invoke("room_team_set", { roomId, ...team }),
     listMessages: (roomId) => invoke("message_list", { roomId }),
     addMessage: (message) => invoke("message_add", { message }),
+    findMessage: (prefix) => invoke("message_find", { prefix }),
     getSession: (roomId, ai, role) => invoke("session_get", { roomId, ai, role }),
     setSession: (roomId, ai, role, sessionId) => invoke("session_set", { roomId, ai, role, sessionId }),
     addConfirm: (confirm) => invoke("confirm_add", { confirm }),
@@ -184,6 +187,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       messages.push({ ...message, seq });
       return seq;
     },
+    findMessage: async (prefix) => messages.find((m) => m.id.startsWith(prefix)) ?? null,
     getSession: async (roomId, ai, role) => sessions.get(`${roomId}|${ai}|${role}`) ?? null,
     setSession: async (roomId, ai, role, id) => {
       if (id) sessions.set(`${roomId}|${ai}|${role}`, id);
