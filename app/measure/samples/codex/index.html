@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>가계부</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="js/store.js"></script>
+  <script defer src="js/csv.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>가계부</h1>
+    <section aria-label="항목 입력">
+      <form id="entry-form" novalidate>
+        <div class="fields">
+          <label>날짜<input id="date" type="date"></label>
+          <label>구분
+            <select id="type">
+              <option value="expense">지출</option>
+              <option value="income">수입</option>
+            </select>
+          </label>
+          <label>분류<textarea id="category" rows="1"></textarea></label>
+          <label>금액(원)<input id="amount" type="text" inputmode="numeric"></label>
+          <label class="wide">메모<textarea id="memo" rows="2"></textarea></label>
+        </div>
+        <button id="save" type="submit">넣기</button>
+        <p id="error" class="message" role="alert"></p>
+      </form>
+    </section>
+
+    <section aria-labelledby="entries-title">
+      <h2 id="entries-title">목록</h2>
+      <div class="fields">
+        <label>달<select id="month"><option value="all">전체</option></select></label>
+        <label>검색<input id="search" type="search"></label>
+      </div>
+      <dl class="totals" aria-label="합계">
+        <div><dt>수입</dt><dd id="sum-income">0원</dd></div>
+        <div><dt>지출</dt><dd id="sum-expense">0원</dd></div>
+        <div><dt>잔액</dt><dd id="balance">0원</dd></div>
+      </dl>
+      <button id="undo" type="button" disabled>지우기 되돌리기</button>
+      <p id="empty">보이는 항목이 없습니다.</p>
+      <ul id="entries" class="rows"></ul>
+    </section>
+
+    <section aria-labelledby="category-title">
+      <h2 id="category-title">분류별 지출</h2>
+      <ul id="by-category" class="rows"></ul>
+      <form id="budget-form" novalidate>
+        <div class="fields">
+          <label>예산 분류<input id="budget-category" type="text"></label>
+          <label>한 달 예산(원)<input id="budget-amount" type="text" inputmode="numeric"></label>
+        </div>
+        <button id="budget-save" type="submit">예산 저장</button>
+        <p id="budget-message" class="message" role="status"></p>
+      </form>
+    </section>
+
+    <section aria-labelledby="csv-title">
+      <h2 id="csv-title">CSV</h2>
+      <div class="fields">
+        <div>
+          <label>내보낸 CSV<textarea id="export-out" rows="5" readonly></textarea></label>
+          <button id="export" type="button">내보내기</button>
+        </div>
+        <div>
+          <label>가져올 CSV<textarea id="import-in" rows="5"></textarea></label>
+          <button id="import" type="button">가져오기</button>
+          <p id="import-result" class="message" role="status"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

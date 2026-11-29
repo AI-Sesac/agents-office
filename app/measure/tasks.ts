@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { LEDGER_CHECKS, gradeLedger } from "./ledger/grade";
+import { LEDGER_CHECKS, LEDGER_EXTRA, gradeLedger, gradeLedgerExtra } from "./ledger/grade";
 
 /** 일 하나: 폴더에 미리 둘 파일, 사용자의 요청, 팀장의 지시, 그리고 결과를 기계로 채점하는 항목들. */
 export type Task = {
@@ -13,6 +13,9 @@ export type Task = {
   /** 화면을 눌러 봐야 하는 일은 이것으로 채점한다. 항목 이름은 names. checks는 비워 둔다. */
   grade?: (dir: string) => Promise<boolean[]>;
   names?: string[];
+  /** 요구사항에 적히지 않은 것까지 보는 채점. 따로 센다. */
+  extra?: (dir: string) => Promise<boolean[]>;
+  extraNames?: string[];
 };
 
 const read = (dir: string, name: string) => {
@@ -111,6 +114,8 @@ export const TASKS: Task[] = [
     checks: [],
     grade: gradeLedger,
     names: LEDGER_CHECKS,
+    extra: gradeLedgerExtra,
+    extraNames: LEDGER_EXTRA,
   },
 ];
 

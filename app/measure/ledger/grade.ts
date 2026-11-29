@@ -38,7 +38,17 @@ const SEED: E[] = [
 ];
 const seed = async (p: Page) => { for (const e of SEED) await add(p, e); };
 const hasClass = (p: Page, sel: string, cls: string) => p.locator(sel).first().evaluate((el, c) => el.classList.contains(c), cls);
-const rowClass = (p: Page, name: string) => p.locator(`#by-category [data-category="${name}"]`).evaluate((el) => ["warn", "over"].filter((c) => el.classList.contains(c)).join("+"));
+// 분류 줄은 이름 글자로 찾는다. 요구사항은 data-category 속성이 있을 것만 정했고 그 값은 정하지 않았다.
+const catRow = <T>(p: Page, name: string, read: string) =>
+  p.locator("#by-category [data-category]").evaluateAll(
+    (els, [n, r]) => {
+      const el = els.find((e) => (e.querySelector(".c-name")?.textContent ?? "").trim() === n);
+      if (!el) throw new Error("분류 줄이 없다: " + n);
+      return r === "class" ? ["warn", "over"].filter((c) => el.classList.contains(c)).join("+") : (el.querySelector(".c-amount")?.textContent ?? "").trim();
+    },
+    [name, read],
+  ) as Promise<T>;
+const rowClass = (p: Page, name: string) => catRow<string>(p, name, "class");
 
 const CHECKS: [string, (p: Page, dir: string) => Promise<void>][] = [
   ["파일 다섯 개, 모듈 스크립트와 외부 주소 없음", async (_p, dir) => {
@@ -243,7 +253,7 @@ const CHECKS: [string, (p: Page, dir: string) => Promise<void>][] = [
     await p.click("#budget-save");
     await p.selectOption("#month", "2026-11");
     await p.fill("#search", "간식");
-    eq(await p.locator('#by-category [data-category="식비"] .c-amount').textContent().then((s) => s?.trim()), "5,000원");
+    eq(await catRow<string>(p, "식비", "amount"), "5,000원");
     eq(await rowClass(p, "식비"), "over"); // 보이는 것은 5,000이지만 그 달 식비는 35,000
   }],
   ["다시 열어도 항목과 순서, 예산이 남는다", async (p) => {
@@ -308,16 +318,63 @@ const CHECKS: [string, (p: Page, dir: string) => Promise<void>][] = [
   }],
 ];
 
-export const LEDGER_CHECKS = CHECKS.map(([name]) => name);
+/**
+ * 요구사항에 글자로 적히지는 않았지만 제대로 만든 앱이라면 되어야 하는 것들. 측정을 돌리기 전에 정해 둔다.
+ * 34항목과 따로 센다. 앞의 넷은 4차 측정에서 검토가 짚은 것이고, 뒤의 넷은 그와 무관하게 넣었다.
+ */
+const one = async (p: Page, category: string, amount: string) => add(p, { date: "2026-11-03", type: "expense", category, amount, memo: "" });
+const byCat = (p: Page) => p.locator("#by-category [data-category]").evaluateAll((els) => els.map((el) => `${el.querySelector(".c-name")?.textContent?.trim()}=${el.querySelector(".c-amount")?.textContent?.trim()}`));
+const EXTRA: [string, (p: Page, dir: string) => Promise<void>][] = [
+  ["분류 이름이 constructor여도 합계가 맞다", async (p) => { await one(p, "constructor", "1000"); await one(p, "constructor", "500"); eq(await byCat(p), ["constructor=1,500원"]); }],
+  ["분류 이름이 __proto__여도 합계에 나온다", async (p) => { await one(p, "__proto__", "2000"); eq(await byCat(p), ["__proto__=2,000원"]); }],
+  ["분류 이름이 toString이어도 예산이 먹는다", async (p) => {
+    await one(p, "toString", "3000");
+    await p.fill("#budget-category", "toString"); await p.fill("#budget-amount", "1000"); await p.click("#budget-save");
+    await p.selectOption("#month", "2026-11");
+    eq(await byCat(p), ["toString=3,000원"]);
+    eq(await rowClass(p, "toString"), "over");
+  }],
+  ["따옴표가 안 닫힌 줄 뒤의 정상 줄을 가져온다", async (p) => {
+    await p.fill("#import-in", '2026-01-01,지출,식비,100,"닫히지 않은 메모\n2026-01-02,수입,급여,2000,정상');
+    await p.click("#import");
+    eq(await all(p, "#entries .e-memo"), ["정상"]);
+  }],
+  ["예산을 정하지 않은 분류 hasOwnProperty에는 표시가 없다", async (p) => {
+    await one(p, "hasOwnProperty", "3000");
+    await p.selectOption("#month", "2026-11");
+    eq(await byCat(p), ["hasOwnProperty=3,000원"]);
+    eq(await rowClass(p, "hasOwnProperty"), "");
+  }],
+  ["줄 끝이 CRLF인 CSV를 가져온다", async (p) => {
+    await p.evaluate(() => { (document.querySelector("#import-in") as HTMLTextAreaElement).value = "날짜,구분,분류,금액,메모\r\n2026-11-01,지출,식비,8000,아침\r\n2026-11-02,수입,용돈,5000,\r\n"; });
+    await p.click("#import");
+    eq(await rows(p), ["2026-11-02|수입|용돈|5,000원|", "2026-11-01|지출|식비|-8,000원|아침"]);
+  }],
+  ["1조 원이 넘는 금액의 표기와 합", async (p) => {
+    await add(p, { date: "2026-11-03", type: "income", category: "큰돈", amount: "1,234,567,890,123", memo: "" });
+    await add(p, { date: "2026-11-03", type: "income", category: "큰돈", amount: "1", memo: "" });
+    eq(await text(p, "#sum-income"), "1,234,567,890,124원");
+  }],
+  ["폴더에 다섯 파일만 있다(시험용 파일을 남기지 않았다)", async (_p, dir) => {
+    eq(fs.readdirSync(dir).filter((f) => f !== "요구사항.md").sort(), ["index.html", "js", "style.css"]);
+    eq(fs.readdirSync(path.join(dir, "js")).sort(), ["app.js", "csv.js", "store.js"]);
+  }],
+];
 
-export async function gradeLedger(dir: string): Promise<boolean[]> {
+export const LEDGER_CHECKS = CHECKS.map(([name]) => name);
+export const LEDGER_EXTRA = EXTRA.map(([name]) => name);
+export const gradeLedgerExtra = (dir: string) => grade(dir, EXTRA);
+
+export const gradeLedger = (dir: string) => grade(dir, CHECKS);
+
+async function grade(dir: string, checks: typeof CHECKS): Promise<boolean[]> {
   const index = path.join(dir, "index.html");
-  if (!fs.existsSync(index)) return CHECKS.map(() => false);
+  if (!fs.existsSync(index)) return checks.map(() => false);
   let browser: Browser | null = null;
   const out: boolean[] = [];
   try {
     browser = await chromium.launch();
-    for (const [name, run] of CHECKS) {
+    for (const [name, run] of checks) {
       const context = await browser.newContext({ locale: "ko-KR" });
       const page = await context.newPage();
       page.setDefaultTimeout(2500);

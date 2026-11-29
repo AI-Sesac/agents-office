@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { gradeLedger } from "./ledger/grade";
+import { gradeLedger, gradeLedgerExtra } from "./ledger/grade";
 import { TASKS } from "./tasks";
 
 // 채점 항목이 제대로 된 답을 통과시키고 틀린 답을 떨어뜨리는지 먼저 본다. AI를 부르지 않는다.
@@ -42,6 +42,7 @@ it("채점 확인: 가계부 웹앱 (기준 구현은 전부 통과, 빈 폴더�
   const ref = path.resolve("measure/ledger/ref");
   const good = await gradeLedger(ref);
   expect(good.filter((ok) => !ok).length).toBe(0);
+  expect((await gradeLedgerExtra(ref)).filter((ok) => !ok).length).toBe(0);
   expect((await gradeLedger(fs.mkdtempSync(path.join(os.tmpdir(), "office-ledger-")))).some(Boolean)).toBe(false);
   // 기준 구현을 일부러 망가뜨린다: 정렬을 뒤집고, 80% 경계를 틀리게 하고, CSV 따옴표를 빼먹는다.
   const broken = fs.mkdtempSync(path.join(os.tmpdir(), "office-ledger-"));

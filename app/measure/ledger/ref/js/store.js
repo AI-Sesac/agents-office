@@ -34,9 +34,10 @@ var Store = (function () {
     remove: function (seq) { var gone = data.entries.filter(function (x) { return x.seq === seq; })[0]; data.entries = data.entries.filter(function (x) { return x.seq !== seq; }); save(); return gone; },
     restore: function (e) { data.entries.push(e); save(); },
     has: function (e) { return data.entries.some(function (x) { return same(x, e); }); },
-    months: function () { var m = {}; data.entries.forEach(function (e) { m[e.date.slice(0, 7)] = 1; }); return Object.keys(m).sort().reverse(); },
-    budgets: function () { return data.budgets; },
-    setBudget: function (category, amount) { data.budgets[category] = amount; save(); },
+    months: function () { var m = Object.create(null); data.entries.forEach(function (e) { m[e.date.slice(0, 7)] = 1; }); return Object.keys(m).sort().reverse(); },
+    // 분류 이름이 constructor, __proto__ 같은 것이어도 되도록 목록으로 보관한다.
+    budget: function (category) { var b = (data.budgetList || []).filter(function (x) { return x[0] === category; })[0]; return b ? b[1] : null; },
+    setBudget: function (category, amount) { data.budgetList = (data.budgetList || []).filter(function (x) { return x[0] !== category; }).concat([[category, amount]]); save(); },
     parseAmount: parseAmount,
   };
 })();

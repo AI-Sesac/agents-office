@@ -34,7 +34,7 @@
     $("empty").hidden = list.length > 0;
     $("undo").disabled = !lastDeleted;
 
-    var income = 0, expense = 0, cats = {};
+    var income = 0, expense = 0, cats = Object.create(null);
     list.forEach(function (e) { if (e.type === "income") income += e.amount; else { expense += e.amount; cats[e.category] = (cats[e.category] || 0) + e.amount; } });
     $("sum-income").textContent = won(income);
     $("sum-expense").textContent = won(expense);
@@ -42,14 +42,14 @@
     $("balance").classList.toggle("negative", income - expense < 0);
 
     // 예산은 검색과 상관없이 그 달 그 분류의 지출 전체로 따진다.
-    var month = sel.value, full = {};
+    var month = sel.value, full = Object.create(null);
     if (month !== "all") Store.all().forEach(function (e) { if (e.type === "expense" && e.date.slice(0, 7) === month) full[e.category] = (full[e.category] || 0) + e.amount; });
-    var by = $("by-category"), budgets = Store.budgets();
+    var by = $("by-category");
     by.textContent = "";
     Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a] || a.localeCompare(b, "ko"); }).forEach(function (name) {
       var li = el("li"); li.setAttribute("data-category", name);
       li.appendChild(el("span", "c-name", name)); li.appendChild(el("span", "c-amount", won(cats[name])));
-      var budget = budgets[name];
+      var budget = Store.budget(name);
       if (month !== "all" && budget) { var spent = full[name] || 0; if (spent > budget) li.classList.add("over"); else if (spent * 100 >= budget * 80) li.classList.add("warn"); }
       by.appendChild(li);
     });
