@@ -13,6 +13,8 @@ export type Backend = {
   deleteRoom(id: string): Promise<void>;
   /** 방의 폴더를 연다. */
   openFolder(id: string): Promise<string>;
+  /** 글을 클립보드에 넣는다. */
+  copyText(text: string): Promise<void>;
   setRole(roomId: string, role: Role, ai: Ai, level: Level): Promise<void>;
   /** 방의 켠 AI, 역할, 추론 수준를 한꺼번에 바꾼다. AI가 바뀐 역할은 새 대화로 시작한다. */
   setTeam(roomId: string, team: Team): Promise<void>;
@@ -69,6 +71,7 @@ export async function tauriBackend(): Promise<Backend> {
     setTopic: (id, topic) => invoke("room_set_topic", { id, topic }),
     deleteRoom: (id) => invoke("room_delete", { id }),
     openFolder: (id) => invoke("room_open_folder", { id }),
+    copyText: (text) => invoke("copy_text", { text }),
     setRole: (roomId, role, ai, level) => invoke("room_role_set", { roomId, role, ai, level }),
     setTeam: (roomId, team) => invoke("room_team_set", { roomId, ...team }),
     listMessages: (roomId) => invoke("message_list", { roomId }),
@@ -151,6 +154,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       for (let i = confirms.length - 1; i >= 0; i--) if (confirms[i].roomId === id) confirms.splice(i, 1);
     },
     openFolder: async (id) => room(id).folder,
+    copyText: async () => {},
     createRoom: async (r) => {
       if (!r.topic.trim()) throw new Error("empty_topic");
       rooms.unshift({ ...r, topic: r.topic.trim() });

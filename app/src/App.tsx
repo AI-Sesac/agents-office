@@ -495,12 +495,23 @@ function Md({ text }: { text: string }) {
   );
 }
 
-/** 말 옆의 답글 버튼. 평소에는 숨어 있다가 그 말에 포인터를 올리거나 키보드로 닿으면 보인다. */
-function ReplyButton({ id, onClick }: { id: string; onClick: () => void }) {
+/** 말 아래의 버튼 줄: 답글, 복사. 평소에는 숨어 있다가 그 말에 포인터를 올리거나 키보드로 닿으면 보인다. */
+function Acts({ id, onReply, onCopy }: { id: string; onReply: () => void; onCopy: () => Promise<void> }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
   return (
-    <button type="button" className="bare reply" aria-label="답글" data-reply={id} onClick={onClick}>
-      <Glyph name="reply" size={18} />
-    </button>
+    <div className="acts">
+      <button type="button" className="bare act" aria-label="답글" data-reply={id} onClick={onReply}>
+        <Glyph name="reply" size={18} />
+      </button>
+      <button type="button" className="bare act" aria-label="복사" data-copy={id} data-copied={copied || undefined} onClick={() => onCopy().then(() => setCopied(true))}>
+        <Glyph name={copied ? "check" : "copy"} size={18} />
+      </button>
+    </div>
   );
 }
 
@@ -523,7 +534,7 @@ function Quote({ to }: { to: Message }) {
   );
 }
 
-function AiSays({ ai, role, text, note, id, onReply }: { ai: Ai; role: Role; text: string; note?: string; id?: string; onReply?: () => void }) {
+function AiSays({ ai, role, text, note, id, acts }: { ai: Ai; role: Role; text: string; note?: string; id?: string; acts?: React.ReactNode }) {
   return (
     <div className="line theirs" id={id && `m-${id}`}>
       <div className="said">
@@ -531,9 +542,9 @@ function AiSays({ ai, role, text, note, id, onReply }: { ai: Ai; role: Role; tex
           <Who ai={ai} />
           <span className="role"><RoleIcon role={role} size={16} />{ROLE_NAME[role]}</span>
           {note && <span className="note">{note}</span>}
-          {id && onReply && <ReplyButton id={id} onClick={onReply} />}
         </div>
         {text && <Md text={text} />}
+        {acts}
       </div>
     </div>
   );
@@ -709,14 +720,14 @@ export default function App({ backend }: { backend: Backend }) {
             <div className="log" id="log">
               {messages.map((m) =>
                 m.author === "ai" && m.ai && m.role ? (
-                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} onReply={() => setReply(m)} />
+                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} acts={<Acts id={m.id} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
                 ) : (
                   <div key={m.id} className="line mine" id={`m-${m.id}`}>
-                    <ReplyButton id={m.id} onClick={() => setReply(m)} />
                     <div className="sent">
                       {m.replyTo && byId.has(m.replyTo) && <Quote to={byId.get(m.replyTo)!} />}
                       {m.attachments.length > 0 && <div className="chips">{m.attachments.map((f) => <Chip key={f} path={f} />)}</div>}
                       {m.body && <p className="bubble">{m.body}</p>}
+                      <Acts id={m.id} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />
                     </div>
                   </div>
                 ),

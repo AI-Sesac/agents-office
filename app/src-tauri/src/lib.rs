@@ -405,6 +405,22 @@ fn room_open_folder(db: State<store::Db>, id: String) -> Result<String, String> 
     Ok(folder)
 }
 
+/// 글을 클립보드에 넣는다. 화면 쪽의 클립보드는 사용자가 직접 누른 때에만 듣기 때문에 뒤쪽에서 한다.
+/// 시험용 빌드에서 자료 폴더를 따로 준 경우에는 쓰던 클립보드를 건드리지 않게 다른 보드(ruler)에 넣는다.
+#[tauri::command]
+fn copy_text(text: String) -> Result<(), String> {
+    use std::io::Write;
+    let mut cmd = std::process::Command::new("/usr/bin/pbcopy");
+    if cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok() {
+        cmd.args(["-pboard", "ruler"]);
+    }
+    // 한글이 깨지지 않게 UTF-8로 받게 한다.
+    let mut child = cmd.env("LANG", "en_US.UTF-8").stdin(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    child.stdin.take().ok_or("no_stdin")?.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    let ok = child.wait().map_err(|e| e.to_string())?.success();
+    if ok { Ok(()) } else { Err("copy_failed".into()) }
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
@@ -441,6 +457,7 @@ pub fn run() {
             store::room_set_topic,
             store::room_delete,
             room_open_folder,
+            copy_text,
             store::room_role_set,
             store::room_team_set,
             store::session_get,
