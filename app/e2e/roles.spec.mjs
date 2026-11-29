@@ -8,23 +8,30 @@ const picked = (p, role) => p.evaluate(`document.querySelector('#team tr[data-ro
 const toggle = (p, ai) => p.evaluate(`(document.querySelector('#team thead input[data-ai="${ai}"]').click(), true)`);
 const level = (p, role, value) => p.evaluate(`(() => { const el = document.querySelector('#team tr[data-role="${role}"] select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, '${value}'); el.dispatchEvent(new Event('change', { bubbles: true })); return el.value; })()`);
 
-test('역할과 생각 깊이를 바꿔 저장한다', async ({ tauriPage: p }) => {
+test('역할과 추론 수준을 바꿔 저장한다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#my-ais [data-ai="gemini"][data-status="ok"]', 30000);
   await openRoom(p, '인사 파일');
+  // 앞의 시험이 사용량을 아끼려고 가벼운 모델을 골라 뒀다. 고른 것이 없는 처음 상태로 돌려놓고 시작한다.
+  // 화면의 "추천으로"로 되돌린다(저장소만 고치면 화면이 옛 값을 들고 있다).
+  await p.click('#roles-edit');
+  await p.click('#team-recommend');
+  await p.click('#team-save');
+  await p.waitForFunction(`!document.querySelector('#team')`);
   const before = await team(p);
   expect(before.roles).toEqual({ lead: 'claude', design: 'claude', build: 'codex', review: 'claude' });
+  expect(before.models).toEqual({ lead: null, design: null, build: null, review: null });
   await inv(p, 'session_set', { roomId: before.id, ai: 'claude', role: 'design', sessionId: 'old-design' });
 
   await p.click('#roles-edit');
   expect(await picked(p, 'build')).toBe('codex');
   await pick(p, 'design', 'codex');
-  await level(p, 'build', 'deep');
+  await level(p, 'build', 'high');
   await p.click('#team-save');
   await p.waitForFunction(`!document.querySelector('#team')`);
 
   const after = await team(p);
   expect(after.roles).toEqual({ ...before.roles, design: 'codex' });
-  expect(after.levels).toEqual({ ...before.levels, build: 'deep' });
+  expect(after.levels).toEqual({ ...before.levels, build: 'high' });
   // 화면의 역할 목록도 바뀐다.
   await expect(p.locator('#room-roles li[data-role="design"] .who')).toHaveText('코덱스');
   // AI가 바뀐 역할은 새 대화로 시작한다. 그대로인 역할의 대화는 남는다.
@@ -73,16 +80,13 @@ test('모델: 처음은 추천이고, 그 AI의 모델 가운데 직접 고를 �
   const claude = await modelOptions(p, 'lead');
   console.log('코덱스 모델:', codex.join(' | '));
   console.log('클로드 모델:', claude.join(' | '));
-  // 첫 줄은 추천이고, 생각 깊이에 맞춘 모델 이름이 함께 보인다. 가장 비싼 줄은 추천하지 않는다.
-  expect(codex[0]).toMatch(/^=추천 · GPT-.*(Sol|Luna)$/);
-  expect(claude[0]).toMatch(/^=추천 · (Sonnet|Opus)$/);
+  // 첫 줄은 추천이고 그 AI의 주력 모델 이름이 함께 보인다. 가벼운 줄과 가장 비싼 줄은 추천하지 않는다.
+  expect(codex[0]).toMatch(/^=추천 · GPT-.*Sol$/);
+  expect(claude[0]).toBe('=추천 · Opus');
   expect(claude.map((o) => o.split('=')[0])).toEqual(['', 'haiku', 'sonnet', 'opus', 'fable']);
   expect(codex.some((o) => /astra/.test(o))).toBe(true);
-  // 생각 깊이를 바꾸면 추천도 따라 바뀐다.
-  await level(p, 'lead', 'fast');
-  expect((await modelOptions(p, 'lead'))[0]).toBe('=추천 · Sonnet');
-  await level(p, 'lead', 'deep');
-  expect((await modelOptions(p, 'lead'))[0]).toBe('=추천 · Opus');
+  // 추론 수준은 공식 앱과 같은 다섯 단계다.
+  expect(await p.evaluate(`[...document.querySelectorAll('#team tr[data-role="lead"] select:not([data-model]) option')].map((o) => o.value + '=' + o.textContent)`)).toEqual(['low=낮음', 'medium=중간', 'high=높음', 'xhigh=매우 높음', 'max=최대']);
 
   // 직접 고르면 저장된다.
   const astra = codex.map((o) => o.split('=')[0]).find((id) => /astra/.test(id));
@@ -114,7 +118,7 @@ test('추천으로 돌리고 저장하면 처음 구성으로 돌아간다', asy
   await p.waitForFunction(`!document.querySelector('#team')`);
   const t = await team(p);
   expect(t.roles).toEqual({ lead: 'claude', design: 'claude', build: 'codex', review: 'claude' });
-  expect(t.levels).toEqual({ lead: 'deep', design: 'deep', build: 'normal', review: 'deep' });
+  expect(t.levels).toEqual({ lead: 'high', design: 'high', build: 'medium', review: 'high' });
   // 직접 고른 모델도 추천으로 돌아간다.
   expect(t.models).toEqual({ lead: null, design: null, build: null, review: null });
 });

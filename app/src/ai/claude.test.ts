@@ -39,24 +39,24 @@ describe("클로드 옵션", () => {
   const ALL = ["--dangerously-skip-permissions", "bypassPermissions", "auto", "dontAsk"];
   it("권한을 항상 명시하고, 전부 허용하는 옵션은 쓰지 않는다", () => {
     for (const write of [true, false]) {
-      const args = claudeArgs({ resume: null, write, level: "deep" });
+      const args = claudeArgs({ resume: null, write, level: "high" });
       expect(args[args.indexOf("--permission-mode") + 1]).toBe(write ? "acceptEdits" : "manual");
       expect(args[args.indexOf("--permission-prompts") + 1]).toBe("none");
       for (const bad of ALL) expect(args).not.toContain(bad);
     }
   });
-  it("생각 깊이를 추론 단계로 넘긴다", () => {
-    const effort = (level: "fast" | "normal" | "deep") => {
+  it("추론 수준을 그대로 넘긴다", () => {
+    const effort = (level: "low" | "medium" | "high") => {
       const args = claudeArgs({ resume: null, write: false, level });
       return args[args.indexOf("--effort") + 1];
     };
-    expect([effort("fast"), effort("normal"), effort("deep")]).toEqual(["low", "medium", "high"]);
+    expect([effort("low"), effort("medium"), effort("high")]).toEqual(["low", "medium", "high"]);
   });
   it("받은 모델을 넘기고, 없으면 모델 옵션을 주지 않는다", () => {
-    const withModel = claudeArgs({ resume: null, write: false, level: "deep", model: "opus" });
+    const withModel = claudeArgs({ resume: null, write: false, level: "high", model: "opus" });
     expect(withModel[withModel.indexOf("--model") + 1]).toBe("opus");
     // 고른 모델을 쓸 수 없을 때는 모델 옵션 없이 다시 띄운다. 추론 단계는 그대로 준다.
-    const plain = claudeArgs({ resume: null, write: false, level: "deep", model: null });
+    const plain = claudeArgs({ resume: null, write: false, level: "high", model: null });
     expect(plain).not.toContain("--model");
     expect(plain[plain.indexOf("--effort") + 1]).toBe("high");
   });
@@ -65,8 +65,8 @@ describe("클로드 옵션", () => {
     expect(parseClaude(line)).toEqual([{ kind: "fail", reason: "model" }]);
   });
   it("이어가는 대화에만 대화 id를 붙인다", () => {
-    expect(claudeArgs({ resume: null, write: false, level: "deep" })).not.toContain("--resume");
-    expect(claudeArgs({ resume: "abc", write: false, level: "deep" }).slice(-2)).toEqual(["--resume", "abc"]);
+    expect(claudeArgs({ resume: null, write: false, level: "high" })).not.toContain("--resume");
+    expect(claudeArgs({ resume: "abc", write: false, level: "high" }).slice(-2)).toEqual(["--resume", "abc"]);
   });
   it("로그인 상태를 읽는다", () => {
     expect(claudeLoggedIn('{\n "loggedIn": true,\n "authMethod": "claude.ai"\n}')).toBe(true);

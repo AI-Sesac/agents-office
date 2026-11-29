@@ -31,7 +31,7 @@ describe("대화", () => {
     expect([m.ai, m.role]).toEqual(["claude", "lead"]);
   });
 
-  it("방의 폴더에서, 팀장의 권한과 생각 깊이로 띄운다", async () => {
+  it("방의 폴더에서, 팀장의 권한과 추론 수준로 띄운다", async () => {
     const { backend, talk } = await setup(good);
     await talk.say(room, "첫째 줄 \"따옴표\"\n둘째 줄 $HOME");
     const run = backend.runs[0];
@@ -89,11 +89,11 @@ describe("대화", () => {
     expect(args[args.indexOf("--model") + 1]).toBe("fable");
   });
 
-  it("고르지 않았으면 생각 깊이에 맞춘 추천 모델로 띄운다", async () => {
+  it("고르지 않았으면 추천 모델로 띄운다", async () => {
     const { backend, talk } = await setup(good);
     await talk.say(room, "하나");
     const args = backend.runs[0].args;
-    // 팀장의 추천 깊이는 깊게: opus. 가장 비싼 모델은 쓰지 않는다.
+    // 추천은 주력 모델(opus)이다. 가장 비싼 모델은 쓰지 않는다.
     expect(args[args.indexOf("--model") + 1]).toBe("opus");
     expect(args.join(" ")).not.toMatch(/fable/);
   });

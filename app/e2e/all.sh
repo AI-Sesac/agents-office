@@ -1,6 +1,6 @@
 #!/bin/zsh
 # 실제 앱 시험 전체. 빈 자료에서 시작해 뒤쪽 창구, 방, 대화, 재시작 후 유지, 로그인 안 된 상태를 차례로 본다.
-# chat, flow, persist는 실제 AI를 부른다(모두 생각 깊이 "빠르게", 열댓 번). 구독 사용량이 조금 나간다.
+# chat, flow, persist는 실제 AI를 부른다(모두 가벼운 모델과 낮은 추론 수준, 열댓 번). 구독 사용량이 조금 나간다.
 cd "${0:A:h}/.."
 rm -rf e2e/.data
 for spec in backend.spec.mjs rooms.spec.mjs chat.spec.mjs flow.spec.mjs roles.spec.mjs attach.spec.mjs confirm.spec.mjs persist.spec.mjs; do

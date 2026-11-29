@@ -1,6 +1,6 @@
 import { test, expect, inv, setText, createRoom, makeFast } from './fixtures.mjs';
 
-// 실제 클로드와 대화한다(팀장이 바로 답하는 경우). 구독 사용량이 나가므로 가벼운 모델(생각 깊이 "빠르게")로 네 번만 부른다.
+// 실제 클로드와 대화한다(팀장이 바로 답하는 경우). 구독 사용량이 나가므로 가벼운 모델과 낮은 추론 수준으로 네 번만 부른다.
 const said = (p) => p.allTextContents('#log .theirs .bubble');
 
 async function say(p, text) {
@@ -17,10 +17,10 @@ async function answer(p, before) {
   return (await said(p)).at(-1);
 }
 
-test('방을 만들고 생각 깊이를 빠르게로 낮춘다', async ({ tauriPage: p }) => {
+test('방을 만들고 가벼운 모델과 낮은 추론 수준으로 내린다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 30000);
   await createRoom(p, '색깔', ['claude']);
-  expect((await inv(p, 'room_list')).ok[0].levels).toEqual({ lead: 'deep', design: 'deep', build: 'normal', review: 'deep' });
+  expect((await inv(p, 'room_list')).ok[0].levels).toEqual({ lead: 'high', design: 'high', build: 'medium', review: 'high' });
   await makeFast(p, '색깔');
 });
 

@@ -13,7 +13,7 @@ test('앱을 껐다 켜도 방과 고친 주제가 남는다', async ({ tauriPag
   expect(await p.count('#room-roles .roles li')).toBe(4);
 });
 
-test('방마다 켠 AI, 네 역할, 생각 깊이가 남는다', async ({ tauriPage: p }) => {
+test('방마다 켠 AI, 네 역할, 추론 수준가 남는다', async ({ tauriPage: p }) => {
   const rooms = (await inv(p, 'room_list')).ok;
   for (const room of rooms) {
     expect(room.ais.length).toBeGreaterThan(0);
@@ -21,7 +21,7 @@ test('방마다 켠 AI, 네 역할, 생각 깊이가 남는다', async ({ tauriP
     expect(Object.keys(room.levels).sort()).toEqual(['build', 'design', 'lead', 'review']);
     for (const ai of Object.values(room.roles)) expect(room.ais).toContain(ai);
   }
-  expect(rooms.find((r) => r.topic === '색깔').levels.lead).toBe('fast');
+  expect(rooms.find((r) => r.topic === '색깔').levels.lead).toBe('low');
 });
 
 test('AI와 나눈 말이 남고, 껐다 켠 뒤에도 앞의 대화를 기억한다', async ({ tauriPage: p }) => {

@@ -14,13 +14,13 @@ export const READY: Ai[] = ["claude", "codex", "gemini"];
 /** 방의 폴더 안 파일을 고칠 수 있는 역할. 나머지는 읽기만 한다. */
 export const WRITES: Role[] = ["build"];
 
-/** 생각 깊이 (docs/기획서.md 6.3.1). AI별 모델과 추론 단계로 바뀐다. */
-export type Level = "fast" | "normal" | "deep";
+/** 추론 수준 (docs/기획서.md 6.3.1). 각 AI의 공식 앱에서 고르는 것과 같은 것이고, CLI에 그대로 넘긴다. */
+export type Level = "low" | "medium" | "high" | "xhigh" | "max";
 export type Levels = Record<Role, Level>;
-export const LEVELS: Level[] = ["fast", "normal", "deep"];
-export const LEVEL_NAME: Record<Level, string> = { fast: "빠르게", normal: "보통", deep: "깊게" };
-/** 추천: 지시를 내리는 쪽과 확인하는 쪽은 깊게, 지시대로 만드는 쪽은 보통. */
-export const recommendLevels = (): Levels => ({ lead: "deep", design: "deep", build: "normal", review: "deep" });
+export const LEVELS: Level[] = ["low", "medium", "high", "xhigh", "max"];
+export const LEVEL_NAME: Record<Level, string> = { low: "낮음", medium: "중간", high: "높음", xhigh: "매우 높음", max: "최대" };
+/** 추천: 지시를 내리는 쪽과 확인하는 쪽은 높음, 지시대로 만드는 쪽은 중간. 매우 높음과 최대는 한도를 빨리 써서 추천하지 않는다. */
+export const recommendLevels = (): Levels => ({ lead: "high", design: "high", build: "medium", review: "high" });
 
 /** 방에서 켠 AI 목록으로 역할 추천을 만든다. 빈 역할이 생기지 않고, AI가 둘 이상이면 만들기와 검토가 서로 다른 AI다. (docs/기획서.md 6.3 추천 규칙) */
 export function recommendRoles(on: Ai[]): Roles {
@@ -33,7 +33,7 @@ export function recommendRoles(on: Ai[]): Roles {
   return { lead: "gemini", design: "gemini", build: "codex", review: "gemini" };
 }
 
-/** 방의 팀 구성: 켠 AI, 역할마다의 AI, 역할마다의 생각 깊이. */
+/** 방의 팀 구성: 켠 AI, 역할마다의 AI, 역할마다의 추론 수준. */
 export type Team = { ais: Ai[]; roles: Roles; levels: Levels; models?: Models };
 /** 역할마다 사용자가 직접 고른 모델. 비어 있으면 앱의 추천을 쓴다(`models.ts`). */
 export type Models = Partial<Record<Role, string | null>>;

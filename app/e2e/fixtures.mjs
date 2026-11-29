@@ -46,11 +46,14 @@ export const createRoom = async (p, topic, ais) => {
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText(topic);
 };
-/** 방의 네 역할을 모두 "빠르게"로 낮춘다. 시험에서 구독 사용량을 아끼려는 것이다. 앱은 말할 때마다 저장된 값을 다시 읽는다. */
+// 시험에서 구독 사용량을 아끼려고 쓰는 가벼운 모델. 앱은 이 줄을 추천하지 않으므로 직접 골라 준다.
+const LIGHT = { claude: 'sonnet', codex: 'gpt-6-luna', gemini: 'gemini-3.8-flash' };
+/** 방의 네 역할을 모두 가벼운 모델과 낮은 추론 수준으로 내린다. 앱은 말할 때마다 저장된 값을 다시 읽는다. */
 export const makeFast = async (p, topic) => {
   const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === topic);
-  for (const role of ['lead', 'design', 'build', 'review']) {
-    expect(await inv(p, 'room_role_set', { roomId: room.id, role, ai: room.roles[role], level: 'fast' })).toEqual({ ok: null });
-  }
+  const roles = ['lead', 'design', 'build', 'review'];
+  const levels = Object.fromEntries(roles.map((r) => [r, 'low']));
+  const models = Object.fromEntries(roles.map((r) => [r, LIGHT[room.roles[r]]]));
+  expect(await inv(p, 'room_team_set', { roomId: room.id, ais: room.ais, roles: room.roles, levels, models })).toEqual({ ok: null });
   return room;
 };

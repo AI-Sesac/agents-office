@@ -86,7 +86,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 역할 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
     const first = (text: string) => `${INSTRUCTIONS[role]}\n\n---\n\n${text}`;
     const resume = await backend.getSession(room.id, ai, role);
-    // 모델: 사용자가 이 역할에 직접 고른 것, 없으면 생각 깊이에 맞춘 추천.
+    // 모델: 사용자가 이 역할에 직접 고른 것, 없으면 추천.
     const model = resolveModel(ai, room.levels[role], room.models?.[role], await catalog());
     let r = await turn(room, role, resume ? prompt : first(prompt), resume, live, images, model);
     // 이어가려던 대화가 사라졌으면(기록이 지워진 경우) 새 대화로 한 번 더 한다.
@@ -134,7 +134,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   async function chain(stale: Room, body: string, attachments: string[], first?: string): Promise<void> {
     if (states.get(stale.id)?.live) return;
     let problem: Problem | null = null;
-    // 화면이 들고 있는 방은 낡았을 수 있다. 역할과 생각 깊이는 저장된 것을 따른다.
+    // 화면이 들고 있는 방은 낡았을 수 있다. 역할과 추론 수준는 저장된 것을 따른다.
     const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
     // 붙인 파일은 글 뒤에 경로로 적어 건넨다. 이미지는 옵션으로 받는 AI를 위해 절대 경로도 함께 준다.
     const request = withFiles(body, attachments);

@@ -2,7 +2,6 @@ import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
 import type { AiEvent } from "./events";
 
-const EFFORT: Record<Level, string> = { fast: "low", normal: "medium", deep: "high" };
 /** 읽기만 하게 하는 거부 규칙. `--mode plan`은 답 대신 계획 문서를 써 버려서 쓰지 않는다. */
 const READ_ONLY = JSON.stringify({ permissions: { deny: ["write_file(*)", "command(*)"] } });
 
@@ -15,9 +14,9 @@ export function agyArgs(o: { resume: string | null; write: boolean; level: Level
     "--output-format", "stream-json",
     "--mode", "accept-edits",
     ...(o.write ? [] : ["--settings", READ_ONLY]),
-    // 제미나이의 모델 이름에는 추론 단계가 붙어 있다(gemini-…-high). 이름과 --effort가 어긋나면 거절하므로 같은 단계를 준다.
+    // 제미나이의 모델 이름에는 추론 수준이 붙어 있다(gemini-…-high). 이름과 --effort가 어긋나면 거절하므로 이름에 붙은 것을 따른다.
     ...(o.model ? ["--model", o.model] : []),
-    "--effort", EFFORT[o.level],
+    "--effort", /-(low|medium|high|xhigh|max)$/.exec(o.model ?? "")?.[1] ?? o.level,
     ...(o.resume ? ["--conversation", o.resume] : []),
   ];
 }

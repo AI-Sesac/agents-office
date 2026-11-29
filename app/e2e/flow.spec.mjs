@@ -3,7 +3,7 @@ import path from 'node:path';
 import { test, expect, inv, setText, createRoom, makeFast, DATA } from './fixtures.mjs';
 
 // R3의 끝났다는 기준: 한 번 말하면 팀장이 만들기에게 넘기고, 만들기가 방의 폴더에 파일을 만들고,
-// 다른 AI인 검토가 확인하고, 팀장이 마무리한다. 실제 AI를 부른다(방마다 네 번 안팎, 모두 "빠르게").
+// 다른 AI인 검토가 확인하고, 팀장이 마무리한다. 실제 AI를 부른다(방마다 네 번 안팎, 모두 가벼운 모델과 낮은 추론 수준).
 const ASK = 'hello.txt 파일을 하나 만들고 그 안에 "안녕"이라고만 써 줘.';
 
 /** 말하고, 모든 AI가 끝날 때까지 기다린 뒤, 남은 말을 [역할/AI] 순서로 돌려준다. */

@@ -3,8 +3,8 @@ import type { Ai, Level } from "./roles";
 
 /**
  * 모델 고르기. (docs/기획서.md 6.3.1, docs/기술명세.md 4.4)
- * - 기본은 앱의 추천이다. 생각 깊이에 맞춰 그 회사가 용도별로 나눠 둔 모델 가운데 하나를 고른다.
- * - 가장 비싼 줄(클로드의 fable, 코덱스의 astra)은 추천하지 않는다. 사용자가 역할 화면에서 직접 골라야 쓴다.
+ * - 기본은 앱의 추천이다. 그 회사가 "복잡한 일과 일상 작업"에 쓰라고 둔 주력 모델을 고른다(opus, sol, 제미나이의 주력).
+ * - 더 가벼운 줄(sonnet, haiku, luna, flash)과 가장 비싼 줄(fable, astra)은 추천하지 않는다. 사용자가 역할 화면에서 직접 골라야 쓴다.
  * - 모델 이름은 자주 바뀐다. 코덱스와 제미나이는 CLI에 목록을 물어 그 안에서 고른다.
  */
 export type ModelOption = { id: string; name: string };
@@ -18,7 +18,8 @@ const CLAUDE: ModelOption[] = [
   { id: "fable", name: "Fable" },
 ];
 export const EMPTY: Catalog = { claude: CLAUDE, codex: [], gemini: [], variants: [] };
-const EFFORT: Record<Level, string> = { fast: "low", normal: "medium", deep: "high" };
+/** 추론 수준의 순서. 제미나이에서 고른 수준의 모델이 없을 때 가까운 아래 것을 찾는 데 쓴다. */
+const ORDER: Level[] = ["low", "medium", "high", "xhigh", "max"];
 
 /** `codex debug models --bundled`의 출력에서 고를 수 있는 모델을 추천 순서(priority)대로 뽑는다. */
 export function parseCodexModels(json: string): ModelOption[] {
@@ -48,28 +49,22 @@ export function parseAgyModels(text: string): { models: ModelOption[]; variants:
   return { models, variants };
 }
 
-/** 그 AI에서 생각 깊이에 맞는 추천 모델. 목록을 모르면 null(그 CLI의 기본을 쓴다). */
-export function recommend(ai: Ai, level: Level, catalog: Catalog): string | null {
-  if (ai === "claude") return level === "fast" ? "sonnet" : "opus";
-  const list = catalog[ai];
-  const pick = (test: (id: string) => boolean) => list.find((m) => test(m.id))?.id ?? null;
-  if (ai === "codex") {
-    // luna: 쉬운 일에 빠르고 싼 모델. sol: 코딩과 일상 작업의 주력. astra(가장 유능하고 비싼 줄)는 추천하지 않는다.
-    const sol = pick((id) => /sol/.test(id));
-    return level === "fast" ? (pick((id) => /luna/.test(id)) ?? sol) : sol;
-  }
-  // gemini. flash: 가벼운 모델. 그 밖의 첫 번째가 주력이다.
-  const main = pick((id) => !/flash/.test(id));
-  return level === "fast" ? (pick((id) => /flash/.test(id)) ?? main) : main;
+/** 그 AI의 추천 모델. 목록을 모르면 null(그 CLI의 기본을 쓴다). */
+export function recommend(ai: Ai, catalog: Catalog): string | null {
+  if (ai === "claude") return "opus";
+  const pick = (test: (id: string) => boolean) => catalog[ai].find((m) => test(m.id))?.id ?? null;
+  // 코덱스: sol이 코딩과 일상 작업의 주력이다. 제미나이: flash가 아닌 첫 번째가 주력이다.
+  return ai === "codex" ? pick((id) => /sol/.test(id)) : pick((id) => !/flash/.test(id));
 }
 
 /** CLI에 넘길 모델 이름. chosen은 사용자가 직접 고른 것이다. */
 export function resolveModel(ai: Ai, level: Level, chosen: string | null | undefined, catalog: Catalog): string | null {
-  const id = chosen || recommend(ai, level, catalog);
-  if (!id) return null;
-  // 제미나이는 모델 이름에 추론 단계가 붙는다.
-  const variant = `${id}-${EFFORT[level]}`;
-  return ai === "gemini" && catalog.variants.includes(variant) ? variant : id;
+  const id = chosen || recommend(ai, catalog);
+  if (!id || ai !== "gemini") return id;
+  // 제미나이는 모델 이름에 추론 수준이 붙는다. 고른 수준이 그 모델에 없으면 가까운 아래 수준을 쓴다.
+  const has = (l: Level) => catalog.variants.includes(`${id}-${l}`);
+  const best = ORDER.slice(0, ORDER.indexOf(level) + 1).reverse().find(has) ?? ORDER.find(has);
+  return best ? `${id}-${best}` : id;
 }
 
 /** 화면에 보일 모델 이름. */

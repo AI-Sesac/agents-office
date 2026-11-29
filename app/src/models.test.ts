@@ -29,30 +29,29 @@ describe("모델 목록 읽기", () => {
 });
 
 describe("모델 추천", () => {
-  it("생각 깊이에 맞춰 그 회사가 나눠 둔 모델을 고른다", () => {
-    const rec = (ai: "claude" | "codex" | "gemini") => (["fast", "normal", "deep"] as const).map((l) => recommend(ai, l, catalog));
-    expect(rec("claude")).toEqual(["sonnet", "opus", "opus"]);
-    expect(rec("codex")).toEqual(["gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-sol"]);
-    expect(rec("gemini")).toEqual(["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-hydrogen"]);
+  it("그 회사의 주력 모델을 고른다", () => {
+    expect([recommend("claude", catalog), recommend("codex", catalog), recommend("gemini", catalog)]).toEqual(["opus", "gpt-6.2-sol", "gemini-4-hydrogen"]);
   });
-  it("가장 비싼 줄은 추천하지 않는다", () => {
-    for (const ai of ["claude", "codex", "gemini"] as const) for (const l of ["fast", "normal", "deep"] as const) expect(recommend(ai, l, catalog)).not.toMatch(/fable|astra/);
+  it("가장 비싼 줄과 가벼운 줄은 추천하지 않는다", () => {
+    for (const ai of ["claude", "codex", "gemini"] as const) expect(recommend(ai, catalog)).not.toMatch(/fable|astra|sonnet|haiku|luna|flash/);
   });
   it("목록을 모르면 모델을 정하지 않는다", () => {
-    expect(recommend("codex", "deep", EMPTY)).toBeNull();
-    expect(resolveModel("gemini", "deep", null, EMPTY)).toBeNull();
-    expect(recommend("claude", "deep", EMPTY)).toBe("opus");
+    expect(recommend("codex", EMPTY)).toBeNull();
+    expect(resolveModel("gemini", "high", null, EMPTY)).toBeNull();
+    expect(recommend("claude", EMPTY)).toBe("opus");
   });
   it("사용자가 고른 모델이 추천보다 앞선다", () => {
-    expect(resolveModel("claude", "deep", "fable", catalog)).toBe("fable");
-    expect(resolveModel("codex", "fast", "gpt-6.2-astra", catalog)).toBe("gpt-6.2-astra");
-    expect(resolveModel("codex", "normal", null, catalog)).toBe("gpt-6.2-sol");
-    expect(resolveModel("codex", "normal", "", catalog)).toBe("gpt-6.2-sol");
+    expect(resolveModel("claude", "high", "fable", catalog)).toBe("fable");
+    expect(resolveModel("codex", "low", "gpt-6-luna", catalog)).toBe("gpt-6-luna");
+    expect(resolveModel("codex", "medium", null, catalog)).toBe("gpt-6.2-sol");
+    expect(resolveModel("codex", "medium", "", catalog)).toBe("gpt-6.2-sol");
   });
-  it("제미나이는 모델 이름에 추론 단계를 붙여 넘긴다", () => {
-    expect(resolveModel("gemini", "fast", null, catalog)).toBe("gemini-3.8-flash-low");
-    expect(resolveModel("gemini", "deep", null, catalog)).toBe("gemini-4-hydrogen-high");
-    expect(resolveModel("gemini", "normal", "gemini-3.8-flash", catalog)).toBe("gemini-3.8-flash-medium");
+  it("제미나이는 모델 이름에 추론 수준을 붙여 넘긴다. 없는 수준이면 가까운 아래 것", () => {
+    expect(resolveModel("gemini", "low", null, catalog)).toBe("gemini-4-hydrogen-low");
+    expect(resolveModel("gemini", "xhigh", null, catalog)).toBe("gemini-4-hydrogen-xhigh");
+    expect(resolveModel("gemini", "max", null, catalog)).toBe("gemini-4-hydrogen-xhigh");
+    expect(resolveModel("gemini", "medium", "gemini-3.8-flash", catalog)).toBe("gemini-3.8-flash-medium");
+    expect(resolveModel("gemini", "max", "gemini-3.8-flash", catalog)).toBe("gemini-3.8-flash-high");
   });
   it("화면에는 모델의 이름을 보인다", () => {
     expect(modelName("codex", "gpt-6.2-sol", catalog)).toBe("GPT-6.2-Sol");

@@ -11,12 +11,12 @@ import { TASKS, type Task } from "./tasks";
  * 교차 검토의 효과 측정.
  * 앱과 같은 지시문, 같은 옵션, 같은 순서(만들기 → 검토 → 고치기 → 검토)로 실제 AI를 돌리고,
  * 검토 전과 후의 결과물을 기계로 채점한다. 팀장은 빼고 정해 둔 지시를 쓴다(편차와 사용량을 줄이려는 것이다).
- * 구성: 같은 AI가 검토 / 다른 AI가 검토. 생각 깊이는 앱의 추천값(만들기 보통, 검토 깊게).
+ * 구성: 같은 AI가 검토 / 다른 AI가 검토. 추론 수준은 앱의 추천값(만들기 중간, 검토 높음).
  */
 const REPS = Number(process.env.MEASURE_REPS ?? 2);
 const ONLY = process.env.MEASURE_ONLY?.split(",");
 // 만들기를 낮추면 틀리는 일이 늘어 검토가 할 일이 생긴다: MEASURE_BUILD_LEVEL=fast
-const LEVELS: Record<"build" | "review", Level> = { build: (process.env.MEASURE_BUILD_LEVEL as Level) ?? "normal", review: "deep" };
+const LEVELS: Record<"build" | "review", Level> = { build: (process.env.MEASURE_BUILD_LEVEL as Level) ?? "medium", review: "high" };
 // 구성: "만들기:검토"를 쉼표로. 예) MEASURE_CONFIGS=claude:gemini
 const CONFIGS: { build: Ai; review: Ai }[] = (process.env.MEASURE_CONFIGS ?? "claude:claude,claude:codex,codex:codex,codex:claude")
   .split(",")

@@ -10,7 +10,7 @@ export type Backend = {
   createRoom(room: Room): Promise<void>;
   setTopic(id: string, topic: string): Promise<void>;
   setRole(roomId: string, role: Role, ai: Ai, level: Level): Promise<void>;
-  /** 방의 켠 AI, 역할, 생각 깊이를 한꺼번에 바꾼다. AI가 바뀐 역할은 새 대화로 시작한다. */
+  /** 방의 켠 AI, 역할, 추론 수준를 한꺼번에 바꾼다. AI가 바뀐 역할은 새 대화로 시작한다. */
   setTeam(roomId: string, team: Team): Promise<void>;
   listMessages(roomId: string): Promise<Message[]>;
   /** 방의 끝에 붙이고 순번을 돌려준다. */

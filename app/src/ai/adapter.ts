@@ -8,7 +8,7 @@ import type { AiEvent } from "./events";
 export type Adapter = {
   cmd: string;
   /**
-   * 권한과 생각 깊이를 항상 명시한다. write가 아니면 읽기만 한다.
+   * 권한과 추론 수준를 항상 명시한다. write가 아니면 읽기만 한다.
    * images는 붙인 이미지의 절대 경로다. 프롬프트에 적힌 경로만으로 이미지를 못 여는 AI가 옵션으로 받는다.
    * model은 넘길 모델 이름이다(추천이나 사용자가 고른 것, `models.ts`). 없으면 지정하지 않아 그 CLI의 기본으로 돈다.
    */

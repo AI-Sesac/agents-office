@@ -2,7 +2,6 @@ import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
 import type { AiEvent } from "./events";
 
-const EFFORT: Record<Level, string> = { fast: "low", normal: "medium", deep: "high" };
 
 /**
  * codex에 넘기는 옵션. (실측은 docs/CLI_FLAGS.md 14번)
@@ -20,7 +19,7 @@ export function codexArgs(o: { resume: string | null; write: boolean; level: Lev
     "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
     "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
     "-c", "sandbox_workspace_write.network_access=false",
-    "-c", `model_reasoning_effort="${EFFORT[o.level]}"`,
+    "-c", `model_reasoning_effort="${o.level}"`,
     ...(o.model ? ["-m", o.model] : []),
   ];
   // 이어가기에는 -s 옵션이 없다. 설정값으로 준다. 프롬프트 자리의 "-"는 stdin을 읽으라는 뜻이다.

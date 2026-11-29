@@ -7,8 +7,8 @@ use tauri::State;
 pub struct Db(pub Mutex<Connection>);
 
 const ROLES: [&str; 4] = ["lead", "design", "build", "review"];
-/// 생각 깊이 (docs/기획서.md 6.3.1).
-const LEVELS: [&str; 3] = ["fast", "normal", "deep"];
+/// 추론 수준 (docs/기획서.md 6.3.1). CLI에 그대로 넘기는 값이다.
+const LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 const SCHEMA: &str = "
 pragma journal_mode = wal;
@@ -66,7 +66,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -83,6 +83,13 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
         if !has {
             c.execute_batch("alter table room_roles add column model text;").map_err(err)?;
         }
+    }
+    if (1..=3).contains(&version) {
+        // 4판: "생각 깊이"(빠르게, 보통, 깊게)를 추론 수준으로 바꿨다. 같은 값으로 옮긴다.
+        c.execute_batch(
+            "update room_roles set level = case level when 'fast' then 'low' when 'normal' then 'medium' when 'deep' then 'high' else level end;",
+        )
+        .map_err(err)?;
     }
     if version != VERSION {
         c.execute_batch(&format!("pragma user_version = {VERSION};")).map_err(err)?;

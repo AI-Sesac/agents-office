@@ -92,12 +92,12 @@ test('주제가 같은 방은 폴더가 겹치지 않는다', async ({ tauriPage
 });
 
 test('뒤쪽은 빈 역할과 꺼진 AI가 맡은 역할을 받지 않는다', async ({ tauriPage: p }) => {
-  const levels = { lead: 'deep', design: 'deep', build: 'normal', review: 'deep' };
+  const levels = { lead: 'high', design: 'high', build: 'medium', review: 'high' };
   const roles = { lead: 'claude', design: 'claude', build: 'claude', review: 'claude' };
   const room = { id: 'bad', topic: '잘못된 방', folder: path.join(DATA, '방', '잘못된 방'), createdAt: 't', ais: ['claude'], roles, levels };
   expect(await inv(p, 'room_create', { room: { ...room, roles: { lead: 'claude', design: 'claude', build: 'claude' } } })).toEqual({ err: 'bad_roles' });
   expect(await inv(p, 'room_create', { room: { ...room, roles: { ...roles, build: 'codex' } } })).toEqual({ err: 'bad_roles' });
-  expect(await inv(p, 'room_create', { room: { ...room, levels: { ...levels, lead: 'max' } } })).toEqual({ err: 'bad_levels' });
+  expect(await inv(p, 'room_create', { room: { ...room, levels: { ...levels, lead: 'ultra' } } })).toEqual({ err: 'bad_levels' });
   expect(await inv(p, 'room_create', { room: { ...room, topic: ' ' } })).toEqual({ err: 'empty_topic' });
   expect(await inv(p, 'room_set_topic', { id: 'none', topic: '없는 방' })).toEqual({ err: 'no_room' });
   expect((await inv(p, 'room_list')).ok.length).toBe(3);

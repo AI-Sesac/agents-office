@@ -144,7 +144,7 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
   );
 }
 
-/** 역할 화면: 역할을 행, AI를 열로 둔 표. 행마다 AI 하나와 생각 깊이를 고른다. 열 머리의 체크로 AI를 켜고 끈다. */
+/** 역할 화면: 역할을 행, AI를 열로 둔 표. 행마다 AI 하나, 추론 수준, 모델을 고른다. 열 머리의 체크로 AI를 켜고 끈다. */
 function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Statuses | null; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
   const [team, setRawTeam] = useState<Team>({ ais: room.ais, roles: room.roles, levels: room.levels, models: room.models ?? {} });
   // 고른 모델은 그 AI의 것이다. 역할을 맡은 AI가 바뀌면 그 역할의 모델은 추천으로 돌아간다.
@@ -196,7 +196,7 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
                   </th>
                 );
               })}
-              <th scope="col" className="plain">생각 깊이</th>
+              <th scope="col" className="plain">추론 수준</th>
               <th scope="col" className="plain">모델</th>
             </tr>
           </thead>
@@ -219,7 +219,7 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
                   </td>
                 ))}
                 <td>
-                  <select aria-label={`${ROLE_NAME[role]} 생각 깊이`} value={levels[role]} onChange={(e) => setTeam({ ...team, levels: { ...levels, [role]: e.target.value as Level } })}>
+                  <select aria-label={`${ROLE_NAME[role]} 추론 수준`} value={levels[role]} onChange={(e) => setTeam({ ...team, levels: { ...levels, [role]: e.target.value as Level } })}>
                     {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
                   </select>
                 </td>
@@ -230,7 +230,7 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
                     value={models[role] ?? ""}
                     onChange={(e) => setRawTeam({ ...team, models: { ...models, [role]: e.target.value || null } })}
                   >
-                    <option value="">{["추천", modelName(roles[role], recommend(roles[role], levels[role], catalog), catalog)].filter(Boolean).join(" · ")}</option>
+                    <option value="">{["추천", modelName(roles[role], recommend(roles[role], catalog), catalog)].filter(Boolean).join(" · ")}</option>
                     {catalog[roles[role]].map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                     {models[role] && !catalog[roles[role]].some((m) => m.id === models[role]) && <option value={models[role]!}>{models[role]}</option>}
                   </select>

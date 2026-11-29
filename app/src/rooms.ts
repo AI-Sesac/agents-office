@@ -7,7 +7,7 @@ export type Room = {
   createdAt: string;
   ais: Ai[];
   roles: Roles;
-  /** 역할마다의 생각 깊이. */
+  /** 역할마다의 추론 수준. */
   levels: Levels;
   /** 역할마다 사용자가 직접 고른 모델. 없으면 앱의 추천을 쓴다. */
   models?: Models;

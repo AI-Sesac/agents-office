@@ -2,7 +2,7 @@ import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
 import type { AiEvent } from "./events";
 
-/** claude에 넘기는 옵션. 권한과 생각 깊이를 항상 명시한다. (docs/기술명세.md 4장, 실측은 docs/CLI_FLAGS.md) */
+/** claude에 넘기는 옵션. 권한과 추론 수준를 항상 명시한다. (docs/기술명세.md 4장, 실측은 docs/CLI_FLAGS.md) */
 export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null }): string[] {
   return [
     "-p",
@@ -17,12 +17,11 @@ export function claudeArgs(o: { resume: string | null; write: boolean; level: Le
     "--permission-mode", o.write ? "acceptEdits" : "manual",
     // 별칭(sonnet, opus 등)을 주면 CLI가 최신 모델 이름으로 푼다.
     ...(o.model ? ["--model", o.model] : []),
-    "--effort", EFFORT[o.level],
+    "--effort", o.level,
     ...(o.resume ? ["--resume", o.resume] : []),
   ];
 }
 
-const EFFORT: Record<Level, string> = { fast: "low", normal: "medium", deep: "high" };
 
 /** stdout 한 줄을 사건으로 바꾼다. 모르는 줄은 버린다. */
 export function parseClaude(line: string): AiEvent[] {

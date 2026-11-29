@@ -16,15 +16,15 @@ describe("코덱스", () => {
     for (const l of [C.turnStarted, C.commandDone, "", "Reading prompt from stdin..."]) expect(parseCodex(l)).toEqual([]);
   });
   it("권한을 항상 명시하고, 전부 허용하는 옵션은 쓰지 않는다", () => {
-    const fresh = codexArgs({ resume: null, write: false, level: "deep" });
+    const fresh = codexArgs({ resume: null, write: false, level: "high" });
     expect(fresh.slice(-2)).toEqual(["-s", "read-only"]);
-    expect(codexArgs({ resume: null, write: true, level: "deep" }).slice(-2)).toEqual(["-s", "workspace-write"]);
-    const resumed = codexArgs({ resume: "tid", write: true, level: "fast" });
+    expect(codexArgs({ resume: null, write: true, level: "high" }).slice(-2)).toEqual(["-s", "workspace-write"]);
+    const resumed = codexArgs({ resume: "tid", write: true, level: "low" });
     expect(resumed.slice(0, 4)).toEqual(["exec", "resume", "tid", "-"]);
     expect(resumed).toContain('sandbox_mode="workspace-write"');
     expect(resumed).toContain('model_reasoning_effort="low"');
-    expect(codexArgs({ resume: null, write: false, level: "deep", images: ["/b/첨부/a.png", "/b/b.jpg"] }).slice(-4)).toEqual(["-i", "/b/첨부/a.png", "-i", "/b/b.jpg"]);
-    expect(codexArgs({ resume: "tid", write: false, level: "deep", images: ["/b/a.png"] }).slice(-2)).toEqual(["-i", "/b/a.png"]);
+    expect(codexArgs({ resume: null, write: false, level: "high", images: ["/b/첨부/a.png", "/b/b.jpg"] }).slice(-4)).toEqual(["-i", "/b/첨부/a.png", "-i", "/b/b.jpg"]);
+    expect(codexArgs({ resume: "tid", write: false, level: "high", images: ["/b/a.png"] }).slice(-2)).toEqual(["-i", "/b/a.png"]);
     for (const args of [fresh, resumed]) {
       expect(args.join(" ")).not.toMatch(/danger|bypass|approve-for-me/);
       expect(args).toContain("sandbox_workspace_write.exclude_slash_tmp=true");
@@ -35,17 +35,17 @@ describe("코덱스", () => {
 
 describe("모델 지정", () => {
   it("코덱스: -m으로 넘기고, 쓸 수 없는 모델이라는 답을 가린다", () => {
-    expect(codexArgs({ resume: null, write: false, level: "fast", model: "gpt-6-luna" })).toContain("gpt-6-luna");
-    const resumed = codexArgs({ resume: "tid", write: false, level: "fast", model: "gpt-6-luna" });
+    expect(codexArgs({ resume: null, write: false, level: "low", model: "gpt-6-luna" })).toContain("gpt-6-luna");
+    const resumed = codexArgs({ resume: "tid", write: false, level: "low", model: "gpt-6-luna" });
     expect(resumed[resumed.indexOf("-m") + 1]).toBe("gpt-6-luna");
-    expect(codexArgs({ resume: null, write: false, level: "fast" })).not.toContain("-m");
+    expect(codexArgs({ resume: null, write: false, level: "low" })).not.toContain("-m");
     // 실제 출력(codex-cli 0.169.1).
     const line = `{"type":"error","message":"The 'no-such-model-x' model is not supported when using Codex with a ChatGPT account."}`;
     expect(parseCodex(line)).toEqual([{ kind: "fail", reason: "model" }, { kind: "done", ok: false }]);
     expect(parseCodex('{"type":"turn.failed","error":{"message":"stream disconnected"}}')).toEqual([{ kind: "fail", reason: "other" }, { kind: "done", ok: false }]);
   });
   it("제미나이: --model로 넘기고, 잘못된 모델이라는 답을 가린다", () => {
-    const args = agyArgs({ resume: null, write: true, level: "fast", model: "gemini-3.8-flash-low" });
+    const args = agyArgs({ resume: null, write: true, level: "low", model: "gemini-3.8-flash-low" });
     expect(args[args.indexOf("--model") + 1]).toBe("gemini-3.8-flash-low");
     expect(args[args.indexOf("--effort") + 1]).toBe("low");
     // 실제 출력(agy 1.5.19).
@@ -75,9 +75,9 @@ describe("제미나이", () => {
     expect(parseAgy(A.resultDenied)).toEqual([{ kind: "fail", reason: "other" }, { kind: "done", ok: false }]);
   });
   it("읽기만 할 때는 쓰기와 셸을 거부 규칙으로 막는다", () => {
-    const read = agyArgs({ resume: null, write: false, level: "deep" });
+    const read = agyArgs({ resume: null, write: false, level: "high" });
     expect(read[read.indexOf("--settings") + 1]).toContain('"deny":["write_file(*)","command(*)"]');
-    const write = agyArgs({ resume: "cid", write: true, level: "normal" });
+    const write = agyArgs({ resume: "cid", write: true, level: "medium" });
     expect(write).not.toContain("--settings");
     expect(write.slice(-2)).toEqual(["--conversation", "cid"]);
     for (const args of [read, write]) {
