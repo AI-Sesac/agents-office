@@ -10,7 +10,7 @@ import { DESK_Z, createStage, type Stage } from "./stage";
  * 이름표는 장면 위에 얹은 보통 글자다. 장면을 그릴 때마다 자리에 맞춰 옮긴다.
  * onOpen을 주면 대화 화면 옆에 두는 작은 오피스가 된다. 이름표가 없고 움직이지 않으며, 누르면 큰 오피스로 간다.
  */
-export default function Office({ roomId, seats, look, onOpen }: { roomId: string | null; seats: Seat[]; look: Look; onOpen?: () => void }) {
+export default function Office({ roomId, seats, look, solo, onOpen }: { roomId: string | null; seats: Seat[]; look: Look; solo?: boolean; onOpen?: () => void }) {
   const mini = !!onOpen;
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<Stage | null>(null);
@@ -48,8 +48,8 @@ export default function Office({ roomId, seats, look, onOpen }: { roomId: string
         {/* 자리가 좁아 역할은 그림으로 보인다(아래 역할 목록의 그림과 같다). 상태는 점으로 보인다. */}
         <span className="tags" ref={tags}>
           {ready && seats.map((s) => (
-            <span key={s.role} className={"tag chip-tag " + s.state} data-office-role={s.role} data-office-ai={s.ai} data-state={s.state} title={`${ROLE_NAME[s.role]}: ${STATE_NAME[s.state]}`} data-at={`${s.x},${s.state === "off" ? 1.2 : 1.42},${DESK_Z - 0.6}`}>
-              <RoleIcon role={s.role} size={16} />
+            <span key={s.role} className={"tag chip-tag " + s.state} data-office-role={s.role} data-office-ai={s.ai} data-state={s.state} title={`${solo ? AI_NAME[s.ai] : ROLE_NAME[s.role]}: ${STATE_NAME[s.state]}`} data-at={`${s.x},${s.state === "off" ? 1.2 : 1.42},${DESK_Z - 0.6}`}>
+              {!solo && <RoleIcon role={s.role} size={16} />}
               <i className={"dot s-" + s.state} />
             </span>
           ))}
@@ -64,8 +64,8 @@ export default function Office({ roomId, seats, look, onOpen }: { roomId: string
         {ready && seats.map((s) => (
           <span key={s.role} className={"tag seat-tag " + s.state} data-office-role={s.role} data-office-ai={s.ai} data-state={s.state} data-at={`${s.x},${s.state === "off" ? 1.25 : 1.5},${DESK_Z - 0.6}`}>
             <i className={"dot s-" + s.state} />
-            {ROLE_NAME[s.role]}
-            <small>{AI_NAME[s.ai]}</small>
+            {solo ? AI_NAME[s.ai] : ROLE_NAME[s.role]}
+            {!solo && <small>{AI_NAME[s.ai]}</small>}
             <em>{STATE_NAME[s.state]}</em>
           </span>
         ))}

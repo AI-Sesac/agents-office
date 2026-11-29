@@ -31,6 +31,15 @@ describe("오피스의 자리", () => {
     expect(Object.keys(STATE_NAME).sort()).toEqual(["done", "off", "sleep", "waiting", "working"]);
   });
 
+  it("1:1 방은 자리가 하나다. 답이 있으면 완료다", () => {
+    const r: Room = { ...room("a", ["codex"]), mode: "solo" };
+    const seats = (working: { role: Role } | null, spoke: Role[]) => seatsOf(r, statesOf(r, ["codex"], working, spoke)).map((s) => [s.role, s.ai, s.state, s.x]);
+    expect(seats(null, [])).toEqual([["lead", "codex", "sleep", 0]]);
+    expect(seats({ role: "lead" }, [])).toEqual([["lead", "codex", "working", 0]]);
+    // 1:1 방의 말에는 역할이 없다. 답이 있으면 그 자리의 몫으로 친다.
+    expect(seats(null, spokeAfterUser([{ author: "user", role: null }, { author: "ai", role: null }]))).toEqual([["lead", "codex", "done", 0]]);
+  });
+
   it("마지막 사용자의 말 뒤에 답한 역할을 뽑는다", () => {
     const m = (author: "user" | "ai", role: Role | null = null) => ({ author, role });
     expect(spokeAfterUser([])).toEqual([]);

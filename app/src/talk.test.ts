@@ -192,6 +192,64 @@ function scripted(replies: string[]): FakeCli {
   };
 }
 
+describe("1:1 방", () => {
+  const solo: Room = { ...room, id: "s", mode: "solo" };
+  async function setupSolo(cli: FakeCli) {
+    const backend = memoryBackend(cli);
+    await backend.createRoom(solo);
+    const talk = createTalk(backend, () => {});
+    return { backend, talk };
+  }
+
+  it("AI 하나가 한 번 답한다. 파일을 고칠 수 있고, 말에는 역할이 없다", async () => {
+    const { backend, talk } = await setupSolo(good);
+    await talk.say(solo, "세어 줘");
+    expect(backend.runs.length).toBe(1);
+    const run = backend.runs[0];
+    expect(run.prompt.startsWith("너는 이 대화방에서 사용자와 1:1로 일한다")).toBe(true);
+    expect(run.prompt.endsWith("\n\n---\n\n세어 줘")).toBe(true);
+    // 팀장은 읽기만 하지만, 1:1의 AI는 혼자 일하므로 고칠 수 있다.
+    expect(run.args.join(" ")).toContain("--permission-mode acceptEdits");
+    const said = (await backend.listMessages("s")).map((m) => [m.author, m.ai, m.role]);
+    expect(said).toEqual([["user", null, null], ["ai", "claude", null]]);
+  });
+
+  it("넘기는 모양을 답에 써도 넘기지 않는다. 다음 말은 같은 대화로 이어간다", async () => {
+    const { backend, talk } = await setupSolo(scripted(['할게요.\n<handoff to="build">파일을 만든다</handoff>', "네."]));
+    await talk.say(solo, "만들어 줘");
+    expect(backend.runs.length).toBe(1);
+    expect((await backend.listMessages("s")).at(-1)!.body).toBe("할게요.");
+    await talk.say(solo, "고마워");
+    expect(backend.runs.length).toBe(2);
+    expect(backend.runs[1].args.join(" ")).toContain("--resume");
+    expect(backend.runs[1].prompt).toBe("고마워");
+  });
+
+  it("팀으로 키우면 팀장이 새 대화로 시작하고, 앞의 대화를 글로 건네받는다", async () => {
+    const { backend, talk } = await setupSolo(scripted(["메뉴는 커피와 차입니다.", "네, 이어서 하겠습니다."]));
+    await talk.say(solo, "메뉴 정해 줘");
+    await backend.toTeam("s");
+    expect(await backend.getSession("s", "claude", "lead")).toBeNull();
+    const team = (await backend.listRooms()).find((r) => r.id === "s")!;
+    expect(team.mode).toBe("team");
+    await talk.say(team, "빵도 넣어 줘");
+    const run = backend.runs[1];
+    expect(run.args.join(" ")).not.toContain("--resume");
+    expect(run.prompt.startsWith("너는 이 대화방의 팀장이다")).toBe(true);
+    expect(run.prompt.endsWith("[이 방의 앞선 대화. 이어서 일한다.]\n사용자: 메뉴 정해 줘\n\n클로드: 메뉴는 커피와 차입니다.\n\n---\n\n빵도 넣어 줘")).toBe(true);
+    // 팀장은 다시 읽기만 한다.
+    expect(run.args.join(" ")).toContain("--permission-mode manual");
+    expect((await backend.listMessages("s")).at(-1)!.role).toBe("lead");
+    // 팀을 1:1로 줄이는 길은 없다.
+    await expect(backend.toTeam("s")).rejects.toThrow("not_solo");
+  });
+
+  it("AI가 둘 이상이면 1:1 방을 만들 수 없다", async () => {
+    const backend = memoryBackend();
+    await expect(backend.createRoom({ ...room, id: "x", ais: ["claude", "codex"], mode: "solo" })).rejects.toThrow("bad_mode");
+  });
+});
+
 describe("넘기기와 교차 검토", () => {
   const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
   const HANDOFF = '코덱스에게 맡길게요.\n<handoff to="build">\nhello.txt에 안녕이라고 써라.\n</handoff>';

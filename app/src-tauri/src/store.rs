@@ -18,7 +18,8 @@ create table if not exists rooms (
   id text primary key,
   topic text not null,
   folder text not null,
-  created_at text not null
+  created_at text not null,
+  mode text not null default 'team'   -- team(역할을 나눈 팀) | solo(AI 하나와 1:1)
 );
 create table if not exists room_ais (
   room_id text not null references rooms(id),
@@ -67,7 +68,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -99,6 +100,13 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
             c.execute_batch("alter table messages add column reply_to text;").map_err(err)?;
         }
     }
+    if (1..=5).contains(&version) {
+        // 6판: 방의 방식. 그때까지의 방은 모두 팀이다.
+        let has: bool = c.prepare("select 1 from pragma_table_info('rooms') where name = 'mode'").map_err(err)?.exists([]).map_err(err)?;
+        if !has {
+            c.execute_batch("alter table rooms add column mode text not null default 'team';").map_err(err)?;
+        }
+    }
     if version != VERSION {
         c.execute_batch(&format!("pragma user_version = {VERSION};")).map_err(err)?;
     }
@@ -126,6 +134,13 @@ pub struct Room {
     /// 마지막 말. 방 목록의 둘째 줄에 쓴다.
     #[serde(default)]
     last: Option<String>,
+    /// 방의 방식. team은 역할을 나눈 팀, solo는 AI 하나와 1:1.
+    #[serde(default = "team_mode")]
+    mode: String,
+}
+
+fn team_mode() -> String {
+    "team".into()
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -154,7 +169,8 @@ pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
     let mut st = c
         .prepare(
             "select id, topic, folder, created_at,
-               (select body from messages m where m.room_id = r.id order by seq desc limit 1)
+               (select body from messages m where m.room_id = r.id order by seq desc limit 1),
+               mode
              from rooms r
              -- 최근에 말한 방이 위. 말이 없는 방은 만든 때로 친다.
              order by coalesce((select created_at from messages m where m.room_id = r.id order by seq desc limit 1), r.created_at) desc, r.rowid desc",
@@ -172,6 +188,7 @@ pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
                 levels: BTreeMap::new(),
                 models: BTreeMap::new(),
                 last: r.get(4)?,
+                mode: r.get(5)?,
             })
         })
         .map_err(err)?
@@ -213,12 +230,16 @@ pub fn room_create(db: State<Db>, room: Room) -> Result<(), String> {
         return Err("empty_topic".into());
     }
     check_team(&room.ais, &room.roles, &room.levels)?;
+    // 1:1 방은 AI가 하나다.
+    if !(room.mode == "team" || (room.mode == "solo" && room.ais.len() == 1)) {
+        return Err("bad_mode".into());
+    }
     std::fs::create_dir_all(&room.folder).map_err(|e| format!("folder_failed:{e}"))?;
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(err)?;
     tx.execute(
-        "insert into rooms(id, topic, folder, created_at) values (?1, ?2, ?3, ?4)",
-        params![room.id, room.topic.trim(), room.folder, room.created_at],
+        "insert into rooms(id, topic, folder, created_at, mode) values (?1, ?2, ?3, ?4, ?5)",
+        params![room.id, room.topic.trim(), room.folder, room.created_at, room.mode],
     )
     .map_err(err)?;
     for ai in &room.ais {
@@ -248,6 +269,20 @@ pub fn room_delete(db: State<Db>, id: String) -> Result<(), String> {
     if n != 1 {
         return Err("no_room".into());
     }
+    tx.commit().map_err(err)
+}
+
+/// 1:1 방을 팀으로 키운다. 되돌리는 길은 없다.
+/// 1:1로 이어가던 대화는 버린다. 팀장은 팀의 지시문으로 새 대화를 시작하고, 앞의 대화는 앱이 글로 건넨다.
+#[tauri::command]
+pub fn room_to_team(db: State<Db>, id: String) -> Result<(), String> {
+    let mut c = db.0.lock().unwrap();
+    let tx = c.transaction().map_err(err)?;
+    let n = tx.execute("update rooms set mode = 'team' where id = ?1 and mode = 'solo'", [&id]).map_err(err)?;
+    if n != 1 {
+        return Err("not_solo".into());
+    }
+    tx.execute("delete from sessions where room_id = ?1", [&id]).map_err(err)?;
     tx.commit().map_err(err)
 }
 

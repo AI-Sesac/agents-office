@@ -455,6 +455,7 @@ pub fn run() {
             store::room_list,
             store::room_create,
             store::room_set_topic,
+            store::room_to_team,
             store::room_delete,
             room_open_folder,
             copy_text,

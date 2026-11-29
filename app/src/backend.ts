@@ -11,6 +11,8 @@ export type Backend = {
   setTopic(id: string, topic: string): Promise<void>;
   /** 방을 지운다. 대화와 팀 구성이 지워지고, 방의 폴더와 파일은 남는다. */
   deleteRoom(id: string): Promise<void>;
+  /** 1:1 방을 팀으로 키운다. 1:1로 이어가던 대화는 버린다. 되돌리는 길은 없다. */
+  toTeam(id: string): Promise<void>;
   /** 방의 폴더를 연다. */
   openFolder(id: string): Promise<string>;
   /** 글을 클립보드에 넣는다. */
@@ -69,9 +71,10 @@ export async function tauriBackend(): Promise<Backend> {
   await listen<{ runId: string; line: string }>("cli-line", (e) => taps.get(e.payload.runId)?.(e.payload.line));
   return {
     listRooms: () => invoke("room_list"),
-    createRoom: (room) => invoke("room_create", { room }),
+    createRoom: (room) => invoke("room_create", { room: { ...room, mode: room.mode ?? "team" } }),
     setTopic: (id, topic) => invoke("room_set_topic", { id, topic }),
     deleteRoom: (id) => invoke("room_delete", { id }),
+    toTeam: (id) => invoke("room_to_team", { id }),
     openFolder: (id) => invoke("room_open_folder", { id }),
     copyText: (text) => invoke("copy_text", { text }),
     setRole: (roomId, role, ai, level) => invoke("room_role_set", { roomId, role, ai, level }),
@@ -156,11 +159,18 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       for (const k of [...sessions.keys()]) if (k.startsWith(`${id}|`)) sessions.delete(k);
       for (let i = confirms.length - 1; i >= 0; i--) if (confirms[i].roomId === id) confirms.splice(i, 1);
     },
+    toTeam: async (id) => {
+      const r = room(id);
+      if (r.mode !== "solo") throw new Error("not_solo");
+      r.mode = "team";
+      for (const k of [...sessions.keys()]) if (k.startsWith(`${id}|`)) sessions.delete(k);
+    },
     openFolder: async (id) => room(id).folder,
     copyText: async () => {},
     createRoom: async (r) => {
       if (!r.topic.trim()) throw new Error("empty_topic");
-      rooms.unshift({ ...r, topic: r.topic.trim() });
+      if (r.mode === "solo" && r.ais.length !== 1) throw new Error("bad_mode");
+      rooms.unshift({ ...r, topic: r.topic.trim(), mode: r.mode ?? "team" });
     },
     setTopic: async (id, topic) => {
       if (!topic.trim()) throw new Error("empty_topic");

@@ -78,6 +78,11 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
   const [off, setOff] = useState<Ai[]>([]);
   const on = found.filter((ai) => !off.includes(ai));
   const [busy, setBusy] = useState(false);
+  // 방의 방식: 역할을 나눈 팀, 또는 AI 하나와 1:1.
+  const [mode, setMode] = useState<"team" | "solo">("team");
+  const [chosen, setChosen] = useState<Ai | null>(null);
+  const solo = chosen && found.includes(chosen) ? chosen : (found[0] ?? null);
+  const members = mode === "solo" ? (solo ? [solo] : []) : on;
 
   useEffect(() => {
     backend.baseFolder().then(setBase);
@@ -85,7 +90,7 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
 
   const name = cleanTopic(topic);
   const folder = picked ?? (name && base ? uniqueFolder(base, name, rooms.map((r) => r.folder)) : "");
-  const ready = name !== "" && folder !== "" && on.length > 0 && !busy;
+  const ready = name !== "" && folder !== "" && members.length > 0 && !busy;
 
   async function pick() {
     const p = await backend.pickFolder();
@@ -94,7 +99,7 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
   async function create() {
     if (!ready) return;
     setBusy(true);
-    const room: Room = { id: newId(), topic: name, folder, createdAt: now(), ais: on, roles: recommendRoles(on), levels: recommendLevels(), last: null };
+    const room: Room = { id: newId(), topic: name, folder, createdAt: now(), ais: members, roles: recommendRoles(members), levels: recommendLevels(), last: null, mode };
     try {
       await backend.createRoom(room);
       onCreated(room);
@@ -125,10 +130,23 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
             <button type="button" id="new-folder-pick" onClick={pick}>바꾸기</button>
           </div>
         </div>
+        <div className="field">
+          <span id="new-mode-label">방식</span>
+          <div className="views" role="group" aria-labelledby="new-mode-label">
+            <button type="button" id="new-mode-team" aria-pressed={mode === "team"} onClick={() => setMode("team")}>팀</button>
+            <button type="button" id="new-mode-solo" aria-pressed={mode === "solo"} onClick={() => setMode("solo")}>1:1</button>
+          </div>
+        </div>
         <fieldset className="field">
           <legend>AI</legend>
           <div className="checks">
-            {AIS.map((ai) => {
+            {mode === "solo" && AIS.map((ai) => (
+              <label key={ai} className="pick">
+                <input type="radio" className={"radio " + ai} name="new-solo-ai" data-solo-ai={ai} checked={solo === ai} disabled={!found.includes(ai)} onChange={() => setChosen(ai)} />
+                <Who ai={ai} off={solo !== ai} />
+              </label>
+            ))}
+            {mode === "team" && AIS.map((ai) => {
               const checked = on.includes(ai);
               const missing = !found.includes(ai);
               return (
@@ -147,7 +165,7 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
             })}
           </div>
         </fieldset>
-        {on.length > 0 && (
+        {mode === "team" && on.length > 0 && (
           <div className="field">
             <span>역할</span>
             <div className="panel"><RoleList roles={recommendRoles(on)} /></div>
@@ -275,6 +293,63 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
             <button type="button" id="team-cancel" onClick={onClose}>취소</button>
             <button type="submit" id="team-save" className="primary" disabled={busy}>저장</button>
           </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** 1:1 방의 AI 화면: AI 하나와 그 추론 수준, 모델을 고른다. 저장은 팀과 같은 모양으로 한다(네 역할을 모두 그 AI가 맡는다). */
+function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Statuses | null; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
+  const [ai, setAi] = useState<Ai>(room.roles.lead);
+  const [level, setLevel] = useState<Level>(room.levels.lead);
+  const [model, setModel] = useState<string | null>(room.models?.lead ?? null);
+  const [busy, setBusy] = useState(false);
+  // 지금 쓰는 AI는 연결이 끊겼어도 그대로 둘 수 있다. 바꾸는 것은 연결된 AI로만.
+  const can = usable(statuses);
+  // 제미나이는 모델마다 추론 수준이 정해져 있다. 추론 수준이 모델을 따라간다.
+  const shown = (ai === "gemini" && levelOf(resolveModel("gemini", level, model, catalog))) || level;
+  async function save() {
+    setBusy(true);
+    const all = <T,>(v: T) => Object.fromEntries(ROLES.map((r) => [r, v])) as Record<Role, T>;
+    try {
+      await onSave({ ais: [ai], roles: all(ai), levels: all(shown), models: all(model) });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form className="sheet" id="solo-sheet" role="dialog" aria-modal="true" aria-labelledby="solo-title" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+        <h2 id="solo-title">AI</h2>
+        <fieldset className="field">
+          <legend>AI</legend>
+          <div className="checks">
+            {AIS.map((a) => (
+              <label key={a} className="pick">
+                <input type="radio" className={"radio " + a} name="solo-ai" data-ai={a} checked={ai === a} disabled={a !== room.roles.lead && !can.includes(a)} onChange={() => { setAi(a); setModel(null); }} />
+                <Who ai={a} off={ai !== a} />
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <label className="field">
+          <span>추론 수준</span>
+          <select id="solo-level" disabled={ai === "gemini"} value={shown} onChange={(e) => setLevel(e.target.value as Level)}>
+            {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>모델</span>
+          <select id="solo-model" value={model ?? ""} onChange={(e) => setModel(e.target.value || null)}>
+            <option value="">{["추천", modelName(ai, resolveModel(ai, shown, null, catalog), catalog)].filter(Boolean).join(": ")}</option>
+            {catalog[ai].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
+            {model && !catalog[ai].some((m) => m.id === model) && <option value={model}>{model}</option>}
+          </select>
+        </label>
+        <div className="actions">
+          <button type="button" id="solo-cancel" onClick={onClose}>취소</button>
+          <button type="submit" id="solo-save" className="primary" disabled={busy}>저장</button>
         </div>
       </form>
     </div>
@@ -588,13 +663,13 @@ function Quote({ to }: { to: Message }) {
   );
 }
 
-function AiSays({ ai, role, text, note, id, acts, onMenu }: { ai: Ai; role: Role; text: string; note?: string; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void }) {
+function AiSays({ ai, role, text, note, id, acts, onMenu }: { ai: Ai; role?: Role | null; text: string; note?: string; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void }) {
   return (
     <div className="line theirs" id={id && `m-${id}`} onContextMenu={onMenu}>
       <div className="said">
         <div className="by">
           <Who ai={ai} />
-          <span className="role"><RoleIcon role={role} size={16} />{ROLE_NAME[role]}</span>
+          {role && <span className="role"><RoleIcon role={role} size={16} />{ROLE_NAME[role]}</span>}
           {note && <span className="note">{note}</span>}
         </div>
         {text && <Md text={text} />}
@@ -669,17 +744,20 @@ function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; sta
 export default function App({ backend }: { backend: Backend }) {
   const [rooms, setRooms] = useState<Room[] | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
+  // 읽어 온 말과 카드. 방을 바꾼 직후에는 앞 방의 것이 잠깐 남아 있을 수 있어, 화면에는 지금 방의 것만 보인다.
+  const [loaded, setMessages] = useState<Message[]>([]);
+  const messages = useMemo(() => loaded.filter((m) => m.roomId === currentId), [loaded, currentId]);
   // 답글로 가리킨 말. 보내거나 방을 바꾸면 비운다.
   const [reply, setReply] = useState<Message | null>(null);
   const [statuses, setStatuses] = useState<Statuses | null>(null);
-  const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "delete" | null>(null);
+  const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | null>(null);
   const [, redraw] = useState(0);
   // 대화 화면과 오피스 화면.
   const [view, setView] = useState<"chat" | "office">("chat");
   // 창 위로 파일을 끌고 들어온 동안에는 대화 영역 전체가 놓는 곳이 된다.
   const [dragging, setDragging] = useState(false);
-  const [cards, setCards] = useState<Confirm[]>([]);
+  const [allCards, setCards] = useState<Confirm[]>([]);
+  const cards = useMemo(() => allCards.filter((c) => c.roomId === currentId), [allCards, currentId]);
   // 각 AI에서 고를 수 있는 모델. 한 번만 묻는다. 대화를 띄울 때의 추천과 역할 화면이 같은 목록을 쓴다.
   const catalogOnce = useMemo(() => loadCatalog(backend).catch(() => EMPTY), [backend]);
   const [catalog, setCatalog] = useState<Catalog>(EMPTY);
@@ -812,7 +890,7 @@ export default function App({ backend }: { backend: Backend }) {
 
       {view === "office" ? (
         <Suspense fallback={<div className="office" />}>
-          <Office roomId={room?.id ?? null} seats={room && states ? seatsOf(room, states) : []} look={lookOf(room?.id ?? "")} />
+          <Office roomId={room?.id ?? null} seats={room && states ? seatsOf(room, states) : []} look={lookOf(room?.id ?? "")} solo={room?.mode === "solo"} />
         </Suspense>
       ) : (
         <>
@@ -827,7 +905,7 @@ export default function App({ backend }: { backend: Backend }) {
             <Topic room={room} busy={!!live} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => setSheet("delete")} />
             <div className="log" id="log">
               {messages.map((m) =>
-                m.author === "ai" && m.ai && m.role ? (
+                m.author === "ai" && m.ai ? (
                   <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} onMenu={msgMenu(m)} acts={<Acts id={m.id} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
                 ) : (
                   <div key={m.id} className="line mine" id={`m-${m.id}`} onContextMenu={msgMenu(m)}>
@@ -840,7 +918,7 @@ export default function App({ backend }: { backend: Backend }) {
                   </div>
                 ),
               )}
-              {live && <div id="live"><AiSays ai={live.ai} role={live.role} text={live.text} note={doing(live)} /></div>}
+              {live && <div id="live"><AiSays ai={live.ai} role={room.mode === "solo" ? null : live.role} text={live.text} note={doing(live)} /></div>}
               {problem && (
                 <div className="problem" id="problem" data-problem={problem}>
                   <span>{PROBLEM_NAME[problem]}</span>
@@ -858,10 +936,28 @@ export default function App({ backend }: { backend: Backend }) {
       <aside className="info">
         {room && (
           <Suspense fallback={<div className="office mini" />}>
-            <Office roomId={room.id} seats={states ? seatsOf(room, states) : []} look={lookOf(room.id)} onOpen={() => setView("office")} />
+            <Office roomId={room.id} seats={states ? seatsOf(room, states) : []} look={lookOf(room.id)} solo={room.mode === "solo"} onOpen={() => setView("office")} />
           </Suspense>
         )}
-        {room && (
+        {room && room.mode === "solo" && (
+          <section id="room-solo">
+            <div className="row between">
+              <h2>AI</h2>
+              <div className="row">
+                <button id="to-team" className="small" disabled={!!live} onClick={() => setSheet("toteam")}>팀으로</button>
+                <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("solo")}>바꾸기</button>
+              </div>
+            </div>
+            <ul className="roles detailed solo">
+              <li data-state={states?.lead}>
+                <Who ai={room.roles.lead} />
+                {states && <i className={"dot s-" + states.lead} title={STATE_NAME[states.lead]} />}
+                <small className="detail">{roleDetail(room, "lead", catalog)}</small>
+              </li>
+            </ul>
+          </section>
+        )}
+        {room && room.mode !== "solo" && (
           <section id="room-roles">
             <div className="row between">
               <h2>역할</h2>
@@ -912,6 +1008,34 @@ export default function App({ backend }: { backend: Backend }) {
           onSave={async (team) => {
             await backend.setTeam(room.id, team);
             setRooms((list) => list!.map((r) => (r.id === room.id ? { ...r, ...team } : r)));
+            setSheet(null);
+          }}
+        />
+      )}
+      {sheet === "solo" && room && (
+        <SoloSheet
+          room={room}
+          statuses={statuses}
+          catalog={catalog}
+          onClose={() => setSheet(null)}
+          onSave={async (team) => {
+            await backend.setTeam(room.id, team);
+            setRooms((list) => list!.map((r) => (r.id === room.id ? { ...r, ...team } : r)));
+            setSheet(null);
+          }}
+        />
+      )}
+      {sheet === "toteam" && room && (
+        // 1:1 방을 팀으로 키운다. 역할을 정해 저장해야 바뀐다. 추론 수준과 모델은 팀의 추천에서 시작한다.
+        <RoleSheet
+          room={{ ...room, levels: recommendLevels(), models: {} }}
+          statuses={statuses}
+          catalog={catalog}
+          onClose={() => setSheet(null)}
+          onSave={async (team) => {
+            await backend.toTeam(room.id);
+            await backend.setTeam(room.id, team);
+            setRooms((list) => list!.map((r) => (r.id === room.id ? { ...r, ...team, mode: "team" } : r)));
             setSheet(null);
           }}
         />

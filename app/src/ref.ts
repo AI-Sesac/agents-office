@@ -38,6 +38,19 @@ const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…
 const said = (m: Message) => cut(m.body.trim() || m.attachments.map(fileName).join(", "), SAID_MAX);
 const who = (m: Message) => (m.author === "ai" ? speaker(m) : "사용자");
 
+/** 대화를 글로 옮긴 것. 길 수 있어 최근 것부터 정해진 길이까지만 적는다. */
+export function transcript(messages: Message[]): string {
+  const lines: string[] = [];
+  let size = 0;
+  for (const m of [...messages].reverse()) {
+    const line = `${who(m)}: ${said(m)}`;
+    if (size + line.length > ROOM_MAX && lines.length > 0) break;
+    lines.unshift(line);
+    size += line.length;
+  }
+  return lines.join("\n\n");
+}
+
 /**
  * AI에게 건넬 덧붙임. 사용자가 글에서 가리킨 말과 방의 대화를 찾아 적는다. 가리킨 것이 없거나 찾지 못하면 빈 글.
  * 방의 대화는 길 수 있어 최근 것부터 정해진 길이까지만 적는다.
@@ -55,15 +68,7 @@ export async function refNotes(body: string, backend: Backend): Promise<string> 
     } else {
       const room: Room | undefined = rooms.find((r) => r.id.startsWith(ref.key));
       if (!room) continue;
-      const lines: string[] = [];
-      let size = 0;
-      for (const m of (await backend.listMessages(room.id)).reverse()) {
-        const line = `${who(m)}: ${said(m)}`;
-        if (size + line.length > ROOM_MAX && lines.length > 0) break;
-        lines.unshift(line);
-        size += line.length;
-      }
-      notes.push(`${ref.token}: 방 "${room.topic}"의 대화 (그 방의 폴더: ${room.folder})\n${lines.join("\n\n") || "(아직 대화가 없다)"}`);
+      notes.push(`${ref.token}: 방 "${room.topic}"의 대화 (그 방의 폴더: ${room.folder})\n${transcript(await backend.listMessages(room.id)) || "(아직 대화가 없다)"}`);
     }
   }
   return notes.length ? `[사용자가 글에서 가리킨 것]\n\n${notes.join("\n\n---\n\n")}` : "";

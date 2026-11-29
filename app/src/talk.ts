@@ -6,9 +6,9 @@ import { EMPTY, resolveModel, type Catalog } from "./models";
 import { parseConfirms, resultPrompt, takesFiles, type Confirm } from "./confirm";
 import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
-import { refNotes } from "./ref";
+import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
-import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, parseHandoff, parseVerdict, visible } from "./team";
+import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parseHandoff, parseVerdict, visible } from "./team";
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구. */
 export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null };
@@ -53,7 +53,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     let lost = false;
     const show = (change: Partial<Live>) => set(room.id, { live: Object.assign(live, change), problem: null });
     const adapter = ADAPTERS[live.ai];
-    const args = adapter.args({ resume, write: WRITES.includes(role), level: room.levels[role], images, model });
+    // 1:1 방의 AI는 혼자 일하므로 파일을 만들고 고칠 수 있다. 팀에서는 만들기만 고친다.
+    const args = adapter.args({ resume, write: room.mode === "solo" || WRITES.includes(role), level: room.levels[role], images, model });
     try {
       // 띄우기도 전에 멈췄으면 띄우지 않는다.
       if (stopped.has(room.id)) throw "cancelled";
@@ -85,8 +86,14 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const ai = room.roles[role];
     const live: Live = { runId: crypto.randomUUID(), ai, role, text: "", tool: null };
     set(room.id, { live, problem: null });
-    // 역할 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
-    const first = (text: string) => `${INSTRUCTIONS[role]}\n\n---\n\n${text}`;
+    const solo = room.mode === "solo";
+    // 사용자와 직접 말하는 쪽(팀장, 1:1의 AI)이 새 대화로 시작하는데 방에 앞선 대화가 있으면, 그것을 글로 건넨다.
+    // 1:1 방을 팀으로 키웠을 때, 이어가던 대화가 사라졌을 때가 그렇다.
+    const all = role === "lead" ? await backend.listMessages(room.id) : [];
+    const before = transcript(all.slice(0, all.map((m) => m.author).lastIndexOf("user")));
+    const past = before ? `[이 방의 앞선 대화. 이어서 일한다.]\n${before}\n\n---\n\n` : "";
+    // 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
+    const first = (text: string) => `${solo ? SOLO_INSTRUCTION : INSTRUCTIONS[role]}\n\n---\n\n${past}${text}`;
     const resume = await backend.getSession(room.id, ai, role);
     // 모델: 사용자가 이 역할에 직접 고른 것, 없으면 추천.
     const model = resolveModel(ai, room.levels[role], room.models?.[role], await catalog());
@@ -107,7 +114,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const text = visible(r.raw);
     // 멈추면 그때까지 흘러나온 글은 남긴다.
     if (text && (r.ok || cancelled)) {
-      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "ai", ai, role, body: text, createdAt: new Date().toISOString(), attachments: [] });
+      // 1:1 방의 말에는 역할이 없다.
+      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "ai", ai, role: solo ? null : role, body: text, createdAt: new Date().toISOString(), attachments: [] });
       onChange(room.id, "log");
     }
     if (cancelled) throw new Stop(null);
@@ -146,6 +154,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const images = attachments.filter(isImage).map((p) => `${room.folder}/${p}`);
     try {
       let toLead = first ?? request;
+      // 1:1 방: 넘기기도 검토도 없이 그 AI가 한 번 답한다. 대화는 팀장의 자리에 이어 둔다.
+      if (room.mode === "solo") {
+        await ask(room, "lead", toLead, images);
+        return;
+      }
       for (let handoffs = 0; ; handoffs++) {
         const lead = await ask(room, "lead", toLead, handoffs === 0 ? images : []);
         const handoff = parseHandoff(lead.raw);
