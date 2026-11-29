@@ -443,4 +443,19 @@ describe("AI 상태", () => {
     const ok = memoryBackend(async (run, out) => { if (run.cmd === "claude") out('{ "loggedIn": true }'); });
     expect(await checkAll(ok)).toEqual({ claude: "ok", codex: "ok", gemini: "login" });
   });
+  it("느린 AI를 기다리지 않고 끝난 AI부터 알린다", async () => {
+    let release = () => {};
+    const slow = new Promise<void>((r) => (release = r));
+    const backend = memoryBackend(async (run, out) => {
+      if (run.cmd === "claude") out('{ "loggedIn": true }');
+      if (run.cmd === "agy") await slow;
+    });
+    const seen: string[] = [];
+    const all = checkAll(backend, (ai, status) => seen.push(`${ai}:${status}`));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen.sort()).toEqual(["claude:ok", "codex:ok"]);
+    release();
+    expect(await all).toEqual({ claude: "ok", codex: "ok", gemini: "login" });
+    expect(seen).toContain("gemini:login");
+  });
 });

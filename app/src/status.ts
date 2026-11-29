@@ -35,7 +35,12 @@ export const LOGIN: Partial<Record<Ai, string[]>> = { claude: ["auth", "login"],
 /** 그 AI가 들어 있는 공식 맥 앱의 이름. 앱은 공식 앱 안의 AI를 찾아 쓴다. 설치 방법을 알릴 때 쓴다. */
 export const OFFICIAL_APP: Record<Ai, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
 
-export async function checkAll(backend: Backend): Promise<Statuses> {
-  const list = await Promise.all(AIS.map((ai) => checkAi(backend, ai)));
+/** 모든 AI의 상태. `onOne`은 AI 하나의 확인이 끝날 때마다 불린다. */
+export async function checkAll(backend: Backend, onOne?: (ai: Ai, status: AiStatus) => void): Promise<Statuses> {
+  const list = await Promise.all(AIS.map(async (ai) => {
+    const status = await checkAi(backend, ai);
+    onOne?.(ai, status);
+    return status;
+  }));
   return Object.fromEntries(AIS.map((ai, i) => [ai, list[i]])) as Statuses;
 }

@@ -16,7 +16,7 @@ import { createTalk, type Live, type Problem } from "./talk";
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
 const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", failed: "응답을 받지 못했습니다" };
 /** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
-const usable = (statuses: Statuses | null) => AIS.filter((ai) => READY.includes(ai) && statuses?.[ai] === "ok");
+const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
 
 function doing(live: Live): string {
   if (live.text) return "";
@@ -70,7 +70,7 @@ function roleDetail(room: Room, role: Role, catalog: Catalog): string {
   return name ? `${name} (${level})` : level;
 }
 
-function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Backend; rooms: Room[]; statuses: Statuses | null; onClose: () => void; onCreated: (room: Room) => void }) {
+function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Backend; rooms: Room[]; statuses: Partial<Statuses>; onClose: () => void; onCreated: (room: Room) => void }) {
   const [topic, setTopic] = useState("");
   const [base, setBase] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
@@ -181,7 +181,7 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
 }
 
 /** 역할 화면: 역할을 행, AI를 열로 둔 표. 행마다 AI 하나, 추론 수준, 모델을 고른다. 열 머리의 체크로 AI를 켜고 끈다. */
-function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Statuses | null; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
+function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Partial<Statuses>; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
   const [team, setRawTeam] = useState<Team>({ ais: room.ais, roles: room.roles, levels: room.levels, models: room.models ?? {} });
   const setTeam = (next: Team) => {
     // 고른 모델은 그 AI의 것이다. 역할을 맡은 AI가 바뀌면 그 역할의 모델은 추천으로 돌아간다.
@@ -300,7 +300,7 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
 }
 
 /** 1:1 방의 AI 화면: AI 하나와 그 추론 수준, 모델을 고른다. 저장은 팀과 같은 모양으로 한다(네 역할을 모두 그 AI가 맡는다). */
-function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Statuses | null; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
+function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Partial<Statuses>; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
   const [ai, setAi] = useState<Ai>(room.roles.lead);
   const [level, setLevel] = useState<Level>(room.levels.lead);
   const [model, setModel] = useState<string | null>(room.models?.lead ?? null);
@@ -679,7 +679,7 @@ function AiSays({ ai, role, text, note, id, acts, onMenu }: { ai: Ai; role?: Rol
   );
 }
 
-function AiList({ statuses, action }: { statuses: Statuses | null; action?: (ai: Ai, status: AiStatus) => React.ReactNode }) {
+function AiList({ statuses, action }: { statuses: Partial<Statuses>; action?: (ai: Ai, status: AiStatus) => React.ReactNode }) {
   return (
     <ul className="ais">
       {AIS.map((ai) => {
@@ -688,7 +688,7 @@ function AiList({ statuses, action }: { statuses: Statuses | null; action?: (ai:
           <li key={ai} data-ai={ai} data-status={status ?? ""}>
             <Who ai={ai} off={status !== "ok"} />
             <span className="row">
-              <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : ""}</span>
+              <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : "확인 중"}</span>
               {status && action?.(ai, status)}
             </span>
           </li>
@@ -698,7 +698,7 @@ function AiList({ statuses, action }: { statuses: Statuses | null; action?: (ai:
   );
 }
 
-function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; statuses: Statuses | null; onFind: () => void; onClose: () => void }) {
+function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; statuses: Partial<Statuses>; onFind: () => void; onClose: () => void }) {
   // 로그인하는 중인 AI와 그 실행. 브라우저에서 허용하면 명령이 스스로 끝난다.
   const [login, setLogin] = useState<{ ai: Ai; runId: string } | null>(null);
   // 설치 방법을 보고 있는 AI.
@@ -733,7 +733,7 @@ function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; sta
           </ol>
         )}
         <div className="actions spread">
-          <button type="button" id="ai-find" onClick={onFind} disabled={!statuses}>다시 찾기</button>
+          <button type="button" id="ai-find" onClick={onFind} disabled={AIS.some((ai) => !statuses[ai])}>다시 찾기</button>
           <button type="button" id="ai-close" className="primary" autoFocus onClick={onClose}>닫기</button>
         </div>
       </div>
@@ -749,7 +749,9 @@ export default function App({ backend }: { backend: Backend }) {
   const messages = useMemo(() => loaded.filter((m) => m.roomId === currentId), [loaded, currentId]);
   // 답글로 가리킨 말. 보내거나 방을 바꾸면 비운다.
   const [reply, setReply] = useState<Message | null>(null);
-  const [statuses, setStatuses] = useState<Statuses | null>(null);
+  // AI마다 확인이 끝나는 대로 채운다. 제미나이는 5초 남짓 걸려 다른 AI를 기다리게 하지 않는다.
+  const [statuses, setStatuses] = useState<Partial<Statuses>>({});
+  const findRun = useRef(0);
   const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | null>(null);
   const [, redraw] = useState(0);
   // 대화 화면과 오피스 화면.
@@ -786,11 +788,9 @@ export default function App({ backend }: { backend: Backend }) {
   );
 
   const find = useCallback(() => {
-    setStatuses(null);
-    return checkAll(backend).then((found) => {
-      setStatuses(found);
-      return found;
-    });
+    const run = ++findRun.current;
+    setStatuses({});
+    return checkAll(backend, (ai, status) => run === findRun.current && setStatuses((prev) => ({ ...prev, [ai]: status })));
   }, [backend]);
 
   useEffect(() => {
