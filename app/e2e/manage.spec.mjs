@@ -38,8 +38,10 @@ test('폴더 버튼은 그 방의 폴더를 연다', async ({ tauriPage: p }) =>
 test('지우기 전에 묻고, 취소하면 그대로다', async ({ tauriPage: p }) => {
   fs.writeFileSync(path.join(room.folder, '만든 것.txt'), 'AI가 만든 파일');
   await inv(p, 'session_set', { roomId: room.id, ai: 'claude', role: 'lead', sessionId: 'sid' });
+  await expect(p.locator('#room-delete')).toHaveText('삭제');
   await p.click('#room-delete');
   await expect(p.locator('#delete-title')).toHaveText('지울 방');
+  await expect(p.locator('#delete-confirm')).toHaveText('삭제');
   await expect(p.locator('#delete-effect')).toHaveText('대화는 삭제되고, 폴더와 파일은 유지됩니다.');
   await p.click('#delete-cancel');
   await p.waitForFunction(`!document.querySelector('#delete-title')`);

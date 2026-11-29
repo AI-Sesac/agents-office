@@ -273,7 +273,7 @@ function DeleteRoom({ room, onDelete, onClose }: { room: Room; onDelete: () => P
         <p id="delete-effect">대화는 삭제되고, 폴더와 파일은 유지됩니다.</p>
         <div className="actions">
           <button type="button" id="delete-cancel" autoFocus onClick={onClose}>취소</button>
-          <button type="button" id="delete-confirm" className="primary" disabled={busy} onClick={async () => { setBusy(true); await onDelete(); }}>지우기</button>
+          <button type="button" id="delete-confirm" className="primary" disabled={busy} onClick={async () => { setBusy(true); await onDelete(); }}>삭제</button>
         </div>
       </div>
     </div>
@@ -293,7 +293,7 @@ function Topic({ room, busy, onSave, onFolder, onDelete }: { room: Room; busy: b
         </button>
         <span className="grow" />
         <button id="room-folder" className="small" onClick={onFolder}>폴더</button>
-        <button id="room-delete" className="small" disabled={busy} onClick={onDelete}>지우기</button>
+        <button id="room-delete" className="small" disabled={busy} onClick={onDelete}>삭제</button>
       </header>
     );
   }

@@ -20,7 +20,7 @@ export type Confirm = {
 
 export const KINDS: ConfirmKind[] = ["delete", "export", "install", "publish", "pay"];
 /** 실행 버튼의 이름. */
-export const ACTION: Record<ConfirmKind, string> = { delete: "지우기", export: "내보내기", install: "설치", publish: "올리기", pay: "결제" };
+export const ACTION: Record<ConfirmKind, string> = { delete: "삭제", export: "내보내기", install: "설치", publish: "올리기", pay: "결제" };
 /** 하면 어떻게 되는지 한 줄. */
 export const EFFECT: Record<ConfirmKind, string> = {
   delete: "휴지통으로 이동합니다.",

@@ -34,7 +34,7 @@ test('카드가 뜨고, 승인하지 않으면 아무 일도 일어나지 않는
   await show(p, c);
   await expect(p.locator(`[data-card="${c.id}"] > b`)).toHaveText('옛 파일 2개를 지울까요?');
   await expect(p.locator(`[data-card="${c.id}"] .effect`)).toHaveText('휴지통으로 이동합니다.');
-  await expect(p.locator(`[data-card="${c.id}"] [data-approve]`)).toHaveText('지우기');
+  await expect(p.locator(`[data-card="${c.id}"] [data-approve]`)).toHaveText('삭제');
   expect(await p.allTextContents(`[data-card="${c.id}"] .files li`)).toEqual([`${TAG}-a.txt`, `${TAG}-b.txt`]);
 
   // 승인 없이 실행을 시키면 뒤쪽이 거절한다. 파일은 그대로다.
