@@ -44,6 +44,21 @@ describe("대화", () => {
     expect(run.args.join(" ")).toContain("--effort high");
   });
 
+  it("답글은 가리킨 말을 남기고, AI에게는 그 말을 인용으로 건넨다. 다시 할 때도 같다", async () => {
+    let fail = false;
+    const { backend, talk } = await setup(async (run, out, cancelled) => { if (fail) throw "exit:1"; return good(run, out, cancelled); });
+    await talk.say(room, "세어 줘");
+    const first = (await backend.listMessages("r"))[1];
+    fail = true;
+    await talk.say(room, "이 부분 다시", [], first.id);
+    expect((await backend.listMessages("r")).at(-1)!.replyTo).toBe(first.id);
+    const quoted = "[사용자가 앞의 말 하나를 가리켜 답한다. 가리킨 말: 클로드 (팀장)]\n> 파랑\n> 1 2 3 4 5\n\n이 부분 다시";
+    expect(backend.runs.at(-1)!.prompt).toBe(quoted);
+    fail = false;
+    await talk.retry(room);
+    expect(backend.runs.at(-1)!.prompt).toBe(quoted);
+  });
+
   it("다음 말은 앞의 대화를 이어간다", async () => {
     const { backend, talk } = await setup(good);
     await talk.say(room, "하나");

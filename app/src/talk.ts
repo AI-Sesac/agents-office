@@ -6,6 +6,7 @@ import { EMPTY, resolveModel, type Catalog } from "./models";
 import { parseConfirms, resultPrompt, takesFiles, type Confirm } from "./confirm";
 import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
+import { withReply } from "./reply";
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, parseHandoff, parseVerdict, visible } from "./team";
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구. */
@@ -131,13 +132,15 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   }
 
   /** 사용자의 말 하나(또는 확인 카드의 결과)에 대한 처음부터 끝까지. first를 주면 팀장에게는 그 글이 먼저 간다. */
-  async function chain(stale: Room, body: string, attachments: string[], first?: string): Promise<void> {
+  async function chain(stale: Room, body: string, attachments: string[], first?: string, replyTo?: string | null): Promise<void> {
     if (states.get(stale.id)?.live) return;
     let problem: Problem | null = null;
     // 화면이 들고 있는 방은 낡았을 수 있다. 역할과 추론 수준는 저장된 것을 따른다.
     const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
     // 붙인 파일은 글 뒤에 경로로 적어 건넨다. 이미지는 옵션으로 받는 AI를 위해 절대 경로도 함께 준다.
-    const request = withFiles(body, attachments);
+    // 답글이면 가리킨 말을 앞에 인용으로 적는다.
+    const target = replyTo ? (await backend.listMessages(stale.id)).find((m) => m.id === replyTo) : null;
+    const request = withFiles(withReply(body, target), attachments);
     const images = attachments.filter(isImage).map((p) => `${room.folder}/${p}`);
     try {
       let toLead = first ?? request;
@@ -157,17 +160,17 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
 
   return {
     state: (roomId: string): TalkState => states.get(roomId) ?? IDLE,
-    /** 사용자의 말과 붙인 파일을 남기고 AI들의 답을 받는다. 다 끝나면(실패, 멈춤 포함) 돌아온다. */
-    async say(room: Room, body: string, attachments: string[] = []): Promise<void> {
+    /** 사용자의 말과 붙인 파일을 남기고 AI들의 답을 받는다. 다 끝나면(실패, 멈춤 포함) 돌아온다. replyTo는 답글이 가리키는 말의 id다. */
+    async say(room: Room, body: string, attachments: string[] = [], replyTo: string | null = null): Promise<void> {
       if (states.get(room.id)?.live) return;
-      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "user", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments });
+      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "user", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments, replyTo });
       onChange(room.id, "log");
-      await chain(room, body, attachments);
+      await chain(room, body, attachments, undefined, replyTo);
     },
     /** 답을 받지 못한 마지막 말을 처음부터 다시 한다. 말을 또 남기지는 않는다. */
     async retry(room: Room): Promise<void> {
       const last = (await backend.listMessages(room.id)).filter((m) => m.author === "user").at(-1);
-      if (last) await chain(room, last.body, last.attachments);
+      if (last) await chain(room, last.body, last.attachments, undefined, last.replyTo);
     },
     /**
      * 확인 카드에 대한 사용자의 결정. 승인이 아니면 나중에로 둔다.

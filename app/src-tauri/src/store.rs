@@ -41,6 +41,7 @@ create table if not exists messages (
   ai text, role text,
   body text not null,
   created_at text not null,
+  reply_to text,                 -- 답글이면 가리킨 말의 id
   unique (room_id, seq)
 );
 create table if not exists attachments (
@@ -66,7 +67,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -90,6 +91,13 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
             "update room_roles set level = case level when 'fast' then 'low' when 'normal' then 'medium' when 'deep' then 'high' else level end;",
         )
         .map_err(err)?;
+    }
+    if (1..=4).contains(&version) {
+        // 5판: 답글. 말이 가리키는 앞의 말을 적는다.
+        let has: bool = c.prepare("select 1 from pragma_table_info('messages') where name = 'reply_to'").map_err(err)?.exists([]).map_err(err)?;
+        if !has {
+            c.execute_batch("alter table messages add column reply_to text;").map_err(err)?;
+        }
     }
     if version != VERSION {
         c.execute_batch(&format!("pragma user_version = {VERSION};")).map_err(err)?;
@@ -135,6 +143,9 @@ pub struct Message {
     /// 붙인 파일. 방의 폴더에서 본 경로다.
     #[serde(default)]
     attachments: Vec<String>,
+    /// 답글이면 가리킨 말의 id.
+    #[serde(default)]
+    reply_to: Option<String>,
 }
 
 #[tauri::command]
@@ -338,7 +349,7 @@ pub fn session_set(db: State<Db>, room_id: String, ai: String, role: String, ses
 pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, String> {
     let c = db.0.lock().unwrap();
     let mut st = c
-        .prepare("select id, room_id, seq, author, ai, role, body, created_at from messages where room_id = ?1 order by seq")
+        .prepare("select id, room_id, seq, author, ai, role, body, created_at, reply_to from messages where room_id = ?1 order by seq")
         .map_err(err)?;
     let mut list: Vec<Message> = st
         .query_map([&room_id], |r| {
@@ -352,6 +363,7 @@ pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, Stri
                 body: r.get(6)?,
                 created_at: r.get(7)?,
                 attachments: vec![],
+                reply_to: r.get(8)?,
             })
         })
         .map_err(err)?
@@ -373,12 +385,20 @@ pub fn message_add(db: State<Db>, message: Message) -> Result<i64, String> {
     if exists.is_none() {
         return Err("no_room".into());
     }
+    // 답글은 같은 방에 있는 말만 가리킬 수 있다.
+    if let Some(to) = &message.reply_to {
+        let found: Option<i64> =
+            tx.query_row("select 1 from messages where id = ?1 and room_id = ?2", params![to, message.room_id], |r| r.get(0)).optional().map_err(err)?;
+        if found.is_none() {
+            return Err("no_reply".into());
+        }
+    }
     let seq: i64 = tx
         .query_row("select coalesce(max(seq), 0) + 1 from messages where room_id = ?1", [&message.room_id], |r| r.get(0))
         .map_err(err)?;
     tx.execute(
-        "insert into messages(id, room_id, seq, author, ai, role, body, created_at) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![message.id, message.room_id, seq, message.author, message.ai, message.role, message.body, message.created_at],
+        "insert into messages(id, room_id, seq, author, ai, role, body, created_at, reply_to) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![message.id, message.room_id, seq, message.author, message.ai, message.role, message.body, message.created_at, message.reply_to],
     )
     .map_err(err)?;
     for path in &message.attachments {

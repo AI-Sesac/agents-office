@@ -16,6 +16,7 @@ const GLYPH = {
   file: "M7 3 H14 L18 7 V21 H7 Z M14 3 V7 H18",
   image: "M4 5 H20 V19 H4 Z M4 16 L9 11 L13 15 L16 12 L20 16",
   x: "M6 6 L18 18 M18 6 L6 18",
+  reply: "M10 6 L4 12 L10 18 M4 12 H14 A6 6 0 0 1 20 18 V19",
 };
 
 function Svg({ d, size = 20, width = 2 }: { d: string; size?: number; width?: number }) {

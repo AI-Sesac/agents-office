@@ -7,6 +7,7 @@ import { ACTION, EFFECT, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
 import { cleanTopic, showPath, uniqueFolder, type Message, type Room } from "./rooms";
+import { snippet, speaker } from "./reply";
 import { checkAll, LOGIN, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
 
@@ -335,7 +336,7 @@ function Chip({ path, onRemove }: { path: string; onRemove?: () => void }) {
  * 입력창. 상자 하나에 붙인 파일, 글, + 버튼, 보내기 버튼이 있다. (docs/기획서.md 7.1)
  * 파일을 넣는 길은 넷이다: + 버튼, 끌어다 놓기, @로 방 폴더의 파일 고르기, 붙여넣기.
  */
-function Composer({ backend, room, busy, onSend, onStop }: { backend: Backend; room: Room; busy: boolean; onSend: (body: string, files: string[]) => void; onStop: () => void }) {
+function Composer({ backend, room, busy, reply, onReply, onSend, onStop }: { backend: Backend; room: Room; busy: boolean; reply: Message | null; onReply: (m: Message | null) => void; onSend: (body: string, files: string[], replyTo: string | null) => void; onStop: () => void }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<string[]>([]);
   const [caret, setCaret] = useState(0);
@@ -345,6 +346,8 @@ function Composer({ backend, room, busy, onSend, onStop }: { backend: Backend; r
   const body = text.trim();
   const add = (paths: string[]) => setFiles((list) => [...list, ...paths.filter((p) => !list.includes(p))]);
   const attach = async (sources: string[]) => add(await Promise.all(sources.map((s) => backend.attachFile(room.folder, s))));
+  // 답글을 고르면 바로 칠 수 있게 입력칸으로 간다.
+  useEffect(() => { if (reply) input.current?.focus(); }, [reply?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 끌어다 놓은 파일은 지금 열려 있는 방의 입력창이 받는다. 방을 바꾸면 이 입력창이 새로 만들어지므로 앞 방의 것이 딸려 오지 않는다.
   useEffect(() => backend.onDrag((e) => { if (e.type === "drop") attach(e.paths); }), [backend, room.folder]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -372,7 +375,8 @@ function Composer({ backend, room, busy, onSend, onStop }: { backend: Backend; r
     if ((!body && files.length === 0) || busy) return;
     setText("");
     setFiles([]);
-    onSend(body, files);
+    onSend(body, files, reply?.id ?? null);
+    onReply(null);
   }
   async function paste(e: React.ClipboardEvent) {
     const pasted = Array.from(e.clipboardData.files);
@@ -394,6 +398,15 @@ function Composer({ backend, room, busy, onSend, onStop }: { backend: Backend; r
         </ul>
       )}
       <div className="inbox">
+        {reply && (
+          <div className="replying" id="replying" data-reply-to={reply.id}>
+            <Glyph name="reply" size={18} />
+            <div><b>{speaker(reply)}</b><span>{snippet(reply)}</span></div>
+            <button type="button" className="bare" id="reply-cancel" aria-label="답글 취소" onClick={() => onReply(null)}>
+              <Glyph name="x" size={16} />
+            </button>
+          </div>
+        )}
         {files.length > 0 && (
           <div className="chips" id="chips">
             {files.map((f) => <Chip key={f} path={f} onRemove={() => setFiles(files.filter((x) => x !== f))} />)}
@@ -415,6 +428,7 @@ function Composer({ backend, room, busy, onSend, onStop }: { backend: Backend; r
               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return setActive((active + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length); }
               if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return pickAt(matches[active % matches.length]); }
             }
+            if (e.key === "Escape" && reply) { e.preventDefault(); return onReply(null); }
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
           }}
         />
@@ -481,14 +495,43 @@ function Md({ text }: { text: string }) {
   );
 }
 
-function AiSays({ ai, role, text, note }: { ai: Ai; role: Role; text: string; note?: string }) {
+/** 말 옆의 답글 버튼. 평소에는 숨어 있다가 그 말에 포인터를 올리거나 키보드로 닿으면 보인다. */
+function ReplyButton({ id, onClick }: { id: string; onClick: () => void }) {
   return (
-    <div className="line theirs">
+    <button type="button" className="bare reply" aria-label="답글" data-reply={id} onClick={onClick}>
+      <Glyph name="reply" size={18} />
+    </button>
+  );
+}
+
+/** 답글이 가리킨 말. 누르면 그 말로 간다. */
+function Quote({ to }: { to: Message }) {
+  const jump = () => {
+    const el = document.getElementById(`m-${to.id}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    // 어느 말인지 잠깐 표시한다. 다시 눌러도 표시되게 지웠다가 붙인다.
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+  };
+  return (
+    <button type="button" className="quote" data-quote={to.id} onClick={jump}>
+      <b>{speaker(to)}</b>
+      <span>{snippet(to)}</span>
+    </button>
+  );
+}
+
+function AiSays({ ai, role, text, note, id, onReply }: { ai: Ai; role: Role; text: string; note?: string; id?: string; onReply?: () => void }) {
+  return (
+    <div className="line theirs" id={id && `m-${id}`}>
       <div className="said">
         <div className="by">
           <Who ai={ai} />
           <span className="role"><RoleIcon role={role} size={16} />{ROLE_NAME[role]}</span>
           {note && <span className="note">{note}</span>}
+          {id && onReply && <ReplyButton id={id} onClick={onReply} />}
         </div>
         {text && <Md text={text} />}
       </div>
@@ -562,6 +605,8 @@ export default function App({ backend }: { backend: Backend }) {
   const [rooms, setRooms] = useState<Room[] | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  // 답글로 가리킨 말. 보내거나 방을 바꾸면 비운다.
+  const [reply, setReply] = useState<Message | null>(null);
   const [statuses, setStatuses] = useState<Statuses | null>(null);
   const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "delete" | null>(null);
   const [, redraw] = useState(0);
@@ -610,6 +655,7 @@ export default function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     setMessages([]);
     setCards([]);
+    setReply(null);
     if (!currentId) return;
     let stale = false;
     backend.listMessages(currentId).then((list) => { if (!stale) setMessages(list); });
@@ -619,6 +665,7 @@ export default function App({ backend }: { backend: Backend }) {
 
   const room = rooms?.find((r) => r.id === currentId) ?? null;
   const { live, problem } = talk.state(currentId ?? "");
+  const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages, live?.text, problem]);
 
   async function saveTopic(topic: string) {
@@ -662,10 +709,12 @@ export default function App({ backend }: { backend: Backend }) {
             <div className="log" id="log">
               {messages.map((m) =>
                 m.author === "ai" && m.ai && m.role ? (
-                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} />
+                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} onReply={() => setReply(m)} />
                 ) : (
-                  <div key={m.id} className="line mine">
+                  <div key={m.id} className="line mine" id={`m-${m.id}`}>
+                    <ReplyButton id={m.id} onClick={() => setReply(m)} />
                     <div className="sent">
+                      {m.replyTo && byId.has(m.replyTo) && <Quote to={byId.get(m.replyTo)!} />}
                       {m.attachments.length > 0 && <div className="chips">{m.attachments.map((f) => <Chip key={f} path={f} />)}</div>}
                       {m.body && <p className="bubble">{m.body}</p>}
                     </div>
@@ -682,7 +731,7 @@ export default function App({ backend }: { backend: Backend }) {
               <div ref={end} />
             </div>
             {dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
-            <Composer key={room.id} backend={backend} room={room} busy={!!live} onSend={(body, files) => talk.say(room, body, files)} onStop={() => talk.stop(room.id)} />
+            <Composer key={room.id} backend={backend} room={room} busy={!!live} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => talk.say(room, body, files, replyTo)} onStop={() => talk.stop(room.id)} />
           </>
         )}
       </main>
