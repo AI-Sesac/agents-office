@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Ai } from "../roles";
-import { ROOM, buildRoom, type Typing } from "./diorama";
+import { ROOM, animate, buildRoom, type Motion } from "./diorama";
 import type { Look, Seat } from "./layout";
 
 /** 화면의 점. 장면의 자리를 이름표가 놓일 화면 좌표로 바꾼 것. */
@@ -28,6 +28,8 @@ export function createStage(canvas: HTMLCanvasElement, onDraw: (project: Project
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // 그림자는 방을 지을 때와 보는 자리가 바뀔 때만 다시 그린다. 로봇이 조금 움직여도 그림자는 거의 그대로다.
+  renderer.shadowMap.autoUpdate = false;
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
   const VIEW = new THREE.Vector3(1, 0.82, 1).normalize();
@@ -61,8 +63,11 @@ export function createStage(canvas: HTMLCanvasElement, onDraw: (project: Project
   const world = new THREE.Group();
   scene.add(world);
 
-  let typing: Typing[] = [];
+  let motions: Motion[] = [];
   let frame = 0;
+  let last = 0;
+  // 방이나 보는 자리가 바뀌었다. 그림자와 이름표 자리를 다시 맞춰야 한다.
+  let dirty = true;
   let gone = false;
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   const v = new THREE.Vector3();
@@ -74,19 +79,22 @@ export function createStage(canvas: HTMLCanvasElement, onDraw: (project: Project
   function tick(now: number) {
     frame = 0;
     if (gone) return;
-    const t = now / 1000;
-    for (const w of typing) {
-      // 자판을 두드리는 팔, 화면을 훑는 머리, 숨 쉬듯 밝아지는 빛.
-      w.arms.forEach((arm, i) => (arm.rotation.x = w.rest[i] + Math.sin(t * 11 + w.phase + i * Math.PI) * 0.14));
-      w.head.rotation.x = w.headRest + Math.sin(t * 2.2 + w.phase) * 0.05;
-      w.head.rotation.y = Math.sin(t * 0.9 + w.phase) * 0.14;
-      (w.pad.material as THREE.MeshBasicMaterial).opacity = 0.3 + (Math.sin(t * 3 + w.phase) + 1) * 0.12;
+    const loop = motions.length > 0 && !still.matches;
+    // 일하는 로봇이 없으면 느린 움직임뿐이라 초당 15장이면 된다.
+    if (loop && !dirty && !motions.some((m) => m.state === "working") && now - last < 1000 / 15) {
+      frame = requestAnimationFrame(tick);
+      return;
     }
+    last = now;
+    const t = now / 1000;
+    for (const m of motions) animate(m, t);
+    renderer.shadowMap.needsUpdate = dirty;
     renderer.render(scene, camera);
-    onDraw(project);
-    if (typing.length > 0 && !still.matches) frame = requestAnimationFrame(tick);
+    if (dirty) onDraw(project);
+    dirty = false;
+    if (loop) frame = requestAnimationFrame(tick);
   }
-  const redraw = () => { if (!frame) frame = requestAnimationFrame(tick); };
+  const redraw = () => { dirty = true; if (!frame) frame = requestAnimationFrame(tick); };
 
   /** 방 전체가 보이게 카메라를 맞춘다. 창의 크기가 바뀌어도 방이 잘리지 않는다. */
   function fit(keepZoom: boolean) {
@@ -129,11 +137,11 @@ export function createStage(canvas: HTMLCanvasElement, onDraw: (project: Project
       // 앞의 방을 버린다. 색을 칠하는 재료는 함께 쓰므로 그대로 둔다.
       world.traverse((n) => { if (n.userData.own) (n as THREE.Mesh).geometry.dispose(); });
       world.clear();
-      typing = [];
+      motions = [];
       if (room) {
         const built = buildRoom(room.seats, room.look, (ai: Ai) => css(`--${ai}`));
         world.add(built.group);
-        typing = built.typing;
+        motions = built.motions;
       }
       redraw();
     },

@@ -19,7 +19,27 @@ export const THEMES = [
   { wall: "#ebe6dd", wallSide: "#d8d1c5", rug: "#5f9ea0", sofa: "#d98c6a", cushion: "#f2e2b3" },
 ];
 export type Theme = (typeof THEMES)[number];
-export type Typing = { arms: THREE.Object3D[]; head: THREE.Object3D; rest: number[]; headRest: number; phase: number; pad: THREE.Mesh };
+/**
+ * 움직이는 로봇 하나. 상태마다 하는 짓이 다르다.
+ * - working: 자판을 두드리고 화면을 훑는다. 책상에 식별색 빛이 번진다.
+ * - waiting: 일하는 동료 쪽을 힐끔거리고 손가락으로 무릎을 두드린다.
+ * - done: 방을 둘러보다가 가끔 기지개를 켠다.
+ * - sleep: 고개를 숙이고 숨 쉬듯 들썩이며, 머리 위로 z가 떠오른다.
+ */
+export type Motion = {
+  state: "working" | "waiting" | "done" | "sleep";
+  body: THREE.Object3D;
+  arms: THREE.Object3D[];
+  head: THREE.Object3D;
+  rest: number[];
+  restZ: number[];
+  headRest: number;
+  phase: number;
+  /** waiting: 일하는 자리 쪽으로 고개를 돌리는 정도(+는 +x 쪽). */
+  look: number;
+  pad?: THREE.Mesh;
+  zs?: THREE.Sprite[];
+};
 
 const WOOD = "#e7c49a";
 const WOOD_DARK = "#c99f72";
@@ -281,7 +301,24 @@ function corners(g: THREE.Group, t: Theme, kind: number) {
 }
 
 /** 책상 하나: 책상, 의자, 화면, 자판, 컵. 로봇은 벽을 등지고 앞(+z)을 본다. 꺼진 자리에는 로봇이 없다. */
-function desk(g: THREE.Group, s: Seat, color: string, typing: Typing[]) {
+/** 슬립의 z. 글꼴로 한 번 그려 모든 로봇이 함께 쓴다. */
+let zTexture: THREE.CanvasTexture | null = null;
+function zSprite(): THREE.Sprite {
+  if (!zTexture) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const x = c.getContext("2d")!;
+    x.fillStyle = INK;
+    x.font = "bold 54px -apple-system, sans-serif";
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.fillText("z", 32, 30);
+    zTexture = new THREE.CanvasTexture(c);
+  }
+  return new THREE.Sprite(new THREE.SpriteMaterial({ map: zTexture, transparent: true, depthWrite: false, opacity: 0 }));
+}
+
+function desk(g: THREE.Group, s: Seat, color: string, motions: Motion[], workX: number | null) {
   const d = new THREE.Group();
   d.position.set(s.x, 0, -ROOM.d / 2 + 1.75);
   g.add(d);
@@ -322,18 +359,73 @@ function desk(g: THREE.Group, s: Seat, color: string, typing: Typing[]) {
   arms.forEach((arm) => (arm.rotation.x = s.state === "working" ? -1.2 : -0.35));
   // 슬립이면 고개를 숙이고 있다.
   if (s.state === "sleep") head.rotation.x = 0.42;
-  if (s.state !== "working") return;
-  head.rotation.x = 0.1;
-  // 일하는 자리의 책상에는 식별색 빛이 번진다.
-  const pad = put(d, box(0.9, 0.006, 0.4, 0.003), new THREE.MeshBasicMaterial({ color, transparent: true }), -0.05, 0.534, -0.08);
-  pad.castShadow = false;
-  typing.push({ arms, head, rest: arms.map((a) => a.rotation.x), headRest: head.rotation.x, phase: Math.random() * 6, pad });
+  if (s.state === "working") head.rotation.x = 0.1;
+  const motion: Motion = {
+    state: s.state as Motion["state"],
+    body: robot.body,
+    arms,
+    head,
+    rest: arms.map((a) => a.rotation.x),
+    restZ: arms.map((a) => a.rotation.z),
+    headRest: head.rotation.x,
+    phase: Math.random() * 6,
+    look: workX === null ? 0 : Math.sign(workX - s.x) * 0.55,
+  };
+  if (s.state === "working") {
+    // 일하는 자리의 책상에는 식별색 빛이 번진다.
+    motion.pad = put(d, box(0.9, 0.006, 0.4, 0.003), new THREE.MeshBasicMaterial({ color, transparent: true }), -0.05, 0.534, -0.08);
+    motion.pad.castShadow = false;
+  }
+  if (s.state === "sleep") {
+    motion.zs = [0, 1, 2].map(() => zSprite());
+    d.add(...motion.zs);
+  }
+  motions.push(motion);
 }
 
-/** 방 하나를 짓는다. 움직여야 하는 것(일하는 로봇)을 typing에 담아 돌려준다. */
-export function buildRoom(seats: Seat[], look: Look, colorOf: (ai: Seat["ai"]) => string): { group: THREE.Group; typing: Typing[] } {
+/** t초일 때의 자세. 매 장면마다 부른다. */
+export function animate(m: Motion, t: number) {
+  const { arms, head, rest, restZ, headRest: h0, phase: ph } = m;
+  if (m.state === "working") {
+    // 자판을 두드리는 팔, 화면을 훑는 머리, 숨 쉬듯 밝아지는 빛.
+    arms.forEach((arm, i) => (arm.rotation.x = rest[i] + Math.sin(t * 11 + ph + i * Math.PI) * 0.14));
+    head.rotation.x = h0 + Math.sin(t * 2.2 + ph) * 0.05;
+    head.rotation.y = Math.sin(t * 0.9 + ph) * 0.14;
+    (m.pad!.material as THREE.MeshBasicMaterial).opacity = 0.3 + (Math.sin(t * 3 + ph) + 1) * 0.12;
+  } else if (m.state === "waiting") {
+    // 일하는 동료 쪽을 보다가 잠깐씩 앞을 본다. 한 손으로 무릎을 두드린다.
+    head.rotation.y = m.look * (0.6 + 0.4 * Math.sin(t * 0.7 + ph));
+    head.rotation.x = h0 + Math.sin(t * 1.3 + ph) * 0.03;
+    arms[1].rotation.x = rest[1] + Math.max(0, Math.sin(t * 7 + ph)) * 0.12;
+  } else if (m.state === "done") {
+    // 10초에 한 번 두 팔을 머리 위로 들어 기지개를 켠다. 그 밖에는 방을 천천히 둘러본다.
+    const at = (t + ph * 2) % 10;
+    // 올리고, 꼭대기에서 잠깐 버티고, 내린다.
+    const k = at < 2.4 ? Math.min(1, Math.sin((Math.PI * at) / 2.4) * 1.7) : 0;
+    arms.forEach((arm, i) => {
+      arm.rotation.x = rest[i] + (-2.75 - rest[i]) * k;
+      arm.rotation.z = restZ[i] * (1 + 2.5 * k);
+    });
+    head.rotation.x = h0 - 0.28 * k + Math.sin(t * 0.8 + ph) * 0.03;
+    head.rotation.y = Math.sin(t * 0.45 + ph) * 0.32 * (1 - k);
+  } else {
+    // 숨 쉬듯 고개가 들썩이고, z가 하나씩 떠올라 사라진다.
+    head.rotation.x = h0 + Math.sin(t * 1.2 + ph) * 0.05;
+    m.body.scale.y = 1.3 * (1 + Math.sin(t * 1.2 + ph) * 0.012);
+    m.zs!.forEach((z, i) => {
+      const u = (t * 0.3 + i / 3 + ph) % 1;
+      z.position.set(0.14 + u * 0.24, 1.02 + u * 0.38, -0.4);
+      z.scale.setScalar(0.13 + u * 0.12);
+      (z.material as THREE.SpriteMaterial).opacity = Math.sin(Math.PI * u) * 0.8;
+    });
+  }
+}
+
+/** 방 하나를 짓는다. 움직이는 로봇을 motions에 담아 돌려준다. */
+export function buildRoom(seats: Seat[], look: Look, colorOf: (ai: Seat["ai"]) => string): { group: THREE.Group; motions: Motion[] } {
   const group = new THREE.Group();
-  const typing: Typing[] = [];
+  const motions: Motion[] = [];
+  const workX = seats.find((s) => s.state === "working")?.x ?? null;
   const theme = THEMES[look.color % THEMES.length];
   shell(group, theme);
   windows(group, look.window);
@@ -341,6 +433,6 @@ export function buildRoom(seats: Seat[], look: Look, colorOf: (ai: Seat["ai"]) =
   floorCover(group, theme, look.floor);
   lounge(group, theme, look.lounge);
   corners(group, theme, look.prop);
-  for (const s of seats) desk(group, s, colorOf(s.ai), typing);
-  return { group, typing };
+  for (const s of seats) desk(group, s, colorOf(s.ai), motions, workX);
+  return { group, motions };
 }
