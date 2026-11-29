@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { parseMd, type Inline } from "./md";
 import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, type Catalog } from "./models";
@@ -9,6 +9,7 @@ import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, othe
 import { cleanTopic, showPath, uniqueFolder, type Message, type Room } from "./rooms";
 import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
+import { seatsOf, themeOf } from "./office/layout";
 import { checkAll, LOGIN, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Live, type Problem } from "./talk";
 
@@ -26,6 +27,10 @@ function doing(live: Live): string {
   return "작업 중";
 }
 
+// 오피스는 3D 그리기 도구가 커서, 처음 열 때 따로 불러온다.
+const Office = lazy(() => import("./office/Office"));
+/** 방의 분위기 가짓수. office/diorama.ts의 THEMES와 같다. */
+const THEME_COUNT = 5;
 const newId = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 
@@ -652,6 +657,8 @@ export default function App({ backend }: { backend: Backend }) {
   const [statuses, setStatuses] = useState<Statuses | null>(null);
   const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "delete" | null>(null);
   const [, redraw] = useState(0);
+  // 대화 화면과 오피스 화면.
+  const [view, setView] = useState<"chat" | "office">("chat");
   // 창 위로 파일을 끌고 들어온 동안에는 대화 영역 전체가 놓는 곳이 된다.
   const [dragging, setDragging] = useState(false);
   const [cards, setCards] = useState<Confirm[]>([]);
@@ -757,12 +764,17 @@ export default function App({ backend }: { backend: Backend }) {
     <div className="app">
       <nav className="side">
         <div className="brand">에이전트 오피스</div>
+        <div className="views" role="group">
+          <button id="view-chat" aria-pressed={view === "chat"} onClick={() => setView("chat")}>대화</button>
+          <button id="view-office" aria-pressed={view === "office"} onClick={() => setView("office")}>오피스</button>
+        </div>
         <button id="new-room" className="wide" onClick={() => setSheet("room")}>새 방</button>
         <ul className="rooms" id="rooms">
           {rooms?.map((r) => (
             <li key={r.id}>
               <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "아이디 복사", run: () => void backend.copyText(roomRef(r.id)) }])}>
                 <b>{r.topic}</b>
+                {talk.state(r.id).live && <i className={"dot busy " + talk.state(r.id).live!.ai} data-busy={talk.state(r.id).live!.ai} />}
                 {r.last && <small>{r.last.replace(/\*\*|`/g, "")}</small>}
               </button>
             </li>
@@ -777,6 +789,12 @@ export default function App({ backend }: { backend: Backend }) {
         </section>
       </nav>
 
+      {view === "office" ? (
+        <Suspense fallback={<div className="office" />}>
+          <Office roomId={room?.id ?? null} seats={room ? seatsOf(room, usable(statuses), live) : []} theme={room ? themeOf(room.id, THEME_COUNT) : 0} />
+        </Suspense>
+      ) : (
+        <>
       <main className="chat">
         {rooms && rooms.length === 0 && (
           <div className="empty" id="empty">
@@ -843,6 +861,8 @@ export default function App({ backend }: { backend: Backend }) {
           </ul>
         )}
       </aside>
+        </>
+      )}
 
       {sheet === "room" && rooms && (
         <NewRoom

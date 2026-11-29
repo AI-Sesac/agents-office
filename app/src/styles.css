@@ -203,3 +203,20 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 /* 글에서 가리킨 말과 방 */
 .ref { height: auto; padding: 1px 8px; margin: 0 2px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .2); color: inherit; font-weight: 600; text-align: left; vertical-align: baseline; }
 .ref:hover { background: rgba(255, 255, 255, .32); }
+
+/* 오피스 */
+.office { position: relative; grid-column: 2 / -1; min-width: 0; min-height: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 45%, #fdfaf5 0%, #f1ece4 100%); }
+.office canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+.office canvas:active { cursor: grabbing; }
+.tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.tag { position: absolute; left: 0; top: 0; white-space: nowrap; }
+.seat-tag { height: 34px; padding: 0 12px; display: inline-flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 600; background: var(--bg); border-radius: 8px; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
+.seat-tag small { font-size: 15px; font-weight: 400; color: var(--muted); }
+.seat-tag.off { color: var(--muted); }
+.views { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.views button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+/* 방 목록에서, 지금 AI가 일하고 있는 방. */
+.room { position: relative; }
+.dot.busy { position: absolute; right: 12px; top: 14px; animation: busy 1.2s ease-in-out infinite; }
+@keyframes busy { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dot.busy { animation: none; } }

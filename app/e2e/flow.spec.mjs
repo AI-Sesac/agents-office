@@ -18,7 +18,9 @@ async function sayAndWait(p, room, text) {
 
 test('클로드와 코덱스: 팀장이 넘기고, 코덱스가 만들고, 클로드가 검토하고, 팀장이 마무리한다', async ({ tauriPage: p }) => {
   test.setTimeout(360000);
+  // 둘 다 연결된 뒤에 방을 만든다. 한쪽만 확인됐을 때 만들면 그 AI가 모든 역할을 맡는다.
   await p.waitForSelector('#my-ais [data-ai="codex"][data-status="ok"]', 30000);
+  await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 60000);
   await createRoom(p, '인사 파일', ['claude', 'codex']);
   const room = await makeFast(p, '인사 파일');
   expect(room.roles).toEqual({ lead: 'claude', design: 'claude', build: 'codex', review: 'claude' });

@@ -11,6 +11,11 @@ test('화면 캡처', async ({ tauriPage: p }) => {
   await p.waitForSelector('#log .bubble');
   await settle();
   await p.screenshot({ path: 'e2e/shot-main.png' });
+  await p.click('#view-office');
+  await p.waitForSelector('#office[data-ready]', 30000);
+  await new Promise((r) => setTimeout(r, 1500));
+  await p.screenshot({ path: 'e2e/shot-office.png' });
+  await p.click('#view-chat');
   await p.click('#ai-manage');
   await settle();
   await p.screenshot({ path: 'e2e/shot-ai.png' });
