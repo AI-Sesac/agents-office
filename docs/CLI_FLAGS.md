@@ -286,7 +286,8 @@ claude -p --output-format stream-json --verbose --include-partial-messages \
 - 그 뒤 같은 설정 폴더의 `claude auth status`가 `loggedIn: true`, `authMethod: "claude.ai"`였다.
 - 로그인 정보는 파일이 아니라 맥의 키체인에 들어간다(설정 폴더마다 `Claude Code-credentials-<해시>`). 그래서 **환경변수 `USER`가 없으면 로그인돼 있어도 `loggedIn: false`로 나온다.** 앱을 최소 환경으로 띄우는 시험(`env -i HOME=… PATH=…`)에서는 로그인 안 된 것으로 보인다.
 - `claude auth logout`으로 지우면 키체인 항목도 사라진다.
-- 미확인: 허용하지 않고 창을 닫았을 때 명령이 언제 끝나는지, 코드 붙여넣기를 요구하는 경우.
+- 출력되는 "브라우저가 안 열리면" 주소는 코드 방식이다(`code=true`, 결과가 `platform.claude.com/oauth/code/callback`). 이 주소로 로그인하면 코드를 붙여 넣어야 하는 것으로 보인다. CLI가 스스로 연 기본 브라우저에서 승인하면 코드 없이 `Login successful.`로 끝난다(2026-11-30 다시 확인, 빈 설정 폴더). 앱은 기본 브라우저가 열리는 길에 기댄다.
+- 미확인: 허용하지 않고 창을 닫았을 때 명령이 언제 끝나는지. 동의 화면의 승인 버튼은 자동 조작에서는 눌리지 않았다(비활성).
 
 참고: `codex login status`는 로그인돼 있으면 `Logged in using ChatGPT`를 내고 종료 코드 0이다. 로그인 안 된 경우는 14번에서 쟀다(종료 코드 1).
 
@@ -334,7 +335,7 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 | `--settings`의 `agentMode` | `request-review`는 받지 않는다(`unrecognized value`). 설정 키 목록은 `agy -p "/config"` |
 | 답 안의 파일 링크 | 파일 이름을 `[이름](file:///절대경로)`로 쓴다. 앱은 경로를 지우고 이름만 남긴다 |
 | 로그인 확인 | `agy -p "/usage"`가 로그인돼 있으면 한도를 낸다. `auth` 하위 명령은 없다(1.5.20에서 `agy auth status`는 `Error: unexpected argument "auth".`) |
-| 로그인 (`agy acp --login`, 1.5.20) | `agy acp --help`에만 있다("Log in with Google interactively, then exit"). 브라우저를 스스로 열지 않는다. `Open this link in a browser to log in with Google:` 다음 줄에 `https://accounts.google.com/o/oauth2/auth?...&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback...`를 내고, `Then paste the authorization code, or the full URL of the page you land on, and press Enter:`로 표준 입력을 기다린다. 입력이 닫히면 `login cancelled: no authorization code was entered`, 종료 코드 1. 이미 로그인된 상태에서 취소해도 기존 로그인은 그대로였다. 앱은 입력을 열어 두고 띄워, 주소를 브라우저로 열고 인증 코드 창에서 받은 코드를 넣는다. 실제 코드를 넣어 끝까지 간 것은 아직 보지 못했다 |
+| 로그인 (`agy acp --login`, 1.5.20) | `agy acp --help`에만 있다("Log in with Google interactively, then exit"). 브라우저를 스스로 열지 않는다. `Open this link in a browser to log in with Google:` 다음 줄에 `https://accounts.google.com/o/oauth2/auth?...&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback...`를 내고, `Then paste the authorization code, or the full URL of the page you land on, and press Enter:`로 표준 입력을 기다린다. 입력이 닫히면 `login cancelled: no authorization code was entered`, 종료 코드 1. 이미 로그인된 상태에서 취소해도 기존 로그인은 그대로였다. 앱은 입력을 열어 두고 띄워, 주소를 브라우저로 열고 인증 코드 창에서 받은 코드를 넣는다. **실제 로그인 (2026-11-30)**: 계정을 고르면 Google이 "Google을 통해 다운로드한 앱인지 확인하세요"를 한 번 묻고, 로그인을 누르면 `antigravity.google/oauth-callback`에 "애플리케이션에 이 코드를 붙여넣어 인증을 완료하세요."와 `4/0A…` 모양의 코드(73자), "클립보드에 복사" 버튼이 나온다. 코드를 입력에 넣자 `Logged in as <이메일>.`을 내고 종료 코드 0. 로그인은 `--app-data-dir`를 따로 줘도 키체인에 들어가 기존 `agy`가 그대로 쓴다 |
 | 로그아웃 | 대화형 화면의 `/logout`뿐이다 |
 | 모델 목록 (`agy models`) | 첫 줄 `Fetching available models...` 다음에 `이름<탭>보이는 이름`이 줄마다. 이름 끝에 추론 단계가 붙는다(`gemini-4-hydrogen-high`, `gemini-3.8-flash-low`). 제미나이가 아닌 모델도 섞여 나온다(`claude-sonnet-4-6` 등) |
 | 모델 지정 (`--model`) | `--model gemini-3.8-flash-low --effort low`로 정상 응답. `init` 줄에 `model`이 찍힌다. 없는 모델은 종료 코드 1, `result.status`가 `ERROR`, `error`가 `invalid model selection (--model "…" --effort "low"): --effort is not supported for model "…"`. 모델을 부르지 않는다 |
