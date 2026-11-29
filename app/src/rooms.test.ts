@@ -43,6 +43,26 @@ describe("가짜 뒤쪽", () => {
     expect((await b.listMessages("1")).map((m) => m.body)).toEqual(["가", "다"]);
     expect((await b.listRooms()).find((r) => r.id === "1")?.last).toBe("다");
   });
+  it("최근에 말한 방이 목록의 위로 온다", async () => {
+    const b = memoryBackend();
+    await b.createRoom(room("2026-01-01", "첫 방"));
+    await b.createRoom(room("2026-01-02", "둘째 방"));
+    expect((await b.listRooms()).map((r) => r.topic)).toEqual(["둘째 방", "첫 방"]);
+    await b.addMessage({ id: "m", roomId: "2026-01-01", author: "user", ai: null, role: null, body: "안녕", createdAt: "2026-01-03", attachments: [] });
+    expect((await b.listRooms()).map((r) => r.topic)).toEqual(["첫 방", "둘째 방"]);
+  });
+  it("방을 지우면 그 방의 말과 이어가던 대화가 함께 지워진다", async () => {
+    const b = memoryBackend();
+    await b.createRoom(room("1", "첫 방"));
+    await b.createRoom(room("2", "둘째 방"));
+    await b.addMessage({ id: "m", roomId: "1", author: "user", ai: null, role: null, body: "안녕", createdAt: "t", attachments: [] });
+    await b.setSession("1", "claude", "lead", "sid");
+    await b.deleteRoom("1");
+    expect((await b.listRooms()).map((r) => r.topic)).toEqual(["둘째 방"]);
+    expect(await b.listMessages("1")).toEqual([]);
+    expect(await b.getSession("1", "claude", "lead")).toBeNull();
+    await expect(b.deleteRoom("1")).rejects.toThrow();
+  });
   it("빈 주제는 받지 않는다", async () => {
     const b = memoryBackend();
     await expect(b.createRoom(room("1", "  "))).rejects.toThrow();

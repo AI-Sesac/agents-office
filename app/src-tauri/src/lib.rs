@@ -393,6 +393,18 @@ fn confirm_run(db: State<store::Db>, id: String, dest: Option<String>) -> Result
     done
 }
 
+/// 방의 폴더를 파인더로 연다. 경로를 받지 않고 방 id로 찾는다(아무 경로나 열게 하지 않는다). 연 폴더의 경로를 돌려준다.
+/// 시험용 빌드에서 자료 폴더를 따로 준 경우에는 창을 띄우지 않고 경로만 돌려준다.
+#[tauri::command]
+fn room_open_folder(db: State<store::Db>, id: String) -> Result<String, String> {
+    let folder = store::room_folder(&db.0.lock().unwrap(), &id)?;
+    std::fs::create_dir_all(&folder).map_err(|e| format!("folder_failed:{e}"))?;
+    if !(cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok()) {
+        Command::new("open").arg(&folder).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(folder)
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
@@ -427,6 +439,8 @@ pub fn run() {
             store::room_list,
             store::room_create,
             store::room_set_topic,
+            store::room_delete,
+            room_open_folder,
             store::room_role_set,
             store::room_team_set,
             store::session_get,

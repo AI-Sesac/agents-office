@@ -21,6 +21,11 @@ test('화면 캡처', async ({ tauriPage: p }) => {
   await settle();
   await p.screenshot({ path: 'e2e/shot-roles.png' });
   await p.click('#team-cancel');
+  await openRoom(p, '인사 파일');
+  await p.click('#room-delete');
+  await settle();
+  await p.screenshot({ path: 'e2e/shot-delete.png' });
+  await p.click('#delete-cancel');
   await openRoom(p, '카드 방');
   await p.waitForSelector('#cards .card');
   await settle();

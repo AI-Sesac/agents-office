@@ -172,3 +172,7 @@ button.grow { flex: 1; }
 
 .team select { max-width: 250px; }
 select:disabled { background: var(--side); color: var(--muted); border-color: var(--line); }
+
+.grow { flex: 1; }
+.sheet.narrow { width: 460px; }
+.sheet.narrow h2 { overflow-wrap: anywhere; }

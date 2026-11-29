@@ -9,6 +9,10 @@ export type Backend = {
   listRooms(): Promise<Room[]>;
   createRoom(room: Room): Promise<void>;
   setTopic(id: string, topic: string): Promise<void>;
+  /** 방을 지운다. 대화와 팀 구성이 지워지고, 방의 폴더와 파일은 남는다. */
+  deleteRoom(id: string): Promise<void>;
+  /** 방의 폴더를 연다. */
+  openFolder(id: string): Promise<string>;
   setRole(roomId: string, role: Role, ai: Ai, level: Level): Promise<void>;
   /** 방의 켠 AI, 역할, 추론 수준를 한꺼번에 바꾼다. AI가 바뀐 역할은 새 대화로 시작한다. */
   setTeam(roomId: string, team: Team): Promise<void>;
@@ -63,6 +67,8 @@ export async function tauriBackend(): Promise<Backend> {
     listRooms: () => invoke("room_list"),
     createRoom: (room) => invoke("room_create", { room }),
     setTopic: (id, topic) => invoke("room_set_topic", { id, topic }),
+    deleteRoom: (id) => invoke("room_delete", { id }),
+    openFolder: (id) => invoke("room_open_folder", { id }),
     setRole: (roomId, role, ai, level) => invoke("room_role_set", { roomId, role, ai, level }),
     setTeam: (roomId, team) => invoke("room_team_set", { roomId, ...team }),
     listMessages: (roomId) => invoke("message_list", { roomId }),
@@ -129,7 +135,22 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   };
   return {
     runs,
-    listRooms: async () => rooms.map((r) => ({ ...r, last: messages.filter((m) => m.roomId === r.id).at(-1)?.body ?? null })),
+    // 최근에 말한 방이 위. 말이 없는 방은 만든 때로 친다.
+    listRooms: async () => {
+      const at = (r: Room) => messages.filter((m) => m.roomId === r.id).at(-1)?.createdAt ?? r.createdAt;
+      return rooms
+        .map((r, i) => ({ r, i }))
+        .sort((a, b) => (at(a.r) < at(b.r) ? 1 : at(a.r) > at(b.r) ? -1 : a.i - b.i))
+        .map(({ r }) => ({ ...r, last: messages.filter((m) => m.roomId === r.id).at(-1)?.body ?? null }));
+    },
+    deleteRoom: async (id) => {
+      room(id);
+      rooms.splice(rooms.findIndex((r) => r.id === id), 1);
+      for (let i = messages.length - 1; i >= 0; i--) if (messages[i].roomId === id) messages.splice(i, 1);
+      for (const k of [...sessions.keys()]) if (k.startsWith(`${id}|`)) sessions.delete(k);
+      for (let i = confirms.length - 1; i >= 0; i--) if (confirms[i].roomId === id) confirms.splice(i, 1);
+    },
+    openFolder: async (id) => room(id).folder,
     createRoom: async (r) => {
       if (!r.topic.trim()) throw new Error("empty_topic");
       rooms.unshift({ ...r, topic: r.topic.trim() });

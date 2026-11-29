@@ -263,7 +263,24 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
   );
 }
 
-function Topic({ room, onSave }: { room: Room; onSave: (topic: string) => Promise<void> }) {
+/** 방을 지우기 전에 묻는다. 대화는 되돌릴 수 없고, 폴더와 파일은 남는다. */
+function DeleteRoom({ room, onDelete, onClose }: { room: Room; onDelete: () => Promise<void>; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="sheet narrow" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+        <h2 id="delete-title">{room.topic}</h2>
+        <p id="delete-effect">대화가 지워져요. 폴더와 파일은 남아요.</p>
+        <div className="actions">
+          <button type="button" id="delete-cancel" autoFocus onClick={onClose}>취소</button>
+          <button type="button" id="delete-confirm" className="primary" disabled={busy} onClick={async () => { setBusy(true); await onDelete(); }}>지우기</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Topic({ room, busy, onSave, onFolder, onDelete }: { room: Room; busy: boolean; onSave: (topic: string) => Promise<void>; onFolder: () => void; onDelete: () => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   useEffect(() => setDraft(null), [room.id]);
 
@@ -274,6 +291,9 @@ function Topic({ room, onSave }: { room: Room; onSave: (topic: string) => Promis
         <button id="topic-edit" className="icon" aria-label="주제 바꾸기" onClick={() => setDraft(room.topic)}>
           <Glyph name="pencil" />
         </button>
+        <span className="grow" />
+        <button id="room-folder" className="small" onClick={onFolder}>폴더</button>
+        <button id="room-delete" className="small" disabled={busy} onClick={onDelete}>지우기</button>
       </header>
     );
   }
@@ -543,7 +563,7 @@ export default function App({ backend }: { backend: Backend }) {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [statuses, setStatuses] = useState<Statuses | null>(null);
-  const [sheet, setSheet] = useState<"room" | "ai" | "roles" | null>(null);
+  const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "delete" | null>(null);
   const [, redraw] = useState(0);
   // 창 위로 파일을 끌고 들어온 동안에는 대화 영역 전체가 놓는 곳이 된다.
   const [dragging, setDragging] = useState(false);
@@ -638,7 +658,7 @@ export default function App({ backend }: { backend: Backend }) {
         )}
         {room && (
           <>
-            <Topic room={room} onSave={saveTopic} />
+            <Topic room={room} busy={!!live} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => setSheet("delete")} />
             <div className="log" id="log">
               {messages.map((m) =>
                 m.author === "ai" && m.ai && m.role ? (
@@ -717,6 +737,19 @@ export default function App({ backend }: { backend: Backend }) {
           onSave={async (team) => {
             await backend.setTeam(room.id, team);
             setRooms((list) => list!.map((r) => (r.id === room.id ? { ...r, ...team } : r)));
+            setSheet(null);
+          }}
+        />
+      )}
+      {sheet === "delete" && room && (
+        <DeleteRoom
+          room={room}
+          onClose={() => setSheet(null)}
+          onDelete={async () => {
+            await backend.deleteRoom(room.id);
+            const left = await backend.listRooms();
+            setRooms(left);
+            setCurrentId(left[0]?.id ?? null);
             setSheet(null);
           }}
         />

@@ -144,7 +144,9 @@ pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
         .prepare(
             "select id, topic, folder, created_at,
                (select body from messages m where m.room_id = r.id order by seq desc limit 1)
-             from rooms r order by created_at desc, rowid desc",
+             from rooms r
+             -- 최근에 말한 방이 위. 말이 없는 방은 만든 때로 친다.
+             order by coalesce((select created_at from messages m where m.room_id = r.id order by seq desc limit 1), r.created_at) desc, r.rowid desc",
         )
         .map_err(err)?;
     let mut rooms: Vec<Room> = st
@@ -217,6 +219,23 @@ pub fn room_create(db: State<Db>, room: Room) -> Result<(), String> {
             params![room.id, role, ai, room.levels[role], room.models.get(role).cloned().flatten()],
         )
         .map_err(err)?;
+    }
+    tx.commit().map_err(err)
+}
+
+/// 방을 지운다. 대화, 이어가던 대화 id, 확인 카드, 팀 구성이 함께 지워진다.
+/// 방의 폴더와 그 안의 파일은 건드리지 않는다. AI가 만든 것을 되돌릴 수 없게 지우지 않으려는 것이다.
+#[tauri::command]
+pub fn room_delete(db: State<Db>, id: String) -> Result<(), String> {
+    let mut c = db.0.lock().unwrap();
+    let tx = c.transaction().map_err(err)?;
+    tx.execute("delete from attachments where message_id in (select id from messages where room_id = ?1)", [&id]).map_err(err)?;
+    for table in ["messages", "sessions", "confirms", "room_roles", "room_ais"] {
+        tx.execute(&format!("delete from {table} where room_id = ?1"), [&id]).map_err(err)?;
+    }
+    let n = tx.execute("delete from rooms where id = ?1", [&id]).map_err(err)?;
+    if n != 1 {
+        return Err("no_room".into());
     }
     tx.commit().map_err(err)
 }
