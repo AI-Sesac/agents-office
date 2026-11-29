@@ -170,4 +170,5 @@ button.grow { flex: 1; }
 
 .guide { margin: 0; padding: 16px 18px 16px 40px; background: var(--side); border-radius: 8px; list-style: decimal; display: flex; flex-direction: column; gap: 6px; }
 
-.team select { max-width: 210px; }
+.team select { max-width: 250px; }
+select:disabled { background: var(--side); color: var(--muted); border-color: var(--line); }

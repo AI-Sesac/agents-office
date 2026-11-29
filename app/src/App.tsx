@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { parseMd, type Inline } from "./md";
-import { EMPTY, loadCatalog, modelName, recommend, type Catalog } from "./models";
+import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, type Catalog } from "./models";
 import type { Backend } from "./backend";
 import { ACTION, EFFECT, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
@@ -147,11 +147,17 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
 /** 역할 화면: 역할을 행, AI를 열로 둔 표. 행마다 AI 하나, 추론 수준, 모델을 고른다. 열 머리의 체크로 AI를 켜고 끈다. */
 function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Statuses | null; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
   const [team, setRawTeam] = useState<Team>({ ais: room.ais, roles: room.roles, levels: room.levels, models: room.models ?? {} });
-  // 고른 모델은 그 AI의 것이다. 역할을 맡은 AI가 바뀌면 그 역할의 모델은 추천으로 돌아간다.
   const setTeam = (next: Team) => {
+    // 고른 모델은 그 AI의 것이다. 역할을 맡은 AI가 바뀌면 그 역할의 모델은 추천으로 돌아간다.
     const models: Models = { ...next.models };
     for (const role of ROLES) if (next.roles[role] !== team.roles[role]) models[role] = null;
-    setRawTeam({ ...next, models });
+    // 제미나이는 모델마다 추론 수준이 정해져 있다. 추론 수준이 모델을 따라간다.
+    const levels = { ...next.levels };
+    for (const role of ROLES) {
+      const level = next.roles[role] === "gemini" ? levelOf(resolveModel("gemini", levels[role], models[role], catalog)) : null;
+      if (level) levels[role] = level;
+    }
+    setRawTeam({ ...next, models, levels });
   };
   const models = team.models ?? {};
   const [busy, setBusy] = useState(false);
@@ -219,7 +225,7 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
                   </td>
                 ))}
                 <td>
-                  <select aria-label={`${ROLE_NAME[role]} 추론 수준`} value={levels[role]} onChange={(e) => setTeam({ ...team, levels: { ...levels, [role]: e.target.value as Level } })}>
+                  <select aria-label={`${ROLE_NAME[role]} 추론 수준`} data-level disabled={roles[role] === "gemini"} value={levels[role]} onChange={(e) => setTeam({ ...team, levels: { ...levels, [role]: e.target.value as Level } })}>
                     {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
                   </select>
                 </td>
@@ -228,10 +234,10 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
                     aria-label={`${ROLE_NAME[role]} 모델`}
                     data-model
                     value={models[role] ?? ""}
-                    onChange={(e) => setRawTeam({ ...team, models: { ...models, [role]: e.target.value || null } })}
+                    onChange={(e) => setTeam({ ...team, models: { ...models, [role]: e.target.value || null } })}
                   >
-                    <option value="">{["추천", modelName(roles[role], recommend(roles[role], catalog), catalog)].filter(Boolean).join(" · ")}</option>
-                    {catalog[roles[role]].map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    <option value="">{["추천", modelName(roles[role], resolveModel(roles[role], levels[role], null, catalog), catalog)].filter(Boolean).join(" · ")}</option>
+                    {catalog[roles[role]].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(" — ")}</option>)}
                     {models[role] && !catalog[roles[role]].some((m) => m.id === models[role]) && <option value={models[role]!}>{models[role]}</option>}
                   </select>
                 </td>
@@ -246,7 +252,7 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
           </div>
         )}
         <div className="actions spread">
-          <button type="button" id="team-recommend" onClick={() => setRawTeam({ ais: on, roles: recommendRoles(on), levels: recommendLevels(), models: {} })}>추천으로</button>
+          <button type="button" id="team-recommend" onClick={() => setTeam({ ais: on, roles: recommendRoles(on), levels: recommendLevels(), models: {} })}>추천으로</button>
           <div className="row">
             <button type="button" id="team-cancel" onClick={onClose}>취소</button>
             <button type="submit" id="team-save" className="primary" disabled={busy}>저장</button>

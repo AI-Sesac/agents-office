@@ -7,19 +7,33 @@ import type { Ai, Level } from "./roles";
  * - 더 가벼운 줄(sonnet, haiku, luna, flash)과 가장 비싼 줄(fable, astra)은 추천하지 않는다. 사용자가 역할 화면에서 직접 골라야 쓴다.
  * - 모델 이름은 자주 바뀐다. 코덱스와 제미나이는 CLI에 목록을 물어 그 안에서 고른다.
  */
-export type ModelOption = { id: string; name: string };
-/** AI마다 고를 수 있는 모델. variants는 제미나이처럼 이름에 추론 단계가 붙는 모델의 전체 이름들이다. */
-export type Catalog = Record<Ai, ModelOption[]> & { variants: string[] };
+/** note는 그 모델이 어떤 일에 맞는지 한 줄. 역할 화면의 목록에 이름과 함께 보인다. */
+export type ModelOption = { id: string; name: string; note?: string };
+/** AI마다 고를 수 있는 모델. */
+export type Catalog = Record<Ai, ModelOption[]>;
 
+// 클로드는 목록을 내는 명령이 없어 별칭을 적어 둔다. 설명은 공식 앱의 모델 고르기에 적힌 것을 옮겼다.
 const CLAUDE: ModelOption[] = [
-  { id: "haiku", name: "Haiku" },
-  { id: "sonnet", name: "Sonnet" },
-  { id: "opus", name: "Opus" },
-  { id: "fable", name: "Fable" },
+  { id: "opus", name: "Opus", note: "복잡한 일과 일상 작업" },
+  { id: "fable", name: "Fable", note: "가장 어려운 일" },
+  { id: "sonnet", name: "Sonnet", note: "간단한 일에 효율적" },
+  { id: "haiku", name: "Haiku", note: "빠른 답" },
 ];
-export const EMPTY: Catalog = { claude: CLAUDE, codex: [], gemini: [], variants: [] };
-/** 추론 수준의 순서. 제미나이에서 고른 수준의 모델이 없을 때 가까운 아래 것을 찾는 데 쓴다. */
+export const EMPTY: Catalog = { claude: CLAUDE, codex: [], gemini: [] };
 const ORDER: Level[] = ["low", "medium", "high", "xhigh", "max"];
+const LEVEL = /-(low|medium|high|xhigh|max)$/;
+
+// 코덱스의 설명은 CLI가 영어로 준다. 줄 이름으로 우리말 한 줄을 붙이고, 모르는 줄은 CLI의 설명을 그대로 보인다.
+const CODEX_NOTE: [RegExp, string][] = [
+  [/sol/, "코딩과 일상 작업의 주력"],
+  [/astra/, "복잡한 일에 가장 유능"],
+  [/luna/, "쉬운 일에 빠르고 저렴"],
+  [/terra/, "화면 이해와 컴퓨터 조작"],
+];
+function codexNote(slug: string, description: string): string {
+  const base = CODEX_NOTE.find(([re]) => re.test(slug))?.[1] ?? description.replace(/\.$/, "");
+  return /^previous generation/i.test(description) ? `이전 세대 · ${base}` : /^legacy/i.test(description) ? `옛 모델 · ${base}` : base;
+}
 
 /** `codex debug models --bundled`의 출력에서 고를 수 있는 모델을 추천 순서(priority)대로 뽑는다. */
 export function parseCodexModels(json: string): ModelOption[] {
@@ -29,42 +43,59 @@ export function parseCodexModels(json: string): ModelOption[] {
     return list
       .filter((m) => m && typeof m.slug === "string" && m.visibility === "list")
       .sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999))
-      .map((m) => ({ id: m.slug, name: String(m.display_name ?? m.slug) }));
+      .map((m) => ({ id: m.slug, name: String(m.display_name ?? m.slug), note: codexNote(m.slug, String(m.description ?? "")) }));
   } catch {
     return [];
   }
 }
 
-/** `agy models`의 출력에서 제미나이 모델을 뽑는다. 이름 끝의 추론 단계(-low 등)를 떼어 한 줄로 묶는다. */
-export function parseAgyModels(text: string): { models: ModelOption[]; variants: string[] } {
-  const models: ModelOption[] = [];
-  const variants: string[] = [];
+/**
+ * `agy models`의 출력에서 제미나이 모델을 뽑는다.
+ * 제미나이는 모델마다 추론 수준이 정해져 있다(이름 끝의 -high 등, 보이는 이름의 "(High)"). 그래서 하나하나를 그대로 고르게 한다.
+ */
+export function parseAgyModels(text: string): ModelOption[] {
+  const out: ModelOption[] = [];
   for (const line of text.split("\n")) {
     const [id, label] = line.split("\t").map((s) => s?.trim());
     if (!id || !/^gemini-/.test(id)) continue;
-    variants.push(id);
-    const family = id.replace(/-(low|medium|high|xhigh|max)$/, "");
-    if (!models.some((m) => m.id === family)) models.push({ id: family, name: (label ?? family).replace(/\s*\([^)]*\)\s*$/, "") });
+    out.push({ id, name: label || id, note: /flash/.test(id) ? "빠르고 가벼운 일" : "복잡한 일과 일상 작업" });
   }
-  return { models, variants };
+  return out;
 }
 
-/** 그 AI의 추천 모델. 목록을 모르면 null(그 CLI의 기본을 쓴다). */
-export function recommend(ai: Ai, catalog: Catalog): string | null {
+/** 모델 이름에 붙은 추론 수준. 제미나이의 모델이 가진다. 없으면 null. */
+export function levelOf(model: string | null | undefined): Level | null {
+  return (LEVEL.exec(model ?? "")?.[1] as Level | undefined) ?? null;
+}
+const family = (id: string) => id.replace(LEVEL, "");
+
+/**
+ * 그 AI의 추천 모델. 목록을 모르면 null(그 CLI의 기본을 쓴다).
+ * 제미나이는 모델에 추론 수준이 붙어 있어, 주력 줄에서 level에 맞는 것을 고른다.
+ */
+export function recommend(ai: Ai, catalog: Catalog, level: Level = "high"): string | null {
   if (ai === "claude") return "opus";
   const pick = (test: (id: string) => boolean) => catalog[ai].find((m) => test(m.id))?.id ?? null;
-  // 코덱스: sol이 코딩과 일상 작업의 주력이다. 제미나이: flash가 아닌 첫 번째가 주력이다.
-  return ai === "codex" ? pick((id) => /sol/.test(id)) : pick((id) => !/flash/.test(id));
+  // 코덱스: sol이 코딩과 일상 작업의 주력이다.
+  if (ai === "codex") return pick((id) => /sol/.test(id));
+  // 제미나이: flash가 아닌 첫 번째 줄이 주력이다.
+  const main = pick((id) => !/flash/.test(id));
+  return main && atLevel(family(main), level, catalog);
+}
+
+/** 제미나이의 한 줄(family)에서 level에 맞는 모델. 그 수준이 없으면 가까운 아래 것, 그것도 없으면 있는 것 가운데 가장 낮은 것. */
+function atLevel(fam: string, level: Level, catalog: Catalog): string | null {
+  const has = (l: Level) => catalog.gemini.some((m) => m.id === `${fam}-${l}`);
+  const best = ORDER.slice(0, ORDER.indexOf(level) + 1).reverse().find(has) ?? ORDER.find(has);
+  return best ? `${fam}-${best}` : null;
 }
 
 /** CLI에 넘길 모델 이름. chosen은 사용자가 직접 고른 것이다. */
 export function resolveModel(ai: Ai, level: Level, chosen: string | null | undefined, catalog: Catalog): string | null {
-  const id = chosen || recommend(ai, catalog);
-  if (!id || ai !== "gemini") return id;
-  // 제미나이는 모델 이름에 추론 수준이 붙는다. 고른 수준이 그 모델에 없으면 가까운 아래 수준을 쓴다.
-  const has = (l: Level) => catalog.variants.includes(`${id}-${l}`);
-  const best = ORDER.slice(0, ORDER.indexOf(level) + 1).reverse().find(has) ?? ORDER.find(has);
-  return best ? `${id}-${best}` : id;
+  if (!chosen) return recommend(ai, catalog, level);
+  if (ai !== "gemini" || catalog.gemini.some((m) => m.id === chosen)) return chosen;
+  // 추론 수준이 붙지 않은 줄 이름이 저장돼 있으면 그 줄에서 level에 맞는 것을 고른다.
+  return atLevel(family(chosen), level, catalog) ?? chosen;
 }
 
 /** 화면에 보일 모델 이름. */
@@ -84,6 +115,5 @@ export async function loadCatalog(backend: Backend): Promise<Catalog> {
     return lines.join("\n");
   };
   const [codex, agy] = await Promise.all([ask("codex", ["debug", "models", "--bundled"]), ask("agy", ["models"])]);
-  const gemini = parseAgyModels(agy);
-  return { claude: CLAUDE, codex: parseCodexModels(codex), gemini: gemini.models, variants: gemini.variants };
+  return { claude: CLAUDE, codex: parseCodexModels(codex), gemini: parseAgyModels(agy) };
 }

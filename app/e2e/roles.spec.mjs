@@ -83,10 +83,14 @@ test('모델: 처음은 추천이고, 그 AI의 모델 가운데 직접 고를 �
   // 첫 줄은 추천이고 그 AI의 주력 모델 이름이 함께 보인다. 가벼운 줄과 가장 비싼 줄은 추천하지 않는다.
   expect(codex[0]).toMatch(/^=추천 · GPT-.*Sol$/);
   expect(claude[0]).toBe('=추천 · Opus');
-  expect(claude.map((o) => o.split('=')[0])).toEqual(['', 'haiku', 'sonnet', 'opus', 'fable']);
+  expect(claude.map((o) => o.split('=')[0])).toEqual(['', 'opus', 'fable', 'sonnet', 'haiku']);
   expect(codex.some((o) => /astra/.test(o))).toBe(true);
+  // 모델마다 어떤 일에 맞는지 한 줄이 붙는다.
+  expect(claude.slice(1)).toEqual(['opus=Opus — 복잡한 일과 일상 작업', 'fable=Fable — 가장 어려운 일', 'sonnet=Sonnet — 간단한 일에 효율적', 'haiku=Haiku — 빠른 답']);
+  expect(codex.find((o) => /^gpt-[\d.]+-sol=/.test(o))).toMatch(/ — 코딩과 일상 작업의 주력$/);
+  expect(codex.find((o) => /astra/.test(o))).toMatch(/ — (이전 세대 · )?복잡한 일에 가장 유능$/);
   // 추론 수준은 공식 앱과 같은 다섯 단계다.
-  expect(await p.evaluate(`[...document.querySelectorAll('#team tr[data-role="lead"] select:not([data-model]) option')].map((o) => o.value + '=' + o.textContent)`)).toEqual(['low=낮음', 'medium=중간', 'high=높음', 'xhigh=매우 높음', 'max=최대']);
+  expect(await p.evaluate(`[...document.querySelectorAll('#team tr[data-role="lead"] select[data-level] option')].map((o) => o.value + '=' + o.textContent)`)).toEqual(['low=낮음', 'medium=중간', 'high=높음', 'xhigh=매우 높음', 'max=최대']);
 
   // 직접 고르면 저장된다.
   const astra = codex.map((o) => o.split('=')[0]).find((id) => /astra/.test(id));
@@ -104,11 +108,37 @@ test('모델: 역할을 맡은 AI를 바꾸면 고른 모델은 추천으로 돌
   expect([await modelOf(p, 'build'), await modelOf(p, 'review')]).toEqual([room.astra, 'fable']);
   await pick(p, 'build', 'claude');
   expect(await modelOf(p, 'build')).toBe('');
-  expect((await modelOptions(p, 'build')).map((o) => o.split('=')[0])).toEqual(['', 'haiku', 'sonnet', 'opus', 'fable']);
+  expect((await modelOptions(p, 'build')).map((o) => o.split('=')[0])).toEqual(['', 'opus', 'fable', 'sonnet', 'haiku']);
   // 건드리지 않은 역할의 모델은 그대로다.
   expect(await modelOf(p, 'review')).toBe('fable');
   await p.click('#team-cancel');
   expect((await team(p)).models.build).toBe(room.astra);
+});
+
+const levelOf = (p, role) => p.evaluate(`(() => { const el = document.querySelector('#team tr[data-role="${role}"] select[data-level]'); return el.value + (el.disabled ? ':잠김' : ''); })()`);
+
+test('제미나이: 모델마다 추론 수준이 정해져 있어, 추론 수준이 모델을 따라가고 잠긴다', async ({ tauriPage: p }) => {
+  await p.click('#roles-edit');
+  await p.waitForFunction(`document.querySelectorAll('#team tr[data-role="build"] select[data-model] option').length > 2`, 30000);
+  expect(await levelOf(p, 'review')).toBe('high');
+  await toggle(p, 'gemini');
+  await pick(p, 'review', 'gemini');
+  // 추천은 주력 줄에서 그 역할의 추론 수준에 맞는 모델이다. 추론 수준 칸은 잠긴다.
+  const options = await modelOptions(p, 'review');
+  console.log('제미나이 모델:', options.join(' | '));
+  expect(options[0]).toMatch(/^=추천 · Gemini .*\(High\)$/);
+  expect(options[0]).not.toMatch(/Flash/);
+  expect(await levelOf(p, 'review')).toBe('high:잠김');
+  // 다른 모델을 고르면 추론 수준이 그 모델의 것으로 바뀐다.
+  const flashLow = options.map((o) => o.split('=')[0]).find((id) => /flash-low$/.test(id));
+  await setModel(p, 'review', flashLow);
+  expect(await levelOf(p, 'review')).toBe('low:잠김');
+  expect(options.find((o) => o.startsWith(flashLow + '='))).toMatch(/\(Low\) — 빠르고 가벼운 일$/);
+  // 다른 AI의 줄은 잠기지 않는다. 다른 AI로 돌리면 다시 풀린다.
+  expect(await levelOf(p, 'lead')).not.toMatch(/잠김/);
+  await pick(p, 'review', 'claude');
+  expect(await levelOf(p, 'review')).toBe('low');
+  await p.click('#team-cancel');
 });
 
 test('추천으로 돌리고 저장하면 처음 구성으로 돌아간다', async ({ tauriPage: p }) => {
