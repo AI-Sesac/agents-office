@@ -265,7 +265,8 @@ claude -p --output-format stream-json --verbose --include-partial-messages \
 | `--permission-prompts none` + `manual` | Read는 통과. Write와 셸의 `echo > 파일`은 자동 거부(`system/permission_denied`, `result.permission_denials`). 파일이 생기지 않았다. 종료 코드 0 |
 | `--permission-prompts none` + `acceptEdits` | 작업 폴더 안 Write는 통과(`hello.txt` 생성). **폴더 밖 `../outside.txt` Write는 거부**되고 파일이 생기지 않았다. **셸 명령은 `ls`도 거부**된다. 만들기 역할이 시험을 돌리려면 허용할 명령을 따로 정해야 한다(R3) |
 | `--model`, `--effort` | `--model sonnet --effort low`로 시작한 대화를 `--model haiku --effort medium --resume`으로 이어도 앞의 답을 기억했다. 대화 id는 그대로다. 생각 깊이를 바꿔도 새 대화로 시작할 필요가 없다 |
-| 없는 모델 이름 | 미확인. 로그인 안 된 설정으로 재서 인증 오류가 먼저 났다 |
+| 없는 모델 이름 | `--model no-such-model-x`: 종료 코드 1. `init` 줄의 `model`에는 준 이름이 그대로 찍힌다. `assistant` 줄에 `"error":"model_not_found"`, 글은 `There's an issue with the selected model (…). It may not exist or you may not have access to it.` `result` 줄은 `is_error: true`, `api_error_status: 404`, 비용 0. 쓸 수 없는 모델(구독 등급)도 같은 문구로 보이나 직접 재지는 못했다 |
+| 모델 별칭 | `--model opus` → `claude-opus-5-5`, `--model sonnet` → `claude-sonnet-5-5`. 옵션을 주지 않고 `--safe-mode`로 띄우면 `claude-opus-5-5`였다(사용자 설정의 모델 지정이 빠진다) |
 | 로그인 안 됨 | 0.5초 만에 끝난다. 모델을 부르지 않는다. `assistant` 줄에 `"error":"authentication_failed"`, 글은 `Not logged in · Please run /login`(한 번도 안 한 경우) 또는 `Failed to authenticate: OAuth session expired and could not be refreshed`(만료). `result` 줄은 `is_error: true`인데 `subtype`은 `success`다. 종료 코드 1 |
 | `claude auth status` | 모델을 부르지 않고 JSON을 낸다: `loggedIn`, `authMethod`(`claude.ai`면 구독), `subscriptionType` 등. 로그인 안 됐으면 `"loggedIn": false`. 앱은 이것으로 연결됨/로그인 필요를 가른다 |
 | 설정 폴더 | 로그인은 `CLAUDE_CONFIG_DIR`(없으면 `~/.claude`)을 따른다. 이 기기는 `~/.claude`의 로그인이 만료돼 있고, 쓰는 로그인은 다른 설정 폴더에 있다. 앱은 이 변수를 그대로 넘긴다 |

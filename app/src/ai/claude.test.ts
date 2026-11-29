@@ -51,8 +51,22 @@ describe("클로드 옵션", () => {
       return args[args.indexOf("--effort") + 1];
     };
     expect([effort("fast"), effort("normal"), effort("deep")]).toEqual(["low", "medium", "high"]);
-    expect(claudeArgs({ resume: null, write: false, level: "fast" })).toContain("sonnet");
-    expect(claudeArgs({ resume: null, write: false, level: "deep" })).not.toContain("--model");
+  });
+  it("모델을 앱이 정하고, 가장 비싼 모델은 고르지 않는다", () => {
+    const model = (level: "fast" | "normal" | "deep") => {
+      const args = claudeArgs({ resume: null, write: false, level });
+      return args[args.indexOf("--model") + 1];
+    };
+    expect([model("fast"), model("normal"), model("deep")]).toEqual(["sonnet", "opus", "opus"]);
+    for (const level of ["fast", "normal", "deep"] as const) expect(claudeArgs({ resume: null, write: false, level }).join(" ")).not.toMatch(/fable/i);
+    // 지정한 모델을 쓸 수 없을 때는 모델 옵션 없이 다시 띄운다. 추론 단계는 그대로 준다.
+    const plain = claudeArgs({ resume: null, write: false, level: "deep", noModel: true });
+    expect(plain).not.toContain("--model");
+    expect(plain[plain.indexOf("--effort") + 1]).toBe("high");
+  });
+  it("지정한 모델을 쓸 수 없다는 답을 가린다", () => {
+    const line = JSON.stringify({ type: "assistant", error: "model_not_found", message: { content: [{ type: "text", text: "There's an issue with the selected model (x)." }] } });
+    expect(parseClaude(line)).toEqual([{ kind: "fail", reason: "model" }]);
   });
   it("이어가는 대화에만 대화 id를 붙인다", () => {
     expect(claudeArgs({ resume: null, write: false, level: "deep" })).not.toContain("--resume");

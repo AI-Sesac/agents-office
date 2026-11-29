@@ -3,7 +3,7 @@ import type { Adapter } from "./adapter";
 import type { AiEvent } from "./events";
 
 /** claude에 넘기는 옵션. 권한과 생각 깊이를 항상 명시한다. (docs/기술명세.md 4장, 실측은 docs/CLI_FLAGS.md) */
-export function claudeArgs(o: { resume: string | null; write: boolean; level: Level }): string[] {
+export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; noModel?: boolean }): string[] {
   return [
     "-p",
     "--output-format", "stream-json",
@@ -15,17 +15,17 @@ export function claudeArgs(o: { resume: string | null; write: boolean; level: Le
     "--permission-prompts", "none",
     // manual: 읽기만. acceptEdits: 방의 폴더 안 파일 고치기까지.
     "--permission-mode", o.write ? "acceptEdits" : "manual",
-    ...LEVEL_ARGS[o.level],
+    ...(o.noModel ? [] : ["--model", MODEL[o.level]]),
+    "--effort", EFFORT[o.level],
     ...(o.resume ? ["--resume", o.resume] : []),
   ];
 }
 
-// 모델은 구독 등급에 맞는 기본을 쓰고, 빠르게만 가벼운 모델로 내린다.
-const LEVEL_ARGS: Record<Level, string[]> = {
-  fast: ["--model", "sonnet", "--effort", "low"],
-  normal: ["--effort", "medium"],
-  deep: ["--effort", "high"],
-};
+// 모델은 앱이 정한다. CLI의 기본값에 맡기면 CLI가 올라가면서 훨씬 비싼 모델로 바뀔 수 있다.
+// 가장 비싼 모델(fable)은 쓰지 않는다. 사용자가 직접 고르지 않는 한 추천하지 않는다(docs/기획서.md 6.3.1).
+// 별칭을 쓴다. 정확한 모델 이름은 CLI가 최신 것으로 풀어 준다.
+const MODEL: Record<Level, string> = { fast: "sonnet", normal: "opus", deep: "opus" };
+const EFFORT: Record<Level, string> = { fast: "low", normal: "medium", deep: "high" };
 
 /** stdout 한 줄을 사건으로 바꾼다. 모르는 줄은 버린다. */
 export function parseClaude(line: string): AiEvent[] {
@@ -48,7 +48,7 @@ export function parseClaude(line: string): AiEvent[] {
     }
     case "assistant": {
       // 로그인이 안 됐을 때는 안내문이 말처럼 온다. 말로 치지 않는다.
-      if (j.error) return [{ kind: "fail", reason: j.error === "authentication_failed" ? "auth" : "other" }];
+      if (j.error) return [{ kind: "fail", reason: j.error === "authentication_failed" ? "auth" : j.error === "model_not_found" ? "model" : "other" }];
       const out: AiEvent[] = [];
       for (const c of j.message?.content ?? []) {
         if (c.type === "text" && c.text) out.push({ kind: "message", text: c.text });

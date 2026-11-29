@@ -39,18 +39,18 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   };
 
   /** AI를 한 번 띄워 끝까지 읽는다. */
-  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[]) {
+  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], noModel = false) {
     const blocks: string[] = [];
     let partial = "";
     let session: string | null = null;
-    let fail: "auth" | "other" | null = null;
+    let fail: "auth" | "model" | "other" | null = null;
     let limit = false;
     let done: Extract<AiEvent, { kind: "done" }> | null = null;
     let error: string | null = null;
     let lost = false;
     const show = (change: Partial<Live>) => set(room.id, { live: Object.assign(live, change), problem: null });
     const adapter = ADAPTERS[live.ai];
-    const args = adapter.args({ resume, write: WRITES.includes(role), level: room.levels[role], images });
+    const args = adapter.args({ resume, write: WRITES.includes(role), level: room.levels[role], images, noModel });
     try {
       // 띄우기도 전에 멈췄으면 띄우지 않는다.
       if (stopped.has(room.id)) throw "cancelled";
@@ -91,6 +91,12 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       await backend.setSession(room.id, ai, role, null);
       live.runId = crypto.randomUUID();
       r = await turn(room, role, first(prompt), null, live, images);
+    }
+    // 앱이 고른 모델을 이 구독으로 쓸 수 없으면, 모델을 정하지 않고(그 CLI의 기본으로) 한 번 더 한다.
+    if (r.fail === "model" && !stopped.has(room.id)) {
+      live.runId = crypto.randomUUID();
+      const again = resume && !r.lost ? resume : null;
+      r = await turn(room, role, again ? prompt : first(prompt), again, live, images, true);
     }
     const cancelled = stopped.has(room.id);
     const text = visible(r.raw);

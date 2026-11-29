@@ -67,6 +67,19 @@ describe("대화", () => {
     expect(await backend.getSession("r", "claude", "lead")).toBe(SID);
   });
 
+  it("고른 모델을 쓸 수 없으면 모델을 정하지 않고 한 번 더 한다", async () => {
+    let n = 0;
+    const { backend, talk, bodies } = await setup(async (run, out, c) => {
+      if (n++ === 0) { out(JSON.stringify({ type: "assistant", error: "model_not_found", message: { content: [{ type: "text", text: "There's an issue with the selected model." }] } })); throw "exit:1:"; }
+      await good(run, out, c);
+    });
+    await talk.say(room, "하나");
+    expect(backend.runs.map((r) => r.args.includes("--model"))).toEqual([true, false]);
+    expect(backend.runs[1].args.join(" ")).toContain("--effort high");
+    expect(await bodies()).toEqual(["user:하나", "ai:파랑\n1 2 3 4 5"]);
+    expect(talk.state("r").problem).toBeNull();
+  });
+
   it("로그인이 안 돼 있으면 안내문을 답으로 남기지 않는다", async () => {
     const { backend, talk, bodies } = await setup(async (_r, out) => { for (const l of [L.authAssistant, L.authResult]) out(l); throw "exit:1:"; });
     await talk.say(room, "하나");
