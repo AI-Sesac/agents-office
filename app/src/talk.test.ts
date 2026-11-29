@@ -319,6 +319,43 @@ describe("넘기기와 교차 검토", () => {
     expect(backend.runs[5].prompt).toContain("[검토 결과: 고칠 것이 남음]\n아직 틀렸습니다.");
   });
 
+  it("팀장이 넘긴다고 말만 하고 모양을 빠뜨리면 한 번 되묻고, 모양이 오면 넘긴다", async () => {
+    const { backend, talk, log } = await setupDuo([
+      "만들기에게 `index.html` 파일 하나로 가계부를 만드는 일을 맡기겠습니다.",
+      '<handoff to="build">\nindex.html에 가계부를 만들어라.\n</handoff>',
+      "index.html을 만들었습니다.",
+      "문제없습니다.\n<verdict>pass</verdict>",
+      "다 됐어요.",
+    ]);
+    await talk.say(duo, "가계부 만들어 줘");
+    // 되물은 답은 모양뿐이라 대화에 남지 않는다.
+    expect(await log()).toEqual([
+      "나: 가계부 만들어 줘",
+      "lead/claude: 만들기에게 `index.html` 파일 하나로 가계부를 만드는 일을 맡기겠습니다.",
+      "build/codex: index.html을 만들었습니다.",
+      "review/claude: 문제없습니다.",
+      "lead/claude: 다 됐어요.",
+    ]);
+    // 되묻기는 팀장의 대화를 이어서 한다.
+    expect(backend.runs[1].args.slice(-2)).toEqual(["--resume", "claude-1"]);
+    expect(backend.runs[1].prompt.startsWith("[앱의 알림]")).toBe(true);
+    expect(backend.runs[2].prompt.endsWith("[팀장의 지시]\nindex.html에 가계부를 만들어라.")).toBe(true);
+  });
+
+  it("되물었는데 넘기지 않겠다고 하면 거기서 끝나고, 새 말은 남지 않는다", async () => {
+    const { backend, talk, log } = await setupDuo(["만들기에게 맡기면 금방 됩니다. 원하시면 말씀해 주세요.", '<handoff to="none"></handoff>']);
+    await talk.say(duo, "이거 오래 걸려?");
+    expect(await log()).toEqual(["나: 이거 오래 걸려?", "lead/claude: 만들기에게 맡기면 금방 됩니다. 원하시면 말씀해 주세요."]);
+    expect(backend.runs.length).toBe(2);
+    expect(talk.state("r")).toEqual({ live: null, problem: null });
+  });
+
+  it("넘긴다는 말이 없으면 되묻지 않는다", async () => {
+    const { backend, talk } = await setupDuo(["파랑입니다."]);
+    await talk.say(duo, "무슨 색?");
+    expect(backend.runs.length).toBe(1);
+  });
+
   it("설계에게 넘기면 답을 팀장이 받아 이어서 정한다", async () => {
     const { backend, talk, log } = await setupDuo(['설계부터 할게요.\n<handoff to="design">구조를 정해라.</handoff>', "파일 하나면 됩니다.", "설계가 끝났어요."]);
     await talk.say(duo, "홈페이지 만들자");

@@ -112,6 +112,15 @@ export function parseHandoff(text: string): Handoff | null {
   return (to === "design" || to === "build") && task ? { to, task } : null;
 }
 
+/**
+ * 팀장이 넘긴다고 말만 하고 넘기기 모양을 빠뜨렸는지. 가벼운 모델에서 실제로 있었다(2026-11-29).
+ * 이때 흐름이 멈추는데 사용자에게는 일이 진행되는 것처럼 보인다. 넘기기 모양이 있으면 해당 없다.
+ */
+export function promisedHandoff(text: string): boolean {
+  if (HANDOFF.test(text)) return false;
+  return /(만들기|설계)\s*(담당)?\s*(에게|한테|쪽에|쪽으로)[^\n]{0,60}?(맡기|맡길|맡겨|넘기|넘길|넘겨|전달|부탁)/.test(text);
+}
+
 /** 검토의 판정. 마지막 판정을 따른다. 판정이 없으면 고칠 것이 없다고 본다. */
 export function parseVerdict(text: string): "pass" | "fix" {
   const all = [...text.matchAll(VERDICT)];
@@ -138,4 +147,6 @@ export const PROMPTS = {
   built: (report: string, verdict: "pass" | "fix", findings: string) =>
     `[만들기의 보고]\n${report}\n\n[검토 결과: ${verdict === "pass" ? "통과" : "고칠 것이 남음"}]\n${findings}\n\n사용자에게 결과를 알려 줘.`,
   designed: (answer: string) => `[설계의 답]\n${answer}\n\n이어서 할 일을 정해 줘.`,
+  /** 팀장이 넘긴다고 말만 하고 넘기기 모양을 빠뜨렸을 때 한 번 되묻는다. 다른 말 없이 모양만 쓰게 해 같은 말이 두 번 남지 않게 한다. */
+  remind: `[앱의 알림]\n방금 답에서 다른 담당에게 맡긴다고 했지만, 넘기기 모양이 없어 아무에게도 넘어가지 않았다.\n- 넘길 거라면 다른 말 없이 <handoff to="build"> 또는 <handoff to="design"> 모양만 지시와 함께 써라.\n- 넘기지 않을 거라면 다른 말 없이 <handoff to="none"></handoff>만 써라.\n사용자에게 하는 말은 쓰지 않는다.`,
 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseHandoff, parseVerdict, visible } from "./team";
+import { parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
 
 describe("넘기기와 판정 읽기", () => {
   it("팀장의 넘기기를 읽는다", () => {
@@ -23,5 +23,18 @@ describe("넘기기와 판정 읽기", () => {
     expect(visible('맡길게요.\n<handoff to="bui')).toBe("맡길게요.");
     expect(visible("맡길게요.\n<han")).toBe("맡길게요.");
     expect(visible("a < b 이고 <b>굵게</b>")).toBe("a < b 이고 <b>굵게</b>");
+  });
+});
+
+describe("넘긴다고 말만 한 답", () => {
+  it("실제로 있었던 답을 잡는다", () => {
+    expect(promisedHandoff("만들기에게 `index.html` 파일 하나로 가계부를 만드는 일을 맡기겠습니다. 다 만들어지면 검토까지 거친 뒤 알려드리겠습니다.")).toBe(true);
+    expect(promisedHandoff("만들기에게 `index.html` 가계부 만들기를 바로 맡기겠습니다.")).toBe(true);
+    expect(promisedHandoff("설계 담당에게 구조를 먼저 정해 달라고 넘길게요.")).toBe(true);
+  });
+  it("모양이 있거나 넘긴다는 말이 없으면 잡지 않는다", () => {
+    expect(promisedHandoff('만들기에게 맡기겠습니다.\n<handoff to="build">\n만들어라.\n</handoff>')).toBe(false);
+    expect(promisedHandoff("점심은 김치찌개로 하세요.")).toBe(false);
+    expect(promisedHandoff("만들기가 index.html을 만들었고 검토도 통과했습니다.")).toBe(false);
   });
 });

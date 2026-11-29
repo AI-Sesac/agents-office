@@ -8,7 +8,7 @@ import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
-import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parseHandoff, parseVerdict, visible } from "./team";
+import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구. */
 export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null };
@@ -161,7 +161,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       }
       for (let handoffs = 0; ; handoffs++) {
         const lead = await ask(room, "lead", toLead, handoffs === 0 ? images : []);
-        const handoff = parseHandoff(lead.raw);
+        let handoff = parseHandoff(lead.raw);
+        // 넘긴다고 말만 하고 모양을 빠뜨렸으면 한 번 되묻는다. 모양만 오면 글이 비어 새 말로 남지 않는다.
+        if (!handoff && promisedHandoff(lead.raw)) handoff = parseHandoff((await ask(room, "lead", PROMPTS.remind)).raw);
         if (!handoff || handoffs >= MAX_HANDOFFS) break;
         toLead = handoff.to === "build" ? await build(room, request, handoff.task, images) : PROMPTS.designed((await ask(room, "design", PROMPTS.task(handoff.task), images)).text);
       }
