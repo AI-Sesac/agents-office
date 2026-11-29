@@ -14,3 +14,10 @@ AGENTS.md
 .clinerules/
 .opencode/
 .github/copilot-instructions.md
+
+# 서명 인증서와 프로비저닝 프로파일 (docs/배포.md)
+*.p12
+*.cer
+*.key
+*.pem
+*.provisionprofile
