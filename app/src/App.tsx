@@ -1043,7 +1043,7 @@ export default function App({ backend }: { backend: Backend }) {
     <div className="app">
       <nav className="side">
         <div className="brand">
-          <span>에이전트 오피스</span>
+          <span>Agent Office</span>
           <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
         </div>
         <button id="new-room" className="wide" onClick={() => setSheet("room")}>새 방</button>
