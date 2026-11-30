@@ -9,17 +9,18 @@ test('오피스로 바꾸면 지금 방이 그려지고, 역할마다 자리가 
   rooms = (await inv(p, 'room_list')).ok;
   const two = rooms.find((r) => r.topic === '인사 파일');
   await openRoom(p, '인사 파일');
-  expect(await p.getAttribute('#view-chat', 'aria-pressed')).toBe('true');
-  await expect(p.locator('#view-office')).toHaveText('오피스');
+  // 왼쪽에는 오피스로 가는 버튼이 없다. 대화 화면의 작은 오피스를 눌러 들어간다.
+  expect(await p.count('#view-office')).toBe(0);
   // 대화 화면에는 그 방의 작은 오피스가 함께 보인다.
   await p.waitForSelector(`#office-mini[data-ready][data-room="${two.id}"]`, 30000);
   expect(await p.getAttribute('#office-mini', 'aria-label')).toBe('오피스');
   // 작은 오피스에도 로봇마다 역할과 상태가 표시된다.
   expect(await p.evaluate(`[...document.querySelectorAll('#office-mini [data-office-role]')].map((el) => [el.dataset.officeRole, el.dataset.state, el.title])`)).toEqual([['lead', 'done', '팀장: 완료'], ['design', 'sleep', '설계: 슬립'], ['build', 'done', '만들기: 완료'], ['review', 'done', '검토: 완료']]);
-  await p.click('#view-office');
+  await p.waitForSelector('#office-mini[data-ready]', 30000);
+  await p.click('#office-mini');
   // 한 번 그리면 준비가 끝난다.
   await p.waitForSelector(`#office[data-ready][data-room="${two.id}"]`, 30000);
-  expect(await p.getAttribute('#view-office', 'aria-pressed')).toBe('true');
+  await expect(p.locator('#view-chat')).toHaveText('대화');
   expect(await p.count('#topic')).toBe(0);
   expect(await p.evaluate(`(() => { const c = document.querySelector('#office canvas'); return c.width > 300 && c.height > 300 && !!c.getContext('webgl2'); })()`)).toBe(true);
   // 이 방은 앞에서 팀장, 만들기, 검토가 일을 마쳤다. 나서지 않은 설계는 슬립이다.
@@ -52,7 +53,10 @@ test('목록에서 다른 방을 누르면 그 방의 오피스로 바뀐다', a
   await p.click('#office-mini');
   await p.waitForSelector(`#office[data-ready][data-room="${one.id}"]`, 30000);
   expect(await p.count('#office-mini')).toBe(0);
-  await p.click('#view-chat');
+  // Esc를 누르면 대화로 돌아간다.
+  await p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
+  await p.waitForSelector('#office-mini', 15000);
+  expect(await p.count('#office')).toBe(0);
 });
 
 test('답하는 역할은 진행 중, 나머지는 대기로 보인다. 목록에도 표시된다', async ({ tauriPage: p }) => {
@@ -70,7 +74,8 @@ test('답하는 역할은 진행 중, 나머지는 대기로 보인다. 목록�
   expect(await p.count('#office-mini .dot.s-working')).toBe(1);
   expect(await p.count('#office-mini .dot.s-waiting')).toBe(3);
   expect(await p.evaluate(`[...document.querySelectorAll('#room-roles li')].map((el) => [el.dataset.role, el.dataset.state, el.querySelector('.dot[title]').className])`)).toEqual([['lead', 'working', 'dot s-working'], ['design', 'waiting', 'dot s-waiting'], ['build', 'waiting', 'dot s-waiting'], ['review', 'waiting', 'dot s-waiting']]);
-  await p.click('#view-office');
+  await p.waitForSelector('#office-mini[data-ready]', 30000);
+  await p.click('#office-mini');
   await p.waitForSelector('#office [data-office-role="lead"][data-state="working"]', 30000);
   // 같은 AI가 네 역할을 맡아도 지금 답하는 역할의 자리만 진행 중이고, 나머지는 차례를 기다린다.
   expect(await seats(p)).toEqual([['lead', 'claude', 'working'], ['design', 'claude', 'waiting'], ['build', 'claude', 'waiting'], ['review', 'claude', 'waiting']]);
@@ -87,7 +92,8 @@ test('답하는 역할은 진행 중, 나머지는 대기로 보인다. 목록�
   await p.waitForSelector('#office-mini[data-working=""]', 30000);
   expect(await p.count('.dot.s-working')).toBe(0);
   expect(await p.count('.dot.s-waiting')).toBe(0);
-  await p.click('#view-office');
+  await p.waitForSelector('#office-mini[data-ready]', 30000);
+  await p.click('#office-mini');
   // 멈춘 뒤에는 돌고 있는 일이 없다. 나서지 않은 역할은 슬립으로 돌아간다.
   await p.waitForSelector('#office [data-office-role="review"][data-state="sleep"]', 30000);
   expect(await p.count('#office [data-state="working"]')).toBe(0);

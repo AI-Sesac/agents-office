@@ -71,7 +71,8 @@ test('오피스에는 그 AI의 자리 하나만 있다', async ({ tauriPage: p 
   await p.waitForSelector(`#office-mini[data-ready][data-room="${room.id}"]`, 30000);
   expect(await p.count('#office-mini [data-office-role]')).toBe(1);
   expect(await p.getAttribute('#office-mini [data-office-role]', 'title')).toBe('클로드: 완료');
-  await p.click('#view-office');
+  await p.waitForSelector('#office-mini[data-ready]', 30000);
+  await p.click('#office-mini');
   await p.waitForSelector(`#office[data-ready][data-room="${room.id}"]`, 30000);
   expect(await p.count('#office [data-office-role]')).toBe(1);
   await expect(p.locator('#office [data-office-role]')).toHaveText('클로드완료');

@@ -996,10 +996,6 @@ export default function App({ backend }: { backend: Backend }) {
           <span>에이전트 오피스</span>
           <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
         </div>
-        <div className="views" role="group">
-          <button id="view-chat" aria-pressed={view === "chat"} onClick={() => setView("chat")}>대화</button>
-          <button id="view-office" aria-pressed={view === "office"} onClick={() => setView("office")}>오피스</button>
-        </div>
         <button id="new-room" className="wide" onClick={() => setSheet("room")}>새 방</button>
         <ul className="rooms" id="rooms">
           {rooms?.map((r) => (
@@ -1023,7 +1019,7 @@ export default function App({ backend }: { backend: Backend }) {
 
       {view === "office" ? (
         <Suspense fallback={<div className="office" />}>
-          <Office roomId={room?.id ?? null} seats={room && states ? seatsOf(room, states) : []} look={lookOf(room?.id ?? "")} solo={room?.mode === "solo"} />
+          <Office roomId={room?.id ?? null} seats={room && states ? seatsOf(room, states) : []} look={lookOf(room?.id ?? "")} solo={room?.mode === "solo"} onBack={() => setView("chat")} />
         </Suspense>
       ) : (
         <>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { RoleIcon } from "../icons";
+import { Glyph, RoleIcon } from "../icons";
 import { AI_NAME, ROLE_NAME } from "../roles";
 import { STATE_NAME, type Look, type Seat } from "./layout";
 import { DESK_Z, createStage, type Stage } from "./stage";
@@ -10,7 +10,7 @@ import { DESK_Z, createStage, type Stage } from "./stage";
  * 이름표는 장면 위에 얹은 보통 글자다. 장면을 그릴 때마다 자리에 맞춰 옮긴다.
  * onOpen을 주면 대화 화면 옆에 두는 작은 오피스가 된다. 이름표가 없고 움직이지 않으며, 누르면 큰 오피스로 간다.
  */
-export default function Office({ roomId, seats, look, solo, onOpen }: { roomId: string | null; seats: Seat[]; look: Look; solo?: boolean; onOpen?: () => void }) {
+export default function Office({ roomId, seats, look, solo, onOpen, onBack }: { roomId: string | null; seats: Seat[]; look: Look; solo?: boolean; onOpen?: () => void; onBack?: () => void }) {
   const mini = !!onOpen;
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<Stage | null>(null);
@@ -32,6 +32,14 @@ export default function Office({ roomId, seats, look, solo, onOpen }: { roomId: 
     stage.current = s;
     return () => { live = false; drawn.current = false; s.dispose(); stage.current = null; };
   }, []);
+
+  // 큰 오피스에서 Esc를 누르면 대화로 돌아간다. 대화 상자가 떠 있으면 그쪽이 먼저 닫힌다.
+  useEffect(() => {
+    if (mini || !onBack) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector('[role="dialog"]')) onBack(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [mini, onBack]);
 
   // 방이나 상태가 바뀐 때에만 장면을 다시 짓는다. 글이 흘러나오는 동안에는 그대로다.
   const key = JSON.stringify([roomId, look, seats]);
@@ -60,6 +68,8 @@ export default function Office({ roomId, seats, look, solo, onOpen }: { roomId: 
   return (
     <div className="office" id="office" data-ready={ready || undefined} data-room={roomId ?? undefined} data-working={working}>
       <canvas ref={canvas} />
+      {/* 오피스는 대화 화면의 작은 오피스를 눌러 들어온다. 돌아가는 길은 이 버튼과 Esc. */}
+      <button type="button" className="office-back" id="view-chat" onClick={onBack}><Glyph name="back" size={18} />대화</button>
       <div className="tags" ref={tags as React.RefObject<HTMLDivElement>}>
         {ready && seats.map((s) => (
           <span key={s.role} className={"tag seat-tag " + s.state} data-office-role={s.role} data-office-ai={s.ai} data-state={s.state} data-at={`${s.x},${s.state === "off" ? 1.25 : 1.5},${DESK_Z - 0.6}`}>
