@@ -343,6 +343,9 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 
 ---
 
+
+- 윈도우(2026-11-30): 다른 PC의 윈도우판에서 만들기(codex)가 방의 폴더를 읽는 명령까지 "정책에 의해 차단"으로 거부됐다. 윈도우의 격리 실행은 방식을 골라야 하는데(`windows.sandbox`), 기본인 `elevated`는 관리자 승인으로 한 번 설정해야 하고 앱은 `--ignore-user-config`로 사용자 설정을 읽지 않는다. 윈도우에서만 `-c windows.sandbox="unelevated"`(관리자 승인 없이 현재 사용자의 제한된 권한)를 준다. 맥 codex 0.172.0에서 이 값은 설정으로 받아들여지고, 없는 값(`"bogus"`)은 `failed to load bootstrap configuration`으로 거절된다. 실제 윈도우에서의 결과는 아직 보지 못했다. 같은 기록에서 클로드(팀장, 검토)는 Read, Glob, Grep으로 방의 폴더를 정상으로 읽었다. 막힌 것은 승인이 필요한 PowerShell 명령뿐이었다.
+
 ## agy (Antigravity CLI) 1.5.19
 
 측정일 2026-11-29, macOS (Darwin 25.6.0, arm64). 전부 이 맥에서 실제로 실행해 관찰한 내용이다. 실행하지 못한 것은 "미확인"으로 적었다.

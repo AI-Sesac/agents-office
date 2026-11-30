@@ -9,7 +9,10 @@ import type { AiEvent } from "./events";
  * - read-only: 읽기만. workspace-write: 방의 폴더 안 파일 고치기와 셸 명령까지.
  * - workspace-write는 기본으로 임시 폴더에도 쓸 수 있다. 그것을 막아 방의 폴더만 남긴다.
  */
-export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null }): string[] {
+/** 앱 창이 윈도우에서 도는지. */
+const ON_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+
+export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null }, windows = ON_WINDOWS): string[] {
   const sandbox = o.write ? "workspace-write" : "read-only";
   const common = [
     "--json",
@@ -20,6 +23,10 @@ export function codexArgs(o: { resume: string | null; write: boolean; level: Lev
     "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
     "-c", "sandbox_workspace_write.network_access=false",
     "-c", `model_reasoning_effort="${o.level}"`,
+    // 윈도우의 격리 실행은 방식을 골라야 한다. 기본(elevated)은 관리자 승인으로 한 번 설정해야 하고, 사용자 설정은 끄고 띄우므로
+    // 그 설정을 읽지 못해 읽기 명령까지 모두 막혔다(다른 PC의 윈도우판에서 실제로 있었다, 2026-11-30).
+    // unelevated는 관리자 승인 없이 현재 사용자의 제한된 권한으로 돌린다. 권한 범위(read-only, workspace-write)는 그대로다.
+    ...(windows ? ["-c", `windows.sandbox="unelevated"`] : []),
     ...(o.model ? ["-m", o.model] : []),
   ];
   // 이어가기에는 -s 옵션이 없다. 설정값으로 준다. 프롬프트 자리의 "-"는 stdin을 읽으라는 뜻이다.
