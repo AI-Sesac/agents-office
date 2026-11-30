@@ -3,7 +3,7 @@
 # chat, flow, persist는 실제 AI를 부른다(모두 가벼운 모델과 낮은 추론 수준, 열댓 번). 구독 사용량이 조금 나간다.
 cd "${0:A:h}/.."
 rm -rf e2e/.data
-for spec in backend.spec.mjs rooms.spec.mjs help.spec.mjs skills.spec.mjs chat.spec.mjs solo.spec.mjs flow.spec.mjs roles.spec.mjs attach.spec.mjs confirm.spec.mjs manage.spec.mjs reply.spec.mjs office.spec.mjs persist.spec.mjs; do
+for spec in backend.spec.mjs rooms.spec.mjs help.spec.mjs skills.spec.mjs chat.spec.mjs solo.spec.mjs flow.spec.mjs roles.spec.mjs newroom.spec.mjs attach.spec.mjs confirm.spec.mjs manage.spec.mjs reply.spec.mjs office.spec.mjs persist.spec.mjs; do
   e2e/run.sh $spec || exit 1
 done
 # 로그인한 적 없는 빈 설정 폴더로 띄운다. AI를 부르지 못하므로 사용량이 나가지 않는다.

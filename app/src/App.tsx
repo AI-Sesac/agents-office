@@ -73,7 +73,7 @@ function roleDetail(room: Room, role: Role, catalog: Catalog): string {
   return name ? `${name} (${level})` : level;
 }
 
-function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Backend; rooms: Room[]; statuses: Partial<Statuses>; onClose: () => void; onCreated: (room: Room) => void }) {
+function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { backend: Backend; rooms: Room[]; statuses: Partial<Statuses>; catalog: Catalog; onClose: () => void; onCreated: (room: Room) => void }) {
   const [topic, setTopic] = useState("");
   const [base, setBase] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
@@ -86,6 +86,12 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
   const [chosen, setChosen] = useState<Ai | null>(null);
   const solo = chosen && found.includes(chosen) ? chosen : (found[0] ?? null);
   const members = mode === "solo" ? (solo ? [solo] : []) : on;
+  // 팀의 역할: 처음에는 추천. 바꾸기를 누르면 역할 창과 같은 표로 고친다. 켠 AI가 바뀌면 추천으로 다시 맞춘다.
+  const recommended = (ais: Ai[]): Team => ({ ais, roles: ais.length ? recommendRoles(ais) : recommendRoles(["claude"]), levels: recommendLevels(), models: {} });
+  const [team, setTeam, resetTeam] = useTeam(recommended(on), catalog);
+  const [editing, setEditing] = useState(false);
+  const onKey = on.join(",");
+  useEffect(() => { resetTeam(recommended(on)); }, [onKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     backend.baseFolder().then(setBase);
@@ -102,7 +108,8 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
   async function create() {
     if (!ready) return;
     setBusy(true);
-    const room: Room = { id: newId(), topic: name, folder, createdAt: now(), ais: members, roles: recommendRoles(members), levels: recommendLevels(), last: null, mode };
+    const custom = mode === "team" && team.ais.join(",") === members.join(",");
+    const room: Room = { id: newId(), topic: name, folder, createdAt: now(), ais: members, roles: custom ? team.roles : recommendRoles(members), levels: custom ? team.levels : recommendLevels(), models: custom ? team.models : {}, last: null, mode };
     try {
       await backend.createRoom(room);
       onCreated(room);
@@ -114,7 +121,7 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
   return (
     <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form
-        className="sheet"
+        className={"sheet" + (editing && mode === "team" ? " wide" : "")}
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-room-title"
@@ -170,8 +177,19 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
         </fieldset>
         {mode === "team" && on.length > 0 && (
           <div className="field">
-            <span>역할</span>
-            <div className="panel"><RoleList roles={recommendRoles(on)} /></div>
+            <div className="row between">
+              <span>역할</span>
+              {editing ? (
+                <button type="button" className="small" id="new-team-recommend" onClick={() => resetTeam(recommended(on))}>추천으로</button>
+              ) : (
+                <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>바꾸기</button>
+              )}
+            </div>
+            {editing ? (
+              <TeamTable id="new-team" team={team} setTeam={setTeam} catalog={catalog} />
+            ) : (
+              <div className="panel"><RoleList roles={team.roles} detail={(role) => roleDetail({ ...team, models: team.models } as Room, role, catalog)} /></div>
+            )}
           </div>
         )}
         <div className="actions">
@@ -184,8 +202,9 @@ function NewRoom({ backend, rooms, statuses, onClose, onCreated }: { backend: Ba
 }
 
 /** 역할 화면: 역할을 행, AI를 열로 둔 표. 행마다 AI 하나, 추론 수준, 모델을 고른다. 열 머리의 체크로 AI를 켜고 끈다. */
-function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Partial<Statuses>; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
-  const [team, setRawTeam] = useState<Team>({ ais: room.ais, roles: room.roles, levels: room.levels, models: room.models ?? {} });
+/** 팀 구성(켠 AI, 역할마다의 AI, 추론 수준, 모델)을 고치는 상태. 역할 창과 새 방 창이 함께 쓴다. */
+function useTeam(initial: Team, catalog: Catalog): [Team, (next: Team) => void, (next: Team) => void] {
+  const [team, setRawTeam] = useState<Team>(initial);
   const setTeam = (next: Team) => {
     // 고른 모델은 그 AI의 것이다. 역할을 맡은 AI가 바뀌면 그 역할의 모델은 추천으로 돌아간다.
     const models: Models = { ...next.models };
@@ -198,13 +217,17 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
     }
     setRawTeam({ ...next, models, levels });
   };
-  const models = team.models ?? {};
-  const [busy, setBusy] = useState(false);
-  const { ais: on, roles, levels } = team;
-  // 이미 켠 AI는 지금 연결이 끊겼어도 끌 수 있어야 한다. 새로 켜는 것은 연결된 AI만.
-  const can = usable(statuses);
-  const suggest = otherReviewer(roles, on);
+  return [team, setTeam, setRawTeam];
+}
 
+/**
+ * 역할 표: 줄은 역할, 칸은 AI. 줄마다 맡을 AI 하나와 추론 수준, 모델을 고른다.
+ * can을 주면 칸 머리의 체크로 AI를 켜고 끈다(역할 창). 주지 않으면 켠 AI 가운데서만 고른다(새 방 창, AI는 위에서 고른다).
+ */
+function TeamTable({ id, team, setTeam, catalog, can }: { id: string; team: Team; setTeam: (next: Team) => void; catalog: Catalog; can?: Ai[] }) {
+  const models = team.models ?? {};
+  const { ais: on, roles, levels } = team;
+  const suggest = otherReviewer(roles, on);
   function toggle(ai: Ai) {
     if (on.includes(ai)) {
       const next = turnOff(roles, on, ai);
@@ -212,20 +235,9 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
     }
     else setTeam({ ...team, ais: AIS.filter((a) => a === ai || on.includes(a)) });
   }
-  async function save() {
-    setBusy(true);
-    try {
-      await onSave(team);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="roles-title" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <h2 id="roles-title">역할</h2>
-        <table className="team" id="team">
+    <>
+        <table className="team" id={id}>
           <thead>
             <tr>
               <td />
@@ -233,11 +245,15 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
                 const checked = on.includes(ai);
                 return (
                   <th key={ai} scope="col">
-                    <label className="pick">
-                      <input type="checkbox" data-ai={ai} checked={checked} disabled={checked ? on.length === 1 : !can.includes(ai)} onChange={() => toggle(ai)} />
-                      <span className="tick"><Glyph name="check" size={16} width={3} /></span>
+                    {can ? (
+                      <label className="pick">
+                        <input type="checkbox" data-ai={ai} checked={checked} disabled={checked ? on.length === 1 : !can.includes(ai)} onChange={() => toggle(ai)} />
+                        <span className="tick"><Glyph name="check" size={16} width={3} /></span>
+                        <Who ai={ai} off={!checked} />
+                      </label>
+                    ) : (
                       <Who ai={ai} off={!checked} />
-                    </label>
+                    )}
                   </th>
                 );
               })}
@@ -285,11 +301,33 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
           </tbody>
         </table>
         {suggest && (
-          <div className="notice" id="team-notice">
+          <div className="notice" id={`${id}-notice`}>
             <span>만들기와 검토가 같은 AI입니다</span>
-            <button type="button" id="team-fix" onClick={() => setTeam({ ...team, roles: { ...roles, review: suggest } })}>검토를 {AI_NAME[suggest]}로 변경</button>
+            <button type="button" id={`${id}-fix`} onClick={() => setTeam({ ...team, roles: { ...roles, review: suggest } })}>검토를 {AI_NAME[suggest]}로 변경</button>
           </div>
         )}
+    </>
+  );
+}
+
+function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Partial<Statuses>; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
+  const [team, setTeam] = useTeam({ ais: room.ais, roles: room.roles, levels: room.levels, models: room.models ?? {} }, catalog);
+  const [busy, setBusy] = useState(false);
+  const on = team.ais;
+  async function save() {
+    setBusy(true);
+    try {
+      await onSave(team);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="roles-title" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+        <h2 id="roles-title">역할</h2>
+        <TeamTable id="team" team={team} setTeam={setTeam} catalog={catalog} can={usable(statuses)} />
         <div className="actions spread">
           <button type="button" id="team-recommend" onClick={() => setTeam({ ais: on, roles: recommendRoles(on), levels: recommendLevels(), models: {} })}>추천으로</button>
           <div className="row">
@@ -1121,6 +1159,7 @@ export default function App({ backend }: { backend: Backend }) {
           backend={backend}
           rooms={rooms}
           statuses={statuses}
+          catalog={catalog}
           onClose={() => setSheet(null)}
           onCreated={(created) => {
             setRooms([created, ...rooms]);
