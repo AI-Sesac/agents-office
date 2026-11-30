@@ -43,9 +43,13 @@ describe("모델 지정", () => {
   it("윈도우에서는 관리자 승인 없이 도는 격리 방식을 고른다", () => {
     const win = codexArgs({ resume: null, write: true, level: "low" }, true);
     expect(win[win.indexOf('windows.sandbox="unelevated"') - 1]).toBe("-c");
+    expect(win[win.indexOf("features.prefer_mxc=true") - 1]).toBe("-c");
     expect(win.slice(-2)).toEqual(["-s", "workspace-write"]);
     expect(codexArgs({ resume: "tid", write: false, level: "low" }, true)).toContain('windows.sandbox="unelevated"');
-    expect(codexArgs({ resume: null, write: true, level: "low" }, false).join(" ")).not.toContain("windows.sandbox");
+    expect(codexArgs({ resume: "tid", write: false, level: "low" }, true)).toContain("features.prefer_mxc=true");
+    const mac = codexArgs({ resume: null, write: true, level: "low" }, false).join(" ");
+    expect(mac).not.toContain("windows.sandbox");
+    expect(mac).not.toContain("prefer_mxc");
     // 실제 출력(codex-cli 0.169.1).
     const line = `{"type":"error","message":"The 'no-such-model-x' model is not supported when using Codex with a ChatGPT account."}`;
     expect(parseCodex(line)).toEqual([{ kind: "fail", reason: "model" }, { kind: "done", ok: false }]);

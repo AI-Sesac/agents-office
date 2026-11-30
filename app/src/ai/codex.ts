@@ -26,7 +26,15 @@ export function codexArgs(o: { resume: string | null; write: boolean; level: Lev
     // 윈도우의 격리 실행은 방식을 골라야 한다. 기본(elevated)은 관리자 승인으로 한 번 설정해야 하고, 사용자 설정은 끄고 띄우므로
     // 그 설정을 읽지 못해 읽기 명령까지 모두 막혔다(다른 PC의 윈도우판에서 실제로 있었다, 2026-11-30).
     // unelevated는 관리자 승인 없이 현재 사용자의 제한된 권한으로 돌린다. 권한 범위(read-only, workspace-write)는 그대로다.
-    ...(windows ? ["-c", `windows.sandbox="unelevated"`] : []),
+    // 다만 unelevated는 스토어에서 깐 pwsh(WindowsApps의 실행 별칭)를 띄우지 못한다(CreateProcessAsUserW failed: 5). 코덱스는 PATH의 pwsh를
+    // 셸로 먼저 고르므로 그런 PC에서는 명령이 모두 막힌다. prefer_mxc는 그 기기가 MXC(관리자 승인 없는 윈도우의 격리)를 지원하면 MXC를,
+    // 아니면 windows.sandbox 값을 쓴다. MXC에서는 스토어 pwsh도 돈다(윈도우 11 빌드 26300, codex 0.167.1에서 확인, 2026-11-30).
+    // prefer_mxc는 아직 개발 중 기능이라 켜면 매번 경고 항목이 온다. 그 경고만 끈다.
+    // allow_login_shell=false: 셸을 사용자의 PowerShell 프로필 없이 띄운다. 프로필의 명령(예: fnm env)이 격리 안에서 쓰기 거부로 오류를 내면
+    // AI가 읽기까지 실패한 것으로 보고 멈췄다(2026-11-30). 맥은 로그인 셸이 PATH를 채우므로 그대로 둔다. 윈도우는 앱도 사용자의 PATH를 받는다.
+    ...(windows
+      ? ["-c", `windows.sandbox="unelevated"`, "-c", "features.prefer_mxc=true", "-c", "suppress_unstable_features_warning=true", "-c", "allow_login_shell=false"]
+      : []),
     ...(o.model ? ["-m", o.model] : []),
   ];
   // 이어가기에는 -s 옵션이 없다. 설정값으로 준다. 프롬프트 자리의 "-"는 stdin을 읽으라는 뜻이다.
