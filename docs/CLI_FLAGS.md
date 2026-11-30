@@ -276,6 +276,7 @@ claude -p --output-format stream-json --verbose --include-partial-messages \
 | 로그인 안 됨 | 0.5초 만에 끝난다. 모델을 부르지 않는다. `assistant` 줄에 `"error":"authentication_failed"`, 글은 `Not logged in · Please run /login`(한 번도 안 한 경우) 또는 `Failed to authenticate: OAuth session expired and could not be refreshed`(만료). `result` 줄은 `is_error: true`인데 `subtype`은 `success`다. 종료 코드 1 |
 | `claude auth status` | 모델을 부르지 않고 JSON을 낸다: `loggedIn`, `authMethod`(`claude.ai`면 구독), `subscriptionType` 등. 로그인 안 됐으면 `"loggedIn": false`. 앱은 이것으로 연결됨/로그인 필요를 가른다 |
 | 설정 폴더 | 로그인은 `CLAUDE_CONFIG_DIR`(없으면 `~/.claude`)을 따른다. 이 기기는 `~/.claude`의 로그인이 만료돼 있고, 쓰는 로그인은 다른 설정 폴더에 있다. 앱은 이 변수를 그대로 넘긴다 |
+| 윈도우 (2026-11-30, 윈도우 11, claude 2.1.327 `~\.local\bin\claude.exe`) | 앱과 같은 옵션(`claudeArgs`를 그대로 불러 썼다)으로 맥과 같게 돈다. `--settings`의 JSON이 깨지지 않고 전달됐다. `manual`: Read로 한글 파일을 정상으로 읽었다. `acceptEdits`: 폴더 안 Write 통과, 폴더 밖 Write는 `permission_denied`. 셸은 PowerShell 도구이고 승인이 필요한 명령은 거부되며, 이 기기에서는 Git Bash가 있어 Bash 도구(`od`)로 대신 읽었다. npm판 클로드(`claude.cmd`)를 거치는 경우를 위해, Rust의 배치 인자 처리를 흉내 내 `.cmd`가 받는 인자를 찍어 보니 JSON, 따옴표, 한글, 빈칸, `%PATH%`가 그대로 도착했다 |
 | 한 턴의 줄 순서 | `init` → `status` → `stream_event`(글자 조각) → `assistant`(완성된 덩어리. `content_block_stop`보다 먼저 온다) → `rate_limit_event` → `result`. 도구를 쓰면 `assistant`가 여러 번 온다 |
 
 ### claude 로그인 (2026-11-29 실험)
@@ -345,6 +346,13 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 
 
 - 윈도우(2026-11-30): 다른 PC의 윈도우판에서 만들기(codex)가 방의 폴더를 읽는 명령까지 "정책에 의해 차단"으로 거부됐다. 윈도우의 격리 실행은 방식을 골라야 하는데(`windows.sandbox`), 기본인 `elevated`는 관리자 승인으로 한 번 설정해야 하고 앱은 `--ignore-user-config`로 사용자 설정을 읽지 않는다. 윈도우에서만 `-c windows.sandbox="unelevated"`(관리자 승인 없이 현재 사용자의 제한된 권한)를 준다. 맥 codex 0.172.0에서 이 값은 설정으로 받아들여지고, 없는 값(`"bogus"`)은 `failed to load bootstrap configuration`으로 거절된다. 실제 윈도우에서의 결과는 아직 보지 못했다. 같은 기록에서 클로드(팀장, 검토)는 Read, Glob, Grep으로 방의 폴더를 정상으로 읽었다. 막힌 것은 승인이 필요한 PowerShell 명령뿐이었다.
+- 윈도우 실측(2026-11-30, 윈도우 11 빌드 26300, 한국어, codex 0.167.1 npm판과 코덱스 데스크톱 앱 안의 0.171.0-alpha.13.2). 앱과 같은 옵션으로 띄우고(`codexArgs(..., true)`를 그대로 불러 썼다), `codex.cmd`를 거치는 인자는 Rust의 배치 인자 처리를 흉내 내 넘겼다. AI 없이 `codex sandbox -P :read-only|:workspace -c windows.sandbox=...`로도 쟀다.
+  - `unelevated`: `cmd.exe`, `powershell.exe`는 돈다. 스토어에서 깐 `pwsh.exe`(`%LOCALAPPDATA%\Microsoft\WindowsApps`의 실행 별칭)는 `CreateProcessAsUserW failed: 5 (액세스가 거부되었습니다.)`로 뜨지 못한다. 코덱스는 셸을 PATH의 `pwsh` → `C:\Program Files\PowerShell\7\pwsh.exe` → `powershell.exe` 순으로 고르고, 모든 명령을 그 셸로 감싸 띄우므로(`cmd.exe /c type ...`도 `pwsh -Command '...'` 안에서 돈다) 스토어 pwsh가 있는 PC에서는 명령이 하나도 돌지 않는다. 셸을 고르는 설정은 찾지 못했다.
+  - `mxc`(관리자 승인 없는 윈도우 기본 격리. 윈도우 11 24H2 26100.9278, 25H2 26200.9278 이상): 스토어 pwsh까지 돈다. `:read-only`는 폴더 안 쓰기도 `액세스가 거부되었습니다`, `:workspace`는 폴더 안만 쓰고 `%TEMP%`의 다른 폴더에는 못 쓴다.
+  - `-c features.prefer_mxc=true`: 기기가 MXC를 지원하면 MXC를, 아니면 `windows.sandbox` 값을 쓴다. 0.167.1에서 받아들여지고 이 기기에서 MXC가 골라졌다. 개발 중 기능이라 매번 `{"type":"item.completed","item":{"type":"error","message":"Under-development features enabled: prefer_mxc. ..."}}`가 와서 `-c suppress_unstable_features_warning=true`로 끈다. 앱은 윈도우에서 `unelevated`와 이 둘을 함께 준다.
+  - 사용자의 PowerShell 프로필이 격리 안에서 오류를 낸다(이 기기는 `fnm env --use-on-cd ... | Invoke-Expression`가 `Can't create the symlink for multishells ... 액세스가 거부되었습니다`). 명령 자체는 돌지만 가벼운 모델은 이 오류를 보고 읽기를 포기했다. `-c allow_login_shell=false`로 주면 셸을 `-NoProfile`로 띄운다. 윈도우에서만 준다(맥은 로그인 셸이 PATH를 채운다).
+  - 결과: 읽기 전용(검토)과 쓰기(만들기) 모두 폴더 안에서 동작하고, 폴더 밖 쓰기는 거부된다. 쓰기의 한글 내용은 깨지지 않는다(`Set-Content -Encoding utf8`이라 BOM이 붙는다).
+  - **남은 문제: 셸 출력의 한글이 깨진다.** pwsh는 UTF-8로 내보내는데(코덱스가 `[Console]::OutputEncoding=UTF8`를 앞에 붙인다) 코덱스가 그것을 시스템 코드 페이지(CP949)로 읽는다. `첫 줄: 사과 42`가 `泥?以? ?ш낵 42`로 온다. 로그인 셸 여부, `--disable unified_exec`, 콘솔 `chcp 65001`, `LANG`/`LC_ALL=ko_KR.UTF-8`, 0.171 모두 같았다. 그래서 코덱스가 한글 파일을 읽으면 내용이 깨져 보이고, 붙인 메모를 읽지 못했다고 답했다. 이미지(`-i`)와 파일 쓰기는 영향이 없다. 앱에서 고칠 길은 찾지 못했다.
 
 ## agy (Antigravity CLI) 1.5.19
 
