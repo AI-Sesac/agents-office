@@ -219,11 +219,11 @@ function lounge(g: THREE.Group, t: Theme, kind: number) {
     pot(g, left + 0.27, 0.71, 0.65);
     [t.rug, INK, t.cushion].forEach((c, i) => put(g, box(0.3, 0.06, 0.22, 0.01), c, left + 0.27, 0.745 + i * 0.06, 1.4));
   } else if (kind === 2) {
-    // 책장과 안락의자, 옆 탁자.
+    // 책장과 안락의자, 옆 탁자. 책은 칸 안쪽 판보다 조금 앞으로 낸다. 앞면이 같은 깊이에 있으면 확대할 때 줄무늬로 깨진다(z-fighting).
     put(g, box(0.42, 1.2, 1.6, 0.03), WOOD_DARK, left + 0.22, 0.6, 1.05);
     for (const y of [0.22, 0.6, 0.98]) {
       put(g, box(0.36, 0.3, 1.46, 0.01), WOOD, left + 0.26, y, 1.05).castShadow = false;
-      [t.rug, INK, t.cushion, t.sofa, WHITE, t.rug, t.sofa, INK, t.cushion].forEach((c, i) => put(g, box(0.24, 0.2 + ((i + Math.round(y * 5)) % 3) * 0.035, 0.1, 0.01), c, left + 0.32, y - 0.04 + ((i + Math.round(y * 5)) % 3) * 0.018, 0.45 + i * 0.145).castShadow = false);
+      [t.rug, INK, t.cushion, t.sofa, WHITE, t.rug, t.sofa, INK, t.cushion].forEach((c, i) => put(g, box(0.24, 0.2 + ((i + Math.round(y * 5)) % 3) * 0.035, 0.1, 0.01), c, left + 0.345, y - 0.04 + ((i + Math.round(y * 5)) % 3) * 0.018, 0.45 + i * 0.145).castShadow = false);
     }
     const chair = new THREE.Group();
     chair.position.set(REST.x - 0.55, 0, REST.z + 0.15);
