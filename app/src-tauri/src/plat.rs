@@ -9,11 +9,15 @@ fn path_dirs() -> Vec<PathBuf> {
     std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default()
 }
 
-/// PATH에서 명령을 찾아 전체 경로를 돌려준다. 윈도우는 `.exe`, `.cmd` 같은 확장자까지 붙여 본다.
+/// PATH에서 명령을 찾아 전체 경로를 돌려준다. 윈도우는 `.exe`, `.cmd` 같은 확장자를 붙여 찾는다.
+/// 윈도우에서 확장자 없는 파일은 건너뛴다: npm은 `codex`(Git Bash용 sh 스크립트), `codex.cmd`, `codex.ps1`을 함께 만드는데,
+/// 확장자 없는 쪽은 윈도우에서 띄울 수 없다(다른 맥에서 받은 윈도우판이 코덱스를 찾지 못한 원인으로 보인다, 2026-11-30).
 pub fn which(cmd: &str) -> Option<PathBuf> {
     let exts: Vec<String> = if cfg!(windows) {
+        let has_ext = Path::new(cmd).extension().is_some();
         let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-        std::iter::once(String::new()).chain(pathext.split(';').map(|e| e.to_ascii_lowercase())).collect()
+        let list: Vec<String> = pathext.split(';').filter(|e| !e.is_empty()).map(|e| e.to_ascii_lowercase()).collect();
+        if has_ext { vec![String::new()] } else { list }
     } else {
         vec![String::new()]
     };
