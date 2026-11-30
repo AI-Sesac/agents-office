@@ -10,12 +10,18 @@ import type { AiEvent } from "./events";
  * - workspace-write는 기본으로 임시 폴더에도 쓸 수 있다. 그것을 막아 방의 폴더만 남긴다.
  */
 /**
- * 윈도우의 코덱스에게만 주는 지시. 코덱스의 셸(PowerShell)에서 인코딩 없이 `Get-Content`로 읽으면 BOM 없는 UTF-8 파일을
- * 시스템 코드 페이지(한국어 윈도우는 CP949)로 읽어 한글이 깨진다(`첫 줄: 사과 42`가 `泥?以? ?ш낵 42`). 셸 출력이 깨지는 것이 아니다:
- * 같은 격리 안에서 `-Encoding utf8`로 읽으면 바르게 온다. 이 지시를 주면 가벼운 모델도 스스로 붙여 읽었다(윈도우 11, codex 0.167.1, 2026-11-30).
+ * 윈도우의 코덱스에게만 주는 지시. 코덱스는 화면에 pwsh.exe로 적어도 명령을 Windows PowerShell 5.1로 돌린다(`$PSVersionTable`이
+ * `Desktop 5.1`, 기본 인코딩 `ks_c_5601-1987`. 윈도우 11, codex 0.167.1, 2026-11-30).
+ * - 읽기: 인코딩 없이 `Get-Content`로 읽으면 UTF-8 파일을 CP949로 읽어 한글이 깨진다(`첫 줄: 사과 42`가 `泥?以? ?ш낵 42`). `-Encoding utf8`이면 바르다.
+ * - 쓰기: 5.1의 `Set-Content`는 인코딩이 없으면 CP949, `-Encoding utf8`이면 BOM을 붙인다. `>`와 Out-File은 UTF-16이다.
+ *   BOM 없는 UTF-8은 apply_patch나 `UTF8Encoding $false`로만 쓴다. 모델이 어겨도 쓰는 턴이 끝나면 앱이 맞춘다(talk.ts, 뒤쪽 text.rs).
+ * 5.1의 기본 인코딩은 환경 변수로 바꿀 수 없고, 프로필은 꺼 두었다(allow_login_shell=false). 그래서 지시와 사후 변환 두 겹으로 강제한다.
  * TOML 문자열로 들어가므로 큰따옴표와 역슬래시를 쓰지 않는다.
  */
-export const WINDOWS_CODEX_NOTE = "PowerShell에서 파일을 읽거나 찾거나 쓸 때는 항상 인코딩을 utf8로 지정한다(Get-Content -Encoding utf8, Select-String -Encoding utf8, Set-Content -Encoding utf8). 지정하지 않으면 한글이 깨져 보인다.";
+export const WINDOWS_CODEX_NOTE =
+  "셸은 Windows PowerShell 5.1이라 인코딩을 지정하지 않으면 한글이 깨진다. 모든 글 파일은 BOM 없는 UTF-8로 읽고 쓴다. " +
+  "읽거나 찾을 때는 Get-Content -Encoding utf8, Select-String -Encoding utf8을 쓴다. 파일을 만들거나 고칠 때는 apply_patch를 쓴다. " +
+  "셸로 써야 하면 [IO.File]::WriteAllText('파일', 내용, (New-Object Text.UTF8Encoding $false))를 쓰고, Set-Content, Out-File, Add-Content, > 와 >> 는 쓰지 않는다.";
 
 /** 앱 창이 윈도우에서 도는지. */
 const ON_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);

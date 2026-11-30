@@ -55,6 +55,8 @@ export type Backend = {
   attachFile(folder: string, source: string): Promise<string>;
   /** 붙여넣은 내용을 폴더 안 `첨부`에 파일로 만든다. */
   attachBytes(folder: string, name: string, bytes: Uint8Array): Promise<string>;
+  /** sinceMs 뒤에 바뀐 방 폴더의 글 파일을 BOM 없는 UTF-8로 맞춘다(윈도우만. 다른 곳에서는 아무것도 하지 않는다). 바꾼 파일을 돌려준다. */
+  fixText(folder: string, sinceMs: number): Promise<string[]>;
   /** 창 위로 파일을 끌고 들어오고, 나가고, 놓는 것을 알린다. 돌려주는 함수를 부르면 그만 듣는다. */
   onDrag(cb: (e: { type: "enter" | "leave" } | { type: "drop"; paths: string[] }) => void): () => void;
   /**
@@ -110,6 +112,7 @@ export async function tauriBackend(): Promise<Backend> {
     listFiles: (dir) => invoke<string[]>("list_files", { dir }).catch(() => []),
     attachFile: (folder, source) => invoke("attach_copy", { folder, source }),
     attachBytes: (folder, name, bytes) => invoke("attach_save", { folder, name, bytes: Array.from(bytes) }),
+    fixText: (folder, sinceMs) => invoke<string[]>("utf8_fix", { folder, sinceMs }).catch(() => []),
     onDrag: (cb) => {
       const offs = [
         listen("tauri://drag-enter", () => cb({ type: "enter" })),
@@ -137,7 +140,7 @@ export async function tauriBackend(): Promise<Backend> {
 /** input은 keepStdin으로 띄운 실행에 cliInput으로 넣은 글이다. */
 export type FakeCli = (run: Run, onLine: (line: string) => void, cancelled: Promise<void>, input?: Promise<string>) => Promise<void>;
 
-export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[]; opened: string[] } {
+export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[]; opened: string[]; fixed: { folder: string; sinceMs: number }[] } {
   const inputs = new Map<string, (text: string) => void>();
   const opened: string[] = [];
   const rooms: Room[] = [];
@@ -145,6 +148,8 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   const sessions = new Map<string, string>();
   const stops = new Map<string, () => void>();
   const runs: Run[] = [];
+  // fixText를 부른 기록.
+  const fixed: { folder: string; sinceMs: number }[] = [];
   const confirms: Confirm[] = [];
   const card = (id: string) => {
     const c = confirms.find((x) => x.id === id);
@@ -159,6 +164,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   return {
     runs,
     opened,
+    fixed,
     // 최근에 말한 방이 위. 말이 없는 방은 만든 때로 친다.
     listRooms: async () => {
       const at = (r: Room) => messages.filter((m) => m.roomId === r.id).at(-1)?.createdAt ?? r.createdAt;
@@ -249,6 +255,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     listFiles: async () => [],
     attachFile: async (_folder, source) => `첨부/${source.split("/").pop()}`,
     attachBytes: async (_folder, name) => `첨부/${name}`,
+    fixText: async (folder, sinceMs) => { fixed.push({ folder, sinceMs }); return []; },
     onDrag: () => () => {},
     runCli: async (run, onLine) => {
       runs.push(run);

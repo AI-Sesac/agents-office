@@ -22,6 +22,8 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# 윈도우의 AI가 CP949, UTF-16으로 쓴 글 파일을 UTF-8로 바꾼다(src/text.rs).
+encoding_rs = "0.8"
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-playwright = { version = "0.4.1", optional = true }
 tauri-plugin-mcp-bridge = { version = "0.13.2", optional = true }

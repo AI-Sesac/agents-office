@@ -351,9 +351,17 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
   - `mxc`(관리자 승인 없는 윈도우 기본 격리. 윈도우 11 24H2 26100.9278, 25H2 26200.9278 이상): 스토어 pwsh까지 돈다. `:read-only`는 폴더 안 쓰기도 `액세스가 거부되었습니다`, `:workspace`는 폴더 안만 쓰고 `%TEMP%`의 다른 폴더에는 못 쓴다.
   - `-c features.prefer_mxc=true`: 기기가 MXC를 지원하면 MXC를, 아니면 `windows.sandbox` 값을 쓴다. 0.167.1에서 받아들여지고 이 기기에서 MXC가 골라졌다. 개발 중 기능이라 매번 `{"type":"item.completed","item":{"type":"error","message":"Under-development features enabled: prefer_mxc. ..."}}`가 와서 `-c suppress_unstable_features_warning=true`로 끈다. 앱은 윈도우에서 `unelevated`와 이 둘을 함께 준다.
   - 사용자의 PowerShell 프로필이 격리 안에서 오류를 낸다(이 기기는 `fnm env --use-on-cd ... | Invoke-Expression`가 `Can't create the symlink for multishells ... 액세스가 거부되었습니다`). 명령 자체는 돌지만 가벼운 모델은 이 오류를 보고 읽기를 포기했다. `-c allow_login_shell=false`로 주면 셸을 `-NoProfile`로 띄운다. 윈도우에서만 준다(맥은 로그인 셸이 PATH를 채운다).
-  - 결과: 읽기 전용(검토)과 쓰기(만들기) 모두 폴더 안에서 동작하고, 폴더 밖 쓰기는 거부된다. 쓰기의 한글 내용은 깨지지 않는다(`Set-Content -Encoding utf8`이라 BOM이 붙는다).
+  - 결과: 읽기 전용(검토)과 쓰기(만들기) 모두 폴더 안에서 동작하고, 폴더 밖 쓰기는 거부된다. 쓰기의 인코딩은 아래 "읽기와 쓰기를 모두 UTF-8로"를 본다.
   - **셸 출력의 한글이 깨진다(아래 원인으로 고침).** pwsh는 UTF-8로 내보내는데(코덱스가 `[Console]::OutputEncoding=UTF8`를 앞에 붙인다) 코덱스가 그것을 시스템 코드 페이지(CP949)로 읽는다. `첫 줄: 사과 42`가 `泥?以? ?ш낵 42`로 온다. 로그인 셸 여부, `--disable unified_exec`, 콘솔 `chcp 65001`, `LANG`/`LC_ALL=ko_KR.UTF-8`, 0.171 모두 같았다. 그래서 코덱스가 한글 파일을 읽으면 내용이 깨져 보이고, 붙인 메모를 읽지 못했다고 답했다. 이미지(`-i`)와 파일 쓰기는 영향이 없다. 앱에서 고칠 길은 찾지 못했다.
   - **원인과 수정(2026-11-30, 맥 세션이 SSH와 예약 작업으로 오멘의 데스크톱 세션에서 재현)**: 깨지는 것은 셸 출력이 아니라 파일 읽기였다. 코덱스는 바른 UTF-8은 그대로 받는다(`codex-rs/protocol/src/exec_output.rs`의 `bytes_to_string_smart`가 UTF-8부터 본다). 앱과 같은 옵션으로 띄우고 "test.txt를 읽어 그대로 답해"라고 하면 모델은 `Get-Content -Raw -LiteralPath test.txt`를 쓰고, 이것이 BOM 없는 UTF-8을 CP949로 읽어 `泥?以? ?ш낵 42`가 된다(콘솔 창 유무와 관계없다). 같은 격리에서 `Get-Content -Encoding utf8`은 `첫 줄: 사과 42`를 바르게 낸다. 그래서 윈도우에서만 `-c developer_instructions="..."`로 "파일을 읽거나 찾거나 쓸 때 항상 `-Encoding utf8`"을 준다(`codex.ts`의 `WINDOWS_CODEX_NOTE`). 이 지시로 가벼운 모델(`gpt-6-luna`, 낮음)이 스스로 `-Encoding utf8`을 붙여 바르게 읽었다. 값은 TOML 문자열이라 큰따옴표와 역슬래시를 넣지 않는다. 참고: SSH 세션에서는 MXC가 잡히지 않아 스토어 pwsh가 `0xC0000142`로 뜨지 못하므로, 재현은 `schtasks /it`로 데스크톱 세션에서 했다.
+  - **읽기와 쓰기를 모두 UTF-8로 (2026-11-30, 오멘에서 직접)**: 코덱스는 명령 줄에 `pwsh.exe`를 적지만 실제로 도는 셸은 **Windows PowerShell 5.1**이다(코덱스에게 `$PSVersionTable`을 찍게 하면 `Desktop`, `5.1.26100.9818`, `[Text.Encoding]::Default`는 `ks_c_5601-1987`). 같은 격리에서 스토어 pwsh 7.7을 직접 띄우면 기본이 UTF-8이라 인코딩 없이도 바르게 읽고 BOM 없이 쓴다. 5.1에서는:
+    - 인코딩 없는 `Get-Content`는 UTF-8을 CP949로 읽는다(위의 깨짐).
+    - `Set-Content`는 인코딩이 없으면 CP949, `-Encoding utf8`이면 BOM(`EF BB BF`)을 붙인다. 코덱스가 `Set-Content -Encoding utf8`로 쓴 파일에 실제로 BOM이 붙었다. `>`와 `Out-File`은 UTF-16LE다.
+    - 5.1의 기본 인코딩은 환경 변수로 바꿀 수 없고 프로필은 꺼 두었다(`allow_login_shell=false`).
+  - 그래서 두 겹으로 강제한다.
+    1. 지시(`WINDOWS_CODEX_NOTE`): 셸이 5.1임을 알리고, 읽기는 `-Encoding utf8`, 쓰기는 `apply_patch` 또는 `[IO.File]::WriteAllText('파일', 내용, (New-Object Text.UTF8Encoding $false))`로 하며 `Set-Content`, `Out-File`, `Add-Content`, `>`, `>>`를 쓰지 않게 한다. 이 지시로 가벼운 모델이 `-Encoding utf8`로 읽고 `WriteAllText`로 BOM 없이 썼다.
+    2. 사후 변환(앱): 파일을 쓸 수 있는 턴(만들기, 1:1)이 끝나면 그 턴에 바뀐 방 폴더의 글 파일을 BOM 없는 UTF-8로 바꾼다(뒤쪽 `utf8_fix`, `src-tauri/src/text.rs`, 윈도우에서만). BOM은 떼고, UTF-16은 풀고, UTF-8이 아닌 것은 CP949로 읽어 바꾼다. 그것도 아니면 건드리지 않는다. 글 파일 확장자만 보고, `.ps1`, `.bat`, `.cmd`와 `첨부`, `.git`, `node_modules`는 건드리지 않는다. 코덱스에게 일부러 `Set-Content -Encoding utf8`과 인코딩 없는 `Set-Content`로 쓰게 시켰더니 턴이 끝난 뒤 두 파일 모두 BOM 없는 UTF-8(`EC 95 88 EB 85 95`)이었다.
+  - 남는 것: 읽기는 지시에만 기댄다. 모델이 인코딩 없이 읽으면 그 턴에서는 깨져 보인다.
 
 ## agy (Antigravity CLI) 1.5.19
 

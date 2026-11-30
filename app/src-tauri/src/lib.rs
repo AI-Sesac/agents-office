@@ -1,5 +1,6 @@
 mod plat;
 mod store;
+mod text;
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -375,6 +376,16 @@ fn attach_copy(folder: String, source: String) -> Result<String, String> {
     Ok(format!("{ATTACH_DIR}/{name}"))
 }
 
+/// AI가 파일을 쓸 수 있는 턴이 끝난 뒤, 그 턴에 바뀐 방 폴더의 글 파일을 BOM 없는 UTF-8로 맞춘다(윈도우만, text.rs).
+/// 바꾼 파일의 경로(폴더에서 본)를 돌려준다.
+#[tauri::command]
+fn utf8_fix(folder: String, since_ms: u64) -> Vec<String> {
+    if !cfg!(windows) {
+        return vec![];
+    }
+    text::fix_folder(std::path::Path::new(&folder), since_ms)
+}
+
 /// 붙여넣은 내용(경로가 없는 이미지 등)을 `첨부` 아래에 파일로 만든다.
 #[tauri::command]
 fn attach_save(folder: String, name: String, bytes: Vec<u8>) -> Result<String, String> {
@@ -496,6 +507,7 @@ pub fn run() {
             list_files,
             attach_copy,
             attach_save,
+            utf8_fix,
             quit,
             base_folder,
             store::room_list,

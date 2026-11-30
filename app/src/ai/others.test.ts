@@ -52,6 +52,9 @@ describe("모델 지정", () => {
     }
     expect(WINDOWS_CODEX_NOTE).not.toMatch(/["\\]/);
     expect(WINDOWS_CODEX_NOTE).toContain("-Encoding utf8");
+    // 쓰기는 BOM 없는 UTF-8로만: 5.1의 Set-Content, Out-File, >는 CP949, BOM, UTF-16으로 쓴다.
+    expect(WINDOWS_CODEX_NOTE).toContain("apply_patch");
+    expect(WINDOWS_CODEX_NOTE).toContain("UTF8Encoding $false");
     expect(codexArgs({ resume: "tid", write: false, level: "low" }, true)).toContain("features.prefer_mxc=true");
     const mac = codexArgs({ resume: null, write: true, level: "low" }, false).join(" ");
     expect(mac).not.toContain("windows.sandbox");

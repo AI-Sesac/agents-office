@@ -216,6 +216,7 @@ describe("1:1 방", () => {
     expect(run.prompt.endsWith("\n\n---\n\n세어 줘")).toBe(true);
     // 팀장은 읽기만 하지만, 1:1의 AI는 혼자 일하므로 고칠 수 있다.
     expect(run.args.join(" ")).toContain("--permission-mode acceptEdits");
+    expect(backend.fixed.length).toBe(1);
     const said = (await backend.listMessages("s")).map((m) => [m.author, m.ai, m.role]);
     expect(said).toEqual([["user", null, null], ["ai", "claude", null]]);
   });
@@ -293,6 +294,8 @@ describe("넘기기와 교차 검토", () => {
     // 팀장은 자기 대화를 이어서 결과를 받는다.
     expect(wrap.args.slice(-2)).toEqual(["--resume", "claude-1"]);
     expect(wrap.prompt).toContain("[검토 결과: 통과]\n확인했습니다. 문제없습니다.");
+    // 파일을 쓸 수 있는 턴(만들기)이 끝난 뒤에만 방 폴더의 글 파일 인코딩을 맞춘다.
+    expect(backend.fixed.map((f) => f.folder)).toEqual(["/b/방"]);
   });
 
   it("검토가 고치라고 하면 만들기가 고치고, 한 번 더 검토한다", async () => {

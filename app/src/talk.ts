@@ -55,7 +55,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const show = (change: Partial<Live>) => set(room.id, { live: Object.assign(live, change), problem: null });
     const adapter = ADAPTERS[live.ai];
     // 1:1 방의 AI는 혼자 일하므로 파일을 만들고 고칠 수 있다. 팀에서는 만들기만 고친다.
-    const args = adapter.args({ resume, write: room.mode === "solo" || WRITES.includes(role), level: room.levels[role], images, model });
+    const write = room.mode === "solo" || WRITES.includes(role);
+    const args = adapter.args({ resume, write, level: room.levels[role], images, model });
+    const started = Date.now();
     try {
       // 띄우기도 전에 멈췄으면 띄우지 않는다.
       if (stopped.has(room.id)) throw "cancelled";
@@ -77,6 +79,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     } catch (e) {
       error = String(e);
     }
+    // 파일을 쓸 수 있는 턴이 끝나면, 그 턴에 바뀐 글 파일을 BOM 없는 UTF-8로 맞춘다. 윈도우의 셸은 지시를 어기면 CP949나 UTF-16으로 쓴다(뒤쪽 text.rs).
+    if (write) await backend.fixText(room.folder, started);
     if (error && adapter.lost(error)) lost = true;
     const ok = !error && !lost && done !== null && (done as { ok: boolean }).ok && !fail;
     return { ok, lost, session, fail, limit, raw: join(ok ? blocks : [...blocks, partial]) || (ok ? ((done as { text?: string } | null)?.text ?? "") : "") };
