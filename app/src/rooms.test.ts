@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cleanTopic, folderName, leaf, showPath, uniqueFolder } from "./rooms";
+import { fileName } from "./attach";
 import { memoryBackend } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
 
@@ -72,5 +73,14 @@ describe("가짜 뒤쪽", () => {
   it("빈 주제는 받지 않는다", async () => {
     const b = memoryBackend();
     await expect(b.createRoom(room("1", "  "))).rejects.toThrow();
+  });
+});
+
+describe("윈도우 경로", () => {
+  it("홈 폴더를 ~로 줄이고, 마지막 이름을 읽고, 새 방 폴더를 \\로 잇는다", () => {
+    expect(showPath("C:\\Users\\me\\Documents\\에이전트 오피스\\가게")).toBe("~\\Documents\\에이전트 오피스\\가게");
+    expect(leaf("C:\\Users\\me\\Documents\\에이전트 오피스\\가게\\")).toBe("가게");
+    expect(uniqueFolder("C:\\Users\\me\\Documents\\에이전트 오피스", "가게", [])).toBe("C:\\Users\\me\\Documents\\에이전트 오피스\\가게");
+    expect(fileName("C:\\a\\b\\사진.png")).toBe("사진.png");
   });
 });

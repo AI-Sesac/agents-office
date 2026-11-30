@@ -45,18 +45,20 @@ export function folderName(topic: string): string {
 
 /** 화면에 보일 폴더 경로. 홈 폴더는 ~로 줄인다. 방이 어디에 생기는지 사용자가 알 수 있게 경로를 그대로 보인다. */
 export function showPath(path: string): string {
-  return path.replace(/\/+$/, "").replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
+  return path.replace(/[\\/]+$/, "").replace(/^\/Users\/[^/]+(?=\/|$)/, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+(?=\\|$)/, "~");
 }
 
 /** 경로의 마지막 이름. */
 export function leaf(path: string): string {
-  return path.replace(/\/+$/, "").split("/").pop() ?? "";
+  return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
 }
 
 /** 다른 방과 겹치지 않는 폴더 경로. 같은 이름이 있으면 뒤에 2, 3…을 붙인다. */
 export function uniqueFolder(base: string, topic: string, taken: string[]): string {
   const used = new Set(taken.map((p) => p.normalize("NFC")));
-  const root = `${base.replace(/\/+$/, "")}/${folderName(topic)}`;
+  // 윈도우 경로면 `\\`로 잇는다.
+  const sep = base.includes("\\") && !base.includes("/") ? "\\" : "/";
+  const root = `${base.replace(/[\\/]+$/, "")}${sep}${folderName(topic)}`;
   let path = root;
   for (let n = 2; used.has(path.normalize("NFC")); n++) path = `${root} ${n}`;
   return path;

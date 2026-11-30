@@ -1,0 +1,253 @@
+//! 운영체제마다 다른 일. 맥이 기준이고, 윈도우는 서명 없이 크로스 컴파일로 만든다(docs/배포.md).
+//! 윈도우 쪽은 실제 윈도우에서 재 보지 않았다.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// 실행 파일을 찾는 PATH의 폴더들.
+fn path_dirs() -> Vec<PathBuf> {
+    std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default()
+}
+
+/// PATH에서 명령을 찾아 전체 경로를 돌려준다. 윈도우는 `.exe`, `.cmd` 같은 확장자까지 붙여 본다.
+pub fn which(cmd: &str) -> Option<PathBuf> {
+    let exts: Vec<String> = if cfg!(windows) {
+        let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+        std::iter::once(String::new()).chain(pathext.split(';').map(|e| e.to_ascii_lowercase())).collect()
+    } else {
+        vec![String::new()]
+    };
+    for dir in path_dirs() {
+        for ext in &exts {
+            let p = dir.join(format!("{cmd}{ext}"));
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// CLI를 띄울 명령을 만든다. 맥은 새 프로세스 그룹으로(멈출 때 자손까지 끝내려고), 윈도우는 콘솔 창 없이 띄운다.
+/// 확인 카드의 명령(`sh -lc <명령>`)은 윈도우에서 `cmd /C <명령>`으로 바꾼다.
+pub fn command(cmd: &str, args: &[String]) -> Command {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let mut c = Command::new(cmd);
+        c.args(args).process_group(0);
+        c
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        let mut c = if cmd == "sh" && args.first().map(|a| a.as_str()) == Some("-lc") {
+            let mut c = Command::new("cmd");
+            c.arg("/C").args(&args[1..]);
+            c
+        } else {
+            // .cmd(npm으로 깐 CLI)는 이름만으로는 찾지 못한다. 전체 경로로 띄운다.
+            let mut c = Command::new(which(cmd).unwrap_or_else(|| PathBuf::from(cmd)));
+            c.args(args);
+            c
+        };
+        c.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+        c
+    }
+}
+
+/// 창 없이 한 번 돌리는 보조 명령(윈도우에서 콘솔 창이 깜빡이지 않게).
+#[allow(unused_mut, dead_code)]
+fn quiet(program: &str) -> Command {
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    c
+}
+
+/// pid의 모든 자손(맥). 부모가 죽으면 관계가 끊기므로 반드시 죽이기 전에 모은다.
+#[cfg(unix)]
+fn descendants(root: u32) -> Vec<u32> {
+    let out = Command::new("ps").args(["-axo", "pid=,ppid="]).output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let pairs: Vec<(u32, u32)> = text
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+        })
+        .collect();
+    let mut found = vec![root];
+    let mut i = 0;
+    while i < found.len() {
+        let parent = found[i];
+        found.extend(pairs.iter().filter(|(_, pp)| *pp == parent).map(|(p, _)| *p));
+        i += 1;
+    }
+    found.split_off(1)
+}
+
+/// 실행 하나와 그 자손을 모두 끝낸다.
+pub fn kill_group(pid: u32) {
+    #[cfg(unix)]
+    {
+        // codex처럼 도구 명령을 자기 프로세스 그룹으로 띄우는 CLI가 있어, 그룹 신호만으로는 남는다.
+        let kids = descendants(pid);
+        // 음수 pid = 프로세스 그룹 전체.
+        unsafe { libc::kill(-(pid as i32), libc::SIGTERM) };
+        for k in kids {
+            unsafe { libc::kill(k as i32, libc::SIGTERM) };
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = quiet("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).output();
+    }
+}
+
+/// 그 pid가 지금 돌고 있는 프로그램의 이름(경로 없이, 확장자 없이). 없으면 빈 글.
+pub fn process_name(pid: u32) -> String {
+    #[cfg(unix)]
+    let out = Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output();
+    #[cfg(windows)]
+    let out = quiet("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    #[cfg(windows)]
+    let text = text.split(',').next().unwrap_or("").trim_matches('"').to_string();
+    base_name(&text)
+}
+
+/// 경로와 확장자를 뗀 이름. 지난 실행이 남긴 CLI를 알아볼 때 쓴다.
+pub fn base_name(s: &str) -> String {
+    let file = s.rsplit(['/', '\\']).next().unwrap_or("");
+    let lower = file.to_ascii_lowercase();
+    for ext in [".exe", ".cmd", ".bat"] {
+        if lower.ends_with(ext) {
+            return file[..file.len() - ext.len()].to_string();
+        }
+    }
+    file.to_string()
+}
+
+/// 아이콘으로 띄운 맥 앱은 터미널의 PATH를 물려받지 않는다. 로그인 셸에 물어 채운다. 윈도우는 앱도 사용자의 PATH를 받는다.
+pub fn fix_path() {
+    #[cfg(unix)]
+    {
+        use std::process::Stdio;
+        if std::env::var("OFFICE_NO_PATHFIX").is_ok() {
+            return;
+        }
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        let out = Command::new(shell)
+            .args(["-ilc", "printf '__P__%s__P__' \"$PATH\""])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        if let Ok(o) = out {
+            if let Some(p) = String::from_utf8_lossy(&o.stdout).split("__P__").nth(1) {
+                if !p.is_empty() {
+                    unsafe { std::env::set_var("PATH", p) };
+                }
+            }
+        }
+    }
+}
+
+/// PATH에서 못 찾을 때 볼 자리. PATH의 맨 뒤에 붙여, 따로 설치한 CLI가 있으면 그것이 먼저 쓰이게 한다.
+/// 맥: 공식 데스크톱 앱 안에 든 CLI(docs/ROADMAP.md R6, 2026-11-29 확인).
+/// 윈도우: 설치 스크립트와 npm이 CLI를 두는 흔한 자리. 실제로 확인하지 않았다.
+fn bundled_dirs() -> Vec<PathBuf> {
+    let mut out = vec![];
+    #[cfg(target_os = "macos")]
+    {
+        // ChatGPT 앱의 codex, Gemini 앱의 agy.
+        out.push(PathBuf::from("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin"));
+        out.push(PathBuf::from("/Applications/Gemini.app/Contents/Helpers"));
+        // Claude 앱의 claude: 버전과 해시 폴더 아래에 있다. 가장 새 버전을 쓴다.
+        if let Ok(home) = std::env::var("HOME") {
+            let root = Path::new(&home).join("Library/Application Support/Claude/claude-code");
+            let mut versions: Vec<_> = std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+            versions.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>()));
+            if let Some(newest) = versions.last() {
+                for hash in std::fs::read_dir(newest).into_iter().flatten().flatten() {
+                    out.push(hash.path().join("claude.app/Contents/MacOS"));
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        for (var, sub) in [("USERPROFILE", ".local\\bin"), ("APPDATA", "npm"), ("LOCALAPPDATA", "Programs\\Antigravity\\bin")] {
+            if let Ok(base) = std::env::var(var) {
+                out.push(Path::new(&base).join(sub));
+            }
+        }
+    }
+    out.into_iter().filter(|p| p.is_dir()).collect()
+}
+
+pub fn add_bundled_path() {
+    let mut dirs = path_dirs();
+    dirs.extend(bundled_dirs());
+    if let Ok(p) = std::env::join_paths(dirs) {
+        unsafe { std::env::set_var("PATH", p) };
+    }
+}
+
+/// 폴더나 주소를 그 운영체제의 기본 앱으로 연다(맥은 파인더와 브라우저, 윈도우는 탐색기와 브라우저).
+pub fn open(target: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let r = Command::new("open").arg(target).spawn();
+    #[cfg(windows)]
+    let r = quiet("explorer").arg(target).spawn();
+    r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// 글을 클립보드에 넣는다. 시험용 빌드에서 자료 폴더를 따로 준 경우, 맥은 쓰던 클립보드를 건드리지 않게 다른 보드(ruler)에 넣는다.
+pub fn copy_text(text: &str, test_board: bool) -> Result<(), String> {
+    use std::io::Write;
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = Command::new("/usr/bin/pbcopy");
+        if test_board {
+            c.args(["-pboard", "ruler"]);
+        }
+        // 한글이 깨지지 않게 UTF-8로 받게 한다.
+        c.env("LANG", "en_US.UTF-8");
+        c
+    };
+    #[cfg(windows)]
+    let mut cmd = {
+        let _ = test_board;
+        let mut c = quiet("powershell");
+        c.args(["-NoProfile", "-NonInteractive", "-Command", "[Console]::InputEncoding=[Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())"]);
+        c
+    };
+    let mut child = cmd.stdin(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    child.stdin.take().ok_or("no_stdin")?.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    let ok = child.wait().map_err(|e| e.to_string())?.success();
+    if ok { Ok(()) } else { Err("copy_failed".into()) }
+}
+
+/// 파일 하나를 휴지통으로 옮긴다. 맥은 `~/.Trash`로 옮기며 이름이 겹치면 free_name이 정한 이름을 쓴다. 윈도우는 휴지통에 넣는다.
+pub fn trash(file: &Path, free_name: impl Fn(&Path, &str) -> String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let bin = PathBuf::from(std::env::var("HOME").map_err(|e| e.to_string())?).join(".Trash");
+        if !bin.is_dir() {
+            return Err("no_dest".into());
+        }
+        let name = free_name(&bin, &file.file_name().unwrap_or_default().to_string_lossy());
+        std::fs::rename(file, bin.join(name)).map_err(|e| e.to_string())
+    }
+    #[cfg(windows)]
+    {
+        let _ = free_name;
+        trash::delete(file).map_err(|e| e.to_string())
+    }
+}

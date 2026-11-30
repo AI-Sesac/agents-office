@@ -1,9 +1,9 @@
+mod plat;
 mod store;
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
@@ -20,37 +20,6 @@ struct Inputs(Mutex<HashMap<String, std::process::ChildStdin>>);
 struct Line {
     run_id: String,
     line: String,
-}
-
-/// pid의 모든 자손. 부모가 죽으면 관계가 끊기므로 반드시 죽이기 전에 모은다.
-fn descendants(root: u32) -> Vec<u32> {
-    let out = Command::new("ps").args(["-axo", "pid=,ppid="]).output();
-    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    let pairs: Vec<(u32, u32)> = text
-        .lines()
-        .filter_map(|l| {
-            let mut it = l.split_whitespace();
-            Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
-        })
-        .collect();
-    let mut found = vec![root];
-    let mut i = 0;
-    while i < found.len() {
-        let parent = found[i];
-        found.extend(pairs.iter().filter(|(_, pp)| *pp == parent).map(|(p, _)| *p));
-        i += 1;
-    }
-    found.split_off(1)
-}
-
-fn kill_group(pid: u32) {
-    // codex처럼 도구 명령을 자기 프로세스 그룹으로 띄우는 CLI가 있어, 그룹 신호만으로는 남는다.
-    let kids = descendants(pid);
-    // 음수 pid = 프로세스 그룹 전체.
-    unsafe { libc::kill(-(pid as i32), libc::SIGTERM) };
-    for k in kids {
-        unsafe { libc::kill(k as i32, libc::SIGTERM) };
-    }
 }
 
 /// 앱이 자료를 두는 폴더. 시험용 빌드에서는 OFFICE_DATA_DIR로 바꿔 실제 자료와 섞이지 않게 한다.
@@ -113,68 +82,14 @@ fn untrack(app: &AppHandle, pid: u32) {
 fn sweep_orphans(app: &AppHandle) -> usize {
     let mut n = 0;
     for (pid, cmd) in read_pids(app) {
-        let out = Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output();
-        let comm = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-        let base = |s: &str| s.rsplit('/').next().unwrap_or("").to_string();
-        if !comm.is_empty() && base(&comm) == base(&cmd) {
-            kill_group(pid);
+        let comm = plat::process_name(pid);
+        if !comm.is_empty() && comm == plat::base_name(&cmd) {
+            plat::kill_group(pid);
             n += 1;
         }
     }
     write_pids(app, &[]);
     n
-}
-
-/// 아이콘으로 띄운 앱은 터미널의 PATH를 물려받지 않는다. 로그인 셸에 물어 채운다.
-fn fix_path() {
-    if std::env::var("OFFICE_NO_PATHFIX").is_ok() {
-        return;
-    }
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let out = Command::new(shell)
-        .args(["-ilc", "printf '__P__%s__P__' \"$PATH\""])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output();
-    if let Ok(o) = out {
-        if let Some(p) = String::from_utf8_lossy(&o.stdout).split("__P__").nth(1) {
-            if !p.is_empty() {
-                unsafe { std::env::set_var("PATH", p) };
-            }
-        }
-    }
-}
-
-/// 공식 데스크톱 앱 안에 든 CLI의 자리. PATH에서 못 찾을 때 쓰도록 PATH의 맨 뒤에 붙인다.
-/// 따로 설치한 CLI가 있으면 그것이 앞서므로 먼저 쓰인다. (docs/ROADMAP.md R6, 2026-11-29 확인)
-fn bundled_dirs() -> Vec<std::path::PathBuf> {
-    let mut out = vec![
-        // ChatGPT 앱의 codex
-        std::path::PathBuf::from("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin"),
-        // Gemini 앱의 agy
-        std::path::PathBuf::from("/Applications/Gemini.app/Contents/Helpers"),
-    ];
-    // Claude 앱의 claude: 버전과 해시 폴더 아래에 있다. 가장 새 버전을 쓴다.
-    if let Ok(home) = std::env::var("HOME") {
-        let root = std::path::Path::new(&home).join("Library/Application Support/Claude/claude-code");
-        let mut versions: Vec<_> = std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-        versions.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>()));
-        if let Some(newest) = versions.last() {
-            for hash in std::fs::read_dir(newest).into_iter().flatten().flatten() {
-                out.push(hash.path().join("claude.app/Contents/MacOS"));
-            }
-        }
-    }
-    out.into_iter().filter(|p| p.is_dir()).collect()
-}
-
-fn add_bundled_path() {
-    let mut path = std::env::var("PATH").unwrap_or_default();
-    for dir in bundled_dirs() {
-        path.push(':');
-        path.push_str(&dir.to_string_lossy());
-    }
-    unsafe { std::env::set_var("PATH", path) };
 }
 
 /// 이 앱을 AI 도구의 터미널에서 띄우면 그 도구의 세션 변수가 딸려 온다. 아이콘으로 띄운 것과 같게 지운다.
@@ -201,12 +116,8 @@ async fn run_cli(
     keep_stdin: Option<bool>,
 ) -> Result<i32, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut c = Command::new(&cmd);
-        c.args(&args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
+        let mut c = plat::command(&cmd, &args);
+        c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(d) = cwd {
             c.current_dir(d);
         }
@@ -286,7 +197,7 @@ fn open_login_url(url: String) -> Result<(), String> {
     if cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok() {
         return Ok(());
     }
-    Command::new("open").arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    plat::open(&url)
 }
 
 #[derive(serde::Serialize, PartialEq, Debug)]
@@ -399,7 +310,7 @@ fn list_skills(ai: String, folder: String) -> Vec<Skill> {
 fn cancel(runs: State<Runs>, run_id: String) -> bool {
     match runs.0.lock().unwrap().remove(&run_id) {
         Some(pid) => {
-            kill_group(pid);
+            plat::kill_group(pid);
             true
         }
         None => false,
@@ -408,7 +319,7 @@ fn cancel(runs: State<Runs>, run_id: String) -> bool {
 
 #[tauri::command]
 fn which(cmd: String) -> Option<String> {
-    std::env::var("PATH").ok()?.split(':').map(|d| std::path::Path::new(d).join(&cmd)).find(|p| p.is_file()).map(|p| p.display().to_string())
+    plat::which(&cmd).map(|p| p.display().to_string())
 }
 
 #[tauri::command]
@@ -505,18 +416,19 @@ fn confirm_run(db: State<store::Db>, id: String, dest: Option<String>) -> Result
     let work = || -> Result<String, String> {
         let folder = store::room_folder(&c, &card.room_id)?;
         let files = confirm_files(&folder, &card.detail)?;
-        let target = match card.kind.as_str() {
-            "delete" => std::path::PathBuf::from(std::env::var("HOME").map_err(|e| e.to_string())?).join(".Trash"),
-            _ => std::path::PathBuf::from(dest.clone().ok_or("no_dest")?),
-        };
+        if card.kind == "delete" {
+            for f in &files {
+                plat::trash(f, free_name)?;
+            }
+            return Ok(files.len().to_string());
+        }
+        let target = std::path::PathBuf::from(dest.clone().ok_or("no_dest")?);
         if !target.is_dir() {
             return Err("no_dest".into());
         }
         for f in &files {
             let name = free_name(&target, &f.file_name().unwrap_or_default().to_string_lossy());
-            if card.kind == "delete" {
-                std::fs::rename(f, target.join(name)).map_err(|e| e.to_string())?;
-            } else if f.is_file() {
+            if f.is_file() {
                 std::fs::copy(f, target.join(name)).map_err(|e| e.to_string())?;
             } else {
                 return Err(format!("not_a_file:{}", f.display()));
@@ -540,7 +452,7 @@ fn room_open_folder(db: State<store::Db>, id: String) -> Result<String, String> 
     let folder = store::room_folder(&db.0.lock().unwrap(), &id)?;
     std::fs::create_dir_all(&folder).map_err(|e| format!("folder_failed:{e}"))?;
     if !(cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok()) {
-        Command::new("open").arg(&folder).spawn().map_err(|e| e.to_string())?;
+        plat::open(&folder)?;
     }
     Ok(folder)
 }
@@ -549,16 +461,7 @@ fn room_open_folder(db: State<store::Db>, id: String) -> Result<String, String> 
 /// 시험용 빌드에서 자료 폴더를 따로 준 경우에는 쓰던 클립보드를 건드리지 않게 다른 보드(ruler)에 넣는다.
 #[tauri::command]
 fn copy_text(text: String) -> Result<(), String> {
-    use std::io::Write;
-    let mut cmd = std::process::Command::new("/usr/bin/pbcopy");
-    if cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok() {
-        cmd.args(["-pboard", "ruler"]);
-    }
-    // 한글이 깨지지 않게 UTF-8로 받게 한다.
-    let mut child = cmd.env("LANG", "en_US.UTF-8").stdin(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    child.stdin.take().ok_or("no_stdin")?.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-    let ok = child.wait().map_err(|e| e.to_string())?.success();
-    if ok { Ok(()) } else { Err("copy_failed".into()) }
+    plat::copy_text(&text, cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok())
 }
 
 #[tauri::command]
@@ -568,8 +471,8 @@ fn quit(app: AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    fix_path();
-    add_bundled_path();
+    plat::fix_path();
+    plat::add_bundled_path();
     scrub_env();
     let builder = tauri::Builder::default().manage(Runs::default()).manage(Inputs::default()).plugin(tauri_plugin_dialog::init());
     #[cfg(feature = "e2e")]
@@ -621,7 +524,7 @@ pub fn run() {
             // 앱이 끝날 때 돌던 CLI를 남기지 않는다.
             if let RunEvent::Exit = event {
                 for (_, pid) in app.state::<Runs>().0.lock().unwrap().drain() {
-                    kill_group(pid);
+                    plat::kill_group(pid);
                 }
             }
         });

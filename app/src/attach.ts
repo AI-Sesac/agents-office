@@ -3,7 +3,8 @@
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp|heic|tiff?)$/i;
 export const isImage = (path: string) => IMAGE.test(path);
 /** 화면에 보이는 이름. 경로는 보이지 않는다. */
-export const fileName = (path: string) => path.split("/").pop() ?? path;
+/** 경로의 마지막 이름. 윈도우 경로(`\\`)도 나눈다. */
+export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /** 커서 바로 앞이 `@글자`이면 그 자리와 글자를 돌려준다. `@`는 줄의 처음이나 공백 뒤에서만 친다(메일 주소와 구분). */
 export function atQuery(text: string, caret: number): { start: number; query: string } | null {
