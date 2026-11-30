@@ -49,7 +49,16 @@ test('맞는 코드를 넣으면 로그인되고 연결됨으로 바뀐다', asy
   await p.waitForSelector(gemini('#ai-setup', 'ok'), 30000);
   await p.waitForSelector(gemini('#my-ais', 'ok'), 30000);
   expect(fs.existsSync(MARK)).toBe(true);
-  // 로그인된 AI에는 로그인 버튼이 없다.
+  // 로그인된 AI에는 로그인 버튼 대신 다시 로그인 버튼이 있다.
   expect(await p.count('#ai-setup [data-login="gemini"]')).toBe(0);
+  await expect(p.locator('#ai-setup [data-relogin="gemini"]')).toHaveText('다시 로그인');
+});
+
+test('다시 로그인을 누르면 같은 인증 코드 창이 뜨고, 취소하면 연결됨 그대로다', async ({ tauriPage: p }) => {
+  await p.click('#ai-setup [data-relogin="gemini"]');
+  await p.waitForSelector('#login-code');
+  await p.click('#login-code-cancel');
+  await closed(p);
+  await p.waitForSelector(gemini('#ai-setup', 'ok'), 30000);
   await p.click('#ai-close');
 });

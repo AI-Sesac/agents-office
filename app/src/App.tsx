@@ -798,6 +798,8 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
   const button = (ai: Ai, status: AiStatus) => {
     if (login?.ai === ai) return <button type="button" className="small" data-login-cancel={ai} onClick={() => backend.cancel(login.runId)}>취소</button>;
     if (status === "login" && LOGIN[ai]) return <button type="button" className="small" data-login={ai} disabled={!!login} onClick={() => start(ai)}>로그인</button>;
+    // 연결됨이어도 저장된 로그인이 실제로는 쓸 수 없는 경우가 있다(상태 확인은 로그인 정보가 있는지만 본다). 다시 로그인할 길을 둔다.
+    if (status === "ok" && LOGIN[ai]) return <button type="button" className="small" data-relogin={ai} disabled={!!login} onClick={() => start(ai)}>다시 로그인</button>;
     if (status === "missing") return <button type="button" className="small" data-guide={ai} aria-expanded={guide === ai} onClick={() => setGuide(guide === ai ? null : ai)}>설치 방법</button>;
     return null;
   };
