@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agyArgs, parseAgy } from "./agy";
 import A from "./agy.lines.json";
-import { codexArgs, parseCodex } from "./codex";
+import { WINDOWS_CODEX_NOTE, codexArgs, parseCodex } from "./codex";
 import C from "./codex.lines.json";
 
 // 실제 codex 0.169.1, agy 1.5.19의 출력 줄.
@@ -46,10 +46,17 @@ describe("모델 지정", () => {
     expect(win[win.indexOf("features.prefer_mxc=true") - 1]).toBe("-c");
     expect(win.slice(-2)).toEqual(["-s", "workspace-write"]);
     expect(codexArgs({ resume: "tid", write: false, level: "low" }, true)).toContain('windows.sandbox="unelevated"');
+    // 한글 파일을 utf8로 읽으라는 지시. 새 대화와 이어가기 모두. TOML 문자열을 깨뜨리는 글자가 없어야 한다.
+    for (const args of [win, codexArgs({ resume: "tid", write: false, level: "low" }, true)]) {
+      expect(args[args.indexOf(`developer_instructions="${WINDOWS_CODEX_NOTE}"`) - 1]).toBe("-c");
+    }
+    expect(WINDOWS_CODEX_NOTE).not.toMatch(/["\\]/);
+    expect(WINDOWS_CODEX_NOTE).toContain("-Encoding utf8");
     expect(codexArgs({ resume: "tid", write: false, level: "low" }, true)).toContain("features.prefer_mxc=true");
     const mac = codexArgs({ resume: null, write: true, level: "low" }, false).join(" ");
     expect(mac).not.toContain("windows.sandbox");
     expect(mac).not.toContain("prefer_mxc");
+    expect(mac).not.toContain("developer_instructions");
     // 실제 출력(codex-cli 0.169.1).
     const line = `{"type":"error","message":"The 'no-such-model-x' model is not supported when using Codex with a ChatGPT account."}`;
     expect(parseCodex(line)).toEqual([{ kind: "fail", reason: "model" }, { kind: "done", ok: false }]);

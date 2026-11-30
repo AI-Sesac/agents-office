@@ -9,6 +9,14 @@ import type { AiEvent } from "./events";
  * - read-only: 읽기만. workspace-write: 방의 폴더 안 파일 고치기와 셸 명령까지.
  * - workspace-write는 기본으로 임시 폴더에도 쓸 수 있다. 그것을 막아 방의 폴더만 남긴다.
  */
+/**
+ * 윈도우의 코덱스에게만 주는 지시. 코덱스의 셸(PowerShell)에서 인코딩 없이 `Get-Content`로 읽으면 BOM 없는 UTF-8 파일을
+ * 시스템 코드 페이지(한국어 윈도우는 CP949)로 읽어 한글이 깨진다(`첫 줄: 사과 42`가 `泥?以? ?ш낵 42`). 셸 출력이 깨지는 것이 아니다:
+ * 같은 격리 안에서 `-Encoding utf8`로 읽으면 바르게 온다. 이 지시를 주면 가벼운 모델도 스스로 붙여 읽었다(윈도우 11, codex 0.167.1, 2026-11-30).
+ * TOML 문자열로 들어가므로 큰따옴표와 역슬래시를 쓰지 않는다.
+ */
+export const WINDOWS_CODEX_NOTE = "PowerShell에서 파일을 읽거나 찾거나 쓸 때는 항상 인코딩을 utf8로 지정한다(Get-Content -Encoding utf8, Select-String -Encoding utf8, Set-Content -Encoding utf8). 지정하지 않으면 한글이 깨져 보인다.";
+
 /** 앱 창이 윈도우에서 도는지. */
 const ON_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 
@@ -33,7 +41,7 @@ export function codexArgs(o: { resume: string | null; write: boolean; level: Lev
     // allow_login_shell=false: 셸을 사용자의 PowerShell 프로필 없이 띄운다. 프로필의 명령(예: fnm env)이 격리 안에서 쓰기 거부로 오류를 내면
     // AI가 읽기까지 실패한 것으로 보고 멈췄다(2026-11-30). 맥은 로그인 셸이 PATH를 채우므로 그대로 둔다. 윈도우는 앱도 사용자의 PATH를 받는다.
     ...(windows
-      ? ["-c", `windows.sandbox="unelevated"`, "-c", "features.prefer_mxc=true", "-c", "suppress_unstable_features_warning=true", "-c", "allow_login_shell=false"]
+      ? ["-c", `windows.sandbox="unelevated"`, "-c", "features.prefer_mxc=true", "-c", "suppress_unstable_features_warning=true", "-c", "allow_login_shell=false", "-c", `developer_instructions="${WINDOWS_CODEX_NOTE}"`]
       : []),
     ...(o.model ? ["-m", o.model] : []),
   ];
