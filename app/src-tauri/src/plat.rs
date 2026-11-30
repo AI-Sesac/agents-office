@@ -1,8 +1,13 @@
 //! 운영체제마다 다른 일. 맥이 기준이고, 윈도우는 서명 없이 크로스 컴파일로 만든다(docs/배포.md).
-//! 윈도우 쪽은 실제 윈도우에서 재 보지 않았다.
+//! 윈도우 쪽은 윈도우 11에서 실제로 쟀다(2026-11-30, docs/배포.md "윈도우 실측").
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// 사용자의 홈 폴더. 윈도우에는 보통 `HOME`이 없어 `USERPROFILE`을 본다.
+pub fn home() -> PathBuf {
+    std::env::var_os("HOME").filter(|h| !h.is_empty()).or_else(|| if cfg!(windows) { std::env::var_os("USERPROFILE") } else { None }).map(PathBuf::from).unwrap_or_default()
+}
 
 /// 실행 파일을 찾는 PATH의 폴더들.
 fn path_dirs() -> Vec<PathBuf> {
@@ -48,8 +53,11 @@ pub fn command(cmd: &str, args: &[String]) -> Command {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         let mut c = if cmd == "sh" && args.first().map(|a| a.as_str()) == Some("-lc") {
+            // 명령은 AI가 쓴 한 줄 그대로다. 보통 인자로 넘기면 안쪽 `"`가 `\"`로 바뀌는데 cmd는 그것을 모른다(`git commit -m "메시지"`가 깨진다).
+            // 사람이 친 것처럼 그대로 넘긴다. cmd 내장 명령(echo, dir)의 출력은 시스템 코드 페이지(한국어 윈도우는 CP949)라 한글이 깨진다.
+            // 앞에 chcp 65001을 붙여도 출력은 그대로 CP949였다(윈도우 11, 2026-11-30).
             let mut c = Command::new("cmd");
-            c.arg("/C").args(&args[1..]);
+            c.arg("/C").raw_arg(args[1..].join(" "));
             c
         } else {
             // .cmd(npm으로 깐 CLI)는 이름만으로는 찾지 못한다. 전체 경로로 띄운다.
@@ -164,7 +172,7 @@ pub fn fix_path() {
 
 /// PATH에서 못 찾을 때 볼 자리. PATH의 맨 뒤에 붙여, 따로 설치한 CLI가 있으면 그것이 먼저 쓰이게 한다.
 /// 맥: 공식 데스크톱 앱 안에 든 CLI(docs/ROADMAP.md R6, 2026-11-29 확인).
-/// 윈도우: 설치 스크립트와 npm이 CLI를 두는 흔한 자리. 실제로 확인하지 않았다.
+/// 윈도우: 설치 스크립트와 npm이 CLI를 두는 자리, 그리고 공식 데스크톱 앱 안에 든 CLI(2026-11-30 윈도우 11에서 확인).
 fn bundled_dirs() -> Vec<PathBuf> {
     let mut out = vec![];
     #[cfg(target_os = "macos")]
@@ -172,16 +180,9 @@ fn bundled_dirs() -> Vec<PathBuf> {
         // ChatGPT 앱의 codex, Gemini 앱의 agy.
         out.push(PathBuf::from("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin"));
         out.push(PathBuf::from("/Applications/Gemini.app/Contents/Helpers"));
-        // Claude 앱의 claude: 버전과 해시 폴더 아래에 있다. 가장 새 버전을 쓴다.
-        if let Ok(home) = std::env::var("HOME") {
-            let root = Path::new(&home).join("Library/Application Support/Claude/claude-code");
-            let mut versions: Vec<_> = std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-            versions.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>()));
-            if let Some(newest) = versions.last() {
-                for hash in std::fs::read_dir(newest).into_iter().flatten().flatten() {
-                    out.push(hash.path().join("claude.app/Contents/MacOS"));
-                }
-            }
+        // Claude 앱의 claude.
+        for hash in claude_app_cli(&home().join("Library/Application Support/Claude/claude-code")) {
+            out.push(hash.join("claude.app/Contents/MacOS"));
         }
     }
     #[cfg(windows)]
@@ -191,8 +192,39 @@ fn bundled_dirs() -> Vec<PathBuf> {
                 out.push(Path::new(&base).join(sub));
             }
         }
+        // Claude 앱의 claude.exe. `%LOCALAPPDATA%\AnthropicClaude\claude.exe`는 데스크톱 앱 자체라 넣지 않는다.
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            out.extend(claude_app_cli(&Path::new(&appdata).join("Claude\\claude-code")));
+        }
+        // 코덱스 앱(스토어 앱)의 codex.exe: `Program Files\WindowsApps\OpenAI.Codex_<버전>_x64__<게시자>\app\resources`. 가장 새 버전을 쓴다.
+        let apps = PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into())).join("WindowsApps");
+        let mut codex: Vec<_> = std::fs::read_dir(&apps)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("OpenAI.Codex_"))
+            .map(|e| e.path())
+            .collect();
+        codex.sort_by_key(|p| version_key(&p.file_name().unwrap_or_default().to_string_lossy().split('_').nth(1).unwrap_or("").to_string()));
+        if let Some(newest) = codex.last() {
+            out.push(newest.join("app\\resources"));
+        }
     }
     out.into_iter().filter(|p| p.is_dir()).collect()
+}
+
+/// "2.1.321" 같은 버전을 비교할 수 있게 숫자 목록으로.
+#[allow(dead_code)]
+fn version_key(v: &str) -> Vec<u64> {
+    v.split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect()
+}
+
+/// Claude 앱이 CLI를 두는 `claude-code\<버전>\<해시>` 폴더들. 가장 새 버전의 것만.
+#[allow(dead_code)]
+fn claude_app_cli(root: &Path) -> Vec<PathBuf> {
+    let mut versions: Vec<_> = std::fs::read_dir(root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    versions.sort_by_key(|p| version_key(&p.file_name().unwrap_or_default().to_string_lossy()));
+    versions.last().map(|newest| std::fs::read_dir(newest).into_iter().flatten().flatten().map(|e| e.path()).collect()).unwrap_or_default()
 }
 
 pub fn add_bundled_path() {
@@ -253,5 +285,43 @@ pub fn trash(file: &Path, free_name: impl Fn(&Path, &str) -> String) -> Result<(
     {
         let _ = free_name;
         trash::delete(file).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn home_is_found() {
+        assert!(home().is_dir(), "홈 폴더를 찾지 못했다: {:?}", home());
+    }
+
+    #[test]
+    fn base_name_drops_path_and_ext() {
+        assert_eq!(base_name(r"C:\Users\x\AppData\Roaming\npm\codex.CMD"), "codex");
+        assert_eq!(base_name("/usr/local/bin/claude"), "claude");
+    }
+
+    /// 확인 카드의 명령: AI가 쓴 한 줄이 따옴표까지 그대로 셸에 닿는다.
+    #[test]
+    fn confirm_command_keeps_quotes() {
+        let line = if cfg!(windows) { r#"echo "a b"&& echo end"# } else { r#"echo "a b" && echo end"# };
+        let out = command("sh", &["-lc".into(), line.into()]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+        let want = if cfg!(windows) { "\"a b\"\nend\n" } else { "a b\nend\n" };
+        assert_eq!(text, want);
+    }
+
+    /// 공식 앱의 CLI 폴더: 가장 새 버전 아래의 해시 폴더.
+    #[test]
+    fn claude_app_cli_picks_newest_version() {
+        let root = std::env::temp_dir().join(format!("ao-plat-test-{}", std::process::id()));
+        for v in ["2.1.9", "2.1.321", "2.1.40"] {
+            std::fs::create_dir_all(root.join(v).join("h1")).unwrap();
+        }
+        let got = claude_app_cli(&root);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(got, vec![root.join("2.1.321").join("h1")]);
     }
 }

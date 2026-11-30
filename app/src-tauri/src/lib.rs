@@ -276,7 +276,7 @@ fn claude_plugin_skills(cfg: &std::path::Path, out: &mut Vec<Skill>) {
 /// AI 하나가 이 방에서 읽는 사용자 스킬. 각 AI의 CLI가 원래 읽는 자리만 본다(docs/기술명세.md 4장 표). 기본 스킬은 넣지 않는다.
 #[tauri::command]
 fn list_skills(ai: String, folder: String) -> Vec<Skill> {
-    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let home = plat::home();
     let room = std::path::PathBuf::from(&folder);
     let mut out = vec![];
     match ai.as_str() {
