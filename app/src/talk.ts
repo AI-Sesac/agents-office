@@ -14,7 +14,8 @@ import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parse
 export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null };
 /** 답을 받지 못한 까닭. */
 export type Problem = "auth" | "limit" | "failed";
-export type TalkState = { live: Live | null; problem: Problem | null };
+/** who는 문제가 난 AI다. 로그인 실패면 그 AI를 다시 로그인하게 한다. */
+export type TalkState = { live: Live | null; problem: Problem | null; who?: Ai | null };
 
 const IDLE: TalkState = { live: null, problem: null };
 const join = (parts: string[]) => parts.filter((s) => s.trim()).join("\n\n");
@@ -22,7 +23,7 @@ const join = (parts: string[]) => parts.filter((s) => s.trim()).join("\n\n");
 /** 한 역할이 한 번 답한 것. raw에는 앱이 읽는 넘기기와 판정이 들어 있고, text는 화면에 남은 글이다. */
 type Said = { raw: string; text: string };
 class Stop extends Error {
-  constructor(readonly problem: Problem | null) {
+  constructor(readonly problem: Problem | null, readonly ai: Ai | null = null) {
     super("stop");
   }
 }
@@ -121,7 +122,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       onChange(room.id, "log");
     }
     if (cancelled) throw new Stop(null);
-    if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : "failed");
+    if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : "failed", ai);
     if (r.session) await backend.setSession(room.id, ai, role, r.session);
     // 되돌리기 어려운 일은 AI가 하지 못한다. 확인을 구하면 카드로 만들어 사용자에게 묻는다.
     for (const c of parseConfirms(r.raw)) {
@@ -146,6 +147,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   async function chain(stale: Room, body: string, attachments: string[], first?: string, replyTo?: string | null): Promise<void> {
     if (states.get(stale.id)?.live) return;
     let problem: Problem | null = null;
+    let who: Ai | null = null;
     // 화면이 들고 있는 방은 낡았을 수 있다. 역할과 추론 수준는 저장된 것을 따른다.
     const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
     // 붙인 파일은 글 뒤에 경로로 적어 건넨다. 이미지는 옵션으로 받는 AI를 위해 절대 경로도 함께 준다.
@@ -171,9 +173,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       }
     } catch (e) {
       problem = e instanceof Stop ? e.problem : "failed";
+      who = e instanceof Stop ? e.ai : null;
     } finally {
       stopped.delete(room.id);
-      set(room.id, { live: null, problem });
+      set(room.id, who ? { live: null, problem, who } : { live: null, problem });
     }
   }
 

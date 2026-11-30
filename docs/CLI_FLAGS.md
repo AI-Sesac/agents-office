@@ -264,6 +264,7 @@ claude -p --output-format stream-json --verbose --include-partial-messages \
 |---|---|
 | `--safe-mode` (처음에 쓰던 것) | 사용자의 훅, 플러그인, 스킬, MCP 서버가 꺼진다. `init` 줄이 24,398바이트에서 3,526바이트로 줄고, 도구 25개, MCP 0개. 구독 로그인은 그대로 쓴다. 짧은 물음이 1.9초에 끝났다(전에는 8초). 스킬까지 꺼져 2026-11-29에 아래 조합으로 바꿨다 |
 | 지금의 조합 | `--setting-sources user,project --strict-mcp-config --settings '{"disableAllHooks":true,"claudeMdExcludes":["**/*"]}'`. 스킬 66개(기본 24, 사용자 폴더의 스킬, 플러그인 스킬, 방 폴더의 `.claude/skills`)를 읽는다. 훅 줄 0, MCP 0, 사용자와 방 폴더의 CLAUDE.md가 빠진다. `init` 6,433바이트, 짧은 물음 1.8초(`--safe-mode`와 같다). 사용자 설정의 `defaultMode: bypassPermissions`는 `--permission-mode`에 덮여 섞이지 않는다. 방 폴더의 `.claude/settings.json`에 허용 규칙, `bypassPermissions`, SessionStart 훅을 넣어도 듣지 않았다 |
+| 구독 로그인만 쓰기 (2026-11-30) | 사용자 설정이나 방 폴더의 설정에 `env.ANTHROPIC_API_KEY`, `apiKeyHelper`, `env.ANTHROPIC_AUTH_TOKEN`, `env.ANTHROPIC_BASE_URL`이 있으면 `claude auth status`는 `loggedIn: true`인데 대화는 그쪽으로 간다. 잘못된 키면 `authentication_failed`("Invalid API key · Fix external API key"), 잘못된 주소면 끝나지 않는다. 다른 맥에서 "연결됨인데 대화는 로그인 필요"로 실제로 났다. `--settings`에 `"apiKeyHelper": ""`와 `env`의 그 값들을 빈 문자열로 덮으면 `apiKeySource: none`이 되고 구독 로그인으로 답한다. 방 폴더의 `.claude/settings.json`의 `env`도 읽힌다는 것을 이때 확인했다 |
 | `--bare` | 훅과 CLAUDE.md를 끄지만 구독 로그인(OAuth)을 읽지 않는다. 쓸 수 없다 |
 | `--setting-sources ""` | 사용자와 방 폴더의 스킬이 모두 빠진다(기본 24개만). `project`만 주면 방 폴더의 스킬만 읽는다 |
 | `--permission-mode manual` | 2.1.332에는 `default`라는 값이 없고 `manual`이 그 자리다. `init` 줄에는 `permissionMode: "default"`로 찍힌다 |

@@ -2,8 +2,17 @@ import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
 import type { AiEvent } from "./events";
 
-/** 사용자 설정 위에 덮는 값. 훅을 모두 끄고, 어느 자리의 CLAUDE.md도 읽지 않는다. */
-export const CLAUDE_SETTINGS = JSON.stringify({ disableAllHooks: true, claudeMdExcludes: ["**/*"] });
+/**
+ * 사용자 설정 위에 덮는 값. 훅을 모두 끄고, 어느 자리의 CLAUDE.md도 읽지 않는다.
+ * 구독 로그인만 쓰게 한다: 사용자 설정이나 방 폴더의 설정에 API 키, 키를 만드는 명령, 다른 서버 주소가 있으면
+ * `auth status`는 로그인됨인데 대화는 그쪽으로 가서 실패한다(다른 맥에서 실제로 있었다, 2026-11-30). 빈 값으로 덮어 끈다.
+ */
+export const CLAUDE_SETTINGS = JSON.stringify({
+  disableAllHooks: true,
+  claudeMdExcludes: ["**/*"],
+  apiKeyHelper: "",
+  env: { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "", CLAUDE_CODE_USE_BEDROCK: "", CLAUDE_CODE_USE_VERTEX: "", CLAUDE_CODE_USE_FOUNDRY: "" },
+});
 
 /** claude에 넘기는 옵션. 권한과 추론 수준를 항상 명시한다. (docs/기술명세.md 4장, 실측은 docs/CLI_FLAGS.md) */
 export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null }): string[] {

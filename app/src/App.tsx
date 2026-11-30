@@ -766,7 +766,7 @@ function AiList({ statuses, action }: { statuses: Partial<Statuses>; action?: (a
   );
 }
 
-function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; statuses: Partial<Statuses>; onFind: () => void; onClose: () => void }) {
+function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: Backend; statuses: Partial<Statuses>; onFind: () => void; onLoggedIn: (ai: Ai) => void; onClose: () => void }) {
   // 로그인하는 중인 AI와 그 실행. 브라우저에서 허용하면 명령이 스스로 끝난다.
   const [login, setLogin] = useState<{ ai: Ai; runId: string } | null>(null);
   // 인증 코드를 받는 중인 로그인(제미나이). 코드를 넣으면 그 실행의 입력으로 넘긴다.
@@ -792,6 +792,7 @@ function AiSetup({ backend, statuses, onFind, onClose }: { backend: Backend; sta
     }
     setAsk(null);
     setLogin(null);
+    onLoggedIn(ai);
     onFind();
   }
   const button = (ai: Ai, status: AiStatus) => {
@@ -871,7 +872,11 @@ export default function App({ backend }: { backend: Backend }) {
   // 답글로 가리킨 말. 보내거나 방을 바꾸면 비운다.
   const [reply, setReply] = useState<Message | null>(null);
   // AI마다 확인이 끝나는 대로 채운다. 제미나이는 5초 남짓 걸려 다른 AI를 기다리게 하지 않는다.
-  const [statuses, setStatuses] = useState<Partial<Statuses>>({});
+  const [checked, setStatuses] = useState<Partial<Statuses>>({});
+  // 대화가 로그인 실패로 끝난 AI. 상태 확인은 저장된 로그인이 있는지만 봐서 "연결됨"으로 나올 수 있다.
+  // 다시 로그인할 때까지 "로그인 필요"로 보여, AI 연결 창에 로그인 버튼이 나오게 한다.
+  const [authBad, setAuthBad] = useState<Ai[]>([]);
+  const statuses = useMemo<Partial<Statuses>>(() => ({ ...checked, ...Object.fromEntries(authBad.filter((ai) => checked[ai]).map((ai) => [ai, "login" as AiStatus])) }), [checked, authBad]);
   const findRun = useRef(0);
   const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | "help" | null>(null);
   const [, redraw] = useState(0);
@@ -937,7 +942,9 @@ export default function App({ backend }: { backend: Backend }) {
   }, [backend, currentId]);
 
   const room = rooms?.find((r) => r.id === currentId) ?? null;
-  const { live, problem } = talk.state(currentId ?? "");
+  const { live, problem, who } = talk.state(currentId ?? "");
+  // 로그인 실패로 끝났으면 그 AI를 로그인 필요로 둔다.
+  useEffect(() => { if (problem === "auth" && who) setAuthBad((list) => (list.includes(who) ? list : [...list, who])); }, [problem, who]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   // 지금 방의 역할마다의 상태: 진행 중, 완료, 대기, 슬립, 꺼짐.
   const states = room ? statesOf(room, usable(statuses), live, spokeAfterUser(messages)) : null;
@@ -1046,6 +1053,7 @@ export default function App({ backend }: { backend: Backend }) {
               {problem && (
                 <div className="problem" id="problem" data-problem={problem}>
                   <span>{PROBLEM_NAME[problem]}</span>
+                  {problem === "auth" && <button id="problem-login" className="small" onClick={() => setSheet("ai")}>로그인</button>}
                   <button id="retry" className="small" onClick={() => talk.retry(room)}>다시</button>
                 </div>
               )}
@@ -1178,7 +1186,7 @@ export default function App({ backend }: { backend: Backend }) {
         />
       )}
       {sheet === "help" && <Help onClose={() => setSheet(null)} />}
-      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={find} onClose={() => setSheet(null)} />}
+      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={find} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => setSheet(null)} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
     </div>
   );

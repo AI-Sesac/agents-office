@@ -121,6 +121,12 @@ describe("대화", () => {
     expect(await backend.getSession("r", "claude", "lead")).toBeNull();
   });
 
+  it("로그인 실패로 끝나면 어느 AI인지 알린다", async () => {
+    const { talk } = await setup(async (_run, out) => { out(L.authAssistant); out(L.authResult); throw "exit:1:"; });
+    await talk.say(room, "안녕");
+    expect(talk.state("r")).toEqual({ live: null, problem: "auth", who: "claude" });
+  });
+
   it("실패한 뒤 다시 하면 말을 또 남기지 않는다", async () => {
     let n = 0;
     const { talk, bodies } = await setup(async (run, out, c) => {
