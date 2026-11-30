@@ -40,7 +40,7 @@ fn data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 #[tauri::command]
 fn base_folder(app: AppHandle) -> Result<String, String> {
     let dir = if cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok() {
-        data_dir(&app)?.join("방")
+        data_dir(&app)?.join("rooms")
     } else {
         app.path().document_dir().map_err(|e| e.to_string())?.join("agent_office")
     };

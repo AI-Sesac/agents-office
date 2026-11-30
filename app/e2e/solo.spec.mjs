@@ -36,7 +36,8 @@ test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 나오지
 
   room = await find(p);
   expect([room.mode, room.ais, room.roles]).toEqual(['solo', ['claude'], { lead: 'claude', design: 'claude', build: 'claude', review: 'claude' }]);
-  expect(room.folder).toBe(path.join(DATA, '방', TOPIC));
+  expect(path.dirname(room.folder)).toBe(path.join(DATA, 'rooms'));
+  expect(/^room( \d+)?$/.test(path.basename(room.folder))).toBe(true);
   // 오른쪽에는 역할 목록 대신 그 AI 하나가 보인다.
   expect(await p.count('#room-roles')).toBe(0);
   await expect(p.locator('#room-solo h2')).toHaveText('AI');
@@ -44,7 +45,7 @@ test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 나오지
   await expect(p.locator('#room-solo .detail')).toHaveText('Opus (높음)');
   await expect(p.locator('#to-team')).toHaveText('팀으로');
   // 뒤쪽은 AI가 둘인 1:1 방을 받지 않는다.
-  const bad = { ...room, id: 'bad-solo', topic: '잘못된 1:1', folder: path.join(DATA, '방', '잘못된 1:1'), ais: ['claude', 'codex'] };
+  const bad = { ...room, id: 'bad-solo', topic: '잘못된 1:1', folder: path.join(DATA, 'rooms', 'bad-solo'), ais: ['claude', 'codex'] };
   expect(await inv(p, 'room_create', { room: bad })).toEqual({ err: 'bad_mode' });
   await makeFast(p, TOPIC);
 });

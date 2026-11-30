@@ -6,7 +6,7 @@ import { test, expect, inv, setText, createRoom, DATA, aiReady } from './fixture
 // 여기서 만든 것이 재시작 뒤에도 남는지는 persist.spec.mjs가 본다.
 const TRICKY = '첫째 줄 "따옴표" \'x\'\n둘째 줄 🙂 $HOME `ls` 공백   여러개';
 const topics = (p) => p.allTextContents('#rooms .room b');
-const folders = () => fs.readdirSync(path.join(DATA, '방')).map((s) => s.normalize('NFC')).sort();
+const folders = () => fs.readdirSync(path.join(DATA, 'rooms')).map((s) => s.normalize('NFC')).sort();
 
 // 방 시험에서는 AI의 답을 기다리지 않는다. 말을 남기고 바로 멈춘다.
 async function say(p, text) {
@@ -32,6 +32,22 @@ test('주제가 비어 있으면 만들 수 없다', async ({ tauriPage: p }) =>
   expect(await p.count('#new-topic')).toBe(0);
 });
 
+test('폴더 경로에 한글이 있으면 만들 수 없다', async ({ tauriPage: p }) => {
+  await p.click('#new-room');
+  await aiReady(p);
+  await setText(p, '#new-topic', '가게');
+  expect(await p.inputValue('#new-folder-name')).toBe('room');
+  expect(await p.count('#new-folder-error')).toBe(0);
+  await setText(p, '#new-folder-name', '가게');
+  await expect(p.locator('#new-folder-error')).toHaveText('폴더 경로에는 한글을 쓸 수 없습니다.');
+  expect(await p.isDisabled('#new-create')).toBe(true);
+  await setText(p, '#new-folder-name', 'shop');
+  expect(await p.count('#new-folder-error')).toBe(0);
+  expect((await p.textContent('#new-folder')).endsWith('/rooms/shop')).toBe(true);
+  expect(await p.isDisabled('#new-create')).toBe(false);
+  await p.click('#new-cancel');
+});
+
 test('방을 만들면 목록과 제목에 뜨고 폴더가 생긴다', async ({ tauriPage: p }) => {
   await p.click('#new-room');
   await aiReady(p);
@@ -39,7 +55,8 @@ test('방을 만들면 목록과 제목에 뜨고 폴더가 생긴다', async ({
   // 방이 어디에 생기는지 경로가 그대로 보인다. 홈 폴더는 ~로 줄인다.
   const shown = (await p.textContent('#new-folder')).normalize('NFC');
   expect(shown.startsWith('~/')).toBe(true);
-  expect(shown.endsWith('/방/가게 홈페이지')).toBe(true);
+  // 주제에 한글이 있으면 폴더 이름은 room으로 잡힌다.
+  expect(shown.endsWith('/rooms/room')).toBe(true);
   expect(await p.count('.sheet .roles li')).toBe(4);
   await p.click('#new-create');
 
@@ -55,7 +72,7 @@ test('방을 만들면 목록과 제목에 뜨고 폴더가 생긴다', async ({
   expect(details[2].endsWith(' (중간)')).toBe(true);
   // 이름 끝의 영어 추론 표시는 떼고 우리말로만 적는다.
   expect(details.some((d) => /\((High|Medium|Low|XHigh)\)/.test(d))).toBe(false);
-  expect(folders()).toEqual(['가게 홈페이지']);
+  expect(folders()).toEqual(['room']);
 });
 
 test('주제를 고친다. 폴더는 그대로다', async ({ tauriPage: p }) => {
@@ -65,7 +82,7 @@ test('주제를 고친다. 폴더는 그대로다', async ({ tauriPage: p }) => 
   await p.click('#topic-save');
   await expect(p.locator('#topic')).toHaveText('우리 가게 홈페이지');
   expect(await topics(p)).toEqual(['우리 가게 홈페이지']);
-  expect(folders()).toEqual(['가게 홈페이지']);
+  expect(folders()).toEqual(['room']);
 });
 
 test('고치다 취소하면 바뀌지 않는다', async ({ tauriPage: p }) => {
@@ -100,20 +117,21 @@ test('방을 바꾸면 그 방의 대화가 보인다', async ({ tauriPage: p })
 test('주제가 같은 방은 폴더가 겹치지 않는다', async ({ tauriPage: p }) => {
   await createRoom(p, '여행 계획');
   expect(await topics(p)).toEqual(['여행 계획', '여행 계획', '우리 가게 홈페이지']);
-  expect(folders()).toEqual(['가게 홈페이지', '여행 계획', '여행 계획 2']);
+  // 주제에 한글이 있으면 모두 room이고, 겹치면 뒤에 2, 3이 붙는다.
+  expect(folders()).toEqual(['room', 'room 2', 'room 3']);
 });
 
 test('뒤쪽은 빈 역할과 꺼진 AI가 맡은 역할을 받지 않는다', async ({ tauriPage: p }) => {
   const levels = { lead: 'high', design: 'high', build: 'medium', review: 'high' };
   const roles = { lead: 'claude', design: 'claude', build: 'claude', review: 'claude' };
-  const room = { id: 'bad', topic: '잘못된 방', folder: path.join(DATA, '방', '잘못된 방'), createdAt: 't', ais: ['claude'], roles, levels };
+  const room = { id: 'bad', topic: '잘못된 방', folder: path.join(DATA, 'rooms', 'bad'), createdAt: 't', ais: ['claude'], roles, levels };
   expect(await inv(p, 'room_create', { room: { ...room, roles: { lead: 'claude', design: 'claude', build: 'claude' } } })).toEqual({ err: 'bad_roles' });
   expect(await inv(p, 'room_create', { room: { ...room, roles: { ...roles, build: 'codex' } } })).toEqual({ err: 'bad_roles' });
   expect(await inv(p, 'room_create', { room: { ...room, levels: { ...levels, lead: 'ultra' } } })).toEqual({ err: 'bad_levels' });
   expect(await inv(p, 'room_create', { room: { ...room, topic: ' ' } })).toEqual({ err: 'empty_topic' });
   expect(await inv(p, 'room_set_topic', { id: 'none', topic: '없는 방' })).toEqual({ err: 'no_room' });
   expect((await inv(p, 'room_list')).ok.length).toBe(3);
-  expect(folders()).not.toContain('잘못된 방');
+  expect(folders()).not.toContain('bad');
 });
 
 test('입력창은 글이 길면 안에서 스크롤되고, 스크롤 막대가 보인다', async ({ tauriPage: p }) => {

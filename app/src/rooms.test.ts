@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanTopic, folderName, leaf, showPath, uniqueFolder } from "./rooms";
+import { cleanTopic, defaultFolderName, folderName, hasHangul, leaf, showPath, uniqueFolder } from "./rooms";
 import { fileName } from "./attach";
 import { memoryBackend } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
@@ -11,7 +11,7 @@ describe("주제와 폴더", () => {
   it("폴더 이름에 쓸 수 없는 글자를 뺀다", () => {
     expect(folderName("가게/홈페이지: 2차")).toBe("가게 홈페이지 2차");
     expect(folderName("..숨김")).toBe("숨김");
-    expect(folderName(" / ")).toBe("방");
+    expect(folderName(" / ")).toBe("room");
   });
   it("같은 폴더가 있으면 번호를 붙인다", () => {
     expect(uniqueFolder("/b", "여행", [])).toBe("/b/여행");
@@ -82,5 +82,21 @@ describe("윈도우 경로", () => {
     expect(leaf("C:\\Users\\me\\Documents\\agent_office\\가게\\")).toBe("가게");
     expect(uniqueFolder("C:\\Users\\me\\Documents\\agent_office", "가게", [])).toBe("C:\\Users\\me\\Documents\\agent_office\\가게");
     expect(fileName("C:\\a\\b\\사진.png")).toBe("사진.png");
+  });
+});
+
+describe("폴더 경로의 한글", () => {
+  it("한글과 자모를 찾는다", () => {
+    expect(hasHangul("~/Documents/agent_office/shop")).toBe(false);
+    expect(hasHangul("~/Documents/agent_office/가게")).toBe(true);
+    expect(hasHangul("ㄱ")).toBe(true);
+    // 맥 파일 이름처럼 풀어 쓴 한글(NFD)도 찾는다.
+    expect(hasHangul("가게".normalize("NFD"))).toBe(true);
+    expect(hasHangul("C:\\Users\\me\\Documents\\agent_office\\café")).toBe(false);
+  });
+  it("기본 폴더 이름은 주제를 따르되 한글이면 room", () => {
+    expect(defaultFolderName("Shop Homepage")).toBe("Shop Homepage");
+    expect(defaultFolderName("가게 홈페이지")).toBe("room");
+    expect(defaultFolderName("")).toBe("room");
   });
 });

@@ -8,7 +8,7 @@ import type { Backend } from "./backend";
 import { ACTION, EFFECT, shownKind, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
-import { cleanTopic, showPath, uniqueFolder, type Message, type Room } from "./rooms";
+import { cleanTopic, defaultFolderName, hasHangul, showPath, uniqueFolder, type Message, type Room } from "./rooms";
 import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
 import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState } from "./office/layout";
@@ -77,6 +77,8 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
   const [topic, setTopic] = useState("");
   const [base, setBase] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
+  // 폴더 이름: 손대기 전에는 주제를 따라간다(주제에 한글이 있으면 "room").
+  const [dirName, setDirName] = useState<string | null>(null);
   const found = usable(statuses);
   const [off, setOff] = useState<Ai[]>([]);
   const on = found.filter((ai) => !off.includes(ai));
@@ -98,8 +100,11 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
   }, [backend]);
 
   const name = cleanTopic(topic);
-  const folder = picked ?? (name && base ? uniqueFolder(base, name, rooms.map((r) => r.folder)) : "");
-  const ready = name !== "" && folder !== "" && members.length > 0 && !busy;
+  const dir = dirName ?? defaultFolderName(name);
+  const folder = picked ?? (dir.trim() && base ? uniqueFolder(base, dir, rooms.map((r) => r.folder)) : "");
+  // 경로에 한글이 있으면 만들지 않는다. 이름을 고치거나 다른 자리를 고르게 한다.
+  const hangul = hasHangul(folder);
+  const ready = name !== "" && folder !== "" && !hangul && members.length > 0 && !busy;
 
   async function pick() {
     const p = await backend.pickFolder();
@@ -133,12 +138,19 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
           <span>주제</span>
           <input id="new-topic" autoFocus value={topic} onChange={(e) => setTopic(e.target.value)} />
         </label>
+        {picked === null && (
+          <label className="field">
+            <span>폴더 이름</span>
+            <input id="new-folder-name" value={dir} onChange={(e) => setDirName(e.target.value)} aria-invalid={hangul} />
+          </label>
+        )}
         <div className="field">
           <span id="new-folder-label">폴더</span>
           <div className="row">
             <output id="new-folder" className="box path" aria-labelledby="new-folder-label">{showPath(folder)}</output>
             <button type="button" id="new-folder-pick" onClick={pick}>바꾸기</button>
           </div>
+          {hangul && <p id="new-folder-error" className="problem" role="alert">폴더 경로에는 한글을 쓸 수 없습니다.</p>}
         </div>
         <div className="field">
           <span id="new-mode-label">방식</span>

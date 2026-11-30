@@ -37,10 +37,21 @@ export function cleanTopic(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
-/** 주제로 폴더 이름을 만든다. 폴더 이름에 쓸 수 없는 글자는 빼고, 남는 것이 없으면 "방". */
+/** 폴더 이름을 다듬는다. 폴더 이름에 쓸 수 없는 글자는 빼고, 남는 것이 없으면 "room". */
 export function folderName(topic: string): string {
   const name = cleanTopic(topic.replace(/[/\\:\u0000-\u001f]/g, " ")).replace(/^\.+/, "").trim();
-  return name || "방";
+  return name || "room";
+}
+
+/** 한글(자모 포함)이 들어 있는지. 방의 폴더 경로에는 한글을 쓰지 않는다(대표님 결정, 2026-11-30). */
+export function hasHangul(s: string): boolean {
+  return /[\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uAC00-\uD7AF\uD7B0-\uD7FF]/.test(s.normalize("NFC"));
+}
+
+/** 새 방의 기본 폴더 이름. 주제에 한글이 없으면 주제를 쓰고, 있으면 "room". */
+export function defaultFolderName(topic: string): string {
+  const name = folderName(topic);
+  return hasHangul(name) ? "room" : name;
 }
 
 /** 화면에 보일 폴더 경로. 홈 폴더는 ~로 줄인다. 방이 어디에 생기는지 사용자가 알 수 있게 경로를 그대로 보인다. */

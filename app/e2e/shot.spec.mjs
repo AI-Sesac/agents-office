@@ -52,5 +52,8 @@ test('화면 캡처', async ({ tauriPage: p }) => {
   await setText(p, '#new-topic', '블로그 글');
   await settle();
   await p.screenshot({ path: 'e2e/shot-new.png' });
+  await setText(p, '#new-folder-name', '블로그');
+  await settle();
+  await p.screenshot({ path: 'e2e/shot-new-hangul.png' });
   await p.click('#new-cancel');
 });

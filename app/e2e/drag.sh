@@ -8,7 +8,8 @@ SOCK=/tmp/tauri-playwright.sock
 DIR=/tmp/office-drag; NAME="끌기 시험.png"
 [ -x e2e/drag ] || swiftc -O e2e/drag.swift -o e2e/drag || exit 2
 rm -rf $DIR; mkdir -p $DIR
-cp "e2e/.data/방/색 묻기/첨부/빨간 그림.png" "$DIR/$NAME" || { echo "먼저 npm run e2e 를 돌린다"; exit 2; }
+SRC=(e2e/.data/rooms/*/첨부/빨간\ 그림.png(N))
+cp "$SRC[1]" "$DIR/$NAME" 2>/dev/null || { echo "먼저 npm run e2e 를 돌린다"; exit 2; }
 osa() { perl -e 'alarm 40; exec @ARGV' osascript -e "with timeout of 30 seconds" -e "$1" -e "end timeout"; }
 ev() { node e2e/eval.mjs "$1"; }
 finish() { osa 'tell application "Finder" to close (every Finder window whose name is "office-drag")' >/dev/null 2>&1; kill $APP 2>/dev/null; wait $APP 2>/dev/null; rm -rf $DIR; }

@@ -36,7 +36,7 @@ test('클로드와 코덱스: 팀장이 넘기고, 코덱스가 만들고, 클�
 
   // 만들기가 방의 폴더에 실제로 파일을 만들었다.
   expect(fs.readFileSync(path.join(room.folder, 'hello.txt'), 'utf8').trim()).toBe('안녕');
-  expect(room.folder.startsWith(path.join(DATA, '방'))).toBe(true);
+  expect(room.folder.startsWith(path.join(DATA, 'rooms'))).toBe(true);
   // 앱이 읽는 넘기기와 판정은 화면에 남지 않는다.
   const shown = (await p.allTextContents('#log .theirs .bubble')).join('\n');
   expect(shown).not.toMatch(/<\/?(handoff|verdict)/);
