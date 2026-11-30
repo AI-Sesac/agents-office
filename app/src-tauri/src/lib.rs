@@ -36,13 +36,13 @@ fn data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(dir)
 }
 
-/// 방의 폴더를 만드는 자리: 문서 폴더 아래 `에이전트 오피스`. 시험용 빌드에서는 자료 폴더 아래로 옮긴다.
+/// 방의 폴더를 만드는 자리: 문서 폴더 아래 `agent_office`. 경로에 한글과 빈칸을 넣지 않는다(CLI와 셸이 경로를 다루기 쉽게). 시험용 빌드에서는 자료 폴더 아래로 옮긴다.
 #[tauri::command]
 fn base_folder(app: AppHandle) -> Result<String, String> {
     let dir = if cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok() {
         data_dir(&app)?.join("방")
     } else {
-        app.path().document_dir().map_err(|e| e.to_string())?.join("에이전트 오피스")
+        app.path().document_dir().map_err(|e| e.to_string())?.join("agent_office")
     };
     Ok(dir.display().to_string())
 }

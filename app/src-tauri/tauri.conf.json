@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "에이전트 오피스",
+  "productName": "Agent Office",
   "mainBinaryName": "agents-office",
   "version": "0.1.0",
   "identifier": "com.cheng80.agents-office",
@@ -13,7 +13,7 @@
   "app": {
     "windows": [
       {
-        "title": "에이전트 오피스",
+        "title": "Agent Office",
         "width": 1440,
         "height": 900,
         "minWidth": 1100,

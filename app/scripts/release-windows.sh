@@ -7,5 +7,7 @@ cd "${0:A:h}/.."
 # makensis는 UTF-8 로캘이 없으면 무엇을 받든 std::bad_alloc으로 죽는다(2026-11-30 확인).
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 export PATH=/opt/homebrew/opt/llvm/bin:$PATH
+# 예전 이름의 설치 파일이 남지 않게 비우고 만든다.
+rm -rf src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis
 npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis
 ls -la src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*setup.exe
