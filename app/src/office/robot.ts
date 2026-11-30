@@ -32,37 +32,22 @@ export function makeRobot(ai: Ai, color: string): Robot {
   body.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.012, 24).rotateX(Math.PI / 2), accent, 0, SEAT + 0.15, 0.096));
   body.add(mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.05, 20), joint, 0, SEAT + 0.265, 0));
 
-  // 머리: 동그란 알 모양(가로가 조금 넓다). 얼굴판은 머리 곡면을 따라 휜 어두운 띠, 눈은 식별색.
+  // 머리: 큰 머리에 어두운 얼굴판, 식별색 눈.
   const head = new THREE.Group();
   head.position.set(0, SEAT + 0.29, 0);
-  const R = 0.15;
-  const SX = 1.12;
-  const SY = 0.92;
-  const cy = 0.14;
-  const ball = mesh(new THREE.SphereGeometry(R, 40, 28), shell, 0, cy, 0);
-  ball.scale.set(SX, SY, 1);
-  head.add(ball);
-  // 얼굴판: 같은 타원구의 앞쪽 조각을 조금 크게 덧씌운다.
-  const visor = mesh(new THREE.SphereGeometry(R * 1.02, 40, 20, Math.PI / 2 - 0.62, 1.24, Math.PI / 2 - 0.34, 0.68), dark, 0, cy, 0);
-  visor.scale.set(SX, SY, 1);
-  visor.castShadow = false;
-  head.add(visor);
-  for (const x of [-0.055, 0.055]) {
-    const eye = mesh(new THREE.CapsuleGeometry(0.016, 0.026, 4, 12), glow, x, cy + 0.005, R * 1.02 - Math.abs(x) * 0.16 + 0.004);
-    eye.castShadow = false;
-    head.add(eye);
-  }
-  const top = cy + R * SY;
+  head.add(mesh(new RoundedBoxGeometry(0.34, 0.25, 0.27, 6, 0.1), shell, 0, 0.125, 0));
+  head.add(mesh(new RoundedBoxGeometry(0.26, 0.14, 0.03, 4, 0.05), dark, 0, 0.125, 0.125));
+  for (const x of [-0.06, 0.06]) head.add(mesh(new THREE.CapsuleGeometry(0.017, 0.028, 4, 12), glow, x, 0.13, 0.142));
   if (ai === "claude") {
-    head.add(mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 8), joint, 0, top + 0.035, 0));
-    head.add(mesh(new THREE.SphereGeometry(0.032, 20, 14), accent, 0, top + 0.085, 0));
+    head.add(mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.09, 8), joint, 0, 0.29, 0));
+    head.add(mesh(new THREE.SphereGeometry(0.032, 20, 14), accent, 0, 0.35, 0));
   } else if (ai === "codex") {
-    for (const x of [-1, 1]) head.add(mesh(new THREE.SphereGeometry(0.05, 20, 14).scale(0.55, 1, 1), accent, x * R * SX, cy, 0));
+    for (const x of [-0.178, 0.178]) head.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.035, 24).rotateZ(Math.PI / 2), accent, x, 0.125, 0));
   } else {
-    for (const x of [-0.07, 0.07]) {
-      const rod = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 8), joint, x * 1.1, top + 0.02, 0);
+    for (const x of [-0.08, 0.08]) {
+      const rod = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 8), joint, x, 0.28, 0);
       rod.rotation.z = x < 0 ? 0.3 : -0.3;
-      head.add(rod, mesh(new THREE.SphereGeometry(0.024, 16, 12), accent, x * 1.45, top + 0.065, 0));
+      head.add(rod, mesh(new THREE.SphereGeometry(0.024, 16, 12), accent, x * 1.28, 0.325, 0));
     }
   }
   body.add(head);
