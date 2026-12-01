@@ -13,7 +13,8 @@ import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
 import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState } from "./office/layout";
 import { matchSkills, putSkill, slashQuery, type Skill } from "./skills";
-import { checkAll, LOGIN, LOGIN_CODE, loginUrl, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
+import { checkAll, LOGIN, LOGIN_CODE, loginUrl, installSteps, type AiStatus, type Statuses } from "./status";
+import { ON_WINDOWS } from "./platform";
 import { createTalk, type Live, type Problem, type Queued } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
 import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
@@ -1095,9 +1096,9 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
         <div id="ai-setup"><AiList statuses={statuses} action={button} /></div>
         {guide && statuses?.[guide] === "missing" && (
           <ol className="guide" id="ai-guide">
-            <li>맥에 {OFFICIAL_APP[guide]} 앱을 설치합니다.</li>
-            <li>앱을 실행해 로그인합니다.</li>
-            <li>이 화면에서 다시 찾기를 누릅니다.</li>
+            {installSteps(guide, ON_WINDOWS).map((step) => (
+              <li key={step.text}>{step.text}{step.code && <pre>{step.code}</pre>}</li>
+            ))}
           </ol>
         )}
         <div className="actions spread">

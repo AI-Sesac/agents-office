@@ -2,6 +2,7 @@ import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
 import { toolDetail, unwrapShell, withDetail, type AiEvent } from "./events";
 import { secret, writable, type Reach } from "./reach";
+import { ON_WINDOWS } from "../platform";
 
 
 /**
@@ -24,8 +25,6 @@ export const WINDOWS_CODEX_NOTE =
   "읽거나 찾을 때는 Get-Content -Encoding utf8, Select-String -Encoding utf8을 쓴다. 파일을 만들거나 고칠 때는 apply_patch를 쓴다. " +
   "셸로 써야 하면 [IO.File]::WriteAllText('파일', 내용, (New-Object Text.UTF8Encoding $false))를 쓰고, Set-Content, Out-File, Add-Content, > 와 >> 는 쓰지 않는다.";
 
-/** 앱 창이 윈도우에서 도는지. */
-const ON_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 
 /**
  * 맥에서 범위(reach)를 받으면 권한 프로필로 준다. -s 하나로는 로그인 정보 읽기를 막을 수 없고 쓸 곳도 더할 수 없다.

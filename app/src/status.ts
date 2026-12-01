@@ -44,6 +44,20 @@ export const loginUrl = (line: string): string | null => /https:\/\/accounts\.go
 /** 그 AI가 들어 있는 공식 맥 앱의 이름. 앱은 공식 앱 안의 AI를 찾아 쓴다. 설치 방법을 알릴 때 쓴다. */
 export const OFFICIAL_APP: Record<Ai, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
 
+/** 윈도우의 공식 앱. 코덱스는 Codex 앱(스토어의 OpenAI.Codex)에 들어 있다. 제미나이는 공식 앱에 들어 있지 않다. (docs/배포.md) */
+const WINDOWS_APP: Partial<Record<Ai, string>> = { claude: "Claude", codex: "Codex" };
+
+/** 윈도우의 제미나이를 까는 명령. 실행 파일이 사용자 PATH에 놓여 앱이 찾는다. (docs/배포.md "윈도우의 제미나이") */
+export const WINDOWS_GEMINI_INSTALL = "winget install --id Google.AntigravityCLI -e";
+
+/** 설치 방법의 단계. code가 있으면 그 단계에서 실행할 명령이다. */
+export function installSteps(ai: Ai, windows: boolean): { text: string; code?: string }[] {
+  const again = { text: "이 화면에서 다시 찾기를 누릅니다." };
+  const app = windows ? WINDOWS_APP[ai] : OFFICIAL_APP[ai];
+  if (app) return [{ text: `${app} 앱을 설치합니다.` }, { text: "앱을 실행해 로그인합니다." }, again];
+  return [{ text: "터미널에서 아래 명령을 실행합니다.", code: WINDOWS_GEMINI_INSTALL }, again, { text: "로그인을 누릅니다." }];
+}
+
 /** 모든 AI의 상태. `onOne`은 AI 하나의 확인이 끝날 때마다 불린다. */
 export async function checkAll(backend: Backend, onOne?: (ai: Ai, status: AiStatus) => void): Promise<Statuses> {
   const list = await Promise.all(AIS.map(async (ai) => {

@@ -3,7 +3,7 @@ import L from "./ai/claude.lines.json";
 import { memoryBackend, type FakeCli } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
-import { checkAll, loginUrl } from "./status";
+import { checkAll, installSteps, loginUrl } from "./status";
 import { MAX_AUTO_RUNS, createTalk } from "./talk";
 
 const room: Room = { id: "r", topic: "방", folder: "/b/방", createdAt: "t", ais: ["claude"], roles: recommendRoles(["claude"]), levels: recommendLevels(), last: null };
@@ -599,6 +599,20 @@ describe("실행 카드의 계속 허용", () => {
 });
 
 describe("AI 상태", () => {
+  it("설치 방법은 맥과 윈도우에 맞춰 알린다. 윈도우의 제미나이는 명령으로 깐다", () => {
+    const texts = (ai: "claude" | "codex" | "gemini", w: boolean) => installSteps(ai, w).map((s) => s.text);
+    expect(texts("claude", false)).toEqual(["Claude 앱을 설치합니다.", "앱을 실행해 로그인합니다.", "이 화면에서 다시 찾기를 누릅니다."]);
+    expect(texts("codex", false)[0]).toBe("ChatGPT 앱을 설치합니다.");
+    expect(texts("gemini", false)[0]).toBe("Gemini 앱을 설치합니다.");
+    expect(texts("claude", true)[0]).toBe("Claude 앱을 설치합니다.");
+    expect(texts("codex", true)[0]).toBe("Codex 앱을 설치합니다.");
+    expect(installSteps("gemini", true)).toEqual([
+      { text: "터미널에서 아래 명령을 실행합니다.", code: "winget install --id Google.AntigravityCLI -e" },
+      { text: "이 화면에서 다시 찾기를 누릅니다." },
+      { text: "로그인을 누릅니다." },
+    ]);
+    for (const ai of ["claude", "codex", "gemini"] as const) for (const w of [false, true]) expect(texts(ai, w).join(" ")).not.toContain("맥");
+  });
   it("없으면 설치 필요, 있으면 로그인 여부를 본다", async () => {
     const backend = memoryBackend(async (run, out) => {
       if (run.cmd === "claude") out('{ "loggedIn": false }');
