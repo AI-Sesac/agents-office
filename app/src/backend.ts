@@ -4,6 +4,9 @@ import type { Message, Room } from "./rooms";
 import type { Skill } from "./skills";
 
 /** keepStdin이면 입력을 닫지 않고 두었다가 cliInput으로 한 줄을 넣는다(로그인 명령에 인증 코드를 넘길 때). */
+/** 이어가는 대화 하나의 크기. used와 window는 토큰 수이고, 모르면 null이다. */
+export type SessionUsage = { ai: Ai; role: Role; used: number | null; window: number | null };
+export type Handover = { note: string; createdAt: string };
 export type Run = { runId: string; cmd: string; args: string[]; prompt: string; cwd?: string; keepStdin?: boolean };
 
 /** 뒤쪽 창구. 화면과 로직은 이것만 쓴다. 시험과 브라우저에서는 가짜로 바꿔 끼운다. */
@@ -30,6 +33,14 @@ export type Backend = {
   /** 이어서 대화하기 위한 대화 id. */
   getSession(roomId: string, ai: Ai, role: Role): Promise<string | null>;
   setSession(roomId: string, ai: Ai, role: Role, sessionId: string | null): Promise<void>;
+  /** 이어가는 대화의 크기(토큰)와 대화창 크기를 적는다. 대화 id가 바뀌면 뒤쪽이 비운다. */
+  setUsage(roomId: string, ai: Ai, role: Role, used: number, window: number | null): Promise<void>;
+  listUsage(roomId: string): Promise<SessionUsage[]>;
+  /** 팀장의 대화를 새로 열 때 앞의 대화가 쓴 인계 노트. 역할마다 마지막 것 하나. */
+  getHandover(roomId: string, role: Role): Promise<Handover | null>;
+  setHandover(roomId: string, role: Role, note: string, createdAt: string): Promise<void>;
+  /** 코덱스 대화의 크기. 코덱스가 남기는 기록 파일에서 읽는다. 못 찾으면 null. */
+  codexContext(threadId: string): Promise<{ used: number; window: number | null } | null>;
   /** 확인 카드를 만든다. 항상 대기로 시작한다. */
   addConfirm(card: Pick<Confirm, "id" | "roomId" | "kind" | "summary" | "detail" | "createdAt">): Promise<void>;
   /** 방의 끝나지 않은 카드. */
@@ -99,6 +110,11 @@ export async function tauriBackend(): Promise<Backend> {
     findMessage: (prefix) => invoke("message_find", { prefix }),
     getSession: (roomId, ai, role) => invoke("session_get", { roomId, ai, role }),
     setSession: (roomId, ai, role, sessionId) => invoke("session_set", { roomId, ai, role, sessionId }),
+    setUsage: (roomId, ai, role, used, window) => invoke("session_usage_set", { roomId, ai, role, used, window }),
+    listUsage: (roomId) => invoke("session_usage_list", { roomId }),
+    getHandover: (roomId, role) => invoke("handover_get", { roomId, role }),
+    setHandover: (roomId, role, note, createdAt) => invoke("handover_set", { roomId, role, note, createdAt }),
+    codexContext: (threadId) => invoke("codex_context", { threadId }),
     addConfirm: (confirm) => invoke("confirm_add", { confirm }),
     listConfirms: (roomId) => invoke("confirm_list", { roomId }),
     listAllows: (roomId) => invoke("allow_list", { roomId }),
@@ -148,12 +164,15 @@ export async function tauriBackend(): Promise<Backend> {
 /** input은 keepStdin으로 띄운 실행에 cliInput으로 넣은 글이다. */
 export type FakeCli = (run: Run, onLine: (line: string) => void, cancelled: Promise<void>, input?: Promise<string>) => Promise<void>;
 
-export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[]; opened: string[]; fixed: { folder: string; sinceMs: number }[] } {
+export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[]; opened: string[]; fixed: { folder: string; sinceMs: number }[]; codexContexts: Map<string, { used: number; window: number | null }> } {
   const inputs = new Map<string, (text: string) => void>();
   const opened: string[] = [];
   const rooms: Room[] = [];
   const messages: Message[] = [];
   const sessions = new Map<string, string>();
+  const usage = new Map<string, SessionUsage>();
+  const handovers = new Map<string, Handover>();
+  const codexContexts = new Map<string, { used: number; window: number | null }>();
   const stops = new Map<string, () => void>();
   const runs: Run[] = [];
   // fixText를 부른 기록.
@@ -172,6 +191,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   };
   return {
     runs,
+    codexContexts,
     opened,
     fixed,
     // 최근에 말한 방이 위. 말이 없는 방은 만든 때로 친다.
@@ -230,9 +250,19 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     findMessage: async (prefix) => messages.find((m) => m.id.startsWith(prefix)) ?? null,
     getSession: async (roomId, ai, role) => sessions.get(`${roomId}|${ai}|${role}`) ?? null,
     setSession: async (roomId, ai, role, id) => {
-      if (id) sessions.set(`${roomId}|${ai}|${role}`, id);
-      else sessions.delete(`${roomId}|${ai}|${role}`);
+      const key = `${roomId}|${ai}|${role}`;
+      // 대화가 바뀌면 잰 크기는 버린다(뒤쪽과 같다).
+      if (sessions.get(key) !== id) usage.delete(key);
+      if (id) sessions.set(key, id);
+      else sessions.delete(key);
     },
+    setUsage: async (roomId, ai, role, used, window) => {
+      if (sessions.has(`${roomId}|${ai}|${role}`)) usage.set(`${roomId}|${ai}|${role}`, { ai, role, used, window });
+    },
+    listUsage: async (roomId) => [...usage.entries()].filter(([k]) => k.startsWith(`${roomId}|`) && sessions.has(k)).map(([, u]) => ({ ...u })),
+    getHandover: async (roomId, role) => handovers.get(`${roomId}|${role}`) ?? null,
+    setHandover: async (roomId, role, note, createdAt) => { handovers.set(`${roomId}|${role}`, { note, createdAt }); },
+    codexContext: async (threadId) => codexContexts.get(threadId) ?? null,
     addConfirm: async (c) => {
       // 같은 일을 묻는 카드가 아직 열려 있으면 또 만들지 않는다.
       const same = (x: Confirm) => x.roomId === c.roomId && x.kind === c.kind && x.detail === c.detail.trim();

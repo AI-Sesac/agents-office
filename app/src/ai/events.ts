@@ -6,6 +6,7 @@ export type AiEvent =
   | { kind: "tool"; name: string; denied?: boolean; detail?: string } // 도구를 썼다. denied면 권한이 없어 막혔다. detail은 그 대상(명령 첫 줄, 파일 이름, 찾는 말)
   | { kind: "limit" } // 한도에 걸렸다
   | { kind: "fail"; reason: "auth" | "model" | "other" } // model: 지정한 모델이 없거나 이 구독으로는 쓸 수 없다
+  | { kind: "usage"; used?: number; window?: number } // 지금 대화의 크기(토큰)와 대화창 크기. 한 줄에 한쪽만 올 수 있다
   | { kind: "done"; ok: boolean; text?: string };
 
 /** 도구의 대상을 한 줄로 줄인다. 파일은 경로를 빼고 이름만, 명령은 첫 줄만 남긴다. */

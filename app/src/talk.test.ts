@@ -550,6 +550,108 @@ describe("확인 카드", () => {
   });
 });
 
+describe("대화의 크기와 새 대화", () => {
+  // 클로드처럼 답한다. 요청의 입력 크기와 대화창 크기를 함께 낸다. 이어가는 대화는 같은 id로 답한다.
+  function claudeLike(replies: string[], used: number[], window = 1000) {
+    let n = 0;
+    return (async (run, out) => {
+      const i = n++;
+      const resumed = run.args.includes("--resume") ? run.args.at(-1)! : null;
+      out(JSON.stringify({ type: "system", subtype: "init", session_id: resumed ?? `s-${i}` }));
+      out(JSON.stringify({ type: "assistant", message: { usage: { input_tokens: 2, cache_read_input_tokens: used[i] ?? 10, cache_creation_input_tokens: 0 }, content: [{ type: "text", text: replies[i] ?? "(끝)" }] } }));
+      out(JSON.stringify({ type: "result", is_error: false, result: replies[i] ?? "(끝)", modelUsage: { m: { contextWindow: window } } }));
+    }) as FakeCli;
+  }
+
+  it("답이 끝나면 그 대화의 크기와 대화창 크기를 적는다", async () => {
+    const backend = memoryBackend(claudeLike(["하나"], [398]));
+    await backend.createRoom(room);
+    const talk = createTalk(backend, () => {});
+    await talk.say(room, "안녕");
+    expect(await backend.listUsage("r")).toEqual([{ ai: "claude", role: "lead", used: 400, window: 1000 }]);
+  });
+
+  it("팀장의 대화가 70% 차면 인계 노트를 받고 새 대화로 옮긴다. 노트는 대화에 남지 않는다", async () => {
+    const backend = memoryBackend(claudeLike(["첫 답", "목표: 가계부\n남은 일: 차트", "새 대화의 답"], [100, 800, 50]));
+    await backend.createRoom(room);
+    const talk = createTalk(backend, () => {});
+    await talk.say(room, "가계부 만들자");
+    await backend.setUsage("r", "claude", "lead", 700, 1000);
+    await talk.say(room, "차트도 넣어 줘");
+    const [, note, fresh] = backend.runs;
+    expect(note.args.slice(-2)).toEqual(["--resume", "s-0"]);
+    expect(note.prompt.startsWith("[앱의 알림]\n이 대화가 길어져 새 대화로 옮긴다")).toBe(true);
+    expect(fresh.args).not.toContain("--resume");
+    expect(fresh.prompt.startsWith("너는 이 대화방의 팀장이다")).toBe(true);
+    expect(fresh.prompt).toContain("[앞의 대화가 쓴 인계 노트]\n목표: 가계부\n남은 일: 차트");
+    expect(fresh.prompt.endsWith("차트도 넣어 줘")).toBe(true);
+    expect((await backend.listMessages("r")).map((m) => m.body)).toEqual(["가계부 만들자", "첫 답", "차트도 넣어 줘", "새 대화의 답"]);
+    expect(await backend.getSession("r", "claude", "lead")).toBe("s-2");
+    expect((await backend.listUsage("r"))[0].used).toBe(52);
+  });
+
+  it("인계 노트 뒤의 말은 노트와 함께 원문으로 건넨다", async () => {
+    const backend = memoryBackend(claudeLike(["첫 답", "노트", "둘째 답", "셋째 답"], [100, 100, 100, 100]));
+    await backend.createRoom(room);
+    const talk = createTalk(backend, () => {});
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    await talk.say(room, "하나");
+    await tick();
+    await talk.renew(room);
+    await tick();
+    await talk.say(room, "둘");
+    // 둘째 말까지 한 대화. 이어가던 대화가 사라지면 노트와 그 뒤의 말을 받는다.
+    await backend.setSession("r", "claude", "lead", null);
+    await talk.say(room, "셋");
+    const last = backend.runs.at(-1)!.prompt;
+    expect(last).toContain("[앞의 대화가 쓴 인계 노트]\n노트");
+    expect(last).toContain("[그 뒤의 대화. 이어서 일한다.]\n사용자: 둘");
+    expect(last).not.toContain("사용자: 하나");
+  });
+
+  it("새 대화를 누르면 노트를 받고 대화를 버린다. 다음 말은 새 대화로 간다", async () => {
+    const backend = memoryBackend(claudeLike(["첫 답", "노트", "새 답"], [100, 100, 100]));
+    await backend.createRoom(room);
+    const talk = createTalk(backend, () => {});
+    await talk.say(room, "하나");
+    await talk.renew(room);
+    expect(await backend.getSession("r", "claude", "lead")).toBeNull();
+    expect(await backend.listUsage("r")).toEqual([]);
+    expect((await backend.getHandover("r", "lead"))?.note).toBe("노트");
+    expect(talk.state("r")).toEqual({ live: null, problem: null });
+    await talk.say(room, "둘");
+    expect(backend.runs.at(-1)!.args).not.toContain("--resume");
+  });
+
+  it("대화창 크기를 모르는 AI(제미나이)는 스스로 옮기지 않는다", async () => {
+    const gem: Room = { ...room, ais: ["gemini"], roles: recommendRoles(["gemini"]) };
+    let n = 0;
+    const backend = memoryBackend(async (run, out) => {
+      const id = run.args.includes("--conversation") ? run.args[run.args.indexOf("--conversation") + 1] : `g-${n}`;
+      n++;
+      out(JSON.stringify({ event: "init", conversation_id: id }));
+      out(JSON.stringify({ event: "step_update", step_update: { step_type: "agent_response", text_delta: "네", usage: { input_tokens: 5, cache_read_tokens: 900000 } } }));
+      out(JSON.stringify({ event: "result", result: { conversation_id: id, status: "SUCCESS", response: "네" } }));
+    });
+    await backend.createRoom(gem);
+    const talk = createTalk(backend, () => {});
+    await talk.say(gem, "하나");
+    expect(await backend.listUsage("r")).toEqual([{ ai: "gemini", role: "lead", used: 900005, window: null }]);
+    await talk.say(gem, "둘");
+    expect(backend.runs.length).toBe(2);
+    expect(backend.runs[1].args).toContain("--conversation");
+  });
+
+  it("코덱스의 대화 크기는 기록 파일에서 읽는다", async () => {
+    const duo: Room = { ...room, ais: ["codex"], roles: recommendRoles(["codex"]) };
+    const backend = memoryBackend(scripted(["답"]));
+    backend.codexContexts.set("codex-1", { used: 20280, window: 258400 });
+    await backend.createRoom(duo);
+    await createTalk(backend, () => {}).say(duo, "하나");
+    expect(await backend.listUsage("r")).toEqual([{ ai: "codex", role: "lead", used: 20280, window: 258400 }]);
+  });
+});
+
 describe("실행 카드의 계속 허용", () => {
   const RUN = (cmd: string) => `<confirm kind="run" summary="실행할까요?">${cmd}</confirm>돌려 볼게요.`;
   function setup(replies: string[]) {

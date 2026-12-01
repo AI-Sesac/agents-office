@@ -40,7 +40,11 @@ export function parseAgy(line: string): AiEvent[] {
   if (j?.event === "init") return typeof j.conversation_id === "string" ? [{ kind: "session", id: j.conversation_id }] : [];
   if (j?.event === "step_update") {
     const s = j.step_update ?? {};
-    if (s.step_type === "agent_response" && s.text_delta) return [{ kind: "text", delta: s.text_delta }];
+    // 걸음마다 그 요청의 입력이 온다. 끝 줄의 result.usage는 대화 전체를 더한 값이라 쓰지 않는다. 대화창 크기는 알려 주지 않는다. (CLI_FLAGS.md 17번)
+    const u = s.usage;
+    const usage: AiEvent[] = u ? [{ kind: "usage", used: (u.input_tokens ?? 0) + (u.cache_read_tokens ?? 0) }] : [];
+    if (s.step_type === "agent_response" && s.text_delta) return [...usage, { kind: "text", delta: s.text_delta }];
+    if (usage.length) return usage;
     if (s.step_type === "tool" && s.state === "ACTIVE") return [withDetail({ kind: "tool", name: toolName(String(s.tool_name)) }, toolDetail(s.tool_info?.parameters))];
     if (s.step_type === "tool" && s.state === "ERROR" && /permission/i.test(s.tool_info?.error?.message ?? "")) {
       return [{ kind: "tool", name: toolName(String(s.tool_name)), denied: true }];

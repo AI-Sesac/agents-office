@@ -348,6 +348,40 @@ fn reach_paths() -> ReachPaths {
     ReachPaths { home, user_cache }
 }
 
+#[derive(serde::Serialize)]
+struct Context {
+    used: i64,
+    window: Option<i64>,
+}
+
+/// 코덱스 대화의 크기. `codex exec --json`은 알려 주지 않아, 코덱스가 남기는 기록 파일
+/// (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<시각>-<대화 id>.jsonl`, 기본 `~/.codex`)의 마지막 `token_count`를 읽는다.
+/// 대화를 연 날짜의 폴더에 있으므로 최근 폴더부터 찾는다. 못 찾으면 `None`. (docs/CLI_FLAGS.md 17번)
+#[tauri::command]
+fn codex_context(thread_id: String) -> Option<Context> {
+    if thread_id.is_empty() || thread_id.contains(['/', '\\', '.']) {
+        return None;
+    }
+    let base = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| plat::home().join(".codex")).join("sessions");
+    let sorted = |dir: &std::path::Path| -> Vec<std::path::PathBuf> {
+        let mut v: Vec<_> = std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+        v.sort();
+        v.reverse();
+        v
+    };
+    let tail = format!("-{thread_id}.jsonl");
+    let file = sorted(&base).iter().flat_map(|y| sorted(y)).flat_map(|m| sorted(&m)).find_map(|d| sorted(&d).into_iter().find(|f| f.to_string_lossy().ends_with(&tail)))?;
+    let text = std::fs::read_to_string(file).ok()?;
+    text.lines().rev().find_map(|line| {
+        if !line.contains("\"token_count\"") {
+            return None;
+        }
+        let j: serde_json::Value = serde_json::from_str(line).ok()?;
+        let info = j.pointer("/payload/info")?;
+        Some(Context { used: info.pointer("/last_token_usage/input_tokens")?.as_i64()?, window: info.get("model_context_window").and_then(|w| w.as_i64()) })
+    })
+}
+
 #[tauri::command]
 fn env_path() -> String {
     std::env::var("PATH").unwrap_or_default()
@@ -563,6 +597,7 @@ pub fn run() {
             cancel,
             which,
             reach_paths,
+            codex_context,
             env_path,
             list_files,
             attach_copy,
@@ -584,6 +619,10 @@ pub fn run() {
             store::session_set,
             store::allow_list,
             store::allow_add,
+            store::session_usage_set,
+            store::session_usage_list,
+            store::handover_get,
+            store::handover_set,
             store::message_list,
             store::message_add,
             store::message_find,

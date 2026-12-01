@@ -97,6 +97,12 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .roles.detailed li { display: grid; grid-template-columns: 104px minmax(0, 1fr) 14px; column-gap: 8px; row-gap: 2px; align-items: center; }
 .roles.detailed li > .dot { justify-self: center; }
 .roles .detail { grid-column: 2 / -1; padding-left: 18px; font-size: 15px; line-height: 1.35; color: var(--muted); word-break: keep-all; overflow-wrap: break-word; }
+/* 팀장의 대화 사용량과 새 대화 단추. 역할 줄 아래에 놓는다. */
+.meter { grid-column: 2 / -1; padding-left: 18px; display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.meter .ring { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.meter circle { fill: none; stroke-width: 3; }
+.meter .track { stroke: var(--line); }
+.meter .fill { stroke: var(--ink); stroke-linecap: round; }
 .role { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
 .who { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .who.off { color: var(--muted); }

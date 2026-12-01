@@ -1,10 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { parseMd, type Inline } from "./md";
 import MANUAL from "./help/manual.md?raw";
 import FAQ from "./help/faq.md?raw";
 import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, type Catalog } from "./models";
-import type { Backend } from "./backend";
+import type { Backend, SessionUsage } from "./backend";
 import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
@@ -49,7 +49,7 @@ function Who({ ai, off }: { ai: Ai; off?: boolean }) {
 }
 
 /** 역할마다 맡은 AI. detail을 주면 그 아래에 모델과 추론 수준을 한 줄로 보이고, states를 주면 줄 끝에 상태 점을 보인다. 역할, AI, 모델의 왼쪽 끝을 줄마다 맞춘다. AI 이름 앞의 점은 식별색이고, 줄 끝의 점은 상태다. */
-function RoleList({ roles, detail, states }: { roles: Roles; detail?: (role: Role) => string; states?: Record<Role, SeatState> | null }) {
+function RoleList({ roles, detail, states, extra }: { roles: Roles; detail?: (role: Role) => string; states?: Record<Role, SeatState> | null; extra?: (role: Role) => ReactNode }) {
   return (
     <ul className={"roles" + (detail ? " detailed" : "")}>
       {ROLES.map((role) => (
@@ -61,6 +61,7 @@ function RoleList({ roles, detail, states }: { roles: Roles; detail?: (role: Rol
           <Who ai={roles[role]} />
           {states && <i className={"dot s-" + states[role]} title={STATE_NAME[states[role]]} />}
           {detail && <small className="detail">{detail(role)}</small>}
+          {extra?.(role)}
         </li>
       ))}
     </ul>
@@ -75,6 +76,29 @@ function roleDetail(room: Room, role: Role, catalog: Catalog): string {
   // 이름 끝에 붙은 "(High)" 같은 표시는 뗀다. 추론 수준은 우리말로 따로 적는다.
   const name = modelName(ai, model, catalog).replace(/\s*\([^)]*\)$/, "");
   return name ? `${name} (${level})` : level;
+}
+
+/**
+ * 팀장(1:1이면 그 AI)의 대화가 대화창을 얼마나 채웠는지와 새 대화 단추. 대화창 크기를 모르면(제미나이) 원그래프 없이 단추만 둔다.
+ * 정해진 만큼 차면 앱이 스스로 새 대화로 옮긴다(talk.ts의 ROTATE_AT).
+ */
+function TalkMeter({ usage, busy, onRenew }: { usage: SessionUsage | null; busy: boolean; onRenew: () => void }) {
+  const share = usage?.used != null && usage.window ? Math.min(1, usage.used / usage.window) : null;
+  const R = 8, C = 2 * Math.PI * R;
+  return (
+    <div className="meter" data-share={share === null ? "" : share.toFixed(3)}>
+      {share !== null && (
+        <span className="ring" role="img" aria-label={`대화 사용량 ${Math.round(share * 100)}%`} title="대화 사용량">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="10" cy="10" r={R} className="track" />
+            <circle cx="10" cy="10" r={R} className="fill" strokeDasharray={`${share * C} ${C}`} transform="rotate(-90 10 10)" />
+          </svg>
+          {Math.round(share * 100)}%
+        </span>
+      )}
+      <button type="button" className="small" data-renew disabled={busy || !usage} onClick={onRenew}>새 대화</button>
+    </div>
+  );
 }
 
 function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { backend: Backend; rooms: Room[]; statuses: Partial<Statuses>; catalog: Catalog; onClose: () => void; onCreated: (room: Room) => void }) {
@@ -1155,6 +1179,8 @@ export default function App({ backend }: { backend: Backend }) {
   const [currentId, setCurrentId] = useState<string | null>(null);
   // 읽어 온 말과 카드. 방을 바꾼 직후에는 앞 방의 것이 잠깐 남아 있을 수 있어, 화면에는 지금 방의 것만 보인다.
   const [loaded, setMessages] = useState<Message[]>([]);
+  // 이 방에서 이어가는 대화들의 크기. 팀장의 원그래프에 쓴다.
+  const [talkUsage, setTalkUsage] = useState<SessionUsage[]>([]);
   const messages = useMemo(() => loaded.filter((m) => m.roomId === currentId), [loaded, currentId]);
   // 답글로 가리킨 말. 보내거나 방을 바꾸면 비운다.
   const [reply, setReply] = useState<Message | null>(null);
@@ -1209,6 +1235,10 @@ export default function App({ backend }: { backend: Backend }) {
     () =>
       createTalk(backend, (roomId, what) => {
         if (what === "live") return redraw((n) => n + 1);
+        if (what === "usage") {
+          if (roomId === current.current) backend.listUsage(roomId).then((list) => roomId === current.current && setTalkUsage(list));
+          return;
+        }
         backend.listRooms().then(setRooms);
         if (roomId !== current.current) return;
         backend.listMessages(roomId).then((list) => roomId === current.current && setMessages(list));
@@ -1262,15 +1292,20 @@ export default function App({ backend }: { backend: Backend }) {
     setMessages([]);
     setCards([]);
     setReply(null);
+    setTalkUsage([]);
     if (!currentId) return;
     let stale = false;
     backend.listMessages(currentId).then((list) => { if (!stale) setMessages(list); });
     backend.listConfirms(currentId).then((list) => { if (!stale) setCards(list); });
+    backend.listUsage(currentId).then((list) => { if (!stale) setTalkUsage(list); });
     return () => { stale = true; };
   }, [backend, currentId]);
 
   const room = rooms?.find((r) => r.id === currentId) ?? null;
   const { live, problem, who } = talk.state(currentId ?? "");
+  const meter = room && (
+    <TalkMeter usage={talkUsage.find((u) => u.role === "lead" && u.ai === room.roles.lead) ?? null} busy={!!live} onRenew={() => talk.renew(room)} />
+  );
   const okAis = useMemo(() => AIS.filter((ai) => statuses[ai] === "ok"), [statuses]);
   // 연결이 확인된 AI는 한 번 읽고, 어느 방이든 일이 끝나면 다시 읽고, 10분마다 다시 읽는다. 초기화까지 남은 시간은 1분마다 다시 그린다.
   const askedUsage = useRef(new Set<Ai>());
@@ -1505,6 +1540,7 @@ export default function App({ backend }: { backend: Backend }) {
                 <Who ai={room.roles.lead} />
                 {states && <i className={"dot s-" + states.lead} title={STATE_NAME[states.lead]} />}
                 <small className="detail">{roleDetail(room, "lead", catalog)}</small>
+                {meter}
               </li>
             </ul>
           </section>
@@ -1515,7 +1551,7 @@ export default function App({ backend }: { backend: Backend }) {
               <h2>역할</h2>
               <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("roles")}>바꾸기</button>
             </div>
-            <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} />
+            <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />
           </section>
         )}
         {room && cards.length > 0 && (

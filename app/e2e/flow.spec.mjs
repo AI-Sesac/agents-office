@@ -41,6 +41,15 @@ test('클로드와 코덱스: 팀장이 넘기고, 코덱스가 만들고, 클�
   const shown = (await p.allTextContents('#log .theirs .bubble')).join('\n');
   expect(shown).not.toMatch(/<\/?(handoff|verdict)/);
   expect(await p.allTextContents('#log .theirs .by')).toEqual(said.map((m) => expect.stringContaining(m.ai === 'codex' ? '코덱스' : '클로드')));
+  // 대화의 크기: 클로드는 출력에서, 코덱스는 코덱스가 남긴 기록 파일에서 읽어 적는다.
+  const usage = (await inv(p, 'session_usage_list', { roomId: room.id })).ok;
+  console.log('크기:', JSON.stringify(usage));
+  for (const [ai, role] of [['claude', 'lead'], ['codex', 'build'], ['claude', 'review']]) {
+    const u = usage.find((x) => x.ai === ai && x.role === role);
+    expect(u.used).toBeGreaterThan(1000);
+    expect(u.window).toBeGreaterThan(u.used);
+  }
+  expect(Number(await p.getAttribute('#room-roles [data-role="lead"] .meter', 'data-share'))).toBeGreaterThan(0);
 });
 
 test('클로드 하나만 켠 방에서도 같은 흐름이 끝난다', async ({ tauriPage: p }) => {

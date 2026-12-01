@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { agyArgs } from "./agy";
-import { claudeArgs } from "./claude";
+import { agyArgs, parseAgy } from "./agy";
+import { claudeArgs, parseClaude } from "./claude";
 import { codexArgs } from "./codex";
 import { sdkRoot, type Reach } from "./reach";
 
@@ -54,5 +54,20 @@ describe("셸로 닿는 범위", () => {
     expect(sdkRoot("/Users/me/flutter/bin/flutter", "/Users/me")).toBe("/Users/me/flutter");
     expect(sdkRoot("/opt/homebrew/bin/flutter", "/Users/me")).toBeNull();
     expect(sdkRoot(null, "/Users/me")).toBeNull();
+  });
+});
+
+describe("대화의 크기 읽기", () => {
+  it("클로드: 요청의 입력 전체(캐시 포함)가 크기이고, 대화창 크기는 끝 줄에서 읽는다", () => {
+    const a = JSON.stringify({ type: "assistant", message: { usage: { input_tokens: 2, cache_read_input_tokens: 24861, cache_creation_input_tokens: 15692, output_tokens: 1 }, content: [{ type: "text", text: "알겠어" }] } });
+    expect(parseClaude(a)[0]).toEqual({ kind: "usage", used: 40555 });
+    const r = JSON.stringify({ type: "result", is_error: false, result: "알겠어", modelUsage: { "claude-haiku-5-5": { cacheReadInputTokens: 53080, contextWindow: 1000000 } } });
+    expect(parseClaude(r)[0]).toEqual({ kind: "usage", window: 1000000 });
+  });
+  it("제미나이: 걸음마다 온 입력과 캐시를 더한다. 끝 줄의 합계는 쓰지 않는다", () => {
+    const step = JSON.stringify({ event: "step_update", step_update: { step_type: "agent_response", text_delta: "\n", usage: { input_tokens: 2223, cache_read_tokens: 12099 } } });
+    expect(parseAgy(step)).toEqual([{ kind: "usage", used: 14322 }, { kind: "text", delta: "\n" }]);
+    const end = JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "파랑", usage: { input_tokens: 18420, cache_read_tokens: 23969 } } });
+    expect(parseAgy(end).some((e) => e.kind === "usage")).toBe(false);
   });
 });

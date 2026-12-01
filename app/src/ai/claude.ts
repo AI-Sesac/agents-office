@@ -81,6 +81,9 @@ export function parseClaude(line: string): AiEvent[] {
       // 로그인이 안 됐을 때는 안내문이 말처럼 온다. 말로 치지 않는다.
       if (j.error) return [{ kind: "fail", reason: j.error === "authentication_failed" ? "auth" : j.error === "model_not_found" ? "model" : "other" }];
       const out: AiEvent[] = [];
+      // 요청 한 번의 입력 전체(캐시 포함)가 지금 대화의 크기다. 끝 줄의 modelUsage는 대화 전체를 더한 값이라 쓰지 않는다. (CLI_FLAGS.md 17번)
+      const u = j.message?.usage;
+      if (u) out.push({ kind: "usage", used: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) });
       for (const c of j.message?.content ?? []) {
         if (c.type === "text" && c.text) out.push({ kind: "message", text: c.text });
         if (c.type === "tool_use") out.push(withDetail({ kind: "tool", name: String(c.name) }, toolDetail(c.input)));
@@ -90,8 +93,12 @@ export function parseClaude(line: string): AiEvent[] {
     case "rate_limit_event":
       // 걸렸을 때의 모양은 아직 보지 못했다. 허용이 아니면 한도로 본다.
       return String(j.rate_limit_info?.status ?? "allowed").startsWith("allowed") ? [] : [{ kind: "limit" }];
-    case "result":
-      return [{ kind: "done", ok: j.is_error !== true, text: typeof j.result === "string" ? j.result : undefined }];
+    case "result": {
+      // 대화창 크기는 끝 줄에만 온다. 쓴 모델이 여럿이면 가장 큰 것.
+      const windows = Object.values(j.modelUsage ?? {}).map((m: any) => Number(m?.contextWindow)).filter((n) => n > 0);
+      const done: AiEvent = { kind: "done", ok: j.is_error !== true, text: typeof j.result === "string" ? j.result : undefined };
+      return windows.length ? [{ kind: "usage", window: Math.max(...windows) }, done] : [done];
+    }
     default:
       return [];
   }

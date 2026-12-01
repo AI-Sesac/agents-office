@@ -33,6 +33,9 @@ class Stop extends Error {
   }
 }
 
+/** 팀장의 대화가 대화창의 이만큼 차면 새 대화로 옮긴다. */
+export const ROTATE_AT = 0.7;
+
 /** 사용자의 말 하나에 계속 허용으로 묻지 않고 돌리는 실행 카드의 수. */
 export const MAX_AUTO_RUNS = 3;
 
@@ -43,10 +46,10 @@ export const RUN_LIMIT_MS = 10 * 60 * 1000;
  * 방의 대화를 진행한다. (docs/기획서.md 6.4)
  * 사용자의 말을 팀장이 받는다. 팀장이 넘기면 그 역할의 AI가 일하고, 만들기가 끝나면 검토가 확인하고,
  * 고칠 것이 있으면 만들기가 고친 뒤 팀장이 마무리한다. 역할마다 대화가 따로다(팀장만 이어가고, 나머지는 넘겨받은 일마다 새로 연다).
- * 방마다 한 번에 하나만 돈다. 답하는 상태가 바뀌면 onChange(방, "live"), 남은 말이 늘면 onChange(방, "log")를 부른다.
+ * 방마다 한 번에 하나만 돈다. 답하는 상태가 바뀌면 onChange(방, "live"), 남은 말이 늘면 onChange(방, "log"), 대화의 크기가 바뀌면 onChange(방, "usage")를 부른다.
  * runLimitMs는 실행 카드의 명령을 멈추기까지의 시간이다.
  */
-export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS) {
+export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log" | "usage") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS) {
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
   const queues = new Map<string, Queued[]>();
@@ -72,8 +75,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   };
 
   /** AI를 한 번 띄워 끝까지 읽는다. */
-  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], model: string | null) {
+  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], model: string | null, quiet = false) {
     const blocks: string[] = [];
+    // 지금 대화의 크기와 대화창 크기. 마지막에 온 값이 그 대화의 지금 크기다.
+    let used: number | null = null;
+    let window: number | null = null;
     let partial = "";
     let session: string | null = null;
     let fail: "auth" | "model" | "other" | null = null;
@@ -97,8 +103,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
             // 없는 대화 id를 줘도 말없이 새 대화로 답하는 AI가 있다. 받은 id가 다르면 바로 끊는다.
             if (resume && e.id !== resume && !lost) { lost = true; void backend.cancel(live.runId); }
           }
-          else if (e.kind === "text") show({ text: visible(join([...blocks, (partial += e.delta)])) });
-          else if (e.kind === "message") { blocks.push(e.text); partial = ""; show({ text: visible(join(blocks)) }); }
+          else if (e.kind === "text") { partial += e.delta; if (!quiet) show({ text: visible(join([...blocks, partial])) }); }
+          else if (e.kind === "message") { blocks.push(e.text); partial = ""; if (!quiet) show({ text: visible(join(blocks)) }); }
+          else if (e.kind === "usage") { if (e.used !== undefined) used = e.used; if (e.window !== undefined) window = e.window; }
           else if (e.kind === "tool") { if (!e.denied) show({ tool: e.name, detail: e.detail ?? null }); }
           else if (e.kind === "limit") limit = true;
           else if (e.kind === "fail") fail = e.reason;
@@ -112,7 +119,58 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (write) await backend.fixText(room.folder, started);
     if (error && adapter.lost(error)) lost = true;
     const ok = !error && !lost && done !== null && (done as { ok: boolean }).ok && !fail;
-    return { ok, lost, session, fail, limit, raw: join(ok ? blocks : [...blocks, partial]) || (ok ? ((done as { text?: string } | null)?.text ?? "") : "") };
+    // 코덱스는 출력에 대화의 크기를 주지 않는다. 남기는 기록 파일에서 읽는다.
+    if (ok && session && live.ai === "codex") {
+      const c = await backend.codexContext(session).catch(() => null);
+      if (c) { used = c.used; window = c.window; }
+    }
+    return { ok, lost, session, fail, limit, used, window, raw: join(ok ? blocks : [...blocks, partial]) || (ok ? ((done as { text?: string } | null)?.text ?? "") : "") };
+  }
+
+  /** 팀장(1:1이면 그 AI)의 대화가 정해진 만큼(ROTATE_AT) 찼는지. 대화창 크기를 모르면(제미나이) 차지 않은 것으로 본다. */
+  async function full(room: Room, ai: Ai): Promise<boolean> {
+    const u = (await backend.listUsage(room.id)).find((x) => x.ai === ai && x.role === "lead");
+    return !!u && u.used !== null && !!u.window && u.used / u.window >= ROTATE_AT;
+  }
+
+  /**
+   * 팀장이 새 대화로 시작할 때 건네는 앞선 대화. 인계 노트가 있으면 노트와 그 뒤의 말을, 없으면 앞선 말을 글로 건넨다.
+   * 마지막 사용자의 말(지금 보낼 말)은 빼고, 말은 최근 것부터 12,000자까지.
+   */
+  async function pastFor(room: Room): Promise<string> {
+    const all = await backend.listMessages(room.id);
+    const prior = all.slice(0, all.map((m) => m.author).lastIndexOf("user"));
+    const note = await backend.getHandover(room.id, "lead");
+    const after = note ? transcript(prior.filter((m) => m.createdAt > note.createdAt)) : transcript(prior);
+    const parts = [
+      note && `[앞의 대화가 쓴 인계 노트]\n${note.note}`,
+      after && `[${note ? "그 뒤의 대화" : "이 방의 앞선 대화"}. 이어서 일한다.]\n${after}`,
+    ].filter(Boolean);
+    return parts.length ? `${parts.join("\n\n")}\n\n---\n\n` : "";
+  }
+
+  /**
+   * 팀장의 대화를 새로 연다. 앞의 대화에게 인계 노트를 받아 적고(화면에 보이지 않고 대화에 남지 않는다) 대화 id를 버린다.
+   * 노트를 받지 못해도 대화는 버린다. 그때는 다음 대화가 앞선 말을 글로 받는다.
+   */
+  async function handover(room: Room, live: Live): Promise<void> {
+    const ai = room.roles.lead;
+    const resume = await backend.getSession(room.id, ai, "lead");
+    if (resume) {
+      const model = resolveModel(ai, room.levels.lead, room.models?.lead, await catalog());
+      const at = new Date().toISOString();
+      // 따로 띄우므로 멈추기가 이 실행을 끊게 상태에 둔다. 끝나면 원래 것으로 돌린다.
+      const own: Live = { ...live, runId: crypto.randomUUID() };
+      set(room.id, { live: own, problem: null });
+      const r = await turn(room, "lead", PROMPTS.handover, resume, own, [], model, true);
+      set(room.id, { live, problem: null });
+      // 멈췄으면 옮기지 않는다. 앞의 대화를 그대로 둔다.
+      if (stopped.has(room.id)) return;
+      const note = visible(r.raw).trim();
+      if (r.ok && !r.lost && note) await backend.setHandover(room.id, "lead", note, at);
+    }
+    await backend.setSession(room.id, ai, "lead", null);
+    onChange(room.id, "usage");
   }
 
   /** 역할 하나에게 말을 건네고 답을 받아 남긴다. 받지 못하면 Stop을 던진다. */
@@ -125,9 +183,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const solo = room.mode === "solo";
     // 사용자와 직접 말하는 쪽(팀장, 1:1의 AI)이 새 대화로 시작하는데 방에 앞선 대화가 있으면, 그것을 글로 건넨다.
     // 1:1 방을 팀으로 키웠을 때, 이어가던 대화가 사라졌을 때가 그렇다.
-    const all = role === "lead" ? await backend.listMessages(room.id) : [];
-    const before = transcript(all.slice(0, all.map((m) => m.author).lastIndexOf("user")));
-    const past = before ? `[이 방의 앞선 대화. 이어서 일한다.]\n${before}\n\n---\n\n` : "";
+    // 대화가 정해진 만큼 찼으면 인계 노트를 받고 새 대화로 옮긴다(대화창 크기를 아는 AI만).
+    if (role === "lead" && (await full(room, ai))) await handover(room, live);
+    const past = role === "lead" ? await pastFor(room) : "";
     // 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
     const first = (text: string) => `${solo ? SOLO_INSTRUCTION : INSTRUCTIONS[role]}\n\n---\n\n${past}${text}`;
     const resume = await backend.getSession(room.id, ai, role);
@@ -159,6 +217,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (cancelled) throw new Stop(null);
     if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : "failed", ai);
     if (r.session) await backend.setSession(room.id, ai, role, r.session);
+    if (r.session && r.used !== null) {
+      await backend.setUsage(room.id, ai, role, r.used, r.window);
+      onChange(room.id, "usage");
+    }
     // 되돌리기 어려운 일은 AI가 하지 못한다. 확인을 구하면 카드로 만들어 사용자에게 묻는다.
     for (const c of parseConfirms(r.raw)) {
       await backend.addConfirm({ ...c, id: crypto.randomUUID(), roomId: room.id, createdAt: new Date().toISOString() });
@@ -343,6 +405,19 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       if (last) await chain(room, last.body, last.attachments, undefined, last.replyTo);
     },
     decide,
+    /** 팀장(1:1이면 그 AI)의 대화를 지금 새로 연다. 인계 노트를 받아 두고, 다음 말부터 새 대화로 이어간다. 일하는 중이면 하지 않는다. */
+    async renew(stale: Room): Promise<void> {
+      if (states.get(stale.id)?.live) return;
+      const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
+      const live: Live = { runId: crypto.randomUUID(), ai: room.roles.lead, role: "lead", text: "", tool: null, detail: null, began: Date.now() };
+      set(room.id, { live, problem: null });
+      try {
+        await handover(room, live);
+      } finally {
+        stopped.delete(room.id);
+        set(room.id, { live: null, problem: null });
+      }
+    },
     /** 답하는 중이면 멈춘다. 이어질 일도 하지 않는다. */
     async stop(roomId: string): Promise<void> {
       if (!states.get(roomId)?.live) return;

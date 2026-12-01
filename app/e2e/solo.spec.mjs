@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, inv, setText, aiReady, makeFast, DATA } from './fixtures.mjs';
 
-// 1:1 방: 역할을 나누지 않고 AI 하나와 바로 대화한다. 실제 클로드를 네 번 부른다(가벼운 모델과 낮은 추론 수준).
+// 1:1 방: 역할을 나누지 않고 AI 하나와 바로 대화한다. 실제 클로드를 여섯 번 부른다(가벼운 모델과 낮은 추론 수준).
 const TOPIC = '혼자 묻는 방';
 const find = async (p) => (await inv(p, 'room_list')).ok.find((r) => r.topic === TOPIC);
 const aiSaid = async (p, room) => (await inv(p, 'message_list', { roomId: room.id })).ok.filter((m) => m.author === 'ai');
@@ -105,6 +105,29 @@ test('AI 화면에서 추론 수준과 모델을 바꾼다', async ({ tauriPage:
   await expect(p.locator('#room-solo .detail')).toHaveText('Sonnet (중간)');
   // 같은 AI이므로 이어가던 대화는 그대로다.
   expect((await inv(p, 'session_get', { roomId: room.id, ai: 'claude', role: 'lead' })).ok).toBeTruthy();
+});
+
+test('대화 사용량이 보이고, 새 대화를 누르면 인계 노트를 받아 새 대화로 이어간다', async ({ tauriPage: p }) => {
+  test.setTimeout(300000);
+  const share = Number(await p.getAttribute('#room-solo .meter', 'data-share'));
+  expect(share).toBeGreaterThan(0);
+  expect(share).toBeLessThan(0.7);
+  expect(await p.count('#room-solo .meter .ring')).toBe(1);
+  await p.click('#room-solo [data-renew]');
+  await p.waitForSelector('#live');
+  await p.waitForFunction(`!document.querySelector('#live')`, 180000);
+  const note = (await inv(p, 'handover_get', { roomId: room.id, role: 'lead' })).ok;
+  console.log('인계 노트:', note?.note.slice(0, 200));
+  expect(note.note.length).toBeGreaterThan(0);
+  expect((await inv(p, 'session_get', { roomId: room.id, ai: 'claude', role: 'lead' })).ok).toBeNull();
+  expect(await p.count('#room-solo .meter .ring')).toBe(0);
+  // 인계 노트는 대화에 남지 않는다.
+  const before = (await aiSaid(p, room)).length;
+  await say(p, '앞에서 "메모"라고 쓴 파일의 이름만 답해.');
+  const said = await aiSaid(p, room);
+  expect(said.length).toBe(before + 1);
+  expect(said.at(-1).body).toContain('note.txt');
+  expect(await p.count('#room-solo .meter .ring')).toBe(1);
 });
 
 test('팀으로 키우면 역할이 생기고, 팀장이 앞의 대화를 이어받는다', async ({ tauriPage: p }) => {

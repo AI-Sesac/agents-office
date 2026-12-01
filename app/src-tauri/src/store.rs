@@ -54,7 +54,15 @@ create table if not exists sessions (
   room_id text not null references rooms(id),
   ai text not null, role text not null,
   session_id text not null,
+  used integer, capacity integer, -- 마지막으로 잰 대화 크기와 대화창 크기(토큰)
   primary key (room_id, ai, role)
+);
+create table if not exists handovers ( -- 팀장의 대화를 새로 열 때 앞의 대화가 쓴 인계 노트. 역할마다 마지막 것 하나
+  room_id text not null references rooms(id),
+  role text not null,
+  note text not null,
+  created_at text not null,
+  primary key (room_id, role)
 );
 create table if not exists room_allows ( -- 실행 카드에서 계속 허용한 명령. 그 방에서 다시 묻지 않는다
   room_id text not null references rooms(id),
@@ -74,7 +82,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 8;
+const VERSION: i64 = 9;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -121,6 +129,15 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
         }
     }
     // 8판: 실행 카드의 "계속 허용"(room_allows). 새 표라 위의 SCHEMA가 만든다.
+    if (1..=8).contains(&version) {
+        // 9판: 대화마다 마지막으로 잰 크기와 대화창 크기(사용량 원그래프와 팀장 자동 교체). 인계 노트(handovers)는 새 표다.
+        for col in ["used", "capacity"] {
+            let has: bool = c.prepare(&format!("select 1 from pragma_table_info('sessions') where name = '{col}'")).map_err(err)?.exists([]).map_err(err)?;
+            if !has {
+                c.execute_batch(&format!("alter table sessions add column {col} integer;")).map_err(err)?;
+            }
+        }
+    }
     if version != VERSION {
         c.execute_batch(&format!("pragma user_version = {VERSION};")).map_err(err)?;
     }
@@ -279,7 +296,7 @@ pub fn room_delete(db: State<Db>, id: String) -> Result<(), String> {
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(err)?;
     tx.execute("delete from attachments where message_id in (select id from messages where room_id = ?1)", [&id]).map_err(err)?;
-    for table in ["messages", "sessions", "confirms", "room_allows", "room_roles", "room_ais"] {
+    for table in ["messages", "sessions", "confirms", "room_allows", "handovers", "room_roles", "room_ais"] {
         tx.execute(&format!("delete from {table} where room_id = ?1"), [&id]).map_err(err)?;
     }
     let n = tx.execute("delete from rooms where id = ?1", [&id]).map_err(err)?;
@@ -382,6 +399,62 @@ pub fn session_get(db: State<Db>, room_id: String, ai: String, role: String) -> 
 }
 
 /// 대화 id를 적는다. `None`이면 지운다(다음 말은 새 대화로 시작한다).
+/// 이어가는 대화의 크기를 적는다. 대화가 없으면 아무 일도 하지 않는다. window를 모르면(제미나이) 비운다.
+#[tauri::command]
+pub fn session_usage_set(db: State<Db>, room_id: String, ai: String, role: String, used: i64, window: Option<i64>) -> Result<(), String> {
+    let c = db.0.lock().unwrap();
+    c.execute("update sessions set used = ?4, capacity = ?5 where room_id = ?1 and ai = ?2 and role = ?3", params![room_id, ai, role, used, window]).map(|_| ()).map_err(err)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionUsage {
+    pub ai: String,
+    pub role: String,
+    pub used: Option<i64>,
+    pub window: Option<i64>,
+}
+
+/// 그 방에서 이어가는 대화들의 크기.
+#[tauri::command]
+pub fn session_usage_list(db: State<Db>, room_id: String) -> Result<Vec<SessionUsage>, String> {
+    let c = db.0.lock().unwrap();
+    let mut q = c.prepare("select ai, role, used, capacity from sessions where room_id = ?1").map_err(err)?;
+    let v = q
+        .query_map([&room_id], |r| Ok(SessionUsage { ai: r.get(0)?, role: r.get(1)?, used: r.get(2)?, window: r.get(3)? }))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err);
+    v
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Handover {
+    pub note: String,
+    pub created_at: String,
+}
+
+#[tauri::command]
+pub fn handover_get(db: State<Db>, room_id: String, role: String) -> Result<Option<Handover>, String> {
+    let c = db.0.lock().unwrap();
+    c.query_row("select note, created_at from handovers where room_id = ?1 and role = ?2", params![room_id, role], |r| Ok(Handover { note: r.get(0)?, created_at: r.get(1)? }))
+        .optional()
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn handover_set(db: State<Db>, room_id: String, role: String, note: String, created_at: String) -> Result<(), String> {
+    let c = db.0.lock().unwrap();
+    c.execute(
+        "insert into handovers(room_id, role, note, created_at) values (?1, ?2, ?3, ?4)
+         on conflict(room_id, role) do update set note = excluded.note, created_at = excluded.created_at",
+        params![room_id, role, note, created_at],
+    )
+    .map(|_| ())
+    .map_err(err)
+}
+
 /// 그 방에서 "계속 허용"한 명령(프로그램 이름).
 #[tauri::command]
 pub fn allow_list(db: State<Db>, room_id: String) -> Result<Vec<String>, String> {
@@ -407,7 +480,9 @@ pub fn session_set(db: State<Db>, room_id: String, ai: String, role: String, ses
     match session_id {
         Some(id) => c.execute(
             "insert into sessions(room_id, ai, role, session_id) values (?1, ?2, ?3, ?4)
-             on conflict(room_id, ai, role) do update set session_id = excluded.session_id",
+             on conflict(room_id, ai, role) do update set session_id = excluded.session_id,
+               used = case when sessions.session_id = excluded.session_id then sessions.used end,
+               capacity = case when sessions.session_id = excluded.session_id then sessions.capacity end",
             params![room_id, ai, role, id],
         ),
         None => c.execute("delete from sessions where room_id = ?1 and ai = ?2 and role = ?3", params![room_id, ai, role]),
