@@ -501,6 +501,46 @@ describe("확인 카드", () => {
     expect([sh.args, sh.cwd]).toEqual([["-lc", "npm install"], "/b/방"]);
     expect(await backend.listConfirms("r")).toEqual([]);
   });
+
+  it("권한에 막힌 명령은 실행 카드로 구하고, 승인하면 방의 폴더에서 돌린 결과를 팀장이 받는다", async () => {
+    const RUN = '빌드는 여기서 돌릴 수 없어요.\n<confirm kind="run" summary="빌드를 실행할까요?">flutter build macos</confirm>';
+    const backend = memoryBackend(async (run, out, c) => (run.cmd === "sh" ? out("✓ Built build/macos/app") : scripted([RUN, "빌드됐어요."])(run, out, c)));
+    await backend.createRoom(room);
+    const talk = createTalk(backend, () => {});
+    await talk.say(room, "빌드해 줘");
+    const [card] = await backend.listConfirms("r");
+    expect([card.kind, card.detail]).toEqual(["run", "flutter build macos"]);
+    expect(backend.runs.some((r) => r.cmd === "sh")).toBe(false);
+    await talk.decide(room, card, true);
+    const sh = backend.runs.find((r) => r.cmd === "sh")!;
+    expect([sh.args, sh.cwd]).toEqual([["-lc", "flutter build macos"], "/b/방"]);
+    const report = backend.runs.at(-1)!.prompt;
+    expect(report).toContain("[확인 카드 결과: 사용자가 승인했고 실행됐다]");
+    expect(report).toContain("종류: 실행");
+    expect(report).toContain("결과:\n✓ Built build/macos/app");
+  });
+
+  it("실행 카드의 명령이 끝나지 않으면 정해진 시간에 멈추고, 실패로 팀장에게 알린다", async () => {
+    const RUN = '<confirm kind="run" summary="앱을 띄울까요?">flutter run -d macos</confirm>띄워 볼게요.';
+    let n = 0;
+    const lead = scripted([RUN, "멈췄어요."]);
+    const backend = memoryBackend(async (run, out, cancelled) => {
+      if (run.cmd !== "sh") return lead(run, out, cancelled);
+      n++;
+      out("Launching lib/main.dart on macOS…");
+      await cancelled;
+    });
+    await backend.createRoom(room);
+    const talk = createTalk(backend, () => {}, undefined, 20);
+    await talk.say(room, "앱 띄워 줘");
+    const [card] = await backend.listConfirms("r");
+    await talk.decide(room, card, true);
+    expect(n).toBe(1);
+    const report = backend.runs.at(-1)!.prompt;
+    expect(report).toContain("[확인 카드 결과: 사용자가 승인했지만 실행에 실패했다]");
+    expect(report).toContain("Launching lib/main.dart on macOS…\n[0분이 지나 멈췄다]");
+    expect(talk.state("r")).toEqual({ live: null, problem: null });
+  });
 });
 
 describe("AI 상태", () => {

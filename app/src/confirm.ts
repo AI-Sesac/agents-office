@@ -1,7 +1,7 @@
 /**
  * 확인 카드. 되돌리기 어려운 일은 AI가 하지 못하고, 사용자가 승인하면 앱이 실행한다. (docs/기획서.md 6.5, docs/기술명세.md 4.6)
  */
-export type ConfirmKind = "delete" | "export" | "install" | "uninstall" | "publish" | "pay";
+export type ConfirmKind = "delete" | "export" | "install" | "uninstall" | "publish" | "pay" | "run";
 export type ConfirmStatus = "pending" | "later" | "approved" | "running" | "done" | "failed";
 
 export type Confirm = {
@@ -18,9 +18,9 @@ export type Confirm = {
   decidedAt: string | null;
 };
 
-export const KINDS: ConfirmKind[] = ["delete", "export", "install", "uninstall", "publish", "pay"];
+export const KINDS: ConfirmKind[] = ["delete", "export", "install", "uninstall", "publish", "pay", "run"];
 /** 실행 버튼의 이름. */
-export const ACTION: Record<ConfirmKind, string> = { delete: "삭제", export: "내보내기", install: "설치", uninstall: "제거", publish: "올리기", pay: "결제" };
+export const ACTION: Record<ConfirmKind, string> = { delete: "삭제", export: "내보내기", install: "설치", uninstall: "제거", publish: "올리기", pay: "결제", run: "실행" };
 /** 하면 어떻게 되는지 한 줄. */
 export const EFFECT: Record<ConfirmKind, string> = {
   delete: "휴지통으로 이동합니다.",
@@ -29,6 +29,7 @@ export const EFFECT: Record<ConfirmKind, string> = {
   uninstall: "이 컴퓨터에서 제거됩니다.",
   publish: "누구나 볼 수 있게 공개됩니다.",
   pay: "과금이 됩니다.",
+  run: "제한 없이 이 컴퓨터에서 실행됩니다.",
 };
 /**
  * 카드에 보일 종류. 설치로 온 것이라도 명령이 제거이면 제거로 보인다.
@@ -59,6 +60,7 @@ export function parseConfirms(text: string): Pick<Confirm, "kind" | "summary" | 
 /** 역할 지시문에 붙이는 규칙. */
 export const CONFIRM_RULE = `되돌리기 어려운 일
 - 파일 지우기, 이 폴더 밖으로 내보내기, 설치와 제거, 인터넷에 올리기, 결제는 직접 하지 않는다. 권한이 없어 할 수도 없다.
+- 빌드, 시험, 실행 같은 명령은 먼저 네 권한으로 해 본다. 권한에 막혀 돌지 않을 때(셸이 거부됨, 폴더 밖 쓰기, 네트워크, 로컬 소켓)만 사용자에게 실행을 구한다.
 - 그런 일이 필요하면 답의 끝에 아래 모양으로 사용자의 확인을 구한다. 사용자가 승인하면 앱이 실행하고, 결과가 [확인 카드 결과]로 온다.
 
 <confirm kind="delete" summary="옛 사진 3개를 지울까요?">
@@ -67,7 +69,8 @@ old/b.jpg
 old/c.jpg
 </confirm>
 
-- kind는 delete(파일 지우기), export(폴더 밖으로 내보내기), install(설치), uninstall(설치한 것 제거), publish(인터넷에 올리기), pay(결제) 가운데 하나다.
+- kind는 delete(파일 지우기), export(폴더 밖으로 내보내기), install(설치), uninstall(설치한 것 제거), publish(인터넷에 올리기), pay(결제), run(권한에 막힌 명령 실행) 가운데 하나다.
+- run에는 스스로 끝나는 명령만 쓴다(빌드, 시험). 10분이 지나면 멈춘다. 개발 서버나 앱을 띄워 둔 채 기다리는 명령은 끝나지 않으므로 쓰지 않는다. 만든 앱을 보여 주려면 빌드한 뒤 바로 돌아오는 방법으로 연다.
 - summary는 사용자에게 보일 한 문장의 물음이다. 쉬운 말로 쓴다.
 - 안에는 delete와 export는 이 폴더에서 본 파일 경로를 한 줄에 하나씩, 나머지는 이 폴더에서 실행할 명령을 쓴다.
 - 확인을 구했다고 해서 된 것이 아니다. 결과가 오기 전에는 했다고 말하지 않는다.`;

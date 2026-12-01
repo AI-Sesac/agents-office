@@ -28,6 +28,8 @@ describe("확인 요청 읽기", () => {
     expect(shown("install", "brew remove ffmpeg")).toBe("uninstall");
     expect(shown("install", "pip uninstall -y requests")).toBe("uninstall");
     expect(shown("install", "npm install left-pad")).toBe("install");
+    expect(parseConfirms('<confirm kind="run" summary="빌드를 실행할까요?">flutter build macos</confirm>')).toEqual([{ kind: "run", summary: "빌드를 실행할까요?", detail: "flutter build macos" }]);
+    expect([ACTION.run, shown("run", "flutter test")]).toEqual(["실행", "run"]);
     // 지우고 다시 까는 명령은 설치로 둔다.
     expect(shown("install", "npm uninstall a && npm install b")).toBe("install");
     expect(shown("uninstall", "npm uninstall a")).toBe("uninstall");

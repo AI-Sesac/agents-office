@@ -32,13 +32,17 @@ class Stop extends Error {
   }
 }
 
+/** 실행 카드의 명령을 멈추기까지의 시간. */
+export const RUN_LIMIT_MS = 10 * 60 * 1000;
+
 /**
  * 방의 대화를 진행한다. (docs/기획서.md 6.4)
  * 사용자의 말을 팀장이 받는다. 팀장이 넘기면 그 역할의 AI가 일하고, 만들기가 끝나면 검토가 확인하고,
- * 고칠 것이 있으면 만들기가 고친 뒤 팀장이 마무리한다. 역할마다 대화를 따로 이어간다.
+ * 고칠 것이 있으면 만들기가 고친 뒤 팀장이 마무리한다. 역할마다 대화가 따로다(팀장만 이어가고, 나머지는 넘겨받은 일마다 새로 연다).
  * 방마다 한 번에 하나만 돈다. 답하는 상태가 바뀌면 onChange(방, "live"), 남은 말이 늘면 onChange(방, "log")를 부른다.
+ * runLimitMs는 실행 카드의 명령을 멈추기까지의 시간이다.
  */
-export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log") => void, catalog: () => Promise<Catalog> = async () => EMPTY) {
+export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS) {
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
   const queues = new Map<string, Queued[]>();
@@ -278,11 +282,17 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         const out = await backend.runConfirm(card.id, dest);
         if (!takesFiles(card.kind)) {
           const lines: string[] = [];
+          const runId = `confirm-${card.id}`;
+          // 실행 카드의 명령은 끝나지 않을 수 있다(개발 서버 같은 것). 정해진 시간이 지나면 멈춘다.
+          let late = false;
+          const timer = card.kind === "run" ? setTimeout(() => { late = true; void backend.cancel(runId); }, runLimitMs) : null;
           try {
-            await backend.runCli({ runId: `confirm-${card.id}`, cmd: "sh", args: ["-lc", out], prompt: "", cwd: room.folder }, (l) => lines.push(l));
+            await backend.runCli({ runId, cmd: "sh", args: ["-lc", out], prompt: "", cwd: room.folder }, (l) => lines.push(l));
           } catch (e) {
             ok = false;
-            lines.push(String(e));
+            lines.push(late ? `[${Math.round(runLimitMs / 60000)}분이 지나 멈췄다]` : String(e));
+          } finally {
+            if (timer) clearTimeout(timer);
           }
           result = lines.join("\n").slice(-2000);
           await backend.finishConfirm(card.id, ok, result);

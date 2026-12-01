@@ -665,6 +665,9 @@ function Card({ card, busy, onDecide }: { card: Confirm; busy: boolean; onDecide
       <span className="effect">{EFFECT[shownKind(card)]}</span>
       {takesFiles(card.kind) ? (
         <ul className="files">{card.detail.split("\n").map((f) => <li key={f}>{fileName(f)}</li>)}</ul>
+      ) : card.kind === "run" ? (
+        // 제한 없이 돌 명령이라 접어 두지 않는다.
+        <pre>{card.detail}</pre>
       ) : (
         <details>
           <summary>자세히</summary>

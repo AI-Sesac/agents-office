@@ -512,7 +512,7 @@ pub struct Confirm {
     pub decided_at: Option<String>,
 }
 
-const KINDS: [&str; 6] = ["delete", "export", "install", "uninstall", "publish", "pay"];
+const KINDS: [&str; 7] = ["delete", "export", "install", "uninstall", "publish", "pay", "run"];
 
 fn confirm_row(r: &rusqlite::Row) -> rusqlite::Result<Confirm> {
     Ok(Confirm {
