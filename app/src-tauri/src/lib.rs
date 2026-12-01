@@ -1,5 +1,6 @@
 mod plat;
 mod store;
+mod term;
 mod text;
 
 use std::collections::HashMap;
@@ -683,6 +684,7 @@ pub fn run() {
             println!("orphans_swept={n}");
             let conn = store::open(&data_dir(app.handle())?.join("office.db"))?;
             app.manage(store::Db(Mutex::new(conn)));
+            app.manage(term::Terms::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -729,7 +731,14 @@ pub fn run() {
             store::confirm_decide,
             store::confirm_dismiss,
             store::confirm_finish,
-            confirm_run
+            confirm_run,
+            term::term_open,
+            term::term_list,
+            term::term_buffer,
+            term::term_write,
+            term::term_resize,
+            term::term_close,
+            term::term_close_room
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -762,6 +771,10 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 for (_, pid) in app.state::<Runs>().0.lock().unwrap().drain() {
                     plat::kill_group(pid);
+                }
+                // 방의 터미널(셸, 계속 실행 중인 명령)도 함께 끝낸다.
+                if let Some(terms) = app.try_state::<term::Terms>() {
+                    term::close_where(&terms, |_| false);
                 }
             }
         });

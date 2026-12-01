@@ -10,6 +10,7 @@ import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
+import { keysResult, parseKeys, sendKeys, termNote } from "./terminal";
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구, detail은 그 대상. began은 이 역할이 일을 받은 때(밀리초). */
@@ -54,20 +55,29 @@ export const MAX_AUTO_RUNS = 3;
 
 /** 실행 카드의 명령을 멈추기까지의 시간. */
 export const RUN_LIMIT_MS = 10 * 60 * 1000;
+/** 사용자의 말 하나에 팀장이 터미널에 키를 보내고 결과를 다시 받는 횟수. 끝없이 주고받지 않게 한다. */
+export const MAX_KEY_ROUNDS = 3;
+/** 키를 보내거나 계속 실행 카드를 띄운 뒤 출력을 읽기까지 기다리는 시간. */
+export const TERM_WAIT_MS = 4000;
 
 /**
  * 방의 대화를 진행한다. (docs/기획서.md 6.4)
  * 사용자의 말을 팀장이 받는다. 팀장이 넘기면 그 역할의 AI가 일하고, 만들기가 끝나면 검토가 확인하고,
  * 고칠 것이 있으면 만들기가 고친 뒤 팀장이 마무리한다. 역할마다 대화가 따로다(팀장만 이어가고, 나머지는 넘겨받은 일마다 새로 연다).
  * 방마다 한 번에 하나만 돈다. 답하는 상태가 바뀌면 onChange(방, "live"), 남은 말이 늘면 onChange(방, "log"), 대화의 크기가 바뀌면 onChange(방, "usage")를 부른다.
- * runLimitMs는 실행 카드의 명령을 멈추기까지의 시간이다.
+ * runLimitMs는 실행 카드의 명령을 멈추기까지의 시간이다. termWaitMs는 터미널의 출력을 읽기 전에 기다리는 시간이다.
+ * 터미널이 생기면 onChange(방, "terms")를 부른다.
  */
-export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log" | "usage") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS) {
+export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log" | "usage" | "terms") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS, termWaitMs = TERM_WAIT_MS) {
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
   const queues = new Map<string, Queued[]>();
   // 사용자의 말 하나에 묻지 않고 돌린 실행 카드의 수.
   const autoRuns = new Map<string, number>();
+  // 팀장이 이번 흐름에서 키를 보낸 방과 보내지 못한 터미널 번호. 흐름이 끝나면 출력을 읽어 팀장에게 돌려준다.
+  const keysSent = new Map<string, number[]>();
+  // 사용자의 말 하나에 키 결과를 돌려준 횟수.
+  const keyRounds = new Map<string, number>();
   // 셸로 닿는 범위의 재료(홈, 사용자 캐시, SDK 폴더). 한 번만 묻는다. 맥이 아니면(사용자 캐시가 없으면) 범위를 넓히지 않는다.
   let paths: Promise<Omit<Reach, "folder"> | null> | null = null;
   async function reach(folder: string): Promise<Reach | null> {
@@ -229,6 +239,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 대화가 정해진 만큼 찼으면 인계 노트를 받고 새 대화로 옮긴다(대화창 크기를 아는 AI만).
     if (role === "lead" && (await full(room, ai))) await handover(room, live);
     const past = role === "lead" ? await pastFor(room) : "";
+    // 사용자와 말하는 쪽(팀장, 1:1의 AI)에게는 방의 터미널 상황을 붙인다.
+    if (role === "lead") prompt = (await termNote(backend, room.id).catch(() => "")) + prompt;
     // 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
     const first = (text: string) => `${solo ? SOLO_INSTRUCTION : INSTRUCTIONS[role]}\n\n---\n\n${past}${text}`;
     const resume = await backend.getSession(room.id, ai, role);
@@ -268,6 +280,12 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     for (const c of parseConfirms(r.raw)) {
       await backend.addConfirm({ ...c, id: crypto.randomUUID(), roomId: room.id, createdAt: new Date().toISOString() });
       onChange(room.id, "log");
+    }
+    // 팀장이 터미널에 보낸 키. 확인을 거치지 않는다(대표님 결정, 2026-12-02).
+    const sends = role === "lead" ? parseKeys(r.raw) : [];
+    if (sends.length) {
+      const { missed } = await sendKeys(backend, room.id, sends);
+      keysSent.set(room.id, [...(keysSent.get(room.id) ?? []), ...missed]);
     }
     return { raw: r.raw, text, blocked: r.blocked };
   }
@@ -336,8 +354,19 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       set(room.id, who ? { live: null, problem, who } : { live: null, problem });
       // 계속 허용한 프로그램의 실행 카드는 묻지 않고 돌린다. 결과는 팀장이 받는다(그 흐름이 끝나면 쌓인 말을 보낸다).
       const auto = halted ? null : await allowedCard(room);
+      const missed = keysSent.get(room.id);
+      keysSent.delete(room.id);
+      const rounds = keyRounds.get(room.id) ?? 0;
       if (auto) void decide(room, auto, true);
-      else if (!halted) void sendNext(room);
+      // 팀장이 키를 보냈으면 잠시 뒤 출력을 읽어 돌려준다. 결과는 팀장이 사용자에게 알린다.
+      else if (!halted && missed && rounds < MAX_KEY_ROUNDS) {
+        keyRounds.set(room.id, rounds + 1);
+        void (async () => {
+          await new Promise((ok) => setTimeout(ok, termWaitMs));
+          if (states.get(room.id)?.live) return;
+          await chain(room, "터미널", [], keysResult(missed));
+        })();
+      } else if (!halted) void sendNext(room);
     }
   }
 
@@ -371,6 +400,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "user", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments, replyTo });
     onChange(room.id, "log");
     autoRuns.delete(room.id);
+    keyRounds.delete(room.id);
     await chain(room, body, attachments, undefined, replyTo);
   }
 
@@ -391,7 +421,19 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     let result = "";
     try {
       const out = await backend.runConfirm(card.id, dest);
-      if (!takesFiles(card.kind)) {
+      if (card.kind === "start") {
+        // 끝나지 않는 명령은 방의 터미널에서 띄워 둔다. 시간 제한이 없다. 출력은 팀장에게 터미널 상황으로 붙는다.
+        try {
+          const t = await backend.openTerm(room.id, room.folder, out);
+          onChange(room.id, "terms");
+          await new Promise((ok) => setTimeout(ok, termWaitMs));
+          result = `터미널 ${t.n}에서 실행 중이다.`;
+        } catch (e) {
+          ok = false;
+          result = String(e);
+        }
+        await backend.finishConfirm(card.id, ok, result);
+      } else if (!takesFiles(card.kind)) {
         const lines: string[] = [];
         const runId = `confirm-${card.id}`;
         // 실행 카드의 명령은 끝나지 않을 수 있다(개발 서버 같은 것). 정해진 시간이 지나면 멈춘다.

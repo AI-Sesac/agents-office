@@ -7,6 +7,10 @@ import type { Skill } from "./skills";
 /** 이어가는 대화 하나의 크기. used와 window는 토큰 수이고, 모르면 null이다. */
 export type SessionUsage = { ai: Ai; role: Role; used: number | null; window: number | null };
 export type Handover = { note: string; createdAt: string };
+/** 방의 터미널. command가 없으면 사용자가 연 셸이다. n은 방 안의 번호(1부터)로, 팀장이 키를 보낼 곳을 이것으로 가리킨다. */
+export type TermInfo = { id: string; roomId: string; n: number; command: string | null; running: boolean; code: number | null };
+/** 터미널의 출력 한 조각(end는 지금까지 흘린 글자 수), 또는 끝남. */
+export type TermEvent = { id: string; data: string; end: number } | { id: string; exit: true };
 export type Run = { runId: string; cmd: string; args: string[]; prompt: string; cwd?: string; keepStdin?: boolean };
 
 /** 뒤쪽 창구. 화면과 로직은 이것만 쓴다. 시험과 브라우저에서는 가짜로 바꿔 끼운다. */
@@ -93,6 +97,18 @@ export type Backend = {
   /** AI 하나가 이 방(폴더)에서 읽는 사용자 스킬. 입력창의 `/` 목록에 쓴다. */
   listSkills(ai: Ai, folder: string): Promise<Skill[]>;
   cancel(runId: string): Promise<boolean>;
+  /** 방의 폴더에서 터미널을 연다. command가 없으면 셸, 있으면 그 명령이 돈다(끝나지 않아도 된다). */
+  openTerm(roomId: string, cwd: string, command: string | null, cols?: number, rows?: number): Promise<TermInfo>;
+  listTerms(roomId: string): Promise<TermInfo[]>;
+  /** 들고 있는 뒤쪽 출력과 그 끝. 화면이 다시 붙을 때 쓴다. */
+  termBuffer(id: string): Promise<{ data: string; end: number }>;
+  /** 터미널에 키를 넣는다. 화면에서 친 것과 팀장이 보낸 것이 모두 이리로 온다. */
+  writeTerm(id: string, data: string): Promise<void>;
+  resizeTerm(id: string, cols: number, rows: number): Promise<void>;
+  /** 터미널을 끝내고 지운다. */
+  closeTerm(id: string): Promise<void>;
+  /** 터미널의 출력과 끝남을 받는다. 그만 받으려면 돌려준 함수를 부른다. */
+  onTerm(fn: (e: TermEvent) => void): () => void;
 };
 
 export async function tauriBackend(): Promise<Backend> {
@@ -101,11 +117,18 @@ export async function tauriBackend(): Promise<Backend> {
   const { open } = await import("@tauri-apps/plugin-dialog");
   const taps = new Map<string, (line: string) => void>();
   await listen<{ runId: string; line: string }>("cli-line", (e) => taps.get(e.payload.runId)?.(e.payload.line));
+  const termTaps = new Set<(e: TermEvent) => void>();
+  await listen<{ id: string; data: string; end: number }>("term", (e) => termTaps.forEach((f) => f(e.payload)));
+  await listen<string>("term-exit", (e) => termTaps.forEach((f) => f({ id: e.payload, exit: true })));
   return {
     listRooms: () => invoke("room_list"),
     createRoom: (room) => invoke("room_create", { room: { ...room, mode: room.mode ?? "team" } }),
     setTopic: (id, topic) => invoke("room_set_topic", { id, topic }),
-    deleteRoom: (id) => invoke("room_delete", { id }),
+    // 방을 지우면 그 방의 터미널도 끝낸다.
+    deleteRoom: async (id) => {
+      await invoke("room_delete", { id });
+      await invoke("term_close_room", { roomId: id });
+    },
     toTeam: (id) => invoke("room_to_team", { id }),
     openFolder: (id) => invoke("room_open_folder", { id }),
     copyText: (text) => invoke("copy_text", { text }),
@@ -166,6 +189,16 @@ export async function tauriBackend(): Promise<Backend> {
     openLoginUrl: (url) => invoke("open_login_url", { url }),
     listSkills: (ai, folder) => invoke("list_skills", { ai, folder }),
     cancel: (runId) => invoke("cancel", { runId }),
+    openTerm: (roomId, cwd, command, cols = 100, rows = 30) => invoke("term_open", { roomId, cwd, command, cols, rows }),
+    listTerms: (roomId) => invoke("term_list", { roomId }),
+    termBuffer: (id) => invoke("term_buffer", { id }),
+    writeTerm: (id, data) => invoke("term_write", { id, data }),
+    resizeTerm: (id, cols, rows) => invoke("term_resize", { id, cols, rows }),
+    closeTerm: (id) => invoke("term_close", { id }),
+    onTerm: (fn) => {
+      termTaps.add(fn);
+      return () => termTaps.delete(fn);
+    },
   };
 }
 
@@ -173,7 +206,7 @@ export async function tauriBackend(): Promise<Backend> {
 /** input은 keepStdin으로 띄운 실행에 cliInput으로 넣은 글이다. */
 export type FakeCli = (run: Run, onLine: (line: string) => void, cancelled: Promise<void>, input?: Promise<string>) => Promise<void>;
 
-export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[]; opened: string[]; fixed: { folder: string; sinceMs: number }[]; codexContexts: Map<string, { used: number; window: number | null }>; codexCallLog: Map<string, { command: string; output: string }[]> } {
+export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[]; opened: string[]; fixed: { folder: string; sinceMs: number }[]; codexContexts: Map<string, { used: number; window: number | null }>; codexCallLog: Map<string, { command: string; output: string }[]>; terms: (TermInfo & { out: string; written: string[] })[] } {
   const inputs = new Map<string, (text: string) => void>();
   const opened: string[] = [];
   const rooms: Room[] = [];
@@ -189,6 +222,14 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   const fixed: { folder: string; sinceMs: number }[] = [];
   const confirms: Confirm[] = [];
   const allows = new Map<string, Set<string>>();
+  // 가짜 터미널. out은 시험이 채우는 출력, written은 들어온 키.
+  const terms: (TermInfo & { out: string; written: string[] })[] = [];
+  const termTaps = new Set<(e: TermEvent) => void>();
+  const term = (id: string) => {
+    const t = terms.find((x) => x.id === id);
+    if (!t) throw "no_term";
+    return t;
+  };
   const card = (id: string) => {
     const c = confirms.find((x) => x.id === id);
     if (!c) throw "no_confirm";
@@ -201,6 +242,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   };
   return {
     runs,
+    terms,
     codexContexts,
     codexCallLog,
     opened,
@@ -346,6 +388,25 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       const stop = stops.get(runId);
       stop?.();
       return !!stop;
+    },
+    openTerm: async (roomId, _cwd, command) => {
+      const t = { id: `term-${terms.length + 1}`, roomId, n: terms.filter((x) => x.roomId === roomId).length + 1, command, running: true, code: null, out: "", written: [] };
+      terms.push(t);
+      const { out, written, ...info } = t;
+      return info;
+    },
+    listTerms: async (roomId) => terms.filter((t) => t.roomId === roomId).map(({ out, written, ...info }) => info),
+    termBuffer: async (id) => ({ data: term(id).out, end: term(id).out.length }),
+    writeTerm: async (id, data) => {
+      const t = term(id);
+      if (!t.running) throw "ended";
+      t.written.push(data);
+    },
+    resizeTerm: async (id) => void term(id),
+    closeTerm: async (id) => void terms.splice(terms.indexOf(term(id)), 1),
+    onTerm: (fn) => {
+      termTaps.add(fn);
+      return () => termTaps.delete(fn);
     },
   };
 }

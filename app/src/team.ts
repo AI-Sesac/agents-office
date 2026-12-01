@@ -1,4 +1,5 @@
 import { CONFIRM_RULE } from "./confirm";
+import { TERMINAL_RULE } from "./terminal";
 import type { Role } from "./roles";
 
 /**
@@ -42,6 +43,8 @@ ${PERMISSION_RULE}
 
 ${CONFIRM_RULE}
 
+${TERMINAL_RULE}
+
 ${BLOCKED_RULE}
 
 결과를 받았을 때
@@ -83,6 +86,8 @@ export const INSTRUCTIONS: Record<Role, string> = {
 ${PERMISSION_RULE}
 
 ${CONFIRM_RULE}
+
+${TERMINAL_RULE}
 
 ${BLOCKED_RULE}
 
@@ -172,14 +177,15 @@ export function parseVerdict(text: string): "pass" | "fix" {
   return all.at(-1)?.[1].toLowerCase() === "fix" ? "fix" : "pass";
 }
 
-/** 화면에 보이고 저장되는 글. 넘기기, 판정, 확인 요청은 앱이 읽는 것이라 뺀다. 쓰는 중이라 덜 닫힌 것도 뺀다. */
+/** 화면에 보이고 저장되는 글. 넘기기, 판정, 확인 요청, 터미널 키는 앱이 읽는 것이라 뺀다. 쓰는 중이라 덜 닫힌 것도 뺀다. */
 export function visible(text: string): string {
   return text
     .replace(/<handoff\b[\s\S]*?<\/handoff>/gi, "")
     .replace(/<verdict>[\s\S]*?<\/verdict>/gi, "")
     .replace(/<confirm\b[\s\S]*?<\/confirm>/gi, "")
-    .replace(/<(handoff|verdict|confirm)\b[\s\S]*$/i, "")
-    .replace(/<(h(a(n(d(o(f(f)?)?)?)?)?)?|v(e(r(d(i(c(t)?)?)?)?)?)?|c(o(n(f(i(r(m)?)?)?)?)?)?)?$/i, "")
+    .replace(/<keys\b[\s\S]*?<\/keys>/gi, "")
+    .replace(/<(handoff|verdict|confirm|keys)\b[\s\S]*$/i, "")
+    .replace(/<(h(a(n(d(o(f(f)?)?)?)?)?)?|v(e(r(d(i(c(t)?)?)?)?)?)?|c(o(n(f(i(r(m)?)?)?)?)?)?|k(e(y(s)?)?)?)?$/i, "")
     .trim();
 }
 

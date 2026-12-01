@@ -4,7 +4,7 @@ import { parseMd, type Inline } from "./md";
 import MANUAL from "./help/manual.md?raw";
 import FAQ from "./help/faq.md?raw";
 import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, type Catalog } from "./models";
-import type { Backend, SessionUsage } from "./backend";
+import type { Backend, SessionUsage, TermInfo } from "./backend";
 import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
@@ -36,6 +36,7 @@ function Elapsed({ since, id }: { since: number; id?: string }) {
 
 // 오피스는 3D 그리기 도구가 커서, 처음 열 때 따로 불러온다.
 const Office = lazy(() => import("./office/Office"));
+const Terminals = lazy(() => import("./Terminals"));
 const newId = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 
@@ -454,7 +455,17 @@ function DeleteRoom({ room, onDelete, onClose }: { room: Room; onDelete: () => P
   );
 }
 
-function Topic({ room, busy, onSave, onFolder, onDelete }: { room: Room; busy: boolean; onSave: (topic: string) => Promise<void>; onFolder: () => void; onDelete: () => void }) {
+/** 방의 가운데: 대화와 터미널. 터미널 탭에는 돌고 있는 터미널 수를 붙인다. */
+function Panes({ pane, running, onPane }: { pane: "talk" | "term"; running: number; onPane: (p: "talk" | "term") => void }) {
+  return (
+    <div className="views panes" role="group" aria-label="보기">
+      <button type="button" id="pane-talk" className="small" aria-pressed={pane === "talk"} onClick={() => onPane("talk")}>대화</button>
+      <button type="button" id="pane-term" className="small" aria-pressed={pane === "term"} onClick={() => onPane("term")}>{running > 0 ? `터미널 (${running})` : "터미널"}</button>
+    </div>
+  );
+}
+
+function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room: Room; busy: boolean; panes: ReactNode; onSave: (topic: string) => Promise<void>; onFolder: () => void; onDelete: () => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   useEffect(() => setDraft(null), [room.id]);
 
@@ -466,6 +477,7 @@ function Topic({ room, busy, onSave, onFolder, onDelete }: { room: Room; busy: b
           <Glyph name="pencil" />
         </button>
         <span className="grow" />
+        {panes}
         <button id="room-folder" className="small" title={showPath(room.folder)} onClick={onFolder}>폴더</button>
         <button id="room-delete" className="small" disabled={busy} onClick={onDelete}>삭제</button>
       </header>
@@ -1227,6 +1239,10 @@ export default function App({ backend }: { backend: Backend }) {
   const [, redraw] = useState(0);
   // 대화 화면과 오피스 화면.
   const [view, setView] = useState<"chat" | "office">("chat");
+  // 방의 가운데에 보이는 것(대화, 터미널)과 지금 방의 터미널.
+  const [pane, setPane] = useState<"talk" | "term">("talk");
+  const [terms, setTerms] = useState<TermInfo[]>([]);
+  const loadTermsFor = (roomId: string) => backend.listTerms(roomId).then((list) => roomId === current.current && setTerms(list)).catch(() => {});
   // 창 위로 파일을 끌고 들어온 동안에는 대화 영역 전체가 놓는 곳이 된다.
   const [dragging, setDragging] = useState(false);
   const [allCards, setCards] = useState<Confirm[]>([]);
@@ -1265,6 +1281,7 @@ export default function App({ backend }: { backend: Backend }) {
     () =>
       createTalk(backend, (roomId, what) => {
         if (what === "live") return redraw((n) => n + 1);
+        if (what === "terms") return void (roomId === current.current && loadTermsFor(roomId));
         if (what === "usage") {
           if (roomId === current.current) backend.listUsage(roomId).then((list) => roomId === current.current && setTalkUsage(list));
           return;
@@ -1330,6 +1347,14 @@ export default function App({ backend }: { backend: Backend }) {
     backend.listUsage(currentId).then((list) => { if (!stale) setTalkUsage(list); });
     return () => { stale = true; };
   }, [backend, currentId]);
+
+  // 지금 방의 터미널. 방을 바꾸면 다시 읽고, 터미널이 끝나면 다시 읽는다(끝남 표시).
+  useEffect(() => {
+    setTerms([]);
+    if (currentId) void loadTermsFor(currentId);
+  }, [backend, currentId]);
+  useEffect(() => backend.onTerm((e) => { if ("exit" in e && current.current) void loadTermsFor(current.current); }), [backend]);
+  const loadTerms = () => { if (current.current) void loadTermsFor(current.current); };
 
   const room = rooms?.find((r) => r.id === currentId) ?? null;
   const { live, problem, who } = talk.state(currentId ?? "");
@@ -1500,7 +1525,13 @@ export default function App({ backend }: { backend: Backend }) {
         )}
         {room && (
           <>
-            <Topic room={room} busy={!!live} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => setSheet("delete")} />
+            <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => setSheet("delete")} />
+            {pane === "term" ? (
+              <Suspense fallback={<div className="terms" />}>
+                <Terminals backend={backend} room={room} terms={terms} onChanged={loadTerms} />
+              </Suspense>
+            ) : (
+            <>
             <div className="logwrap">
             <div className="log" id="log" ref={log} onScroll={onScroll}>
               {messages.map((m) => [
@@ -1546,6 +1577,8 @@ export default function App({ backend }: { backend: Backend }) {
               setPull((n) => ({ n: n.n + 1, body: q.body, files: q.attachments }));
             }} onDelete={(id) => talk.unqueue(room.id, id)} />}
             <Composer key={room.id} backend={backend} room={room} busy={!!live} since={live?.began ?? null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
+            </>
+            )}
           </>
         )}
       </main>

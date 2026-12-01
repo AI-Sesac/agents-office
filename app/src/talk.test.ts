@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import L from "./ai/claude.lines.json";
 import { memoryBackend, type FakeCli } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
@@ -536,6 +536,53 @@ describe("확인 카드", () => {
     expect(report).toContain("[확인 카드 결과: 사용자가 승인했고 실행됐다]");
     expect(report).toContain("종류: 실행");
     expect(report).toContain("결과:\n✓ Built build/macos/app");
+  });
+
+  it("끝나지 않는 명령은 계속 실행 카드로 구하고, 승인하면 방의 터미널에서 띄운 뒤 팀장이 받는다", async () => {
+    const START = '<confirm kind="start" summary="앱을 띄워 둘까요?">flutter run -d chrome</confirm>띄워 둘게요.';
+    const backend = memoryBackend(scripted([START, "띄웠어요."]));
+    await backend.createRoom(room);
+    const talk = createTalk(backend, () => {}, undefined, undefined, 0);
+    await talk.say(room, "flutter run 해 줘");
+    const [card] = await backend.listConfirms("r");
+    expect([card.kind, card.detail]).toEqual(["start", "flutter run -d chrome"]);
+    expect(backend.terms).toEqual([]);
+    await talk.decide(room, card, true);
+    expect(backend.terms.map((t) => [t.n, t.command, t.running])).toEqual([[1, "flutter run -d chrome", true]]);
+    expect(backend.runs.some((r) => r.cmd === "sh")).toBe(false);
+    expect(await backend.listConfirms("r")).toEqual([]);
+    const report = backend.runs.at(-1)!.prompt;
+    expect(report).toContain("[확인 카드 결과: 사용자가 승인했고 실행됐다]");
+    expect(report).toContain("터미널 1에서 실행 중이다.");
+    // 팀장에게는 방의 터미널 상황이 붙는다.
+    expect(report).toContain("터미널 1: flutter run -d chrome (실행 중)");
+  });
+
+  it("팀장이 키를 보내면 그 터미널에 들어가고, 잠시 뒤 출력을 받아 사용자에게 알린다. 키 표기는 대화에 남지 않는다", async () => {
+    const backend = memoryBackend(scripted(['고쳤어요. 핫 리로드할게요.\n<keys to="1">r</keys>', "반영됐어요."]));
+    await backend.createRoom(room);
+    const t = await backend.openTerm("r", room.folder, "flutter run");
+    backend.terms[0].out = "\x1b[1mFlutter run key commands.\x1b[0m\r\nPerformed hot reload.\r\n";
+    const talk = createTalk(backend, () => {}, undefined, undefined, 0);
+    await talk.say(room, "버튼 색 바꿔 줘");
+    await vi.waitFor(() => expect(backend.runs.length).toBe(2));
+    await vi.waitFor(() => expect(talk.state("r").live).toBe(null));
+    expect(backend.terms.find((x) => x.id === t.id)!.written).toEqual(["r"]);
+    const second = backend.runs[1].prompt;
+    expect(second).toContain("[터미널에 키를 보낸 결과]");
+    expect(second).toContain("Performed hot reload.");
+    expect(second).not.toContain("\x1b");
+    const said = (await backend.listMessages("r")).filter((m) => m.author === "ai").map((m) => m.body);
+    expect(said).toEqual(["고쳤어요. 핫 리로드할게요.", "반영됐어요."]);
+  });
+
+  it("없는 터미널에 키를 보내면 보내지 못했다고 팀장에게 알린다", async () => {
+    const backend = memoryBackend(scripted(['<keys to="3">r</keys>리로드할게요.', "터미널이 없네요."]));
+    await backend.createRoom(room);
+    const talk = createTalk(backend, () => {}, undefined, undefined, 0);
+    await talk.say(room, "리로드해 줘");
+    await vi.waitFor(() => expect(backend.runs.length).toBe(2));
+    expect(backend.runs[1].prompt).toContain("보내지 못한 터미널: 3");
   });
 
   it("실행 카드의 명령이 끝나지 않으면 정해진 시간에 멈추고, 실패로 팀장에게 알린다", async () => {
