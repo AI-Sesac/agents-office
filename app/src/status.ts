@@ -41,21 +41,33 @@ export const LOGIN_CODE: Partial<Record<Ai, true>> = { gemini: true };
 /** 로그인 명령의 출력 한 줄에서 Google 로그인 주소를 찾는다. */
 export const loginUrl = (line: string): string | null => /https:\/\/accounts\.google\.com\/\S+/.exec(line)?.[0] ?? null;
 
-/** 그 AI가 들어 있는 공식 맥 앱의 이름. 앱은 공식 앱 안의 AI를 찾아 쓴다. 설치 방법을 알릴 때 쓴다. */
-export const OFFICIAL_APP: Record<Ai, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
+/**
+ * 각 회사의 공식 설치 스크립트. 사용자 폴더에만 깔고 관리자 권한이 필요 없으며, 받은 파일의 체크섬을 검사한다.
+ * 관리 화면의 "설치"가 이것을 돌린다. 주소는 앱에 박아 둔 것만 쓴다. (docs/CLI_FLAGS.md 19번, 2026-12-01 내용 확인)
+ * 데스크톱 앱 안의 CLI는 믿을 수 없다: 윈도우의 Gemini 앱에는 agy가 없고, Claude 앱은 CLI를 앱 폴더가 아니라 데이터 폴더에 따로 받는다.
+ */
+export const INSTALL_SCRIPT: Record<Ai, { mac: string; windows: string }> = {
+  claude: { mac: "https://claude.ai/install.sh", windows: "https://claude.ai/install.ps1" },
+  codex: { mac: "https://chatgpt.com/codex/install.sh", windows: "https://chatgpt.com/codex/install.ps1" },
+  gemini: { mac: "https://antigravity.google/cli/install.sh", windows: "https://antigravity.google/cli/install.ps1" },
+};
 
-/** 윈도우의 공식 앱. 코덱스는 Codex 앱(스토어의 OpenAI.Codex)에 들어 있다. 제미나이는 공식 앱에 들어 있지 않다. (docs/배포.md) */
-const WINDOWS_APP: Partial<Record<Ai, string>> = { claude: "Claude", codex: "Codex" };
+/** 설치를 돌리는 명령. 코덱스의 스크립트는 중간에 묻는 것이 있어 묻지 않게 한다. 맥의 셸은 스크립트가 적은 것(bash, sh)을 따른다. */
+export function installCommand(ai: Ai, windows: boolean): { cmd: string; args: string[] } {
+  const url = INSTALL_SCRIPT[ai][windows ? "windows" : "mac"];
+  if (windows) {
+    const env = ai === "codex" ? "$env:CODEX_NON_INTERACTIVE='1'; " : "";
+    return { cmd: "powershell", args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `${env}irm ${url} | iex`] };
+  }
+  const shell = ai === "codex" ? "CODEX_NON_INTERACTIVE=1 sh" : "bash";
+  return { cmd: "/bin/bash", args: ["-c", `set -o pipefail; curl -fsSL ${url} | ${shell}`] };
+}
 
-/** 윈도우의 제미나이를 까는 명령. 실행 파일이 사용자 PATH에 놓여 앱이 찾는다. (docs/배포.md "윈도우의 제미나이") */
-export const WINDOWS_GEMINI_INSTALL = "winget install --id Google.AntigravityCLI -e";
-
-/** 설치 방법의 단계. code가 있으면 그 단계에서 실행할 명령이다. */
+/** 앱 안의 설치가 실패했을 때 보이는 방법. 같은 명령을 사용자가 터미널에서 돌린다. */
 export function installSteps(ai: Ai, windows: boolean): { text: string; code?: string }[] {
-  const again = { text: "이 화면에서 다시 찾기를 누릅니다." };
-  const app = windows ? WINDOWS_APP[ai] : OFFICIAL_APP[ai];
-  if (app) return [{ text: `${app} 앱을 설치합니다.` }, { text: "앱을 실행해 로그인합니다." }, again];
-  return [{ text: "터미널에서 아래 명령을 실행합니다.", code: WINDOWS_GEMINI_INSTALL }, again, { text: "로그인을 누릅니다." }];
+  const url = INSTALL_SCRIPT[ai][windows ? "windows" : "mac"];
+  const code = windows ? `irm ${url} | iex` : `curl -fsSL ${url} | ${ai === "codex" ? "sh" : "bash"}`;
+  return [{ text: windows ? "PowerShell에서 아래 명령을 실행합니다." : "터미널에서 아래 명령을 실행합니다.", code }, { text: "이 화면에서 다시 찾기를 누릅니다." }, { text: "로그인을 누릅니다." }];
 }
 
 /** 모든 AI의 상태. `onOne`은 AI 하나의 확인이 끝날 때마다 불린다. */

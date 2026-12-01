@@ -430,6 +430,21 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 - 맥 샌드박스의 시스템 기록(`log stream --style ndjson --predicate 'sender == "Sandbox"'`)에는 `Sandbox: bash(80746) deny(1) file-write-create /Users/…/Documents/office-probe2`처럼 정확히 남는다. 다만 `sysctl-read`, `/dev/tty`, 다른 앱의 거부가 섞인다. `codex sandbox --log-denials`는 이 환경에서 `None found`였다. 앱은 아직 쓰지 않는다.
 - 막혔다는 줄을 가리는 말: `operation not permitted`, `permission denied`, `requires approval`, `denied automatically`, `could not resolve host`, `sandbox_apply`, `EPERM`, `EACCES` 등(`app/src/ai/events.ts`의 `denialLines`).
 
+## 19. 공식 설치 스크립트 (2026-12-01)
+
+관리 화면의 "설치"가 돌린다(`app/src/status.ts`의 `INSTALL_SCRIPT`, `installCommand`). 데스크톱 앱 안의 CLI는 믿을 수 없다: 윈도우의 Gemini 앱(1.21.1)에는 `agy`가 없고, Claude 앱은 CLI를 앱 폴더가 아니라 데이터 폴더(`%APPDATA%\Claude\claude-code\<판>`, 맥 `~/Library/Application Support/Claude/claude-code`)에 필요할 때 따로 받는다(오멘 2026-12-01).
+
+| AI | 맥 | 윈도우 | 깔리는 자리 |
+| --- | --- | --- | --- |
+| claude | `curl -fsSL https://claude.ai/install.sh \| bash` (→ `downloads.claude.ai/claude-code-releases/bootstrap.sh`) | `irm https://claude.ai/install.ps1 \| iex` | `~/.local/bin/claude`(→ `~/.local/share/claude/versions/<판>`), `%USERPROFILE%\.local\bin\claude.exe` |
+| codex | `curl -fsSL https://chatgpt.com/codex/install.sh \| CODEX_NON_INTERACTIVE=1 sh` (→ `releases.openai.com`) | `$env:CODEX_NON_INTERACTIVE='1'; irm https://chatgpt.com/codex/install.ps1 \| iex` | `~/.local/bin/codex`(→ `~/.codex/packages/standalone`), `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` |
+| agy | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `irm https://antigravity.google/cli/install.ps1 \| iex` (`install.cmd`도 있다) | `~/.local/bin/agy`, `%LOCALAPPDATA%\agy\bin` |
+
+- 셋 다 사용자 폴더에만 깔고 관리자 권한이 필요 없다. 받은 파일을 체크섬으로 검사한다(claude SHA256, codex SHA256SUMS, agy SHA512). claude는 `sudo`로 돌리면 거절한다. Node 같은 다른 도구가 필요 없다.
+- codex만 중간에 묻는다("Start Codex now?", 다른 판 지우기). `CODEX_NON_INTERACTIVE=1`이면 묻지 않는다. codex는 `~/.zprofile`에 PATH를 더한다. agy는 PATH를 고치지 않고 안내만 한다. 앱은 이 자리들을 직접 본다(`plat.rs`의 `bundled_dirs`). 앱이 켜진 뒤에 깐 것도 찾도록 `which`가 못 찾으면 자리를 다시 더해 한 번 더 본다.
+- 맥 실측: 빈 홈(`env -i HOME=… PATH=/usr/bin:/bin`)에서 셋 다 묻는 것 없이 종료 코드 0으로 깔렸다(claude 2.1.333, codex 0.172.0, agy 1.5.21). 앱 안의 "설치"로 claude를 깐 것은 `missing.spec.mjs`(12초).
+- 출처: claude는 [공식 문서](https://code.claude.com/docs/en/setup), codex는 [openai/codex README](https://github.com/openai/codex). agy는 공식 문서 페이지를 찾지 못했고 제3자 안내에서 주소를 얻어, 구글 도메인에서 받은 스크립트의 내용을 직접 읽어 확인했다.
+
 ## agy (Antigravity CLI) 1.5.19
 
 측정일 2026-11-29, macOS (Darwin 25.6.0, arm64). 전부 이 맥에서 실제로 실행해 관찰한 내용이다. 실행하지 못한 것은 "미확인"으로 적었다.

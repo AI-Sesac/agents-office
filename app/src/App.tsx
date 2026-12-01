@@ -13,7 +13,7 @@ import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
 import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState } from "./office/layout";
 import { matchSkills, putSkill, slashQuery, type Skill } from "./skills";
-import { checkAll, LOGIN, LOGIN_CODE, loginUrl, installSteps, type AiStatus, type Statuses } from "./status";
+import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, type AiStatus, type Statuses } from "./status";
 import { ON_WINDOWS } from "./platform";
 import { createTalk, type Live, type Problem, type Queued } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
@@ -901,7 +901,7 @@ function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked
   );
 }
 
-function AiList({ statuses, action }: { statuses: Partial<Statuses>; action?: (ai: Ai, status: AiStatus) => React.ReactNode }) {
+function AiList({ statuses, action, busy }: { statuses: Partial<Statuses>; action?: (ai: Ai, status: AiStatus) => React.ReactNode; busy?: Partial<Record<Ai, string>> }) {
   return (
     <ul className="ais">
       {AIS.map((ai) => {
@@ -910,7 +910,7 @@ function AiList({ statuses, action }: { statuses: Partial<Statuses>; action?: (a
           <li key={ai} data-ai={ai} data-status={status ?? ""}>
             <Who ai={ai} off={status !== "ok"} />
             <span className="row">
-              <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : "확인 중"}</span>
+              <span className={"status " + (status ?? "")}>{busy?.[ai] ?? (status ? STATUS_NAME[status] : "확인 중")}</span>
               {status && action?.(ai, status)}
             </span>
           </li>
@@ -1082,13 +1082,30 @@ function UsagePop({ statuses, usage, reading, at, onRefresh, onClose }: { status
   );
 }
 
-function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: Backend; statuses: Partial<Statuses>; onFind: () => void; onLoggedIn: (ai: Ai) => void; onClose: () => void }) {
+function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: Backend; statuses: Partial<Statuses>; onFind: () => Promise<Statuses>; onLoggedIn: (ai: Ai) => void; onClose: () => void }) {
   // 로그인하는 중인 AI와 그 실행. 브라우저에서 허용하면 명령이 스스로 끝난다.
   const [login, setLogin] = useState<{ ai: Ai; runId: string } | null>(null);
   // 인증 코드를 받는 중인 로그인(제미나이). 코드를 넣으면 그 실행의 입력으로 넘긴다.
   const [ask, setAsk] = useState<{ ai: Ai; runId: string } | null>(null);
-  // 설치 방법을 보고 있는 AI.
+  // 설치 중인 AI. 앱이 공식 설치 스크립트를 돌린다.
+  const [installing, setInstalling] = useState<{ ai: Ai; runId: string } | null>(null);
+  // 앱 안의 설치가 실패한 AI. 같은 명령을 사용자가 돌리는 방법을 보인다.
   const [guide, setGuide] = useState<Ai | null>(null);
+  async function install(ai: Ai) {
+    const runId = `install-${crypto.randomUUID()}`;
+    setInstalling({ ai, runId });
+    setGuide(null);
+    const { cmd, args } = installCommand(ai, ON_WINDOWS);
+    let ok = true;
+    try {
+      await backend.runCli({ runId, cmd, args, prompt: "" }, () => {});
+    } catch {
+      ok = false;
+    }
+    setInstalling(null);
+    const found = await onFind();
+    if (!ok || found?.[ai] === "missing") setGuide(ai);
+  }
   async function start(ai: Ai) {
     const runId = `login-${crypto.randomUUID()}`;
     setLogin({ ai, runId });
@@ -1116,7 +1133,8 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
     if (status === "login" && LOGIN[ai]) return <button type="button" className="small" data-login={ai} disabled={!!login} onClick={() => start(ai)}>로그인</button>;
     // 연결됨이어도 저장된 로그인이 실제로는 쓸 수 없는 경우가 있다(상태 확인은 로그인 정보가 있는지만 본다). 다시 로그인할 길을 둔다.
     if (status === "ok" && LOGIN[ai]) return <button type="button" className="small" data-relogin={ai} disabled={!!login} onClick={() => start(ai)}>다시 로그인</button>;
-    if (status === "missing") return <button type="button" className="small" data-guide={ai} aria-expanded={guide === ai} onClick={() => setGuide(guide === ai ? null : ai)}>설치 방법</button>;
+    if (installing?.ai === ai) return <button type="button" className="small" data-install-cancel={ai} onClick={() => backend.cancel(installing.runId)}>취소</button>;
+    if (status === "missing") return <button type="button" className="small" data-install={ai} disabled={!!installing || !!login} onClick={() => install(ai)}>설치</button>;
     return null;
   };
   return (
@@ -1124,7 +1142,7 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
     <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h2 id="ai-setup-title">AI 연결</h2>
-        <div id="ai-setup"><AiList statuses={statuses} action={button} /></div>
+        <div id="ai-setup"><AiList statuses={statuses} action={button} busy={installing ? { [installing.ai]: "설치 중" } : undefined} /></div>
         {guide && statuses?.[guide] === "missing" && (
           <ol className="guide" id="ai-guide">
             {installSteps(guide, ON_WINDOWS).map((step) => (

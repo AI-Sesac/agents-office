@@ -3,7 +3,7 @@ import L from "./ai/claude.lines.json";
 import { memoryBackend, type FakeCli } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
-import { checkAll, installSteps, loginUrl } from "./status";
+import { checkAll, installCommand, installSteps, loginUrl } from "./status";
 import { CODEX_POLL_MS, MAX_AUTO_RUNS, createTalk, formatBlocked } from "./talk";
 
 const room: Room = { id: "r", topic: "방", folder: "/b/방", createdAt: "t", ais: ["claude"], roles: recommendRoles(["claude"]), levels: recommendLevels(), last: null };
@@ -760,19 +760,23 @@ describe("실행 카드의 계속 허용", () => {
 });
 
 describe("AI 상태", () => {
-  it("설치 방법은 맥과 윈도우에 맞춰 알린다. 윈도우의 제미나이는 명령으로 깐다", () => {
-    const texts = (ai: "claude" | "codex" | "gemini", w: boolean) => installSteps(ai, w).map((s) => s.text);
-    expect(texts("claude", false)).toEqual(["Claude 앱을 설치합니다.", "앱을 실행해 로그인합니다.", "이 화면에서 다시 찾기를 누릅니다."]);
-    expect(texts("codex", false)[0]).toBe("ChatGPT 앱을 설치합니다.");
-    expect(texts("gemini", false)[0]).toBe("Gemini 앱을 설치합니다.");
-    expect(texts("claude", true)[0]).toBe("Claude 앱을 설치합니다.");
-    expect(texts("codex", true)[0]).toBe("Codex 앱을 설치합니다.");
-    expect(installSteps("gemini", true)).toEqual([
-      { text: "터미널에서 아래 명령을 실행합니다.", code: "winget install --id Google.AntigravityCLI -e" },
+  it("설치는 각 회사의 공식 설치 스크립트를 돌린다. 코덱스는 묻지 않게 한다", () => {
+    expect(installCommand("claude", false)).toEqual({ cmd: "/bin/bash", args: ["-c", "set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash"] });
+    expect(installCommand("codex", false).args[1]).toBe("set -o pipefail; curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh");
+    expect(installCommand("gemini", false).args[1]).toContain("https://antigravity.google/cli/install.sh | bash");
+    expect(installCommand("claude", true)).toEqual({ cmd: "powershell", args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex"] });
+    expect(installCommand("codex", true).args.at(-1)).toBe("$env:CODEX_NON_INTERACTIVE='1'; irm https://chatgpt.com/codex/install.ps1 | iex");
+    expect(installCommand("gemini", true).args.at(-1)).toBe("irm https://antigravity.google/cli/install.ps1 | iex");
+    // 공식 주소만 쓴다.
+    for (const ai of ["claude", "codex", "gemini"] as const) for (const w of [false, true]) expect(installCommand(ai, w).args.join(" ")).toMatch(/https:\/\/(claude\.ai|chatgpt\.com|antigravity\.google)\//);
+  });
+  it("앱 안의 설치가 실패하면 같은 명령을 직접 돌리는 방법을 보인다", () => {
+    expect(installSteps("claude", false)).toEqual([
+      { text: "터미널에서 아래 명령을 실행합니다.", code: "curl -fsSL https://claude.ai/install.sh | bash" },
       { text: "이 화면에서 다시 찾기를 누릅니다." },
       { text: "로그인을 누릅니다." },
     ]);
-    for (const ai of ["claude", "codex", "gemini"] as const) for (const w of [false, true]) expect(texts(ai, w).join(" ")).not.toContain("맥");
+    expect(installSteps("gemini", true)[0]).toEqual({ text: "PowerShell에서 아래 명령을 실행합니다.", code: "irm https://antigravity.google/cli/install.ps1 | iex" });
   });
   it("없으면 설치 필요, 있으면 로그인 여부를 본다", async () => {
     const backend = memoryBackend(async (run, out) => {

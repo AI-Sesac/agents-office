@@ -18,6 +18,14 @@ fn path_dirs() -> Vec<PathBuf> {
 /// 윈도우에서 확장자 없는 파일은 건너뛴다: npm은 `codex`(Git Bash용 sh 스크립트), `codex.cmd`, `codex.ps1`을 함께 만드는데,
 /// 확장자 없는 쪽은 윈도우에서 띄울 수 없다(다른 맥에서 받은 윈도우판이 코덱스를 찾지 못한 원인으로 보인다, 2026-11-30).
 pub fn which(cmd: &str) -> Option<PathBuf> {
+    // 앱이 켜진 뒤에 깐 CLI도 찾는다(관리 화면의 설치). 그때 생긴 자리를 PATH에 더해 한 번 더 본다.
+    find(cmd).or_else(|| {
+        add_bundled_path();
+        find(cmd)
+    })
+}
+
+fn find(cmd: &str) -> Option<PathBuf> {
     let exts: Vec<String> = if cfg!(windows) {
         let has_ext = Path::new(cmd).extension().is_some();
         let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
@@ -177,6 +185,8 @@ fn bundled_dirs() -> Vec<PathBuf> {
     let mut out = vec![];
     #[cfg(target_os = "macos")]
     {
+        // 세 공식 설치 스크립트(클로드, 코덱스, 제미나이)가 CLI를 두는 자리. 로그인 셸의 PATH에 없을 수 있다(docs/CLI_FLAGS.md 19번).
+        out.push(home().join(".local/bin"));
         // ChatGPT 앱의 codex, Gemini 앱의 agy.
         out.push(PathBuf::from("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin"));
         out.push(PathBuf::from("/Applications/Gemini.app/Contents/Helpers"));
@@ -187,7 +197,14 @@ fn bundled_dirs() -> Vec<PathBuf> {
     }
     #[cfg(windows)]
     {
-        for (var, sub) in [("USERPROFILE", ".local\\bin"), ("APPDATA", "npm"), ("LOCALAPPDATA", "Programs\\Antigravity\\bin")] {
+        // 공식 설치 스크립트의 자리: 클로드 `.local\\bin`, 코덱스 `Programs\\OpenAI\\Codex\\bin`, 제미나이 `agy\\bin`(예전 판은 `Programs\\Antigravity\\bin`).
+        for (var, sub) in [
+            ("USERPROFILE", ".local\\bin"),
+            ("LOCALAPPDATA", "Programs\\OpenAI\\Codex\\bin"),
+            ("LOCALAPPDATA", "agy\\bin"),
+            ("APPDATA", "npm"),
+            ("LOCALAPPDATA", "Programs\\Antigravity\\bin"),
+        ] {
             if let Ok(base) = std::env::var(var) {
                 out.push(Path::new(&base).join(sub));
             }
@@ -229,7 +246,11 @@ fn claude_app_cli(root: &Path) -> Vec<PathBuf> {
 
 pub fn add_bundled_path() {
     let mut dirs = path_dirs();
-    dirs.extend(bundled_dirs());
+    for d in bundled_dirs() {
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
     if let Ok(p) = std::env::join_paths(dirs) {
         unsafe { std::env::set_var("PATH", p) };
     }
