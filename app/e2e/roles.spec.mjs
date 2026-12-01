@@ -130,10 +130,11 @@ test('제미나이: 모델마다 추론 수준이 정해져 있어, 추론 수�
   expect(options[0]).not.toMatch(/Flash/);
   expect(await levelOf(p, 'review')).toBe('high:잠김');
   // 다른 모델을 고르면 추론 수준이 그 모델의 것으로 바뀐다.
-  const flashLow = options.map((o) => o.split('=')[0]).find((id) => /flash-low$/.test(id));
-  await setModel(p, 'review', flashLow);
+  // 제미나이의 모델 목록은 구글이 정한다(2026-12-01에는 Hydrogen 네 단계뿐이었다). 낮음 단계의 모델 아무것이나 고른다.
+  const low = options.map((o) => o.split('=')[0]).find((id) => /-low$/.test(id));
+  await setModel(p, 'review', low);
   expect(await levelOf(p, 'review')).toBe('low:잠김');
-  expect(options.find((o) => o.startsWith(flashLow + '='))).toMatch(/\(Low\): 빠르고 가벼운 작업용$/);
+  expect(options.find((o) => o.startsWith(low + '='))).toMatch(/\(Low\): .+$/);
   // 다른 AI의 줄은 잠기지 않는다. 다른 AI로 돌리면 다시 풀린다.
   expect(await levelOf(p, 'lead')).not.toMatch(/잠김/);
   await pick(p, 'review', 'claude');
