@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, SOLO_INSTRUCTION, parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
+import { BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, REPORT_RULE, SOLO_INSTRUCTION, parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
 
 describe("넘기기와 판정 읽기", () => {
   it("팀장의 넘기기를 읽는다", () => {
@@ -45,7 +45,11 @@ describe("권한 규칙", () => {
   });
   it("사용자와 직접 말하는 쪽만 막힌 까닭을 늘어놓지 않고 실행 카드로 구하게 한다", () => {
     for (const text of [SOLO_INSTRUCTION, INSTRUCTIONS.lead]) expect(text).toContain(BLOCKED_RULE);
-    // 팀장에게 보고하는 쪽은 막힌 말을 그대로 적어야 팀장이 판단한다.
     for (const role of ["design", "build", "review"] as const) expect(INSTRUCTIONS[role]).not.toContain(BLOCKED_RULE);
+  });
+  it("만들기와 검토는 막힌 것을 보고할 때 거부 문구의 원문을 옮기지 않는다", () => {
+    for (const role of ["build", "review"] as const) expect(INSTRUCTIONS[role]).toContain(REPORT_RULE);
+    for (const text of [SOLO_INSTRUCTION, INSTRUCTIONS.lead, INSTRUCTIONS.design]) expect(text).not.toContain(REPORT_RULE);
+    expect(PERMISSION_RULE).not.toContain("그대로 적는다");
   });
 });

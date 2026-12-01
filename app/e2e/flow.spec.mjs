@@ -40,6 +40,8 @@ test('클로드와 코덱스: 팀장이 넘기고, 코덱스가 만들고, 클�
   // 앱이 읽는 넘기기와 판정은 화면에 남지 않는다.
   const shown = (await p.allTextContents('#log .theirs .bubble')).join('\n');
   expect(shown).not.toMatch(/<\/?(handoff|verdict)/);
+  // 막힌 명령의 거부 문구 원문은 화면에 옮기지 않는다.
+  expect(shown).not.toMatch(/This Bash command|requires approval|Operation not permitted|permission denied/i);
   expect(await p.allTextContents('#log .theirs .by')).toEqual(said.map((m) => expect.stringContaining(m.ai === 'codex' ? '코덱스' : '클로드')));
   // 대화의 크기: 클로드는 출력에서, 코덱스는 코덱스가 남긴 기록 파일에서 읽어 적는다.
   const usage = (await inv(p, 'session_usage_list', { roomId: room.id })).ok;
