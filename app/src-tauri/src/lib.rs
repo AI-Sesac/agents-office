@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::process::Stdio;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 /// 실행 중인 CLI: 실행 id -> 프로세스 그룹 id
 #[derive(Default)]
@@ -480,6 +481,30 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// 창을 다시 보이고 앞으로 가져온다. 맥에서 창을 닫으면 숨기만 하므로, Dock 아이콘을 누르면 이것으로 돌아온다.
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// 시험용 빌드에서만: 창 닫기(사용자가 닫은 것과 같은 길), 다시 보이기(Dock 아이콘을 누른 것과 같은 일), 보이는지.
+#[tauri::command]
+fn e2e_window(app: AppHandle, action: String) -> Result<bool, String> {
+    if !cfg!(feature = "e2e") {
+        return Err("not_available".into());
+    }
+    let w = app.get_webview_window("main").ok_or("no_window")?;
+    match action.as_str() {
+        "close" => w.close().map_err(|e| e.to_string())?,
+        "show" => show_main(&app),
+        _ => {}
+    }
+    w.is_visible().map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     plat::fix_path();
@@ -489,6 +514,16 @@ pub fn run() {
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_playwright::init()).plugin(tauri_plugin_mcp_bridge::init());
     builder
+        // 맥: 창을 닫아도 앱은 남아 하던 일을 계속한다. 끄는 것은 Cmd+Q다. 윈도우는 닫으면 끈다(작업 중이면 묻는다).
+        .on_window_event(|window, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (window, event);
+        })
         .setup(|app| {
             let n = sweep_orphans(app.handle());
             println!("orphans_swept={n}");
@@ -509,6 +544,7 @@ pub fn run() {
             attach_save,
             utf8_fix,
             quit,
+            e2e_window,
             base_folder,
             store::room_list,
             store::room_create,
@@ -533,6 +569,28 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
+            // 맥: 창을 닫아 둔 채로 Dock 아이콘을 누르면 창을 다시 보인다.
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = event {
+                show_main(app);
+            }
+            // 사용자가 끄려는데(Cmd+Q, 윈도우의 창 닫기) AI가 돌고 있으면 묻는다. app.exit()로 끄는 것(code가 있다)은 묻지 않는다.
+            if let RunEvent::ExitRequested { code: None, api, .. } = &event {
+                if !app.state::<Runs>().0.lock().unwrap().is_empty() {
+                    api.prevent_exit();
+                    show_main(app);
+                    let h = app.clone();
+                    app.dialog()
+                        .message("종료하면 작업이 멈춥니다.")
+                        .title("AI가 작업 중입니다.")
+                        .buttons(MessageDialogButtons::OkCancelCustom("종료".into(), "취소".into()))
+                        .show(move |ok| {
+                            if ok {
+                                h.exit(0);
+                            }
+                        });
+                }
+            }
             // 앱이 끝날 때 돌던 CLI를 남기지 않는다.
             if let RunEvent::Exit = event {
                 for (_, pid) in app.state::<Runs>().0.lock().unwrap().drain() {

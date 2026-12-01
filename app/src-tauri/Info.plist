@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- 창을 닫아 숨긴 동안에도 AI의 일을 계속 받게, macOS가 앱을 재우지(App Nap) 않게 한다. -->
+  <key>NSAppSleepDisabled</key>
+  <true/>
+</dict>
+</plist>
