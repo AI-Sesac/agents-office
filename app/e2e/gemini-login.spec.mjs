@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, setText, DATA } from './fixtures.mjs';
+import { test, expect, setText, inv, DATA } from './fixtures.mjs';
 
 // 제미나이 로그인: 로그인 주소를 내고 인증 코드를 입력으로 받는 가짜 agy(e2e/fake/agy)로 띄운다(e2e/all.sh).
 // 실제 앱에서는 주소를 브라우저로 열지만, 시험용 빌드는 열지 않는다. AI를 부르지 않는다.
@@ -39,6 +39,21 @@ test('틀린 코드면 로그인 필요 그대로다', async ({ tauriPage: p }) 
   await closed(p);
   await p.waitForSelector(gemini('#ai-setup', 'login'), 30000);
   expect(fs.existsSync(MARK)).toBe(false);
+});
+
+test('브라우저에서 복사한 인증 코드는 칸에 채워진다. 다른 글은 무시한다', async ({ tauriPage: p }) => {
+  // 시험용 빌드는 쓰던 클립보드가 아니라 다른 보드(ruler)를 쓴다.
+  await openCode(p);
+  expect(await inv(p, 'copy_text', { text: '안녕하세요' })).toEqual({ ok: null });
+  await new Promise((r) => setTimeout(r, 2500));
+  expect(await p.evaluate(`document.querySelector('#login-code-input').value`)).toBe('');
+  const code = '4/0AFakeCode_1234567890abcDEF';
+  expect(await inv(p, 'copy_text', { text: `${code}\n` })).toEqual({ ok: null });
+  await p.waitForFunction(`document.querySelector('#login-code-input').value === ${JSON.stringify(code)}`, 10000);
+  expect(await p.isDisabled('#login-code-ok')).toBe(false);
+  await p.click('#login-code-cancel');
+  await closed(p);
+  await p.waitForSelector(gemini('#ai-setup', 'login'), 30000);
 });
 
 test('맞는 코드를 넣으면 로그인되고 연결됨으로 바뀐다', async ({ tauriPage: p }) => {

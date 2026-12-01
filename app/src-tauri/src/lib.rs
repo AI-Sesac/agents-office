@@ -624,6 +624,26 @@ fn copy_text(text: String) -> Result<(), String> {
     plat::copy_text(&text, cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok())
 }
 
+/// 클립보드에 구글 인증 코드가 있으면 그것을 돌려준다. 다른 글이면 None(내용을 넘기지 않는다). 로그인 인증 창이 떠 있는 동안만 부른다.
+#[tauri::command]
+fn clipboard_auth_code() -> Option<String> {
+    plat::read_text(cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok()).and_then(|t| plat::auth_code(&t))
+}
+
+/// 앱 창을 맨 앞으로 가져온다. 로그인하러 연 브라우저 뒤에 가려진 창을 돌려놓을 때 쓴다.
+#[tauri::command]
+fn focus_window(window: tauri::WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+/// 작업 표시줄(맥은 Dock)의 아이콘으로 돌아올 곳을 알린다. 창이 앞에 있으면 아무 일도 없다.
+#[tauri::command]
+fn request_attention(window: tauri::WebviewWindow) {
+    let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
@@ -704,6 +724,9 @@ pub fn run() {
             store::room_delete,
             room_open_folder,
             copy_text,
+            clipboard_auth_code,
+            focus_window,
+            request_attention,
             store::room_role_set,
             store::room_team_set,
             store::session_get,

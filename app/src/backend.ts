@@ -22,6 +22,12 @@ export type Backend = {
   openFolder(id: string): Promise<string>;
   /** 글을 클립보드에 넣는다. */
   copyText(text: string): Promise<void>;
+  /** 클립보드에 구글 인증 코드가 있으면 그것, 아니면 null. 다른 글은 넘기지 않는다. */
+  clipboardAuthCode(): Promise<string | null>;
+  /** 앱 창을 맨 앞으로 가져온다. */
+  focusWindow(): Promise<void>;
+  /** 작업 표시줄(맥은 Dock)의 아이콘으로 돌아올 곳을 알린다. */
+  requestAttention(): Promise<void>;
   setRole(roomId: string, role: Role, ai: Ai, level: Level): Promise<void>;
   /** 방의 켠 AI, 역할, 추론 수준를 한꺼번에 바꾼다. AI가 바뀐 역할은 새 대화로 시작한다. */
   setTeam(roomId: string, team: Team): Promise<void>;
@@ -105,6 +111,9 @@ export async function tauriBackend(): Promise<Backend> {
     toTeam: (id) => invoke("room_to_team", { id }),
     openFolder: (id) => invoke("room_open_folder", { id }),
     copyText: (text) => invoke("copy_text", { text }),
+    clipboardAuthCode: () => invoke("clipboard_auth_code"),
+    focusWindow: () => invoke("focus_window"),
+    requestAttention: () => invoke("request_attention"),
     setRole: (roomId, role, ai, level) => invoke("room_role_set", { roomId, role, ai, level }),
     setTeam: (roomId, team) => invoke("room_team_set", { roomId, ...team }),
     listMessages: (roomId) => invoke("message_list", { roomId }),
@@ -222,6 +231,9 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     },
     openFolder: async (id) => room(id).folder,
     copyText: async () => {},
+    clipboardAuthCode: async () => null,
+    focusWindow: async () => {},
+    requestAttention: async () => {},
     createRoom: async (r) => {
       if (!r.topic.trim()) throw new Error("empty_topic");
       if (r.mode === "solo" && r.ais.length !== 1) throw new Error("bad_mode");

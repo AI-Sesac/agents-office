@@ -1156,15 +1156,30 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
         </div>
       </div>
     </div>
-    {ask && <LoginCode ai={ask.ai} onSubmit={(code) => backend.cliInput(ask.runId, code)} onCancel={() => backend.cancel(ask.runId)} />}
+    {ask && <LoginCode backend={backend} ai={ask.ai} onSubmit={(code) => backend.cliInput(ask.runId, code)} onCancel={() => backend.cancel(ask.runId)} />}
     </>
   );
 }
 
 /** 인증 코드 창. 브라우저에서 로그인을 마치면 나오는 코드를 받는다. 입력은 가려서 보이고 어디에도 남기지 않는다. */
-function LoginCode({ ai, onSubmit, onCancel }: { ai: Ai; onSubmit: (code: string) => Promise<void>; onCancel: () => void }) {
+function LoginCode({ backend, ai, onSubmit, onCancel }: { backend: Backend; ai: Ai; onSubmit: (code: string) => Promise<void>; onCancel: () => void }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  // 브라우저가 앞으로 나와 이 창이 가려진다. 작업 표시줄 아이콘으로 돌아올 곳을 알리고,
+  // 브라우저에서 인증 코드를 복사하면 칸에 채우고 이 창을 앞으로 가져온다. 클립보드는 이 창이 떠 있는 동안만 본다.
+  useEffect(() => {
+    void backend.requestAttention();
+    let done = false;
+    const timer = setInterval(async () => {
+      const found = await backend.clipboardAuthCode().catch(() => null);
+      if (!found || done) return;
+      done = true;
+      clearInterval(timer);
+      setCode((now) => now || found);
+      void backend.focusWindow();
+    }, 1000);
+    return () => { done = true; clearInterval(timer); };
+  }, [backend]);
   async function submit() {
     if (!code.trim() || busy) return;
     setBusy(true);

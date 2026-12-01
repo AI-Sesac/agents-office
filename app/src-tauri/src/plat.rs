@@ -302,6 +302,39 @@ pub fn copy_text(text: &str, test_board: bool) -> Result<(), String> {
     if ok { Ok(()) } else { Err("copy_failed".into()) }
 }
 
+/// 클립보드의 글. 시험용 빌드에서 자료 폴더를 따로 준 경우, 맥은 copy_text와 같은 다른 보드(ruler)에서 읽는다.
+pub fn read_text(test_board: bool) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let out = {
+        let mut c = Command::new("/usr/bin/pbpaste");
+        if test_board {
+            c.args(["-pboard", "ruler"]);
+        }
+        c.env("LANG", "en_US.UTF-8").output().ok()?
+    };
+    #[cfg(windows)]
+    let out = {
+        let _ = test_board;
+        quiet("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw"])
+            .output()
+            .ok()?
+    };
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// 구글 로그인을 마친 페이지가 주는 인증 코드인가. 코드(`4/0A…`)나 그 페이지의 주소 전체를 받는다(agy가 둘 다 받는다).
+/// 그 밖의 글은 버린다. 클립보드의 다른 내용을 화면 쪽에 넘기지 않으려는 것이다.
+pub fn auth_code(text: &str) -> Option<String> {
+    let t = text.trim();
+    let code = t.len() < 600
+        && t.starts_with("4/")
+        && t.len() > 20
+        && t[2..].chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let url = t.len() < 2000 && t.starts_with("https://antigravity.google/oauth-callback?") && t.contains("code=") && !t.contains(char::is_whitespace);
+    (code || url).then(|| t.to_string())
+}
+
 /// 파일 하나를 휴지통으로 옮긴다. 맥은 `~/.Trash`로 옮기며 이름이 겹치면 free_name이 정한 이름을 쓴다. 윈도우는 휴지통에 넣는다.
 pub fn trash(file: &Path, free_name: impl Fn(&Path, &str) -> String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -337,6 +370,15 @@ mod tests {
         std::fs::create_dir_all(&app).unwrap();
         assert_eq!(desktop_claude(&[app], &data), vec![data.join("2.1.321").join("d0e2")]);
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn auth_code_takes_only_google_codes() {
+        assert_eq!(auth_code(" 4/0AVGzR1A_bcDEf-123456789xyz\n"), Some("4/0AVGzR1A_bcDEf-123456789xyz".into()));
+        assert_eq!(auth_code("https://antigravity.google/oauth-callback?state=x&code=4/0Ab12&scope=y").is_some(), true);
+        for other in ["", "안녕하세요", "4/short", "4/0AVGzR1A bcDEf 123456789xyz", "https://evil.example/oauth-callback?code=4/0Ab", "password123456789012345"] {
+            assert_eq!(auth_code(other), None, "{other}");
+        }
     }
 
     #[test]
