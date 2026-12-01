@@ -271,8 +271,13 @@ pub fn add_bundled_path() {
 pub fn open(target: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let r = Command::new("open").arg(target).spawn();
+    // 주소는 기본 브라우저로 넘긴다. `explorer <주소>`는 브라우저와 함께 파일 탐색기 창도 하나 띄운다(오멘, 2026-12-01).
     #[cfg(windows)]
-    let r = quiet("explorer").arg(target).spawn();
+    let r = if target.starts_with("https://") || target.starts_with("http://") {
+        quiet("rundll32").args(["url.dll,FileProtocolHandler", target]).spawn()
+    } else {
+        quiet("explorer").arg(target).spawn()
+    };
     r.map(|_| ()).map_err(|e| e.to_string())
 }
 
