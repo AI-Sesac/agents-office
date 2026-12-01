@@ -29,6 +29,12 @@ test('일하는 동안 보낸 말은 입력칸 위에 쌓이고, 앞의 일이 �
 
   await send(p, '하나');
   await p.waitForSelector('#live');
+  // 일하는 중 표시: 멈추기 옆에 도는 표시와 "작업 중", 흐른 시간. 답하는 말의 머리에도 도는 표시가 있다.
+  await p.waitForSelector('#working');
+  expect(await p.textContent('#working')).toMatch(/^작업 중\d+초$/);
+  expect(await p.count('#working .dot.s-working')).toBe(1);
+  expect(await p.count('#live .by .dot.s-working')).toBe(1);
+  expect(await p.getAttribute('#stop', 'title')).toBe('멈추기');
   // 일하는 중: 글이 없으면 멈추기만, 글을 쓰면 멈추기와 보내기가 함께 있다.
   expect(await p.count('#send')).toBe(0);
   await setText(p, '#msg', '둘');
@@ -57,6 +63,7 @@ test('일하는 동안 보낸 말은 입력칸 위에 쌓이고, 앞의 일이 �
   await p.waitForFunction(`!document.getElementById('queue')`, 30000);
   // 첫 답과 둘째 말 사이에 잠깐 쉬는 때가 있으므로, 쉬는지가 아니라 넷째 말이 남았는지를 기다린다.
   await settled(p, SOLO, 4);
+  await p.waitForFunction(`!document.getElementById('working')`, 30000);
   expect(await said(p, SOLO)).toEqual(['나: 하나', 'ai: 네', '나: 둘 고침', 'ai: 네']);
 });
 

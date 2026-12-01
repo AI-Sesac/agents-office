@@ -484,7 +484,7 @@ function Chip({ path, onRemove }: { path: string; onRemove?: () => void }) {
  * 입력창. 상자 하나에 붙인 파일, 글, + 버튼, 보내기 버튼이 있다. (docs/기획서.md 7.1)
  * 파일을 넣는 길은 넷이다: + 버튼, 끌어다 놓기, @로 방 폴더의 파일 고르기, 붙여넣기.
  */
-function Composer({ backend, room, busy, pull, reply, onReply, onSend, onStop }: { backend: Backend; room: Room; busy: boolean; pull: { n: number; body: string; files: string[] }; reply: Message | null; onReply: (m: Message | null) => void; onSend: (body: string, files: string[], replyTo: string | null) => void; onStop: () => void }) {
+function Composer({ backend, room, busy, since, pull, reply, onReply, onSend, onStop }: { backend: Backend; room: Room; busy: boolean; since: number | null; pull: { n: number; body: string; files: string[] }; reply: Message | null; onReply: (m: Message | null) => void; onSend: (body: string, files: string[], replyTo: string | null) => void; onStop: () => void }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<string[]>([]);
   const [caret, setCaret] = useState(0);
@@ -632,8 +632,15 @@ function Composer({ backend, room, busy, pull, reply, onReply, onSend, onStop }:
             <Glyph name="plus" />
           </button>
           <div className="row">
+            {/* 일하는 동안: 도는 표시, "작업 중", 흐른 시간. 대화를 위로 올려 읽는 중이어도 여기서 보인다. */}
+            {busy && since !== null && (
+              <span className="working" id="working">
+                <i className="dot s-working" />작업 중
+                <Elapsed key={since} since={since} />
+              </span>
+            )}
             {busy && (
-              <button type="button" id="stop" className={"icon" + (body || files.length > 0 ? "" : " primary")} aria-label="멈추기" onClick={onStop}>
+              <button type="button" id="stop" className={"icon" + (body || files.length > 0 ? "" : " primary")} aria-label="멈추기" title="멈추기" onClick={onStop}>
                 <Glyph name="stop" />
               </button>
             )}
@@ -838,13 +845,14 @@ function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: 
   );
 }
 
-function AiSays({ ai, role, text, note, took, id, acts, onMenu }: { ai: Ai; role?: Role | null; text: string; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void }) {
+function AiSays({ ai, role, text, note, took, id, acts, onMenu, working }: { ai: Ai; role?: Role | null; text: string; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean }) {
   return (
     <div className="line theirs" id={id && `m-${id}`} onContextMenu={onMenu}>
       <div className="said">
         <div className="by">
           <Who ai={ai} />
           {role && <span className="role"><RoleIcon role={role} size={16} />{ROLE_NAME[role]}</span>}
+          {working && <i className="dot s-working" />}
           {note && <span className="note">{note}</span>}
           {took}
         </div>
@@ -1438,7 +1446,7 @@ export default function App({ backend }: { backend: Backend }) {
                   </div>
                 ),
               ])}
-              {live && <div id="live"><AiSays ai={live.ai} role={room.mode === "solo" ? null : live.role} text={live.text} note={doing(live)} took={<Elapsed key={live.began} id="elapsed" since={live.began} />} /></div>}
+              {live && <div id="live"><AiSays ai={live.ai} role={room.mode === "solo" ? null : live.role} text={live.text} note={doing(live)} working took={<Elapsed key={live.began} id="elapsed" since={live.began} />} /></div>}
               {problem && (
                 <div className="problem" id="problem" data-problem={problem}>
                   <span>{PROBLEM_NAME[problem]}</span>
@@ -1465,7 +1473,7 @@ export default function App({ backend }: { backend: Backend }) {
               if (q.replyTo) setReply(byId.get(q.replyTo) ?? null);
               setPull((n) => ({ n: n.n + 1, body: q.body, files: q.attachments }));
             }} onDelete={(id) => talk.unqueue(room.id, id)} />}
-            <Composer key={room.id} backend={backend} room={room} busy={!!live} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
+            <Composer key={room.id} backend={backend} room={room} busy={!!live} since={live?.began ?? null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
           </>
         )}
       </main>
