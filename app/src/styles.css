@@ -295,7 +295,18 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .new-line::after { content: ""; flex: 1; border-top: 1px solid var(--ink); }
 
 /* 맨 아래로 */
-button.to-end { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: 44px; height: 44px; border-radius: 50%; background: var(--bg); box-shadow: 0 4px 14px rgba(0, 0, 0, .12); z-index: 2; }
+/* 대화창 아래 가운데에 뜨는 것: 다른 방 실행 칩, 맨 아래로 */
+.floaters { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; z-index: 2; }
+button.to-end { width: 44px; height: 44px; border-radius: 50%; background: var(--bg); box-shadow: 0 4px 14px rgba(0, 0, 0, .12); }
+.others { position: relative; }
+button.chip-run { height: 44px; padding: 0 16px; display: inline-flex; align-items: center; gap: 8px; background: var(--bg); box-shadow: 0 4px 14px rgba(0, 0, 0, .12); font-size: 15px; font-weight: 400; max-width: 420px; }
+button.chip-run b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.chip-run .dot.s-working { width: 14px; height: 14px; }
+.others-list { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: 380px; max-height: 360px; overflow-y: auto; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); display: flex; flex-direction: column; gap: 2px; }
+.others-list button { width: 100%; height: auto; padding: 10px 12px; border: 0; border-radius: 6px; background: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; font-weight: 400; font-size: 15px; }
+.others-list button:hover { background: var(--sel); }
+.others-list b { max-width: 100%; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.others-list .role { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 
 /* 대화 맵 */
 .map { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); max-height: calc(100% - 64px); display: flex; align-items: center; z-index: 2; }

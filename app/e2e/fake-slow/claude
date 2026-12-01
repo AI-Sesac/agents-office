@@ -1,0 +1,17 @@
+#!/bin/bash
+# 시험용 가짜 claude. 대화는 몇 초 걸려 "네"로 답한다(e2e/others.spec.mjs, 여러 방이 함께 도는 것을 보려고). 상태와 사용량도 답한다.
+# 이어가는 대화에서도 같은 대화 id를 돌려준다(다른 id면 앱이 대화가 사라진 것으로 본다).
+if [ "$1 $2" = "auth status" ]; then
+  printf '{\n  "loggedIn": true,\n  "authMethod": "claude.ai",\n  "subscriptionType": "max"\n}\n'
+  exit 0
+fi
+if [ "$2" = "/usage" ]; then
+  printf 'Current session: 10%% used · resets 6pm (Asia/Seoul)\nCurrent week (all models): 5%% used · resets Dec 7 at 3am (Asia/Seoul)\n'
+  exit 0
+fi
+cat > /dev/null
+S=00000000-0000-4000-8000-00000000f00d
+echo "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"$S\"}"
+sleep "${FAKE_SLOW:-8}"
+echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"네\"}]},\"session_id\":\"$S\"}"
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"네\",\"session_id\":\"$S\"}"

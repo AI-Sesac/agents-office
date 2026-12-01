@@ -14,7 +14,7 @@ import { snippet, speaker } from "./reply";
 import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState } from "./office/layout";
 import { matchSkills, putSkill, slashQuery, type Skill } from "./skills";
 import { checkAll, LOGIN, LOGIN_CODE, loginUrl, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
-import { createTalk, type Problem } from "./talk";
+import { createTalk, type Live, type Problem } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
 import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
 
@@ -24,13 +24,13 @@ const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit:
 const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
 
 /** 답하는 동안 흐르는 시간. 1초마다 다시 그린다. */
-function Elapsed({ since }: { since: number }) {
+function Elapsed({ since, id }: { since: number; id?: string }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(t);
   }, []);
-  return <span className="took" id="elapsed">{span((Date.now() - since) / 1000)}</span>;
+  return <span className="took" id={id}>{span((Date.now() - since) / 1000)}</span>;
 }
 
 // 오피스는 3D 그리기 도구가 커서, 처음 열 때 따로 불러온다.
@@ -863,6 +863,53 @@ function AiList({ statuses, action }: { statuses: Partial<Statuses>; action?: (a
   );
 }
 
+/**
+ * 다른 방 실행 칩: 지금 보는 방 말고 일하는 방이 있으면 "다른 방 2개 실행 중". 누르면 방 목록(방, AI와 역할, 흐른 시간)이 뜨고, 누르면 그 방으로 간다.
+ * 다른 방의 일이 끝나면 잠깐 "방: 완료"(또는 받지 못한 까닭)를 보이고, 누르면 그 방으로 간다.
+ */
+function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]; done: { room: Room; text: string } | null; onGo: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("pointerdown", out, true);
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); };
+  }, [open]);
+  const go = (id: string) => { setOpen(false); onGo(id); };
+  return (
+    <div className="others" ref={box}>
+      {open && running.length > 0 && (
+        <ul className="others-list" id="others-list">
+          {running.map(({ room, live }) => (
+            <li key={room.id}>
+              <button type="button" data-other={room.id} onClick={() => go(room.id)}>
+                <b>{room.topic}</b>
+                <span className="row">
+                  <Who ai={live.ai} />
+                  {room.mode !== "solo" && <span className="role"><RoleIcon role={live.role} size={16} />{ROLE_NAME[live.role]}</span>}
+                  <Elapsed since={live.began} />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {running.length > 0 ? (
+        <button type="button" className="chip-run" id="others" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <i className="dot s-working" />다른 방 {running.length}개 실행 중
+        </button>
+      ) : done && (
+        <button type="button" className="chip-run" id="others" data-done={done.room.id} onClick={() => go(done.room.id)}>
+          <b>{done.room.topic}</b>: {done.text}
+        </button>
+      )}
+    </div>
+  );
+}
+
 type UsageMap = Partial<Record<Ai, Usage | null>>;
 /** 80% 이상은 경고색, 100%는 한도 초과. */
 const level = (used: number) => (used >= 100 ? "full" : used >= 80 ? "high" : "");
@@ -1170,6 +1217,27 @@ export default function App({ backend }: { backend: Backend }) {
     refreshUsage(fresh);
   }, [okAis, refreshUsage]);
   const working = !!rooms?.some((r) => talk.state(r.id).live);
+  // 다른 방에서 돌고 있는 일과, 방금 끝난 다른 방의 일(6초 동안 보인다).
+  const running = (rooms ?? []).filter((r) => r.id !== currentId && talk.state(r.id).live).map((r) => ({ room: r, live: talk.state(r.id).live! }));
+  const [done, setDone] = useState<{ room: Room; text: string } | null>(null);
+  const liveRooms = useRef(new Set<string>());
+  useEffect(() => {
+    const now = new Set((rooms ?? []).filter((r) => talk.state(r.id).live).map((r) => r.id));
+    for (const id of liveRooms.current) {
+      const r = rooms?.find((x) => x.id === id);
+      if (now.has(id) || id === currentId || !r) continue;
+      const problem = talk.state(id).problem;
+      setDone({ room: r, text: problem ? PROBLEM_NAME[problem] : "완료" });
+    }
+    liveRooms.current = now;
+  });
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => setDone(null), 6000);
+    return () => clearTimeout(t);
+  }, [done]);
+  // 그 방으로 가면 끝났다는 표시는 필요 없다.
+  useEffect(() => { if (done && done.room.id === currentId) setDone(null); }, [currentId, done]);
   const wasWorking = useRef(false);
   useEffect(() => {
     if (wasWorking.current && !working) refreshUsage(okAis);
@@ -1322,7 +1390,7 @@ export default function App({ backend }: { backend: Backend }) {
                   </div>
                 ),
               ])}
-              {live && <div id="live"><AiSays ai={live.ai} role={room.mode === "solo" ? null : live.role} text={live.text} note={doing(live)} took={<Elapsed key={live.began} since={live.began} />} /></div>}
+              {live && <div id="live"><AiSays ai={live.ai} role={room.mode === "solo" ? null : live.role} text={live.text} note={doing(live)} took={<Elapsed key={live.began} id="elapsed" since={live.began} />} /></div>}
               {problem && (
                 <div className="problem" id="problem" data-problem={problem}>
                   <span>{PROBLEM_NAME[problem]}</span>
@@ -1332,11 +1400,14 @@ export default function App({ backend }: { backend: Backend }) {
               )}
             </div>
             {users.length >= 2 && <ChatMap users={users} spot={spot} onGo={(id) => jump(id)} />}
-            {!atEnd && (
-              <button type="button" id="to-end" className="icon to-end" aria-label="맨 아래로" onClick={toEnd}>
-                <Glyph name="down" />
-              </button>
-            )}
+            <div className="floaters">
+              {(running.length > 0 || done) && <Others running={running} done={done} onGo={setCurrentId} />}
+              {!atEnd && (
+                <button type="button" id="to-end" className="icon to-end" aria-label="맨 아래로" onClick={toEnd}>
+                  <Glyph name="down" />
+                </button>
+              )}
+            </div>
             </div>
             {dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
             <Composer key={room.id} backend={backend} room={room} busy={!!live} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
