@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claudePlan, parseAgyUsage, parseClaudeUsage, parseCodexLimits, parseReset, topWindow, untilReset } from "./usage";
+import { agyWindowName, claudePlan, parseAgyUsage, parseClaudeUsage, parseCodexLimits, parseReset, topWindow, untilReset } from "./usage";
 
 // 실제 출력(2026-12-01, claude 2.1.333, codex 0.172.0, agy 1.5.19).
 const CLAUDE = `You are currently using your subscription to power your Claude Code usage
@@ -50,6 +50,12 @@ describe("제미나이", () => {
   it("남은 양을 쓴 양으로 바꾼다", () => {
     expect(parseAgyUsage("Gemini Models\tWeekly Limit Remaining\t98%\t2026-12-05T17:19:14Z")).toEqual([{ label: "주간", used: 2, resetsAt: Date.parse("2026-12-05T17:19:14Z") }]);
     expect(parseAgyUsage("로그인 필요")).toEqual([]);
+    // 맥북에어의 agy는 5시간 한도도 낸다(2026-12-02).
+    expect(parseAgyUsage("Gemini Models\tFive Hour Limit Remaining\t99%\t2026-12-02T06:00:00Z")).toEqual([{ label: "5시간", used: 1, resetsAt: Date.parse("2026-12-02T06:00:00Z") }]);
+  });
+
+  it("제미나이 한도의 이름을 우리말로 바꾸고, 모르는 이름은 꼬리만 뗀다", () => {
+    expect(["Weekly Limit Remaining", "Daily Limit Remaining", "Five Hour Limit Remaining", "5 Hour Limit Remaining", "24-hour limit", "Burst Limit Remaining"].map(agyWindowName)).toEqual(["주간", "1일", "5시간", "5시간", "1일", "Burst"]);
   });
 });
 

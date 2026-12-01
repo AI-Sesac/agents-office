@@ -68,12 +68,29 @@ export function parseCodexLimits(result: any): Usage {
   return { plan, windows, credits: balance };
 }
 
+const NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, "twenty-four": 24 };
+
+/**
+ * 제미나이 한도의 이름을 우리말로. "Weekly Limit Remaining"은 주간, "Five Hour Limit Remaining"은 5시간(맥북에어 2026-12-02).
+ * 모르는 이름은 "Limit Remaining"을 떼고 그대로 둔다.
+ */
+export function agyWindowName(name: string): string {
+  const n = name.trim();
+  if (/weekly/i.test(n)) return "주간";
+  if (/daily/i.test(n)) return "1일";
+  if (/monthly/i.test(n)) return "한 달";
+  const hours = /(\d+|[a-z]+(?:-[a-z]+)?)[ -]hours?\b/i.exec(n);
+  const h = hours ? Number(hours[1]) || NUMBERS[hours[1].toLowerCase()] : NaN;
+  if (h > 0) return h % 24 === 0 ? `${h / 24}일` : `${h}시간`;
+  return n.replace(/\s*(limit\s*)?remaining$/i, "").trim() || n;
+}
+
 /** `agy -p "/usage"`의 탭 구분 줄: "Gemini Models\tWeekly Limit Remaining\t98%\t2026-12-05T17:19:14Z". 남은 양을 쓴 양으로 바꾼다. */
 export function parseAgyUsage(text: string): Window[] {
   const rows = text.split("\n").map((l) => l.split("\t")).filter((c) => c.length >= 3 && /%/.test(c[2]));
   return rows.map((c) => {
     const left = Number(c[2].replace("%", ""));
-    const kind = /weekly/i.test(c[1]) ? "주간" : /daily/i.test(c[1]) ? "1일" : c[1].trim();
+    const kind = agyWindowName(c[1]);
     const group = c[0].trim().replace(/^Gemini Models$/i, "");
     const at = c[3] ? Date.parse(c[3].trim()) : NaN;
     return { label: group && rows.length > 1 ? `${kind} (${group})` : kind, used: Math.max(0, Math.min(100, 100 - left)), resetsAt: Number.isNaN(at) ? null : at };
