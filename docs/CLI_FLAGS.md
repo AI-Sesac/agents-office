@@ -401,6 +401,19 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 - **실제 도구**: codex 프로필로 `npm install left-pad`와 `flutter build web`은 됐다(flutter는 SDK 폴더 `~/flutter`에도 쓴다. `bin/cache`의 엔진 기록). `flutter build macos`는 사용자 캐시 폴더(`getconf DARWIN_USER_CACHE_DIR`, clang 모듈 캐시)를 열어도 `sandbox-exec: sandbox_apply: Operation not permitted`로 실패했다. Xcode의 패키지 해석이 자기 샌드박스를 거는데, 샌드박스 안에서 샌드박스를 또 걸 수 없다. 맥과 아이폰 앱의 빌드는 실행 카드로 구한다.
 - **실제 앱**: 1:1 클로드가 셸로 `curl`을 돌려 200을 받고 `~/.ssh`는 읽지 못했다(`solo.spec.mjs`).
 
+## 17. 대화가 얼마나 찼는지 읽기 (2026-12-01, claude 2.1.333, codex 0.172.0, agy 1.5.21)
+
+목표: 팀장의 대화를 언제 새로 열지 정하려고, 지금 대화의 크기와 대화창 크기를 CLI마다 어떻게 얻는지 잰다. 가벼운 모델과 낮은 추론 수준으로 새 대화 한 번, 이어가기 한 번(둘째 턴은 도구를 한 번 쓰게 했다).
+
+| AI | 지금 대화 크기 | 대화창 크기 | 쓰면 안 되는 값 |
+| --- | --- | --- | --- |
+| claude | 마지막 `assistant` 줄의 `message.usage`: `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`. 첫 턴 40,555, 둘째 턴 40,606 | 끝 줄 `result.modelUsage[모델].contextWindow` (haiku 5.5는 1,000,000. `maxOutputTokens` 128,000도 온다) | `result.modelUsage`의 토큰 수는 대화 전체를 더한 값이다(둘째 턴 `cacheReadInputTokens` 53,080) |
+| codex | `exec --json`에는 없다. 기록 파일 `~/.codex/sessions/YYYY/MM/DD/rollout-<시각>-<대화 id>.jsonl`의 마지막 `payload.type == "token_count"` 줄의 `info.last_token_usage.input_tokens` (20,175, 20,214, 20,280) | 같은 줄의 `info.model_context_window` (gpt-6-luna 258,400) | `turn.completed.usage.input_tokens`는 한 턴 안의 모델 호출을 모두 더한다(도구를 쓴 둘째 턴이 60,669로, 실제의 세 배) |
+| agy | 마지막 `step_update` 가운데 `usage`가 있는 줄의 `input_tokens + cache_read_tokens` (14,322) | 알 수 없다. `agy models`는 이름만 주고, 기록에도 없다. 바이너리에 `contextWindow`, `contextWindowCompression` 필드가 있어 스스로 줄이는 것으로 보이나 재지 않았다 | 끝 줄 `result.usage`는 대화 전체를 더한 값이다(첫 턴 13,919 + 둘째 턴 4,501 = 18,420) |
+
+- 빈 대화도 크다. 지시문과 도구 설명만으로 claude 약 4만, codex 약 2만, agy 약 1.4만 토큰이다.
+- codex의 기록 파일은 대화를 처음 연 날짜의 폴더에 있다. 이어가는 날이 다르면 날짜 폴더를 거슬러 찾아야 한다. 파일 이름 끝이 대화 id다.
+
 ## agy (Antigravity CLI) 1.5.19
 
 측정일 2026-11-29, macOS (Darwin 25.6.0, arm64). 전부 이 맥에서 실제로 실행해 관찰한 내용이다. 실행하지 못한 것은 "미확인"으로 적었다.
