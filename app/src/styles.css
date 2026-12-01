@@ -283,7 +283,10 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 /* 걸린 시간 */
 .took { color: var(--muted); font-variant-numeric: tabular-nums; }
 .note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#live .by { max-width: 100%; }
+/* 이름, 역할, 시간은 줄지 않고 하는 일만 줄임표로 준다. 줄면 한 글자씩 세로로 꺾인다. */
+.by { max-width: 100%; }
+.by > * { flex: none; white-space: nowrap; }
+.by > .note { flex: 0 1 auto; }
 .acts .when { align-self: center; margin-left: 6px; font-size: 15px; color: var(--muted); }
 
 /* 새 메시지 선 */

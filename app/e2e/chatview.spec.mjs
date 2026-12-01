@@ -27,6 +27,19 @@ test('걸린 시간과 남긴 시각이 보인다', async ({ tauriPage: p }) => 
   expect(await p.count('#log [data-took]')).toBe(20);
   expect(await p.textContent(`[data-when="${FIRST}"]`)).toMatch(/^(오전|오후) \d{1,2}:\d{2}$/);
   expect(await p.count('#log [data-when]')).toBe(40);
+  // 하는 일이 길어도 이름, 역할, 시간은 한 줄로 남고 하는 일만 줄임표로 준다.
+  const oneRow = await p.evaluate(`(() => {
+    const by = document.querySelector('#m-${FIRST} .by');
+    const note = document.createElement('span');
+    note.className = 'note';
+    note.textContent = '명령 실행 중: ' + 'which flutter dart; flutter --version '.repeat(20);
+    by.insertBefore(note, by.querySelector('.took'));
+    const tops = [...by.children].map((el) => Math.round(el.getBoundingClientRect().height));
+    const ok = by.getBoundingClientRect().height < 40 && note.scrollWidth > note.clientWidth;
+    note.remove();
+    return ok ? 'ok' : JSON.stringify(tops);
+  })()`);
+  expect(oneRow).toBe('ok');
   // 처음 열면 맨 아래이고, 맨 아래로 버튼은 없다.
   expect(await atBottom(p)).toBe(true);
   expect(await p.count('#to-end')).toBe(0);
