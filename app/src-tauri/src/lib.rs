@@ -576,7 +576,9 @@ pub fn run() {
             }
             // 사용자가 끄려는데(Cmd+Q, 윈도우의 창 닫기) AI가 돌고 있으면 묻는다. app.exit()로 끄는 것(code가 있다)은 묻지 않는다.
             if let RunEvent::ExitRequested { code: None, api, .. } = &event {
-                if !app.state::<Runs>().0.lock().unwrap().is_empty() {
+                // 상태와 사용량을 읽는 실행은 AI의 작업이 아니다.
+                let working = app.state::<Runs>().0.lock().unwrap().keys().any(|k| !k.starts_with("status-") && !k.starts_with("usage-"));
+                if working {
                     api.prevent_exit();
                     show_main(app);
                     let h = app.clone();

@@ -364,6 +364,22 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
     2. 사후 변환(앱): 파일을 쓸 수 있는 턴(만들기, 1:1)이 끝나면 그 턴에 바뀐 방 폴더의 글 파일을 BOM 없는 UTF-8로 바꾼다(뒤쪽 `utf8_fix`, `src-tauri/src/text.rs`, 윈도우에서만). BOM은 떼고, UTF-16은 풀고, UTF-8이 아닌 것은 CP949로 읽어 바꾼다. 그것도 아니면 건드리지 않는다. 글 파일 확장자만 보고, `.ps1`, `.bat`, `.cmd`와 `첨부`, `.git`, `node_modules`는 건드리지 않는다. 코덱스에게 일부러 `Set-Content -Encoding utf8`과 인코딩 없는 `Set-Content`로 쓰게 시켰더니 턴이 끝난 뒤 두 파일 모두 BOM 없는 UTF-8(`EC 95 88 EB 85 95`)이었다.
   - 남는 것: 읽기는 지시에만 기댄다. 모델이 인코딩 없이 읽으면 그 턴에서는 깨져 보인다.
 
+## 15. 사용량 읽기 (2026-12-01, claude 2.1.333, codex 0.172.0, agy 1.5.19)
+
+셋 다 AI를 부르지 않는다. 앱의 `app/src/usage.ts`.
+
+| AI | 명령 | 출력 | 걸린 시간 |
+| --- | --- | --- | --- |
+| claude | `claude -p "/usage"` | 글. `Current session: 27% used · resets Dec 1 at 5:59pm (Asia/Seoul)`, `Current week (all models): 13% used · resets Dec 7 at 2:59am (Asia/Seoul)`, `Current week (Fable): 8% used · …`. `--output-format json`으로 보면 `total_cost_usd: 0`, `num_turns: 0`(모델을 부르지 않는다) | 3.3초 |
+| claude (플랜) | `claude auth status` | JSON의 `subscriptionType`(`max`), `planTier`(`max_5x`) | 0.2초 |
+| claude (일하는 중) | 대화 출력의 `rate_limit_event` | `rate_limit_info.unifiedWindows.five_hour/seven_day`의 `utilization`(0~1), `resetsAt`(초). 모델별 한도는 없다. 앱은 아직 쓰지 않는다 | |
+| codex | `codex app-server`에 JSON-RPC 세 줄: `initialize`, `initialized`, `{"id":2,"method":"account/rateLimits/read"}` | `result.rateLimits.primary/secondary`의 `usedPercent`, `windowDurationMins`(10080이면 주간, 300이면 5시간), `resetsAt`(초), `planType`(`pro`), `credits.balance`. 이 계정은 `secondary`가 `null`이다 | 1초 안 |
+| agy | `agy -p "/usage"` | 탭 구분 한 줄: `Gemini Models	Weekly Limit Remaining	100%	2026-12-08T06:38:39Z`(남은 양) | 5초 남짓 |
+
+- codex app-server는 입력이 닫히면 답하기 전에 끝난다(세 줄을 넣고 바로 닫으면 `id:2`의 답이 오지 않았다). 앱은 입력을 열어 둔 채(`keepStdin`) 답을 받으면 끈다. 15초 안에 답이 없으면 끈다.
+- claude의 `/usage` 글은 사람이 읽는 영어라, 판이 바뀌면 모양이 달라질 수 있다. 읽지 못하면 사용량 창에 "사용량을 읽지 못했습니다."가 뜬다.
+- 공식 문서에서 확인한 것: claude의 `/usage`(Pro, Max 등에서 한도를 보인다). codex app-server의 이 요청은 공식 문서를 보지 못했고, 공개된 여러 도구의 코드와 실제 응답으로 확인했다.
+
 ## agy (Antigravity CLI) 1.5.19
 
 측정일 2026-11-29, macOS (Darwin 25.6.0, arm64). 전부 이 맥에서 실제로 실행해 관찰한 내용이다. 실행하지 못한 것은 "미확인"으로 적었다.

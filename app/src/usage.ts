@@ -1,0 +1,142 @@
+import type { Backend } from "./backend";
+import type { Ai } from "./roles";
+
+/**
+ * 구독 사용량. AI를 부르지 않고 읽으므로 사용량이 나가지 않는다. (docs/CLI_FLAGS.md "사용량 읽기")
+ * 클로드: `claude -p "/usage"`(글)와 `claude auth status`(플랜). 코덱스: `codex app-server`의 `account/rateLimits/read`. 제미나이: `agy -p "/usage"`.
+ */
+export type Window = { label: string; used: number; resetsAt: number | null };
+export type Usage = { plan: string | null; windows: Window[]; credits?: string | null };
+
+const MONTH: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+
+/** "Dec 1 at 5:59pm", "Dec 7 at 3am", "5:59pm"(오늘)을 이 기기의 시각으로 읽는다. 지난 날이면 다음 해로 본다. */
+export function parseReset(text: string, now = new Date()): number | null {
+  const m = /(?:([A-Za-z]{3})[a-z]*\s+(\d{1,2})\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(text);
+  if (!m) return null;
+  let hour = Number(m[3]) % 12;
+  if (m[5].toLowerCase() === "pm") hour += 12;
+  const d = new Date(now);
+  if (m[1]) {
+    const month = MONTH[m[1].toLowerCase()];
+    if (month === undefined) return null;
+    d.setMonth(month, Number(m[2]));
+  }
+  d.setHours(hour, Number(m[4] ?? 0), 0, 0);
+  if (d.getTime() < now.getTime() - 86400000) d.setFullYear(d.getFullYear() + 1);
+  return d.getTime();
+}
+
+/** `claude -p "/usage"`의 글. "Current session: 27% used · resets Dec 1 at 5:59pm (Asia/Seoul)" 같은 줄을 읽는다. */
+export function parseClaudeUsage(text: string, now = new Date()): Window[] {
+  const out: Window[] = [];
+  for (const line of text.split("\n")) {
+    const m = /^\s*Current (session|week)(?:\s*\(([^)]+)\))?:\s*(\d+(?:\.\d+)?)%\s*used(.*)$/i.exec(line);
+    if (!m) continue;
+    const scope = m[2] && !/all models/i.test(m[2]) ? m[2] : null;
+    const label = m[1].toLowerCase() === "session" ? "5시간" : scope ? `주간 (${scope})` : "주간";
+    out.push({ label, used: Number(m[3]), resetsAt: /resets/i.test(m[4]) ? parseReset(m[4], now) : null });
+  }
+  return out;
+}
+
+/** `claude auth status`의 플랜. max → Max. */
+export function claudePlan(json: string): string | null {
+  try {
+    const t = JSON.parse(json)?.subscriptionType;
+    return typeof t === "string" && t ? t[0].toUpperCase() + t.slice(1) : null;
+  } catch {
+    return null;
+  }
+}
+
+const windowName = (mins: number) => (mins === 300 ? "5시간" : mins === 10080 ? "주간" : mins % 1440 === 0 ? `${mins / 1440}일` : `${Math.round(mins / 60)}시간`);
+
+/** `account/rateLimits/read`의 결과. primary와 secondary 창, 플랜, 크레딧. */
+export function parseCodexLimits(result: any): Usage {
+  const r = result?.rateLimits ?? {};
+  const windows = [r.primary, r.secondary]
+    .filter((w) => w && typeof w.usedPercent === "number")
+    .map((w): Window => ({ label: windowName(Number(w.windowDurationMins)), used: w.usedPercent, resetsAt: typeof w.resetsAt === "number" ? w.resetsAt * 1000 : null }))
+    .sort((a, b) => (a.label === "5시간" ? -1 : b.label === "5시간" ? 1 : 0));
+  const plan = typeof r.planType === "string" && r.planType ? r.planType[0].toUpperCase() + r.planType.slice(1) : null;
+  const balance = r.credits && !r.credits.unlimited && r.credits.balance != null ? Math.floor(Number(r.credits.balance)).toLocaleString("ko-KR") : null;
+  return { plan, windows, credits: balance };
+}
+
+/** `agy -p "/usage"`의 탭 구분 줄: "Gemini Models\tWeekly Limit Remaining\t98%\t2026-12-05T17:19:14Z". 남은 양을 쓴 양으로 바꾼다. */
+export function parseAgyUsage(text: string): Window[] {
+  const rows = text.split("\n").map((l) => l.split("\t")).filter((c) => c.length >= 3 && /%/.test(c[2]));
+  return rows.map((c) => {
+    const left = Number(c[2].replace("%", ""));
+    const kind = /weekly/i.test(c[1]) ? "주간" : /daily/i.test(c[1]) ? "1일" : c[1].trim();
+    const group = c[0].trim().replace(/^Gemini Models$/i, "");
+    const at = c[3] ? Date.parse(c[3].trim()) : NaN;
+    return { label: group && rows.length > 1 ? `${kind} (${group})` : kind, used: Math.max(0, Math.min(100, 100 - left)), resetsAt: Number.isNaN(at) ? null : at };
+  });
+}
+
+/** 가장 많이 쓴 창. "내 AI" 칸에는 이것 하나만 보인다. */
+export const topWindow = (u: Usage | null | undefined): Window | null => (u?.windows.length ? u.windows.reduce((a, b) => (b.used > a.used ? b : a)) : null);
+
+/** 초기화까지 남은 시간. "4시간 21분 후 초기화", "1일 7시간 후 초기화". */
+export function untilReset(at: number | null, now = Date.now()): string {
+  if (at === null) return "";
+  const min = Math.max(0, Math.round((at - now) / 60000));
+  if (min < 60) return `${min}분 후 초기화`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return min % 60 ? `${h}시간 ${min % 60}분 후 초기화` : `${h}시간 후 초기화`;
+  return h % 24 ? `${Math.floor(h / 24)}일 ${h % 24}시간 후 초기화` : `${h / 24}일 후 초기화`;
+}
+
+async function lines(backend: Backend, cmd: string, args: string[]): Promise<string> {
+  const out: string[] = [];
+  try {
+    await backend.runCli({ runId: `usage-${cmd}-${crypto.randomUUID()}`, cmd, args, prompt: "" }, (l) => out.push(l));
+  } catch {
+    // 실패해도 나온 만큼은 읽어 본다.
+  }
+  return out.join("\n");
+}
+
+/** 코덱스: app-server를 띄워 한도를 묻고 답을 받으면 끈다. 입력을 닫으면 답하기 전에 끝나므로 열어 둔다. */
+async function codexLimits(backend: Backend): Promise<Usage | null> {
+  const runId = `usage-codex-${crypto.randomUUID()}`;
+  const ask = [
+    { id: 1, method: "initialize", params: { clientInfo: { name: "agent-office", version: "1" } } },
+    { method: "initialized" },
+    { id: 2, method: "account/rateLimits/read" },
+  ].map((m) => JSON.stringify(m)).join("\n") + "\n";
+  let got: Usage | null = null;
+  const timer = setTimeout(() => void backend.cancel(runId), 15000);
+  try {
+    await backend.runCli({ runId, cmd: "codex", args: ["app-server"], prompt: ask, keepStdin: true }, (line) => {
+      try {
+        const j = JSON.parse(line);
+        if (j?.id === 2) {
+          if (j.result) got = parseCodexLimits(j.result);
+          void backend.cancel(runId);
+        }
+      } catch {
+        // 알림 줄 등은 버린다.
+      }
+    });
+  } catch {
+    // 끈 것도 여기로 온다.
+  } finally {
+    clearTimeout(timer);
+  }
+  return got;
+}
+
+/** AI 하나의 사용량. 읽지 못하면 null. */
+export async function readUsage(backend: Backend, ai: Ai): Promise<Usage | null> {
+  if (ai === "claude") {
+    const [text, auth] = await Promise.all([lines(backend, "claude", ["-p", "/usage"]), lines(backend, "claude", ["auth", "status"])]);
+    const windows = parseClaudeUsage(text);
+    return windows.length ? { plan: claudePlan(auth), windows } : null;
+  }
+  if (ai === "codex") return codexLimits(backend);
+  const windows = parseAgyUsage(await lines(backend, "agy", ["-p", "/usage"]));
+  return windows.length ? { plan: null, windows } : null;
+}

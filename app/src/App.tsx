@@ -15,6 +15,7 @@ import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState }
 import { matchSkills, putSkill, slashQuery, type Skill } from "./skills";
 import { checkAll, LOGIN, LOGIN_CODE, loginUrl, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
 import { createTalk, type Problem } from "./talk";
+import { readUsage, topWindow, untilReset, type Usage } from "./usage";
 import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
@@ -862,6 +863,92 @@ function AiList({ statuses, action }: { statuses: Partial<Statuses>; action?: (a
   );
 }
 
+type UsageMap = Partial<Record<Ai, Usage | null>>;
+/** 80% 이상은 경고색, 100%는 한도 초과. */
+const level = (used: number) => (used >= 100 ? "full" : used >= 80 ? "high" : "");
+const pct = (used: number) => (used >= 100 ? "한도 초과" : `${Math.round(used)}%`);
+function Bar({ ai, used }: { ai: Ai; used: number }) {
+  return <span className="track"><span className={"fill " + ai} data-level={level(used) || undefined} style={{ width: `${Math.min(100, Math.max(0, used))}%` }} /></span>;
+}
+
+/**
+ * "내 AI" 칸: AI마다 이름과, 연결됐으면 가장 많이 쓴 한도의 막대(%와 초기화까지). 연결되지 않았으면 상태.
+ * 전체가 버튼 하나이고 누르면 사용량 창이 열린다.
+ */
+function MyAis({ statuses, usage, open, onOpen }: { statuses: Partial<Statuses>; usage: UsageMap; open: boolean; onOpen: () => void }) {
+  return (
+    <button type="button" className="usage-sum" id="usage-open" aria-label="사용량" aria-haspopup="dialog" aria-expanded={open} onClick={onOpen}>
+      {AIS.map((ai) => {
+        const status = statuses[ai];
+        const u = usage[ai];
+        const top = status === "ok" ? topWindow(u) : null;
+        const text = !status || (status === "ok" && u === undefined) ? "확인 중" : status === "ok" ? STATUS_NAME.ok : STATUS_NAME[status];
+        return (
+          <span key={ai} className="ai-row" data-ai={ai} data-status={status ?? ""} data-used={top?.used}>
+            <span className="row1">
+              <Who ai={ai} off={status !== "ok"} />
+              {top ? <span className={"pct " + level(top.used)}>{pct(top.used)}</span> : <span className={"status " + (status ?? "")}>{text}</span>}
+            </span>
+            {top && <Bar ai={ai} used={top.used} />}
+            {top && <span className="sub"><span>{top.label}</span><span>{untilReset(top.resetsAt)}</span></span>}
+          </span>
+        );
+      })}
+    </button>
+  );
+}
+
+/** 사용량 창: AI마다 플랜, 모든 한도의 막대와 초기화까지, 크레딧. "내 AI" 칸 옆에 붙어 뜬다. 밖을 누르거나 Esc로 닫힌다. */
+function UsagePop({ statuses, usage, reading, onRefresh, onClose }: { statuses: Partial<Statuses>; usage: UsageMap; reading: boolean; onRefresh: () => void; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const out = (e: Event) => {
+      const t = e.target as Node;
+      if (!box.current?.contains(t) && !document.getElementById("usage-open")?.contains(t)) onClose();
+    };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("pointerdown", out, true);
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); };
+  }, [onClose]);
+  return (
+    <div className="pop" id="usage-pop" role="dialog" aria-label="사용량" ref={box}>
+      <div className="row between">
+        <h2>사용량</h2>
+        <div className="row">
+          <button type="button" className="icon bare-icon" id="usage-refresh" aria-label="새로 고침" disabled={reading} onClick={onRefresh}><Glyph name="refresh" /></button>
+          <button type="button" className="icon bare-icon" id="usage-close" aria-label="닫기" onClick={onClose}><Glyph name="x" /></button>
+        </div>
+      </div>
+      {AIS.map((ai) => {
+        const status = statuses[ai];
+        const u = usage[ai];
+        return (
+          <section key={ai} className="sec" data-usage={ai}>
+            <span className="who-line"><Who ai={ai} off={status !== "ok"} />{status === "ok" && u?.plan && <span className="plan">: {u.plan}</span>}</span>
+            {status !== "ok" ? <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : "확인 중"}</span>
+              : u === undefined ? <span className="status">확인 중</span>
+              : u === null ? <span className="status">사용량을 읽지 못했습니다.</span>
+              : (
+                <>
+                  {u.windows.map((w) => (
+                    <div key={w.label} className="wr" data-window={w.label}>
+                      <span>{w.label}</span>
+                      <Bar ai={ai} used={w.used} />
+                      <span className={"pct " + level(w.used)}>{pct(w.used)}</span>
+                      <span className="reset">{untilReset(w.resetsAt)}</span>
+                    </div>
+                  ))}
+                  {u.credits && <div className="wr credits"><span>크레딧</span><span className="pct">{u.credits}</span></div>}
+                </>
+              )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: Backend; statuses: Partial<Statuses>; onFind: () => void; onLoggedIn: (ai: Ai) => void; onClose: () => void }) {
   // 로그인하는 중인 AI와 그 실행. 브라우저에서 허용하면 명령이 스스로 끝난다.
   const [login, setLogin] = useState<{ ai: Ai; runId: string } | null>(null);
@@ -1026,6 +1113,24 @@ export default function App({ backend }: { backend: Backend }) {
     [backend, catalogOnce],
   );
 
+  // 사용량. 아직 읽지 않은 AI는 없고(undefined), 읽지 못하면 null이다. 다시 읽는 동안에는 앞의 값을 그대로 보인다.
+  const [usage, setUsage] = useState<UsageMap>({});
+  const [reading, setReading] = useState<Ai[]>([]);
+  const readingNow = useRef(new Set<Ai>());
+  const [usageOpen, setUsageOpen] = useState(false);
+  const closeUsage = useCallback(() => setUsageOpen(false), []);
+  const refreshUsage = useCallback((ais: Ai[]) => {
+    for (const ai of ais) {
+      if (readingNow.current.has(ai)) continue;
+      readingNow.current.add(ai);
+      setReading([...readingNow.current]);
+      readUsage(backend, ai)
+        .catch(() => null)
+        .then((u) => setUsage((prev) => ({ ...prev, [ai]: u })))
+        .finally(() => { readingNow.current.delete(ai); setReading([...readingNow.current]); });
+    }
+  }, [backend]);
+
   const find = useCallback(() => {
     const run = ++findRun.current;
     setStatuses({});
@@ -1056,6 +1161,25 @@ export default function App({ backend }: { backend: Backend }) {
 
   const room = rooms?.find((r) => r.id === currentId) ?? null;
   const { live, problem, who } = talk.state(currentId ?? "");
+  const okAis = useMemo(() => AIS.filter((ai) => statuses[ai] === "ok"), [statuses]);
+  // 연결이 확인된 AI는 한 번 읽고, 어느 방이든 일이 끝나면 다시 읽고, 10분마다 다시 읽는다. 초기화까지 남은 시간은 1분마다 다시 그린다.
+  const askedUsage = useRef(new Set<Ai>());
+  useEffect(() => {
+    const fresh = okAis.filter((ai) => !askedUsage.current.has(ai));
+    fresh.forEach((ai) => askedUsage.current.add(ai));
+    refreshUsage(fresh);
+  }, [okAis, refreshUsage]);
+  const working = !!rooms?.some((r) => talk.state(r.id).live);
+  const wasWorking = useRef(false);
+  useEffect(() => {
+    if (wasWorking.current && !working) refreshUsage(okAis);
+    wasWorking.current = working;
+  }, [working, okAis, refreshUsage]);
+  useEffect(() => {
+    const t = setInterval(() => refreshUsage(okAis), 600000);
+    const m = setInterval(() => redraw((n) => n + 1), 60000);
+    return () => { clearInterval(t); clearInterval(m); };
+  }, [okAis, refreshUsage]);
   // 로그인 실패로 끝났으면 그 AI를 로그인 필요로 둔다.
   useEffect(() => { if (problem === "auth" && who) setAuthBad((list) => (list.includes(who) ? list : [...list, who])); }, [problem, who]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
@@ -1161,8 +1285,9 @@ export default function App({ backend }: { backend: Backend }) {
             <h2>내 AI</h2>
             <button id="ai-manage" className="small" onClick={() => setSheet("ai")}>관리</button>
           </div>
-          <AiList statuses={statuses} />
+          <MyAis statuses={statuses} usage={usage} open={usageOpen} onOpen={() => { if (!usageOpen) refreshUsage(okAis); setUsageOpen(!usageOpen); }} />
         </section>
+        {usageOpen && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} onRefresh={() => refreshUsage(okAis)} onClose={closeUsage} />}
       </nav>
 
       {view === "office" ? (
