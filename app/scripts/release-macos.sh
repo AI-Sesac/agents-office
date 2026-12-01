@@ -18,6 +18,8 @@ fi
 export APPLE_SIGNING_IDENTITY
 echo "서명: $(security find-identity -v -p codesigning | grep $APPLE_SIGNING_IDENTITY | sed 's/.*"\(.*\)"/\1/')"
 PROFILE=${NOTARY_PROFILE:-tinyfarm}
+# 0. 판 규칙(docs/배포.md): 판이 서로 같고, 커밋하지 않은 변경이 없고, 이 판의 맥 파일을 아직 올리지 않았다.
+node scripts/version.mjs check mac
 
 # 2. 빌드. Tauri가 빌드하면서 Hardened Runtime으로 서명한다. 시험용 통로(--features e2e)는 넣지 않는다.
 rm -rf $OUT

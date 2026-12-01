@@ -13,7 +13,9 @@
     "e2e": "e2e/all.sh",
     "measure": "vitest run --config measure/vitest.config.ts",
     "release:macos": "scripts/release-macos.sh",
-    "release:windows": "scripts/release-windows.sh"
+    "release:windows": "scripts/release-windows.sh",
+    "version": "node scripts/version.mjs",
+    "publish": "scripts/publish.sh"
   },
   "dependencies": {
     "@tauri-apps/api": "~2.12.0",
