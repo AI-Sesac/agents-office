@@ -10,7 +10,7 @@ import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
-import { keysResult, parseKeys, sendKeys, termNote } from "./terminal";
+import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구, detail은 그 대상. began은 이 역할이 일을 받은 때(밀리초). */
@@ -246,7 +246,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const resume = await backend.getSession(room.id, ai, role);
     // 모델: 사용자가 이 역할에 직접 고른 것, 없으면 추천.
     const model = resolveModel(ai, room.levels[role], room.models?.[role], await catalog());
-    let r = await turn(room, role, resume ? prompt : first(prompt), resume, live, images, model);
+    // 이어 가는 팀장 대화에는 터미널 규칙을 짧게 다시 붙인다(지시문은 첫 턴에만 붙는다).
+    const again = (text: string) => (role === "lead" ? TERMINAL_REMINDER + text : text);
+    let r = await turn(room, role, resume ? again(prompt) : first(prompt), resume, live, images, model);
     // 이어가려던 대화가 사라졌으면(기록이 지워진 경우) 새 대화로 한 번 더 한다.
     if (resume && r.lost && !stopped.has(room.id)) {
       await backend.setSession(room.id, ai, role, null);
@@ -256,8 +258,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 고른 모델을 이 구독으로 쓸 수 없으면, 모델을 정하지 않고(그 CLI의 기본으로) 한 번 더 한다.
     if (r.fail === "model" && !stopped.has(room.id)) {
       live.runId = crypto.randomUUID();
-      const again = resume && !r.lost ? resume : null;
-      r = await turn(room, role, again ? prompt : first(prompt), again, live, images, null);
+      const keep = resume && !r.lost ? resume : null;
+      r = await turn(room, role, keep ? again(prompt) : first(prompt), keep, live, images, null);
     }
     const cancelled = stopped.has(room.id);
     // 검토가 판정 한 줄만 쓰면 보이는 글이 비어 검토의 말이 사라진다(가벼운 모델에서 있었다). 판정을 글로 남긴다.

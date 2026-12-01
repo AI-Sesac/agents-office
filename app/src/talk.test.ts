@@ -5,6 +5,10 @@ import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
 import { checkAll, installCommand, installSteps, loginUrl } from "./status";
 import { CODEX_POLL_MS, MAX_AUTO_RUNS, createTalk, formatBlocked } from "./talk";
+import { TERMINAL_REMINDER } from "./terminal";
+
+/** 이어 가는 팀장 대화에 붙는 터미널 안내를 뺀 글. */
+const bare = (prompt: string) => (prompt.startsWith(TERMINAL_REMINDER) ? prompt.slice(TERMINAL_REMINDER.length) : prompt);
 
 const room: Room = { id: "r", topic: "방", folder: "/b/방", createdAt: "t", ais: ["claude"], roles: recommendRoles(["claude"]), levels: recommendLevels(), last: null };
 const SID = "8fd6ea18-afc4-47d8-aed7-dc3d39aff83c";
@@ -53,10 +57,10 @@ describe("대화", () => {
     await talk.say(room, "이 부분 다시", [], first.id);
     expect((await backend.listMessages("r")).at(-1)!.replyTo).toBe(first.id);
     const quoted = "[사용자가 앞의 말 하나를 가리켜 답한다. 가리킨 말: 클로드 (팀장)]\n> 파랑\n> 1 2 3 4 5\n\n이 부분 다시";
-    expect(backend.runs.at(-1)!.prompt).toBe(quoted);
+    expect(bare(backend.runs.at(-1)!.prompt)).toBe(quoted);
     fail = false;
     await talk.retry(room);
-    expect(backend.runs.at(-1)!.prompt).toBe(quoted);
+    expect(bare(backend.runs.at(-1)!.prompt)).toBe(quoted);
   });
 
   it("다음 말은 앞의 대화를 이어간다", async () => {
@@ -66,7 +70,7 @@ describe("대화", () => {
     expect(backend.runs[0].args).not.toContain("--resume");
     expect(backend.runs[1].args.slice(-2)).toEqual(["--resume", SID]);
     // 이어가는 턴에는 지시문을 붙이지 않는다.
-    expect(backend.runs[1].prompt).toBe("둘");
+    expect(bare(backend.runs[1].prompt)).toBe("둘");
   });
 
   it("이어가려던 대화가 사라졌으면 새 대화로 다시 한다", async () => {
@@ -229,7 +233,7 @@ describe("1:1 방", () => {
     await talk.say(solo, "고마워");
     expect(backend.runs.length).toBe(2);
     expect(backend.runs[1].args.join(" ")).toContain("--resume");
-    expect(backend.runs[1].prompt).toBe("고마워");
+    expect(bare(backend.runs[1].prompt)).toBe("고마워");
   });
 
   it("팀으로 키우면 팀장이 새 대화로 시작하고, 앞의 대화를 글로 건네받는다", async () => {
@@ -374,7 +378,7 @@ describe("넘기기와 교차 검토", () => {
     ]);
     // 되묻기는 팀장의 대화를 이어서 한다.
     expect(backend.runs[1].args.slice(-2)).toEqual(["--resume", "claude-1"]);
-    expect(backend.runs[1].prompt.startsWith("[앱의 알림]")).toBe(true);
+    expect(bare(backend.runs[1].prompt).startsWith("[앱의 알림]")).toBe(true);
     expect(backend.runs[2].prompt.endsWith("[팀장의 지시]\nindex.html에 가계부를 만들어라.")).toBe(true);
   });
 
@@ -396,7 +400,7 @@ describe("넘기기와 교차 검토", () => {
     const { backend, talk, log } = await setupDuo(['설계부터 할게요.\n<handoff to="design">구조를 정해라.</handoff>', "파일 하나면 됩니다.", "설계가 끝났어요."]);
     await talk.say(duo, "홈페이지 만들자");
     expect(await log()).toEqual(["나: 홈페이지 만들자", "lead/claude: 설계부터 할게요.", "design/claude: 파일 하나면 됩니다.", "lead/claude: 설계가 끝났어요."]);
-    expect(backend.runs[2].prompt).toBe("[설계의 답]\n파일 하나면 됩니다.\n\n이어서 할 일을 정해 줘.");
+    expect(bare(backend.runs[2].prompt)).toBe("[설계의 답]\n파일 하나면 됩니다.\n\n이어서 할 일을 정해 줘.");
   });
 
   it("팀장이 계속 넘겨도 정해진 횟수에서 멈춘다", async () => {
@@ -574,6 +578,21 @@ describe("확인 카드", () => {
     expect(second).not.toContain("\x1b");
     const said = (await backend.listMessages("r")).filter((m) => m.author === "ai").map((m) => m.body);
     expect(said).toEqual(["고쳤어요. 핫 리로드할게요.", "반영됐어요."]);
+  });
+
+  it("이어 가는 팀장 대화에는 터미널 규칙을 짧게 다시 붙이고, 첫 턴에는 지시문에 들어 있다", async () => {
+    const backend = memoryBackend(scripted(["네.", "네."]));
+    await backend.createRoom(room);
+    const talk = createTalk(backend, () => {});
+    await talk.say(room, "안녕");
+    await talk.say(room, "또 안녕");
+    const [first, second] = backend.runs.map((r) => r.prompt);
+    expect(first).toContain('kind는 delete');
+    expect(first).toContain('<keys to="번호">키</keys>');
+    expect(first).not.toContain("[앱 안내: 사용자에게 옮기지 않는다]");
+    expect(second.startsWith("[앱 안내: 사용자에게 옮기지 않는다]")).toBe(true);
+    expect(second).toContain('kind="start"');
+    expect(second).toContain("또 안녕");
   });
 
   it("없는 터미널에 키를 보내면 보내지 못했다고 팀장에게 알린다", async () => {
