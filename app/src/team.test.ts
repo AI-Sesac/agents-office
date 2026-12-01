@@ -47,6 +47,9 @@ describe("권한 규칙", () => {
     for (const text of [SOLO_INSTRUCTION, INSTRUCTIONS.lead]) expect(text).toContain(BLOCKED_RULE);
     for (const role of ["design", "build", "review"] as const) expect(INSTRUCTIONS[role]).not.toContain(BLOCKED_RULE);
   });
+  it("팀장은 넘길 때 자기 권한을 까닭으로 말하지 않는다", () => {
+    expect(INSTRUCTIONS.lead).toContain("맡기는 까닭으로 네 권한이나 네가 할 수 없다는 것을 말하지 않는다");
+  });
   it("만들기와 검토는 막힌 것을 보고할 때 거부 문구의 원문을 옮기지 않는다", () => {
     for (const role of ["build", "review"] as const) expect(INSTRUCTIONS[role]).toContain(REPORT_RULE);
     for (const text of [SOLO_INSTRUCTION, INSTRUCTIONS.lead, INSTRUCTIONS.design]) expect(text).not.toContain(REPORT_RULE);

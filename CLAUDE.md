@@ -31,7 +31,7 @@ for c in claude codex agy grok; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 172건
+npm test                              # 단위 시험 173건
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
 npm run e2e                           # 실제 앱 창을 띄워 119건, 4~5분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
 cd ..

@@ -40,6 +40,10 @@ test('클로드와 코덱스: 팀장이 넘기고, 코덱스가 만들고, 클�
   // 앱이 읽는 넘기기와 판정은 화면에 남지 않는다.
   const shown = (await p.allTextContents('#log .theirs .bubble')).join('\n');
   expect(shown).not.toMatch(/<\/?(handoff|verdict)/);
+  // 팀장은 넘길 때 자기 권한을 까닭으로 말하지 않는다.
+  const leads = said.filter((m) => m.role === 'lead').map((m) => m.body).join('\n');
+  console.log('팀장:', leads.replace(/\n/g, ' / '));
+  expect(leads).not.toMatch(/권한|읽기만|읽기 전용|할 수 없어|수정할 수 없/);
   // 막힌 명령의 거부 문구 원문은 화면에 옮기지 않는다.
   expect(shown).not.toMatch(/This Bash command|requires approval|Operation not permitted|permission denied/i);
   expect(await p.allTextContents('#log .theirs .by')).toEqual(said.map((m) => expect.stringContaining(m.ai === 'codex' ? '코덱스' : '클로드')));
