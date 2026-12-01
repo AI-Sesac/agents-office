@@ -1113,12 +1113,11 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
     let opened = false;
     try {
       await backend.runCli({ runId, cmd: AI_CMD[ai], args: LOGIN[ai]!, prompt: "", keepStdin: code }, (line) => {
-        // 로그인 주소가 나오면 인증 코드 창을 띄운다. 윈도우에서는 앱이 띄운 agy가 브라우저를 스스로 열어
-        // 앱이 또 열면 탭이 둘이 된다(오멘, 2026-12-01). 맥은 앱이 연다. 안 열렸으면 창의 "브라우저 열기"로 연다.
+        // 로그인 주소가 나오면 인증 코드 창을 띄운다. 브라우저는 agy가 스스로 연다(맥과 윈도우, agy 1.5.21, 2026-12-01).
+        // 앱이 또 열면 탭이 둘이 된다. 안 열렸거나 닫았으면 창의 "브라우저 열기"로 연다.
         const url = code && !opened ? loginUrl(line) : null;
         if (!url) return;
         opened = true;
-        if (!ON_WINDOWS) backend.openLoginUrl(url).catch(() => {});
         setAsk({ ai, runId, url });
       });
     } catch {

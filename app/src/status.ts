@@ -36,7 +36,7 @@ export const LOGIN: Partial<Record<Ai, string[]>> = { claude: ["auth", "login"],
 /**
  * 로그인 주소를 내고 인증 코드를 입력으로 받는 AI. 제미나이(`agy acp --login`)는 주소를 출력한 뒤
  * 로그인을 마친 페이지의 인증 코드(또는 그 페이지의 주소)를 표준 입력으로 기다린다. (docs/CLI_FLAGS.md)
- * 브라우저는 윈도우에서는 `agy`가 스스로 연다(`rundll32`, 오멘 2026-12-01 프로세스 기록). 맥에서는 열지 않아 앱이 연다.
+ * 브라우저는 `agy`가 스스로 연다(1.5.21, 2026-12-01: 맥은 `open`, 윈도우는 `rundll32`). 앱은 열지 않는다.
  */
 export const LOGIN_CODE: Partial<Record<Ai, true>> = { gemini: true };
 
