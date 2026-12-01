@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTION, EFFECT, parseConfirms, shownKind, type ConfirmKind } from "./confirm";
+import { ACTION, allowKey, EFFECT, parseConfirms, shownKind, type ConfirmKind } from "./confirm";
 import { visible } from "./team";
 
 describe("확인 요청 읽기", () => {
@@ -34,5 +34,13 @@ describe("확인 요청 읽기", () => {
     expect(shown("install", "npm uninstall a && npm install b")).toBe("install");
     expect(shown("uninstall", "npm uninstall a")).toBe("uninstall");
     expect(shown("pay", "remove card")).toBe("pay");
+  });
+  it("실행 카드는 한 줄짜리 단순한 명령만 계속 허용할 수 있고, 무엇이든 돌리는 프로그램은 안 된다", () => {
+    const key = (detail: string) => allowKey({ kind: "run", detail });
+    expect(key("flutter build macos")).toBe("flutter");
+    expect(key("./gradlew assembleDebug")).toBe("./gradlew");
+    expect(key("npm test -- --watch=false")).toBe("npm");
+    for (const d of ["sh check.sh", "bash -c x", "sudo make install", "/bin/rm -rf build", "npx something", "python3 a.py", "curl https://x", "flutter build && rm -rf ~", "make | tee log", "echo $(whoami)", "a\nb", "make > out"]) expect(key(d)).toBeNull();
+    expect(allowKey({ kind: "install", detail: "npm install" })).toBeNull();
   });
 });

@@ -4,7 +4,7 @@ import { memoryBackend, type FakeCli } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
 import { checkAll, loginUrl } from "./status";
-import { createTalk } from "./talk";
+import { MAX_AUTO_RUNS, createTalk } from "./talk";
 
 const room: Room = { id: "r", topic: "방", folder: "/b/방", createdAt: "t", ais: ["claude"], roles: recommendRoles(["claude"]), levels: recommendLevels(), last: null };
 const SID = "8fd6ea18-afc4-47d8-aed7-dc3d39aff83c";
@@ -547,6 +547,54 @@ describe("확인 카드", () => {
     expect(report).toContain("[확인 카드 결과: 사용자가 승인했지만 실행에 실패했다]");
     expect(report).toContain("Launching lib/main.dart on macOS…\n[0분이 지나 멈췄다]");
     expect(talk.state("r")).toEqual({ live: null, problem: null });
+  });
+});
+
+describe("실행 카드의 계속 허용", () => {
+  const RUN = (cmd: string) => `<confirm kind="run" summary="실행할까요?">${cmd}</confirm>돌려 볼게요.`;
+  function setup(replies: string[]) {
+    const lead = scripted(replies);
+    const backend = memoryBackend(async (run, out, c) => (run.cmd === "sh" ? out("ok") : lead(run, out, c)));
+    const talk = createTalk(backend, () => {});
+    return { backend, talk };
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  it("계속 허용하면 그 프로그램의 다음 실행 카드는 묻지 않고 돌고, 결과를 팀장이 받는다", async () => {
+    const { backend, talk } = setup([RUN("flutter build web"), "빌드됐어요.", RUN("flutter test"), "시험도 통과했어요."]);
+    await backend.createRoom(room);
+    await talk.say(room, "빌드해 줘");
+    const [card] = await backend.listConfirms("r");
+    await talk.decide(room, card, true, undefined, true);
+    expect(await backend.listAllows("r")).toEqual(["flutter"]);
+    await talk.say(room, "시험도 돌려 줘");
+    await settle();
+    expect(backend.runs.filter((r) => r.cmd === "sh").map((r) => r.args[1])).toEqual(["flutter build web", "flutter test"]);
+    expect(await backend.listConfirms("r")).toEqual([]);
+    expect(backend.runs.at(-1)!.prompt).toContain("내용:\nflutter test");
+  });
+
+  it("허용하지 않은 프로그램은 그대로 묻는다", async () => {
+    const { backend, talk } = setup([RUN("flutter build web"), "빌드됐어요.", RUN("make all")]);
+    await backend.createRoom(room);
+    await talk.say(room, "빌드해 줘");
+    await talk.decide(room, (await backend.listConfirms("r"))[0], true, undefined, true);
+    await talk.say(room, "make도");
+    await settle();
+    expect((await backend.listConfirms("r")).map((c) => [c.detail, c.status])).toEqual([["make all", "pending"]]);
+  });
+
+  it("허용한 명령을 AI가 계속 다시 구해도 사용자의 말 하나에 정해진 번만 돈다", async () => {
+    const again = Array.from({ length: 10 }, (_, i) => RUN(`flutter build web --n${i}`));
+    const { backend, talk } = setup([RUN("flutter build web"), "실패했어요.", ...again]);
+    await backend.createRoom(room);
+    await talk.say(room, "빌드해 줘");
+    await talk.decide(room, (await backend.listConfirms("r"))[0], true, undefined, true);
+    await talk.say(room, "다시");
+    for (let i = 0; i < 10; i++) await settle();
+    // 처음 승인한 한 번 + 묻지 않고 돈 세 번.
+    expect(backend.runs.filter((r) => r.cmd === "sh").length).toBe(1 + MAX_AUTO_RUNS);
+    expect((await backend.listConfirms("r")).length).toBe(1);
   });
 });
 

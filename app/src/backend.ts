@@ -34,6 +34,9 @@ export type Backend = {
   addConfirm(card: Pick<Confirm, "id" | "roomId" | "kind" | "summary" | "detail" | "createdAt">): Promise<void>;
   /** 방의 끝나지 않은 카드. */
   listConfirms(roomId: string): Promise<Confirm[]>;
+  /** 그 방에서 실행 카드를 "계속 허용"한 프로그램. */
+  listAllows(roomId: string): Promise<string[]>;
+  addAllow(roomId: string, program: string): Promise<void>;
   /** 사용자의 결정. approve가 아니면 나중에로 둔다. */
   decideConfirm(id: string, approve: boolean): Promise<void>;
   /**
@@ -98,6 +101,8 @@ export async function tauriBackend(): Promise<Backend> {
     setSession: (roomId, ai, role, sessionId) => invoke("session_set", { roomId, ai, role, sessionId }),
     addConfirm: (confirm) => invoke("confirm_add", { confirm }),
     listConfirms: (roomId) => invoke("confirm_list", { roomId }),
+    listAllows: (roomId) => invoke("allow_list", { roomId }),
+    addAllow: (roomId, program) => invoke("allow_add", { roomId, program }),
     decideConfirm: (id, approve) => invoke("confirm_decide", { id, approve, at: new Date().toISOString() }),
     runConfirm: (id, dest) => invoke("confirm_run", { id, dest }),
     finishConfirm: (id, ok, result) => invoke("confirm_finish", { id, ok, result }),
@@ -154,6 +159,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   // fixText를 부른 기록.
   const fixed: { folder: string; sinceMs: number }[] = [];
   const confirms: Confirm[] = [];
+  const allows = new Map<string, Set<string>>();
   const card = (id: string) => {
     const c = confirms.find((x) => x.id === id);
     if (!c) throw "no_confirm";
@@ -233,6 +239,8 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       if (confirms.some((x) => same(x) && !["done", "failed"].includes(x.status))) return;
       confirms.push({ ...c, detail: c.detail.trim(), status: "pending", result: null, decidedAt: null });
     },
+    listAllows: async (roomId) => [...(allows.get(roomId) ?? [])].sort(),
+    addAllow: async (roomId, program) => { allows.set(roomId, new Set([...(allows.get(roomId) ?? []), program])); },
     listConfirms: async (roomId) => confirms.filter((c) => c.roomId === roomId && !["done", "failed"].includes(c.status)).map((c) => ({ ...c })),
     decideConfirm: async (id, approve) => {
       const c = card(id);

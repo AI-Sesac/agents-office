@@ -5,7 +5,7 @@ import MANUAL from "./help/manual.md?raw";
 import FAQ from "./help/faq.md?raw";
 import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, type Catalog } from "./models";
 import type { Backend } from "./backend";
-import { ACTION, EFFECT, shownKind, takesFiles, type Confirm } from "./confirm";
+import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
 import { cleanTopic, defaultFolderName, hasHangul, showPath, uniqueFolder, type Message, type Room } from "./rooms";
@@ -657,8 +657,10 @@ function Composer({ backend, room, busy, since, pull, reply, onReply, onSend, on
 }
 
 /** 확인 카드 하나. 무엇을 하는지, 하면 어떻게 되는지, 실행과 나중에. (docs/기획서.md 6.5) */
-function Card({ card, busy, onDecide }: { card: Confirm; busy: boolean; onDecide: (approve: boolean) => void }) {
+function Card({ card, busy, onDecide }: { card: Confirm; busy: boolean; onDecide: (approve: boolean, remember?: boolean) => void }) {
   const waiting = card.status === "pending" || card.status === "later";
+  // 실행 카드의 프로그램을 이 방에서 계속 허용한다. 무엇이든 돌릴 수 있는 프로그램은 고를 수 없다.
+  const key = allowKey(card);
   return (
     <li className={"card " + card.status} data-card={card.id} data-kind={card.kind} data-status={card.status}>
       <b>{card.summary}</b>
@@ -677,6 +679,7 @@ function Card({ card, busy, onDecide }: { card: Confirm; busy: boolean; onDecide
       {waiting ? (
         <div className="row">
           <button className="primary grow" data-approve disabled={busy} onClick={() => onDecide(true)}>{ACTION[shownKind(card)]}</button>
+          {key && <button data-remember disabled={busy} onClick={() => onDecide(true, true)}>{key} 계속 허용</button>}
           {card.status === "pending" && <button data-later disabled={busy} onClick={() => onDecide(false)}>나중에</button>}
         </div>
       ) : (
@@ -1521,10 +1524,10 @@ export default function App({ backend }: { backend: Backend }) {
                 key={card.id}
                 card={card}
                 busy={!!live}
-                onDecide={async (approve) => {
+                onDecide={async (approve, remember) => {
                   // 내보내기는 어디로 꺼낼지 사용자가 고른다. 고르지 않으면 아무 일도 하지 않는다.
                   const dest = approve && card.kind === "export" ? await backend.pickFolder() : undefined;
-                  if (dest !== null) talk.decide(room, card, approve, dest);
+                  if (dest !== null) talk.decide(room, card, approve, dest, remember);
                 }}
               />
             ))}

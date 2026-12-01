@@ -582,6 +582,8 @@ pub fn run() {
             store::room_team_set,
             store::session_get,
             store::session_set,
+            store::allow_list,
+            store::allow_add,
             store::message_list,
             store::message_add,
             store::message_find,

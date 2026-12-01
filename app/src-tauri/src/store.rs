@@ -56,6 +56,11 @@ create table if not exists sessions (
   session_id text not null,
   primary key (room_id, ai, role)
 );
+create table if not exists room_allows ( -- 실행 카드에서 계속 허용한 명령. 그 방에서 다시 묻지 않는다
+  room_id text not null references rooms(id),
+  program text not null,
+  primary key (room_id, program)
+);
 create table if not exists confirms (
   id text primary key,
   room_id text not null references rooms(id),
@@ -69,7 +74,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 7;
+const VERSION: i64 = 8;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -115,6 +120,7 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
             c.execute_batch("alter table messages add column took integer;").map_err(err)?;
         }
     }
+    // 8판: 실행 카드의 "계속 허용"(room_allows). 새 표라 위의 SCHEMA가 만든다.
     if version != VERSION {
         c.execute_batch(&format!("pragma user_version = {VERSION};")).map_err(err)?;
     }
@@ -273,7 +279,7 @@ pub fn room_delete(db: State<Db>, id: String) -> Result<(), String> {
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(err)?;
     tx.execute("delete from attachments where message_id in (select id from messages where room_id = ?1)", [&id]).map_err(err)?;
-    for table in ["messages", "sessions", "confirms", "room_roles", "room_ais"] {
+    for table in ["messages", "sessions", "confirms", "room_allows", "room_roles", "room_ais"] {
         tx.execute(&format!("delete from {table} where room_id = ?1"), [&id]).map_err(err)?;
     }
     let n = tx.execute("delete from rooms where id = ?1", [&id]).map_err(err)?;
@@ -376,6 +382,25 @@ pub fn session_get(db: State<Db>, room_id: String, ai: String, role: String) -> 
 }
 
 /// 대화 id를 적는다. `None`이면 지운다(다음 말은 새 대화로 시작한다).
+/// 그 방에서 "계속 허용"한 명령(프로그램 이름).
+#[tauri::command]
+pub fn allow_list(db: State<Db>, room_id: String) -> Result<Vec<String>, String> {
+    let c = db.0.lock().unwrap();
+    let mut q = c.prepare("select program from room_allows where room_id = ?1 order by program").map_err(err)?;
+    let v = q.query_map([&room_id], |r| r.get(0)).map_err(err)?.collect::<Result<Vec<String>, _>>().map_err(err);
+    v
+}
+
+#[tauri::command]
+pub fn allow_add(db: State<Db>, room_id: String, program: String) -> Result<(), String> {
+    let program = program.trim();
+    if program.is_empty() {
+        return Err("empty_program".into());
+    }
+    let c = db.0.lock().unwrap();
+    c.execute("insert or ignore into room_allows(room_id, program) values (?1, ?2)", params![room_id, program]).map(|_| ()).map_err(err)
+}
+
 #[tauri::command]
 pub fn session_set(db: State<Db>, room_id: String, ai: String, role: String, session_id: Option<String>) -> Result<(), String> {
     let c = db.0.lock().unwrap();

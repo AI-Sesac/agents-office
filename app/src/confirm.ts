@@ -39,6 +39,24 @@ export function shownKind(card: Pick<Confirm, "kind" | "detail">): ConfirmKind {
   return card.kind === "install" && /(^|\s)(uninstall|remove|rm|purge|autoremove)(\s|$)/i.test(card.detail) && !/(^|\s)(install|add)(\s|$)/i.test(card.detail) ? "uninstall" : card.kind;
 }
 
+/** 무엇이든 돌릴 수 있는 프로그램. 이것을 계속 허용하면 사실상 모든 명령을 허용하는 것이라 묻지 않는 대상으로 삼지 않는다. */
+const OPEN_ENDED = new Set(["sh", "bash", "zsh", "fish", "dash", "env", "sudo", "su", "doas", "eval", "exec", "xargs", "nohup", "time", "command", "osascript", "open",
+  "python", "python3", "node", "deno", "bun", "bunx", "npx", "pnpx", "ruby", "perl", "php", "lua", "pwsh", "powershell", "cmd", "rm", "mv", "dd", "chmod", "chown", "curl", "wget", "ssh", "scp", "git"]);
+
+/**
+ * 실행 카드를 "계속 허용"할 때 기억하는 프로그램 이름. 한 줄짜리 단순한 명령만 된다(이어 붙이기, 파이프, 치환, 넘겨 쓰기가 없는 것).
+ * 무엇이든 돌릴 수 있는 프로그램(셸, 언어 실행기, sudo 등)과 지우기, 내려받기 같은 것은 기억하지 않는다. 안 되면 null.
+ */
+export function allowKey(card: Pick<Confirm, "kind" | "detail">): string | null {
+  if (card.kind !== "run") return null;
+  const line = card.detail.trim();
+  if (!line || /[\n;&|`$<>(){}\\]/.test(line)) return null;
+  const program = line.split(/\s+/)[0];
+  if (!/^[A-Za-z0-9._\/-]+$/.test(program)) return null;
+  const name = program.split("/").pop()!;
+  return OPEN_ENDED.has(name) ? null : program;
+}
+
 /** 파일 목록을 받는 종류. 나머지는 명령을 받는다. */
 export const takesFiles = (kind: ConfirmKind) => kind === "delete" || kind === "export";
 

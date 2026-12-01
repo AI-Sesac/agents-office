@@ -4,7 +4,7 @@ import { sdkRoot, type Reach } from "./ai/reach";
 import type { Backend } from "./backend";
 import { isImage, withFiles } from "./attach";
 import { EMPTY, resolveModel, type Catalog } from "./models";
-import { parseConfirms, resultPrompt, takesFiles, type Confirm } from "./confirm";
+import { allowKey, parseConfirms, resultPrompt, takesFiles, type Confirm } from "./confirm";
 import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
@@ -33,6 +33,9 @@ class Stop extends Error {
   }
 }
 
+/** 사용자의 말 하나에 계속 허용으로 묻지 않고 돌리는 실행 카드의 수. */
+export const MAX_AUTO_RUNS = 3;
+
 /** 실행 카드의 명령을 멈추기까지의 시간. */
 export const RUN_LIMIT_MS = 10 * 60 * 1000;
 
@@ -47,6 +50,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
   const queues = new Map<string, Queued[]>();
+  // 사용자의 말 하나에 묻지 않고 돌린 실행 카드의 수.
+  const autoRuns = new Map<string, number>();
   // 셸로 닿는 범위의 재료(홈, 사용자 캐시, SDK 폴더). 한 번만 묻는다. 맥이 아니면(사용자 캐시가 없으면) 범위를 넓히지 않는다.
   let paths: Promise<Omit<Reach, "folder"> | null> | null = null;
   async function reach(folder: string): Promise<Reach | null> {
@@ -223,8 +228,23 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       stopped.delete(room.id);
       steering.delete(room.id);
       set(room.id, who ? { live: null, problem, who } : { live: null, problem });
-      if (!halted) void sendNext(room);
+      // 계속 허용한 프로그램의 실행 카드는 묻지 않고 돌린다. 결과는 팀장이 받는다(그 흐름이 끝나면 쌓인 말을 보낸다).
+      const auto = halted ? null : await allowedCard(room);
+      if (auto) void decide(room, auto, true);
+      else if (!halted) void sendNext(room);
     }
+  }
+
+  /**
+   * 계속 허용한 프로그램의 실행 카드 가운데 아직 묻는 중인 것 하나. 사용자의 말 하나에 정해진 번만 묻지 않고 돌린다.
+   * 같은 명령이 계속 실패해 AI가 다시 구하기를 되풀이해도 끝없이 돌지 않게 한다.
+   */
+  async function allowedCard(room: Room): Promise<Confirm | null> {
+    if ((autoRuns.get(room.id) ?? 0) >= MAX_AUTO_RUNS) return null;
+    const allowed = new Set(await backend.listAllows(room.id));
+    const card = (await backend.listConfirms(room.id)).find((c) => c.status === "pending" && allowed.has(allowKey(c) ?? ""));
+    if (card) autoRuns.set(room.id, (autoRuns.get(room.id) ?? 0) + 1);
+    return card ?? null;
   }
 
   /** 쌓인 말의 맨 앞을 보낸다. */
@@ -244,7 +264,50 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     }
     await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "user", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments, replyTo });
     onChange(room.id, "log");
+    autoRuns.delete(room.id);
     await chain(room, body, attachments, undefined, replyTo);
+  }
+
+  /**
+   * 확인 카드에 대한 사용자의 결정. 승인이 아니면 나중에로 둔다.
+   * 승인하면 앱이 실행하고(명령은 방의 폴더에서), 결과를 팀장에게 알려 사용자에게 전하게 한다.
+   * dest는 내보내기에서 사용자가 고른 폴더다.
+   * remember면 실행 카드의 프로그램을 그 방에서 계속 허용한다(`allowKey`). 다음부터 그 프로그램의 실행 카드는 묻지 않고 돈다.
+   */
+  async function decide(room: Room, card: Confirm, approve: boolean, dest?: string, remember = false): Promise<void> {
+    if (states.get(room.id)?.live) return;
+    const key = remember && approve ? allowKey(card) : null;
+    if (key) await backend.addAllow(room.id, key);
+    await backend.decideConfirm(card.id, approve);
+    onChange(room.id, "log");
+    if (!approve) return;
+    let ok = true;
+    let result = "";
+    try {
+      const out = await backend.runConfirm(card.id, dest);
+      if (!takesFiles(card.kind)) {
+        const lines: string[] = [];
+        const runId = `confirm-${card.id}`;
+        // 실행 카드의 명령은 끝나지 않을 수 있다(개발 서버 같은 것). 정해진 시간이 지나면 멈춘다.
+        let late = false;
+        const timer = card.kind === "run" ? setTimeout(() => { late = true; void backend.cancel(runId); }, runLimitMs) : null;
+        try {
+          await backend.runCli({ runId, cmd: "sh", args: ["-lc", out], prompt: "", cwd: room.folder }, (l) => lines.push(l));
+        } catch (e) {
+          ok = false;
+          lines.push(late ? `[${Math.round(runLimitMs / 60000)}분이 지나 멈췄다]` : String(e));
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+        result = lines.join("\n").slice(-2000);
+        await backend.finishConfirm(card.id, ok, result);
+      }
+    } catch (e) {
+      ok = false;
+      result = String(e);
+    }
+    onChange(room.id, "log");
+    await chain(room, card.summary, [], resultPrompt(card, ok, result));
   }
 
   return {
@@ -279,44 +342,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       const last = (await backend.listMessages(room.id)).filter((m) => m.author === "user").at(-1);
       if (last) await chain(room, last.body, last.attachments, undefined, last.replyTo);
     },
-    /**
-     * 확인 카드에 대한 사용자의 결정. 승인이 아니면 나중에로 둔다.
-     * 승인하면 앱이 실행하고(명령은 방의 폴더에서), 결과를 팀장에게 알려 사용자에게 전하게 한다.
-     * dest는 내보내기에서 사용자가 고른 폴더다.
-     */
-    async decide(room: Room, card: Confirm, approve: boolean, dest?: string): Promise<void> {
-      if (states.get(room.id)?.live) return;
-      await backend.decideConfirm(card.id, approve);
-      onChange(room.id, "log");
-      if (!approve) return;
-      let ok = true;
-      let result = "";
-      try {
-        const out = await backend.runConfirm(card.id, dest);
-        if (!takesFiles(card.kind)) {
-          const lines: string[] = [];
-          const runId = `confirm-${card.id}`;
-          // 실행 카드의 명령은 끝나지 않을 수 있다(개발 서버 같은 것). 정해진 시간이 지나면 멈춘다.
-          let late = false;
-          const timer = card.kind === "run" ? setTimeout(() => { late = true; void backend.cancel(runId); }, runLimitMs) : null;
-          try {
-            await backend.runCli({ runId, cmd: "sh", args: ["-lc", out], prompt: "", cwd: room.folder }, (l) => lines.push(l));
-          } catch (e) {
-            ok = false;
-            lines.push(late ? `[${Math.round(runLimitMs / 60000)}분이 지나 멈췄다]` : String(e));
-          } finally {
-            if (timer) clearTimeout(timer);
-          }
-          result = lines.join("\n").slice(-2000);
-          await backend.finishConfirm(card.id, ok, result);
-        }
-      } catch (e) {
-        ok = false;
-        result = String(e);
-      }
-      onChange(room.id, "log");
-      await chain(room, card.summary, [], resultPrompt(card, ok, result));
-    },
+    decide,
     /** 답하는 중이면 멈춘다. 이어질 일도 하지 않는다. */
     async stop(roomId: string): Promise<void> {
       if (!states.get(roomId)?.live) return;
