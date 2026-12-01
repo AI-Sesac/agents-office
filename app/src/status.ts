@@ -21,9 +21,10 @@ export async function checkAi(backend: Backend, ai: Ai): Promise<AiStatus> {
   if (!(await backend.which(AI_CMD[ai]))) return "missing";
   if (ai === "claude") return claudeLoggedIn((await output(backend, "claude", ["auth", "status"])).text) ? "ok" : "login";
   if (ai === "codex") return (await output(backend, "codex", ["login", "status"])).ok ? "ok" : "login";
-  // 로그인돼 있으면 AI를 부르지 않고 남은 한도를 낸다. 로그인 안 된 경우의 출력은 아직 보지 못했다.
-  const usage = await output(backend, "agy", ["-p", "/usage"]);
-  return usage.ok && /Limit/.test(usage.text) ? "ok" : "login";
+  // 모델 목록으로 본다. 로그인 안 된 agy는 `-p "/usage"`를 받으면 스스로 로그인을 시작해(데스크톱에서는 브라우저를 열고)
+  // 60초를 기다린다. `models`는 "Please sign in to view available models."를 내고 1초 만에 끝난다(오멘 1.5.21, 2026-12-01).
+  const models = await output(backend, "agy", ["models"]);
+  return models.ok && /^gemini-/m.test(models.text) ? "ok" : "login";
 }
 
 /**

@@ -7,6 +7,10 @@ case "$1 $2" in
     [ -f "$MARK" ] || { echo "not logged in" >&2; exit 1; }
     printf 'Gemini Models\tWeekly Limit Remaining\t100%%\t2026-12-05T00:00:00Z\n'
     ;;
+  "models ")
+    [ -f "$MARK" ] || { echo "Fetching available models..."; echo "Error: Please sign in to view available models. Launch the CLI without arguments to sign in." >&2; exit 1; }
+    printf 'gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n'
+    ;;
   "acp --login")
     echo "Open this link in a browser to log in with Google:"
     echo

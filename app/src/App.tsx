@@ -1165,21 +1165,9 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
 function LoginCode({ backend, ai, onSubmit, onCancel }: { backend: Backend; ai: Ai; onSubmit: (code: string) => Promise<void>; onCancel: () => void }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  // 브라우저가 앞으로 나와 이 창이 가려진다. 작업 표시줄 아이콘으로 돌아올 곳을 알리고,
-  // 브라우저에서 인증 코드를 복사하면 칸에 채우고 이 창을 앞으로 가져온다. 클립보드는 이 창이 떠 있는 동안만 본다.
-  useEffect(() => {
-    void backend.requestAttention();
-    let done = false;
-    const timer = setInterval(async () => {
-      const found = await backend.clipboardAuthCode().catch(() => null);
-      if (!found || done) return;
-      done = true;
-      clearInterval(timer);
-      setCode((now) => now || found);
-      void backend.focusWindow();
-    }, 1000);
-    return () => { done = true; clearInterval(timer); };
-  }, [backend]);
+  // 브라우저가 앞으로 나와 이 창이 가려진다. 작업 표시줄(맥은 Dock) 아이콘으로 돌아올 곳만 알린다.
+  // 코드는 사용자가 직접 붙여 넣는다. 클립보드에는 예전 코드가 남아 있을 수 있어 앱이 읽어 채우지 않는다.
+  useEffect(() => { void backend.requestAttention(); }, [backend]);
   async function submit() {
     if (!code.trim() || busy) return;
     setBusy(true);

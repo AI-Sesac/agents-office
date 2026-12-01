@@ -446,6 +446,16 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 - 맥 실측: 빈 홈(`env -i HOME=… PATH=/usr/bin:/bin`)에서 셋 다 묻는 것 없이 종료 코드 0으로 깔렸다(claude 2.1.333, codex 0.172.0, agy 1.5.21). 앱 안의 "설치"로 claude를 깐 것은 `missing.spec.mjs`(12초).
 - 출처: claude는 [공식 문서](https://code.claude.com/docs/en/setup), codex는 [openai/codex README](https://github.com/openai/codex). agy는 공식 문서 페이지를 찾지 못했고 제3자 안내에서 주소를 얻어, 구글 도메인에서 받은 스크립트의 내용을 직접 읽어 확인했다.
 
+## 20. 제미나이의 로그인 상태 보기 (2026-12-01, agy 1.5.21, 오멘의 로그인 안 된 SSH 세션)
+
+| 명령 | 로그인 안 됐을 때 |
+| --- | --- |
+| `agy -p "/usage"` | `Authentication required. Please visit the URL to log in:`, 로그인 주소, `Waiting for authentication (timeout 60s)...`, `Or, paste the authorization code here and press Enter:`. 스스로 로그인을 시작하고 기다린다. 데스크톱에서는 브라우저가 열린다(앱을 켜자마자 구글 로그인 창이 열렸다) |
+| `agy models` | `Fetching available models...`, `Error: Please sign in to view available models. Launch the CLI without arguments to sign in.` 1초 만에 종료 코드 1. 로그인을 시작하지 않는다 |
+| `agy acp` + `initialize`, `session/new` | `session/new`에 `{"code":-32000,"message":"Authentication required"}`. 프로세스는 끝나지 않는다 |
+
+앱은 `agy models`로 본다(`status.ts`의 `checkAi`). 로그인돼 있으면 `gemini-`로 시작하는 모델 줄을 낸다. 사용량(`agy -p "/usage"`)은 연결됨인 AI만 읽는다.
+
 ## agy (Antigravity CLI) 1.5.19
 
 측정일 2026-11-29, macOS (Darwin 25.6.0, arm64). 전부 이 맥에서 실제로 실행해 관찰한 내용이다. 실행하지 못한 것은 "미확인"으로 적었다.

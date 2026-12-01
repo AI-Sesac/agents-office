@@ -760,6 +760,18 @@ describe("실행 카드의 계속 허용", () => {
 });
 
 describe("AI 상태", () => {
+  it("제미나이는 모델 목록으로 로그인을 본다. 로그인을 시작해 버리는 /usage는 부르지 않는다", async () => {
+    const seen: string[][] = [];
+    const make = (signedIn: boolean) => memoryBackend(async (run, out) => {
+      if (run.cmd !== "agy") return;
+      seen.push(run.args);
+      if (!signedIn) throw "exit:1:Error: Please sign in to view available models.";
+      out("gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)");
+    });
+    expect((await checkAll(make(true))).gemini).toBe("ok");
+    expect((await checkAll(make(false))).gemini).toBe("login");
+    expect(seen.every((a) => a.join(" ") === "models")).toBe(true);
+  });
   it("설치는 각 회사의 공식 설치 스크립트를 돌린다. 코덱스는 묻지 않게 한다", () => {
     expect(installCommand("claude", false)).toEqual({ cmd: "/bin/bash", args: ["-c", "set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash"] });
     expect(installCommand("codex", false).args[1]).toBe("set -o pipefail; curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh");
