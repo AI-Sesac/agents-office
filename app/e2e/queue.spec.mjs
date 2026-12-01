@@ -1,6 +1,6 @@
 import { test, expect, inv, setText, aiReady, createRoom, openRoom } from './fixtures.mjs';
 
-// 쌓인 말과 바로 보내기. 몇 초 걸려 답하는 가짜 claude(e2e/fake-slow)로 띄운다(e2e/all.sh). AI를 부르지 않는다.
+// 쌓인 말과 먼저 보내기. 몇 초 걸려 답하는 가짜 claude(e2e/fake-slow)로 띄운다(e2e/all.sh). AI를 부르지 않는다.
 const RUN = Date.now() % 100000;
 const SOLO = `쌓기 방 ${RUN}`;
 const TEAM = `바로 방 ${RUN}`;
@@ -44,7 +44,7 @@ test('일하는 동안 보낸 말은 입력칸 위에 쌓이고, 앞의 일이 �
   expect(await said(p, SOLO)).toEqual(['나: 하나', 'ai: 네', '나: 둘', 'ai: 네']);
 });
 
-test('바로 보내기: 누른 말이 먼저 가고, 팀 방이면 남은 넘기기를 건너뛴다', async ({ tauriPage: p }) => {
+test('먼저 보내기: 누른 말이 먼저 가고, 팀 방이면 남은 넘기기를 건너뛴다', async ({ tauriPage: p }) => {
   await createRoom(p, TEAM, ['claude']);
   await send(p, '넘겨줘');
   await p.waitForSelector('#live');

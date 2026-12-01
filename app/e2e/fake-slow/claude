@@ -13,7 +13,7 @@ IN=$(cat)
 S=00000000-0000-4000-8000-00000000f00d
 echo "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"$S\"}"
 sleep "${FAKE_SLOW:-8}"
-# 사용자가 "넘겨줘"라고 하면 팀장처럼 만들기에게 넘긴다(e2e/queue.spec.mjs의 바로 보내기).
+# 사용자가 "넘겨줘"라고 하면 팀장처럼 만들기에게 넘긴다(e2e/queue.spec.mjs의 먼저 보내기).
 TEXT='네'
 case "$IN" in *넘겨줘*) TEXT='맡길게요.\n<handoff to=\"build\">\nhello.txt를 만들어라.\n</handoff>' ;; esac
 echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"$TEXT\"}]},\"session_id\":\"$S\"}"

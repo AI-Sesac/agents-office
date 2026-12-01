@@ -18,13 +18,13 @@ export type Problem = "auth" | "limit" | "failed";
 export type TalkState = { live: Live | null; problem: Problem | null; who?: Ai | null };
 
 const IDLE: TalkState = { live: null, problem: null };
-/** 일하는 동안 보낸 말. 앞의 일이 끝나면 차례로 보낸다. next는 "바로 보내기"를 눌러 지금 답이 끝나면 보낼 말이다. */
+/** 일하는 동안 보낸 말. 앞의 일이 끝나면 차례로 보낸다. next는 "먼저 보내기"를 눌러 지금 답이 끝나면 보낼 말이다. */
 export type Queued = { id: string; body: string; attachments: string[]; replyTo: string | null; next?: boolean };
 const join = (parts: string[]) => parts.filter((s) => s.trim()).join("\n\n");
 
 /** 한 역할이 한 번 답한 것. raw에는 앱이 읽는 넘기기와 판정이 들어 있고, text는 화면에 남은 글이다. */
 type Said = { raw: string; text: string };
-/** "바로 보내기": 지금 답하는 역할이 끝나면 남은 넘기기를 건너뛴다. */
+/** "먼저 보내기": 지금 답하는 역할이 끝나면 남은 넘기기를 건너뛴다. */
 class Steer extends Error {}
 class Stop extends Error {
   constructor(readonly problem: Problem | null, readonly ai: Ai | null = null) {
@@ -42,7 +42,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
   const queues = new Map<string, Queued[]>();
-  // "바로 보내기"를 누른 방. 다음 역할을 띄우기 전에 흐름을 끊고 큐의 맨 앞을 보낸다.
+  // "먼저 보내기"를 누른 방. 다음 역할을 띄우기 전에 흐름을 끊고 큐의 맨 앞을 보낸다.
   const steering = new Set<string>();
   const set = (roomId: string, s: TalkState) => {
     states.set(roomId, s);
@@ -188,7 +188,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       problem = e instanceof Stop ? e.problem : e instanceof Steer ? null : "failed";
       who = e instanceof Stop ? e.ai : null;
     } finally {
-      // 사용자가 멈췄거나 답을 받지 못했으면 쌓인 말을 보내지 않고 둔다. 바로 보내기로 하나씩 보낼 수 있다.
+      // 사용자가 멈췄거나 답을 받지 못했으면 쌓인 말을 보내지 않고 둔다. 먼저 보내기로 하나씩 보낼 수 있다.
       const halted = stopped.has(room.id) || problem !== null;
       stopped.delete(room.id);
       steering.delete(room.id);

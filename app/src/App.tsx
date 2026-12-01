@@ -914,7 +914,7 @@ function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]
   );
 }
 
-/** 일하는 동안 보낸 말. 입력칸 위에 차례로 쌓이고, 앞의 일이 끝나면 하나씩 보내진다. 바로 보내기, 삭제. */
+/** 일하는 동안 보낸 말. 입력칸 위에 차례로 쌓이고, 앞의 일이 끝나면 하나씩 보내진다. 먼저 보내기, 삭제. */
 function QueueList({ items, onNow, onDelete }: { items: Queued[]; onNow: (id: string) => void; onDelete: (id: string) => void }) {
   return (
     <ol className="queue" id="queue">
@@ -923,7 +923,7 @@ function QueueList({ items, onNow, onDelete }: { items: Queued[]; onNow: (id: st
           <span className="n">{i + 1}</span>
           <span className="text">{q.body.replace(/\s+/g, " ").trim() || q.attachments.map(fileName).join(", ")}</span>
           {q.body && q.attachments.length > 0 && <span className="files">파일 {q.attachments.length}개</span>}
-          {q.next ? <span className="soon">다음 차례</span> : <button type="button" className="small" data-now={q.id} onClick={() => onNow(q.id)}>바로 보내기</button>}
+          {q.next ? <span className="soon">다음 차례</span> : <button type="button" className="small" data-now={q.id} onClick={() => onNow(q.id)}>먼저 보내기</button>}
           <button type="button" className="small" data-unqueue={q.id} onClick={() => onDelete(q.id)}>삭제</button>
         </li>
       ))}

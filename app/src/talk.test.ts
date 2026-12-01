@@ -529,7 +529,7 @@ describe("AI 상태", () => {
   });
 });
 
-describe("쌓인 말과 바로 보내기", () => {
+describe("쌓인 말과 먼저 보내기", () => {
   const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
   /** 첫 실행은 문이 열릴 때까지 기다린다. 그동안 다음 말을 보낸다. */
   function gated(replies: string[]) {
@@ -566,7 +566,7 @@ describe("쌓인 말과 바로 보내기", () => {
     expect(talk.queue("r")).toEqual([]);
   });
 
-  it("바로 보내기: 지금 답하는 AI는 끊지 않고, 그 답이 끝나면 남은 넘기기를 건너뛰고 보낸다", async () => {
+  it("먼저 보내기: 지금 답하는 AI는 끊지 않고, 그 답이 끝나면 남은 넘기기를 건너뛰고 보낸다", async () => {
     const { backend, talk, log, open } = await setupGated(duo, ['맡길게요.\n<handoff to="build">\nhello.txt를 만들어라.\n</handoff>', "방향을 바꿨습니다."]);
     void talk.say(duo, "만들어 줘");
     await until(() => !!talk.state("r").live);
@@ -583,7 +583,7 @@ describe("쌓인 말과 바로 보내기", () => {
     expect(backend.runs.some((r) => r.cmd === "codex")).toBe(false);
   });
 
-  it("쉬는 중에 바로 보내기를 누르면 곧바로 보낸다", async () => {
+  it("쉬는 중에 먼저 보내기를 누르면 곧바로 보낸다", async () => {
     const { talk, log, open } = await setupGated(room, ["하나 답", "멈춘 뒤 답"]);
     void talk.say(room, "하나");
     await until(() => !!talk.state("r").live);
