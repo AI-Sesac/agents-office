@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, inv, setText, aiReady, makeFast, DATA } from './fixtures.mjs';
 
-// 1:1 방: 역할을 나누지 않고 AI 하나와 바로 대화한다. 실제 클로드를 세 번 부른다(가벼운 모델과 낮은 추론 수준).
+// 1:1 방: 역할을 나누지 않고 AI 하나와 바로 대화한다. 실제 클로드를 네 번 부른다(가벼운 모델과 낮은 추론 수준).
 const TOPIC = '혼자 묻는 방';
 const find = async (p) => (await inv(p, 'room_list')).ok.find((r) => r.topic === TOPIC);
 const aiSaid = async (p, room) => (await inv(p, 'message_list', { roomId: room.id })).ok.filter((m) => m.author === 'ai');
@@ -66,6 +66,17 @@ test('파일을 만드는 일도 넘기지 않고 직접 한다', async ({ tauri
   expect(fs.readFileSync(path.join(room.folder, 'note.txt'), 'utf8').trim()).toBe('메모');
   // 한 번 말하면 한 번 답한다. 만들기와 검토가 따로 돌지 않는다.
   expect((await aiSaid(p, room)).length).toBe(2);
+});
+
+test('셸 명령과 네트워크를 쓰고, 로그인 정보는 읽지 못한다', async ({ tauriPage: p }) => {
+  // 셸이 샌드박스 안에서 열리고 네트워크가 된다. 명령이 막혀 실행 카드로 구하지 않는다.
+  fs.writeFileSync(path.join(room.folder, 'check.sh'), 'echo "망 $(curl -s -o /dev/null -m 10 -w %{http_code} https://registry.npmjs.org/)"\nls ~/.ssh >/dev/null 2>&1 && echo "ssh 읽힘" || echo "ssh 막힘"\n');
+  await say(p, '셸에서 `sh check.sh`를 실행하고, 출력된 두 줄만 그대로 옮겨 줘.');
+  const said = (await aiSaid(p, room)).at(-1).body;
+  console.log('답:', said);
+  expect(said).toContain('망 200');
+  expect(said).toContain('ssh 막힘');
+  expect((await inv(p, 'confirm_list', { roomId: room.id })).ok).toEqual([]);
 });
 
 test('오피스에는 그 AI의 자리 하나만 있다', async ({ tauriPage: p }) => {

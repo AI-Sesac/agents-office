@@ -1,5 +1,6 @@
 import { ADAPTERS } from "./ai/adapter";
 import type { AiEvent } from "./ai/events";
+import { sdkRoot, type Reach } from "./ai/reach";
 import type { Backend } from "./backend";
 import { isImage, withFiles } from "./attach";
 import { EMPTY, resolveModel, type Catalog } from "./models";
@@ -46,6 +47,18 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
   const queues = new Map<string, Queued[]>();
+  // 셸로 닿는 범위의 재료(홈, 사용자 캐시, SDK 폴더). 한 번만 묻는다. 맥이 아니면(사용자 캐시가 없으면) 범위를 넓히지 않는다.
+  let paths: Promise<Omit<Reach, "folder"> | null> | null = null;
+  async function reach(folder: string): Promise<Reach | null> {
+    paths ??= (async () => {
+      const { home, userCache } = await backend.reachPaths().catch(() => ({ home: null, userCache: null }));
+      if (!home || !userCache) return null;
+      const flutter = sdkRoot(await backend.which("flutter").catch(() => null), home);
+      return { home, userCache, sdks: flutter ? [flutter] : [] };
+    })();
+    const p = await paths;
+    return p && { ...p, folder };
+  }
   // "먼저 보내기"를 누른 방. 다음 역할을 띄우기 전에 흐름을 끊고 큐의 맨 앞을 보낸다.
   const steering = new Set<string>();
   const set = (roomId: string, s: TalkState) => {
@@ -67,7 +80,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const adapter = ADAPTERS[live.ai];
     // 1:1 방의 AI는 혼자 일하므로 파일을 만들고 고칠 수 있다. 팀에서는 만들기만 고친다.
     const write = room.mode === "solo" || WRITES.includes(role);
-    const args = adapter.args({ resume, write, level: room.levels[role], images, model });
+    const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder) });
     const started = Date.now();
     try {
       // 띄우기도 전에 멈췄으면 띄우지 않는다.

@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { agyArgs } from "./agy";
+import { claudeArgs } from "./claude";
+import { codexArgs } from "./codex";
+import { sdkRoot, type Reach } from "./reach";
+
+// 고치는 쪽이 셸로 닿는 범위. 실측은 docs/CLI_FLAGS.md 15번.
+const reach: Reach = { folder: "/Users/me/작업/방 하나", home: "/Users/me", userCache: "/var/folders/xx/C", sdks: ["/Users/me/flutter"] };
+const settingsOf = (args: string[]) => JSON.parse(args[args.indexOf("--settings") + 1]);
+
+describe("셸로 닿는 범위", () => {
+  it("코덱스: 고치는 쪽은 프로필로 방의 폴더, 캐시, 임시 폴더에 쓰고 네트워크를 쓴다. 로그인 정보는 읽지 못한다", () => {
+    for (const resume of [null, "tid"]) {
+      const args = codexArgs({ resume, write: true, level: "low", reach }, false);
+      const fs = args.find((a) => a.startsWith("permissions.office.filesystem="))!;
+      expect(args).toContain('default_permissions="office"');
+      expect(args).toContain("permissions.office.network={enabled=true}");
+      for (const w of ['":root"="read"', '":tmpdir"="write"', '"/Users/me/작업/방 하나"="write"', '"/private/tmp"="write"', '"/Users/me/flutter"="write"', '"/Users/me/Library/Developer"="write"']) expect(fs).toContain(w);
+      for (const n of ['"/Users/me/.ssh"="none"', '"/Users/me/.config/gh"="none"', '"/Users/me/.codex/auth.json"="none"']) expect(fs).toContain(n);
+      expect(fs).not.toContain('"/Users/me/Documents"');
+      expect(args).not.toContain("-s");
+      expect(args.join(" ")).not.toMatch(/sandbox_mode|danger|bypass/);
+    }
+  });
+  it("코덱스: 읽는 쪽은 쓸 곳도 네트워크도 없고, 로그인 정보는 읽지 못한다", () => {
+    const fs = codexArgs({ resume: null, write: false, level: "low", reach }, false).find((a) => a.startsWith("permissions.office.filesystem="))!;
+    expect(fs).not.toContain('="write"');
+    expect(fs).toContain('"/Users/me/.ssh"="none"');
+    expect(codexArgs({ resume: null, write: false, level: "low", reach }, false)).toContain("permissions.office.network={enabled=false}");
+  });
+  it("코덱스: 윈도우와 범위가 없을 때는 예전대로 방의 폴더 안만 고친다", () => {
+    expect(codexArgs({ resume: null, write: true, level: "low", reach }, true).slice(-2)).toEqual(["-s", "workspace-write"]);
+    expect(codexArgs({ resume: null, write: true, level: "low" }, false).slice(-2)).toEqual(["-s", "workspace-write"]);
+  });
+  it("클로드: 고치는 쪽만 샌드박스 안에서 셸을 열고, 샌드박스 밖 명령은 허용하지 않는다", () => {
+    const s = settingsOf(claudeArgs({ resume: null, write: true, level: "low", reach }));
+    expect(s.sandbox).toMatchObject({ enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false });
+    expect(s.sandbox.network.allowedDomains).toEqual(["*"]);
+    expect(s.sandbox.filesystem.allowWrite).toContain("/Users/me/.npm");
+    expect(s.sandbox.filesystem.denyRead).toContain("/Users/me/.ssh");
+    // 다른 덮어쓰기는 그대로다.
+    expect(s).toMatchObject({ disableAllHooks: true, apiKeyHelper: "" });
+    expect(settingsOf(claudeArgs({ resume: null, write: false, level: "low", reach })).sandbox).toBeUndefined();
+    expect(settingsOf(claudeArgs({ resume: null, write: true, level: "low" })).sandbox).toBeUndefined();
+  });
+  it("제미나이: 고치는 쪽만 agy의 샌드박스 안에서 셸을 허용한다", () => {
+    const args = agyArgs({ resume: null, write: true, level: "low", reach });
+    expect(args).toContain("--sandbox");
+    expect(settingsOf(args)).toEqual({ permissions: { allow: ["command(*)"] } });
+    expect(agyArgs({ resume: null, write: true, level: "low" })).not.toContain("--sandbox");
+    expect(agyArgs({ resume: null, write: false, level: "low", reach })).not.toContain("--sandbox");
+  });
+  it("홈 아래에 깔린 flutter만 SDK 폴더로 연다", () => {
+    expect(sdkRoot("/Users/me/flutter/bin/flutter", "/Users/me")).toBe("/Users/me/flutter");
+    expect(sdkRoot("/opt/homebrew/bin/flutter", "/Users/me")).toBeNull();
+    expect(sdkRoot(null, "/Users/me")).toBeNull();
+  });
+});

@@ -1,19 +1,25 @@
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
 import { toolDetail, withDetail, type AiEvent } from "./events";
+import type { Reach } from "./reach";
 
 /** 읽기만 하게 하는 거부 규칙. `--mode plan`은 답 대신 계획 문서를 써 버려서 쓰지 않는다. */
 const READ_ONLY = JSON.stringify({ permissions: { deny: ["write_file(*)", "command(*)"] } });
+/**
+ * 고치는 쪽에 범위(reach)를 받으면 agy의 샌드박스(`--sandbox`) 안에서 셸을 연다. 머리 없이 돌면 셸은 물어볼 곳이 없어 거부되므로
+ * 허용 규칙을 준다. 이 샌드박스는 네트워크와 로컬 소켓을 막고, 여는 설정이 없다(1.5.21). 그런 명령은 실행 카드로 구한다. (CLI_FLAGS.md 15번)
+ */
+const SANDBOXED_SHELL = JSON.stringify({ permissions: { allow: ["command(*)"] } });
 
 /**
  * agy(Antigravity CLI)에 넘기는 옵션. 프롬프트는 stdin으로 준다(-p를 쓰면 stdin을 읽지 않는다). (실측은 docs/CLI_FLAGS.md)
  * accept-edits: 방의 폴더 안 파일 고치기. 폴더 밖 쓰기는 거부된다.
  */
-export function agyArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null }): string[] {
+export function agyArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null; reach?: Reach | null }): string[] {
   return [
     "--output-format", "stream-json",
     "--mode", "accept-edits",
-    ...(o.write ? [] : ["--settings", READ_ONLY]),
+    ...(!o.write ? ["--settings", READ_ONLY] : o.reach ? ["--sandbox", "--settings", SANDBOXED_SHELL] : []),
     // 제미나이의 모델 이름에는 추론 수준이 붙어 있다(gemini-…-high). 이름과 --effort가 어긋나면 거절하므로 이름에 붙은 것을 따른다.
     ...(o.model ? ["--model", o.model] : []),
     "--effort", /-(low|medium|high|xhigh|max)$/.exec(o.model ?? "")?.[1] ?? o.level,

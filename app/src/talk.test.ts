@@ -281,7 +281,14 @@ describe("넘기기와 교차 검토", () => {
     const [lead, build, review, wrap] = backend.runs;
     // 만들기만 폴더 안을 고칠 수 있다.
     expect(build.cmd).toBe("codex");
-    expect(build.args.slice(-2)).toEqual(["-s", "workspace-write"]);
+    // 맥에서는 권한 프로필로 준다. 만들기만 방의 폴더와 개발 도구의 캐시에 쓰고 네트워크를 쓴다. 로그인 정보는 읽지 못한다.
+    const fs = build.args.find((a) => a.startsWith("permissions.office.filesystem="))!;
+    expect(fs).toContain('"/b/방"="write"');
+    expect(fs).toContain('"/Users/me/.npm"="write"');
+    expect(fs).toContain('"/var/folders/xx/C"="write"');
+    expect(fs).toContain('"/Users/me/.ssh"="none"');
+    expect(build.args).toContain("permissions.office.network={enabled=true}");
+    expect(build.args).not.toContain("-s");
     expect(lead.args.join(" ")).toContain("--permission-mode manual");
     expect(review.args.join(" ")).toContain("--permission-mode manual");
     // 만들기는 팀장의 지시만 받는다. 사용자와 팀장의 대화는 보지 못한다.

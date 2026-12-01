@@ -324,6 +324,30 @@ fn which(cmd: String) -> Option<String> {
     plat::which(&cmd).map(|p| p.display().to_string())
 }
 
+/// AI가 셸로 닿는 범위를 정하는 데 쓰는 경로: 홈 폴더와 맥의 사용자 캐시 폴더(`/var/folders/…/C`, Xcode와 clang이 쓴다).
+/// 범위 자체는 화면 쪽(`app/src/ai/reach.ts`)이 정한다.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReachPaths {
+    home: Option<String>,
+    user_cache: Option<String>,
+}
+
+#[tauri::command]
+fn reach_paths() -> ReachPaths {
+    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
+    #[cfg(target_os = "macos")]
+    let user_cache = std::process::Command::new("/usr/bin/getconf")
+        .arg("DARWIN_USER_CACHE_DIR")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().trim_end_matches('/').to_string())
+        .filter(|s| s.starts_with('/'));
+    #[cfg(not(target_os = "macos"))]
+    let user_cache = None;
+    ReachPaths { home, user_cache }
+}
+
 #[tauri::command]
 fn env_path() -> String {
     std::env::var("PATH").unwrap_or_default()
@@ -538,6 +562,7 @@ pub fn run() {
             list_skills,
             cancel,
             which,
+            reach_paths,
             env_path,
             list_files,
             attach_copy,

@@ -1,6 +1,7 @@
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
 import { toolDetail, unwrapShell, withDetail, type AiEvent } from "./events";
+import { secret, writable, type Reach } from "./reach";
 
 
 /**
@@ -26,8 +27,23 @@ export const WINDOWS_CODEX_NOTE =
 /** 앱 창이 윈도우에서 도는지. */
 const ON_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 
-export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null }, windows = ON_WINDOWS): string[] {
+/**
+ * 맥에서 범위(reach)를 받으면 권한 프로필로 준다. -s 하나로는 로그인 정보 읽기를 막을 수 없고 쓸 곳도 더할 수 없다.
+ * 모두 읽되 로그인 정보는 읽지 못하게 하고, 고치는 쪽만 방의 폴더, 개발 도구의 캐시, 임시 폴더에 쓰고 네트워크를 쓴다.
+ * `codex exec`에는 -P가 없어 `default_permissions`로 고른다. 이어가기에도 같은 값을 준다. (CLI_FLAGS.md 15번)
+ */
+function profile(r: Reach, write: boolean): string[] {
+  const fs = [
+    `":root"="read"`,
+    ...(write ? [`":tmpdir"="write"`, ...writable(r).map((p) => `${JSON.stringify(p)}="write"`)] : []),
+    ...secret(r).map((p) => `${JSON.stringify(p)}="none"`),
+  ];
+  return ["-c", `default_permissions="office"`, "-c", `permissions.office.filesystem={${fs.join(",")}}`, "-c", `permissions.office.network={enabled=${write}}`];
+}
+
+export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null; reach?: Reach | null }, windows = ON_WINDOWS): string[] {
   const sandbox = o.write ? "workspace-write" : "read-only";
+  const reach = o.reach && !windows ? o.reach : null;
   const common = [
     "--json",
     "--skip-git-repo-check",
@@ -54,6 +70,7 @@ export function codexArgs(o: { resume: string | null; write: boolean; level: Lev
   // 이어가기에는 -s 옵션이 없다. 설정값으로 준다. 프롬프트 자리의 "-"는 stdin을 읽으라는 뜻이다.
   // 이미지는 -i로 줘야 본다. 프롬프트는 stdin으로 가므로 -i가 뒤따르는 글을 삼킬 일은 없다.
   const images = (o.images ?? []).flatMap((p) => ["-i", p]);
+  if (reach) return [...(o.resume ? ["exec", "resume", o.resume, "-"] : ["exec"]), ...common, ...profile(reach, o.write), ...images];
   return o.resume ? ["exec", "resume", o.resume, "-", ...common, "-c", `sandbox_mode="${sandbox}"`, ...images] : ["exec", ...common, "-s", sandbox, ...images];
 }
 

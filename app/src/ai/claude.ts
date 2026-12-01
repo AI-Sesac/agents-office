@@ -1,21 +1,41 @@
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
 import { toolDetail, withDetail, type AiEvent } from "./events";
+import { secret, writable, type Reach } from "./reach";
 
 /**
  * 사용자 설정 위에 덮는 값. 훅을 모두 끄고, 어느 자리의 CLAUDE.md도 읽지 않는다.
  * 구독 로그인만 쓰게 한다: 사용자 설정이나 방 폴더의 설정에 API 키, 키를 만드는 명령, 다른 서버 주소가 있으면
  * `auth status`는 로그인됨인데 대화는 그쪽으로 가서 실패한다(다른 맥에서 실제로 있었다, 2026-11-30). 빈 값으로 덮어 끈다.
  */
-export const CLAUDE_SETTINGS = JSON.stringify({
+const BASE_SETTINGS = {
   disableAllHooks: true,
   claudeMdExcludes: ["**/*"],
   apiKeyHelper: "",
   env: { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "", CLAUDE_CODE_USE_BEDROCK: "", CLAUDE_CODE_USE_VERTEX: "", CLAUDE_CODE_USE_FOUNDRY: "" },
-});
+};
+export const CLAUDE_SETTINGS = JSON.stringify(BASE_SETTINGS);
+
+/**
+ * 고치는 쪽에 범위(reach)를 받으면 클로드의 샌드박스 안에서 셸을 연다. 샌드박스 밖으로 도는 명령은 허용하지 않는다.
+ * 없으면 셸은 물어볼 곳이 없어 모두 거부된다(파일 도구만 쓴다). (CLI_FLAGS.md 15번)
+ */
+export function claudeSettings(reach: Reach | null | undefined, write: boolean): string {
+  if (!reach || !write) return CLAUDE_SETTINGS;
+  return JSON.stringify({
+    ...BASE_SETTINGS,
+    sandbox: {
+      enabled: true,
+      autoAllowBashIfSandboxed: true,
+      allowUnsandboxedCommands: false,
+      network: { allowedDomains: ["*"], allowAllUnixSockets: true, allowLocalBinding: true },
+      filesystem: { allowWrite: writable(reach), denyRead: secret(reach) },
+    },
+  });
+}
 
 /** claude에 넘기는 옵션. 권한과 추론 수준를 항상 명시한다. (docs/기술명세.md 4장, 실측은 docs/CLI_FLAGS.md) */
-export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null }): string[] {
+export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null; reach?: Reach | null }): string[] {
   return [
     "-p",
     "--output-format", "stream-json",
@@ -25,7 +45,7 @@ export function claudeArgs(o: { resume: string | null; write: boolean; level: Le
     // --safe-mode는 스킬까지 끄고, --bare는 구독 로그인을 읽지 않아 쓰지 않는다. (실측은 docs/CLI_FLAGS.md 13번)
     "--setting-sources", "user,project",
     "--strict-mcp-config",
-    "--settings", CLAUDE_SETTINGS,
+    "--settings", claudeSettings(o.reach, o.write),
     // 물어볼 사람이 없다. 승인이 필요한 일은 멈추지 않고 바로 거부된다.
     "--permission-prompts", "none",
     // manual: 읽기만. acceptEdits: 방의 폴더 안 파일 고치기까지.

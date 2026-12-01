@@ -45,6 +45,8 @@ export type Backend = {
   /** 방의 폴더를 만드는 자리. */
   baseFolder(): Promise<string>;
   which(cmd: string): Promise<string | null>;
+  /** AI가 셸로 닿는 범위를 정하는 데 쓰는 경로. 홈 폴더와 맥의 사용자 캐시 폴더. */
+  reachPaths(): Promise<{ home: string | null; userCache: string | null }>;
   /** 폴더 고르는 창. 취소하면 null. */
   pickFolder(): Promise<string | null>;
   /** 파일 고르는 창. 취소하면 빈 목록. */
@@ -101,6 +103,7 @@ export async function tauriBackend(): Promise<Backend> {
     finishConfirm: (id, ok, result) => invoke("confirm_finish", { id, ok, result }),
     baseFolder: () => invoke("base_folder"),
     which: (cmd) => invoke("which", { cmd }),
+    reachPaths: () => invoke("reach_paths"),
     pickFolder: async () => {
       const p = await open({ directory: true, canCreateDirectories: true });
       return typeof p === "string" ? p : null;
@@ -250,6 +253,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     },
     baseFolder: async () => "/Documents/agent_office",
     which: async (cmd) => `/usr/local/bin/${cmd}`,
+    reachPaths: async () => ({ home: "/Users/me", userCache: "/var/folders/xx/C" }),
     pickFolder: async () => null,
     pickFiles: async () => [],
     listFiles: async () => [],

@@ -381,6 +381,26 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 - claude의 `/usage` 글은 사람이 읽는 영어라, 판이 바뀌면 모양이 달라질 수 있다. 읽지 못하면 사용량 창에 "사용량을 읽지 못했습니다."가 뜬다.
 - 공식 문서에서 확인한 것: claude의 `/usage`(Pro, Max 등에서 한도를 보인다). codex app-server의 이 요청은 공식 문서를 보지 못했고, 공개된 여러 도구의 코드와 실제 응답으로 확인했다.
 
+## 16. 고치는 쪽이 셸로 닿는 범위 (2026-12-01, claude 2.1.333, codex 0.172.0, agy 1.5.21, 맥)
+
+목표: 개발 도구가 쓰는 캐시, 임시 폴더, 로컬 소켓, 네트워크는 열고, 그 밖의 사용자 폴더 쓰기와 로그인 정보 읽기는 막는다. 앱의 `app/src/ai/reach.ts`.
+측정: 방 폴더에서 아래를 차례로 해 보는 셸 스크립트를 돌렸다. 방 폴더 쓰기, `~/.cache`, `~/Library/Caches`, `~/.npm`, `$TMPDIR`, `/tmp`, `~/Documents` 쓰기, `https://registry.npmjs.org` 받기, 127.0.0.1 TCP, 유닉스 소켓, `~/.ssh`와 `~/.config/gh` 읽기. 코덱스는 `codex sandbox`로 AI 없이, 클로드와 제미나이는 AI를 한 번씩 불러 셸로 돌리게 했다.
+
+| 설정 | 캐시와 임시 폴더 | 문서 폴더 쓰기 | 네트워크 | 소켓 | 로그인 정보 읽기 |
+| --- | --- | --- | --- | --- | --- |
+| codex 예전(`-s workspace-write`, 임시 폴더 제외, 네트워크 끔) | 막힘 | 막힘 | 막힘 | 막힘 | **읽힘** (읽기 전용도 같다) |
+| codex 권한 프로필(아래) | 됨 | 막힘 | 됨 | 됨 | 막힘 |
+| claude 예전(`acceptEdits`, 묻지 않음) | 셸 자체가 거부됨 | | | | |
+| claude 샌드박스(아래) | 됨 | 막힘 | 됨 | 됨 | 막힘 |
+| agy 예전(`accept-edits`) | 셸 자체가 거부됨(`a tool required the "command" permission that headless mode cannot prompt for`) | | | | |
+| agy `--sandbox` + 셸 허용 규칙 | `~/.cache`, 임시 폴더 됨. `~/.npm` 막힘 | 막힘 | **막힘** | **막힘** | 재지 않음 |
+
+- **codex 권한 프로필**: `-c default_permissions="office" -c 'permissions.office.filesystem={":root"="read","<방 폴더>"="write",":tmpdir"="write","<캐시>"="write","~/.ssh"="none",…}' -c 'permissions.office.network={enabled=true}'`. `codex exec`에는 `-P`가 없어 `default_permissions`로 고른다. `--ignore-user-config`와 함께 써도 먹는다(`codex exec`로 AI를 불러 확인). `":cwd"="write"`는 쓰기가 되지 않아 방 폴더를 절대 경로로 적는다. 없는 폴더를 적어도, 한글과 공백이 든 경로도 문제없다. 파일 하나(`~/.codex/auth.json`)만 막아도 그 폴더의 나머지는 읽힌다. 읽는 쪽은 쓰기 항목 없이 `enabled=false`로 준다.
+- **claude 샌드박스**: `--settings`에 `sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowedDomains: ["*"], allowAllUnixSockets: true, allowLocalBinding: true }, filesystem: { allowWrite: [...], denyRead: [...] } }`. 셸이 묻지 않고 샌드박스 안에서 돈다. `/tmp`는 `/private/tmp`로 적어야 쓰기가 된다.
+- **agy**: `--sandbox`("terminal restrictions")와 `--settings '{"permissions":{"allow":["command(*)"]}}'`. 네트워크를 여는 설정은 없다. `--settings`는 모르는 키를 `unknown setting`으로 거절하는데(빈 입력이면 AI를 부르지 않고 이 검사만 한다), 바이너리에서 찾은 `sandboxAllowNetwork`, `unrestrictedNetwork`, `sandbox.*` 모두 거절됐다. 받는 키는 `enableTerminalSandbox`, `allowNonWorkspaceAccess` 정도다.
+- **실제 도구**: codex 프로필로 `npm install left-pad`와 `flutter build web`은 됐다(flutter는 SDK 폴더 `~/flutter`에도 쓴다. `bin/cache`의 엔진 기록). `flutter build macos`는 사용자 캐시 폴더(`getconf DARWIN_USER_CACHE_DIR`, clang 모듈 캐시)를 열어도 `sandbox-exec: sandbox_apply: Operation not permitted`로 실패했다. Xcode의 패키지 해석이 자기 샌드박스를 거는데, 샌드박스 안에서 샌드박스를 또 걸 수 없다. 맥과 아이폰 앱의 빌드는 실행 카드로 구한다.
+- **실제 앱**: 1:1 클로드가 셸로 `curl`을 돌려 200을 받고 `~/.ssh`는 읽지 못했다(`solo.spec.mjs`).
+
 ## agy (Antigravity CLI) 1.5.19
 
 측정일 2026-11-29, macOS (Darwin 25.6.0, arm64). 전부 이 맥에서 실제로 실행해 관찰한 내용이다. 실행하지 못한 것은 "미확인"으로 적었다.
