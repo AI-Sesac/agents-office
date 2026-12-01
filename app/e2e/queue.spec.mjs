@@ -8,6 +8,10 @@ const said = async (p, topic) => {
   const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === topic);
   return (await inv(p, 'message_list', { roomId: room.id })).ok.map((m) => (m.author === 'user' ? `나: ${m.body}` : `${m.role ?? 'ai'}: ${m.body}`));
 };
+/** 남은 말이 n개가 될 때까지 기다린다. 두 답 사이에 잠깐 쉬는 때가 있어, 쉬는지나 큐가 비었는지로는 끝을 알 수 없다. */
+async function settled(p, topic, n) {
+  for (let i = 0; i < 120 && (await said(p, topic)).length < n; i++) await new Promise((r) => setTimeout(r, 500));
+}
 async function send(p, text) {
   await setText(p, '#msg', text);
   await p.click('#send');
@@ -36,12 +40,24 @@ test('일하는 동안 보낸 말은 입력칸 위에 쌓이고, 앞의 일이 �
   expect(await p.allTextContents('#queue .text')).toEqual(['둘', '셋']);
   // 쌓인 말은 보내기 전까지 대화에 남지 않는다.
   expect(await said(p, SOLO)).toEqual(['나: 하나']);
+  // 수정(연필)과 삭제(휴지통)는 아이콘이고, 이름은 보조 기술에 준다.
+  expect(await p.getAttribute('#queue li [data-edit]', 'aria-label')).toBe('수정');
+  expect(await p.getAttribute('#queue li [data-unqueue]', 'aria-label')).toBe('삭제');
+  await p.evaluate(`([...document.querySelectorAll('#queue li')].find((li) => li.querySelector('.text').textContent === '둘').querySelector('[data-edit]').click(), true)`);
+  // 수정은 쌓인 데서 빼서 입력칸으로 돌려놓는다. 고치는 동안 저절로 보내지지 않는다.
+  await p.waitForFunction(`document.getElementById('msg').value === '둘'`, 5000);
+  expect(await p.allTextContents('#queue .text')).toEqual(['셋']);
+  expect(await p.evaluate(`document.activeElement.id`)).toBe('msg');
+  await send(p, '둘 고침');
+  await p.waitForFunction(`document.querySelectorAll('#queue [data-queued]').length === 2`, 5000);
+  expect(await p.allTextContents('#queue .text')).toEqual(['셋', '둘 고침']);
   await p.evaluate(`([...document.querySelectorAll('#queue li')].find((li) => li.querySelector('.text').textContent === '셋').querySelector('[data-unqueue]').click(), true)`);
   await p.waitForFunction(`document.querySelectorAll('#queue [data-queued]').length === 1`, 5000);
   // 하나의 답이 끝나면 둘이 저절로 보내지고, 쌓인 것이 비면 목록이 사라진다.
   await p.waitForFunction(`!document.getElementById('queue')`, 30000);
-  await p.waitForFunction(`!document.querySelector('#live')`, 30000);
-  expect(await said(p, SOLO)).toEqual(['나: 하나', 'ai: 네', '나: 둘', 'ai: 네']);
+  // 첫 답과 둘째 말 사이에 잠깐 쉬는 때가 있으므로, 쉬는지가 아니라 넷째 말이 남았는지를 기다린다.
+  await settled(p, SOLO, 4);
+  expect(await said(p, SOLO)).toEqual(['나: 하나', 'ai: 네', '나: 둘 고침', 'ai: 네']);
 });
 
 test('먼저 보내기: 누른 말이 먼저 가고, 팀 방이면 남은 넘기기를 건너뛴다', async ({ tauriPage: p }) => {
@@ -56,7 +72,8 @@ test('먼저 보내기: 누른 말이 먼저 가고, 팀 방이면 남은 넘기
   expect(await p.allTextContents('#queue .text')).toEqual(['바꿔', '첫째']);
   await expect(p.locator('#queue li[data-next] .soon')).toHaveText('다음 차례');
   // 팀장의 답이 끝나면 만들기로 넘어가지 않고 바꿔를 보낸다. 그다음 첫째.
-  await p.waitForFunction(`!document.getElementById('queue') && !document.querySelector('#live')`, 60000);
+  await p.waitForFunction(`!document.getElementById('queue')`, 60000);
+  await settled(p, TEAM, 6);
   const log = await said(p, TEAM);
   expect(log.filter((l) => l.startsWith('나:'))).toEqual(['나: 넘겨줘', '나: 바꿔', '나: 첫째']);
   expect(log.some((l) => l.startsWith('build:'))).toBe(false);

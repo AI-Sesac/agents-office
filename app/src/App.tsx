@@ -484,7 +484,7 @@ function Chip({ path, onRemove }: { path: string; onRemove?: () => void }) {
  * 입력창. 상자 하나에 붙인 파일, 글, + 버튼, 보내기 버튼이 있다. (docs/기획서.md 7.1)
  * 파일을 넣는 길은 넷이다: + 버튼, 끌어다 놓기, @로 방 폴더의 파일 고르기, 붙여넣기.
  */
-function Composer({ backend, room, busy, reply, onReply, onSend, onStop }: { backend: Backend; room: Room; busy: boolean; reply: Message | null; onReply: (m: Message | null) => void; onSend: (body: string, files: string[], replyTo: string | null) => void; onStop: () => void }) {
+function Composer({ backend, room, busy, pull, reply, onReply, onSend, onStop }: { backend: Backend; room: Room; busy: boolean; pull: { n: number; body: string; files: string[] }; reply: Message | null; onReply: (m: Message | null) => void; onSend: (body: string, files: string[], replyTo: string | null) => void; onStop: () => void }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<string[]>([]);
   const [caret, setCaret] = useState(0);
@@ -501,6 +501,13 @@ function Composer({ backend, room, busy, reply, onReply, onSend, onStop }: { bac
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
+  // 쌓인 말을 고치려고 돌려놓으면 그 글과 파일을 받는다. 쓰던 글이 있으면 그 뒤에 붙인다.
+  useEffect(() => {
+    if (!pull.n) return;
+    setText((t) => (t.trim() ? `${t}\n${pull.body}` : pull.body));
+    setFiles((list) => [...list, ...pull.files.filter((p) => !list.includes(p))]);
+    input.current?.focus();
+  }, [pull.n]); // eslint-disable-line react-hooks/exhaustive-deps
   // 답글을 고르면 바로 칠 수 있게 입력칸으로 간다.
   useEffect(() => { if (reply) input.current?.focus(); }, [reply?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -914,8 +921,11 @@ function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]
   );
 }
 
-/** 일하는 동안 보낸 말. 입력칸 위에 차례로 쌓이고, 앞의 일이 끝나면 하나씩 보내진다. 먼저 보내기, 삭제. */
-function QueueList({ items, onNow, onDelete }: { items: Queued[]; onNow: (id: string) => void; onDelete: (id: string) => void }) {
+/**
+ * 일하는 동안 보낸 말. 입력칸 위에 차례로 쌓이고, 앞의 일이 끝나면 하나씩 보내진다.
+ * 먼저 보내기, 수정(연필: 쌓인 데서 빼서 입력칸으로 돌려놓는다), 삭제(휴지통).
+ */
+function QueueList({ items, onNow, onEdit, onDelete }: { items: Queued[]; onNow: (id: string) => void; onEdit: (id: string) => void; onDelete: (id: string) => void }) {
   return (
     <ol className="queue" id="queue">
       {items.map((q, i) => (
@@ -924,7 +934,12 @@ function QueueList({ items, onNow, onDelete }: { items: Queued[]; onNow: (id: st
           <span className="text">{q.body.replace(/\s+/g, " ").trim() || q.attachments.map(fileName).join(", ")}</span>
           {q.body && q.attachments.length > 0 && <span className="files">파일 {q.attachments.length}개</span>}
           {q.next ? <span className="soon">다음 차례</span> : <button type="button" className="small" data-now={q.id} onClick={() => onNow(q.id)}>먼저 보내기</button>}
-          <button type="button" className="small" data-unqueue={q.id} onClick={() => onDelete(q.id)}>삭제</button>
+          <button type="button" className="icon bare-icon" data-edit={q.id} aria-label="수정" title="수정" onClick={() => onEdit(q.id)}>
+            <Glyph name="pencil" size={20} />
+          </button>
+          <button type="button" className="icon bare-icon" data-unqueue={q.id} aria-label="삭제" title="삭제" onClick={() => onDelete(q.id)}>
+            <Glyph name="trash" size={20} />
+          </button>
         </li>
       ))}
     </ol>
@@ -1128,6 +1143,8 @@ export default function App({ backend }: { backend: Backend }) {
   const messages = useMemo(() => loaded.filter((m) => m.roomId === currentId), [loaded, currentId]);
   // 답글로 가리킨 말. 보내거나 방을 바꾸면 비운다.
   const [reply, setReply] = useState<Message | null>(null);
+  // 쌓인 말을 고치려고 입력칸으로 돌려놓은 것. n이 바뀔 때마다 입력칸이 받는다.
+  const [pull, setPull] = useState<{ n: number; body: string; files: string[] }>({ n: 0, body: "", files: [] });
   // AI마다 확인이 끝나는 대로 채운다. 제미나이는 5초 남짓 걸려 다른 AI를 기다리게 하지 않는다.
   const [checked, setStatuses] = useState<Partial<Statuses>>({});
   // 대화가 로그인 실패로 끝난 AI. 상태 확인은 저장된 로그인이 있는지만 봐서 "연결됨"으로 나올 수 있다.
@@ -1441,8 +1458,14 @@ export default function App({ backend }: { backend: Backend }) {
             </div>
             </div>
             {dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
-            {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { stick.current = true; void talk.sendNow(room, id); }} onDelete={(id) => talk.unqueue(room.id, id)} />}
-            <Composer key={room.id} backend={backend} room={room} busy={!!live} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
+            {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { stick.current = true; void talk.sendNow(room, id); }} onEdit={(id) => {
+              const q = talk.queue(room.id).find((x) => x.id === id);
+              if (!q) return;
+              talk.unqueue(room.id, id);
+              if (q.replyTo) setReply(byId.get(q.replyTo) ?? null);
+              setPull((n) => ({ n: n.n + 1, body: q.body, files: q.attachments }));
+            }} onDelete={(id) => talk.unqueue(room.id, id)} />}
+            <Composer key={room.id} backend={backend} room={room} busy={!!live} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
           </>
         )}
       </main>
