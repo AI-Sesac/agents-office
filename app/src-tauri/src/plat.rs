@@ -190,14 +190,15 @@ fn bundled_dirs() -> Vec<PathBuf> {
         // ChatGPT 앱의 codex, Gemini 앱의 agy.
         out.push(PathBuf::from("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin"));
         out.push(PathBuf::from("/Applications/Gemini.app/Contents/Helpers"));
-        // Claude 앱의 claude.
-        for hash in claude_app_cli(&home().join("Library/Application Support/Claude/claude-code")) {
+        // Claude 앱이 받아 둔 claude. 앱이 깔려 있을 때만 쓴다(앱을 지워도 사본은 남고 더는 업데이트되지 않는다).
+        let apps = [PathBuf::from("/Applications/Claude.app"), home().join("Applications/Claude.app")];
+        for hash in desktop_claude(&apps, &home().join("Library/Application Support/Claude/claude-code")) {
             out.push(hash.join("claude.app/Contents/MacOS"));
         }
     }
     #[cfg(windows)]
     {
-        // 공식 설치 스크립트의 자리: 클로드 `.local\\bin`, 코덱스 `Programs\\OpenAI\\Codex\\bin`, 제미나이 `agy\\bin`(예전 판은 `Programs\\Antigravity\\bin`).
+        // 공식 설치 스크립트의 자리: 클로드 `.local\bin`, 코덱스 `Programs\OpenAI\Codex\bin`, 제미나이 `agy\bin`(예전 판은 `Programs\Antigravity\bin`).
         for (var, sub) in [
             ("USERPROFILE", ".local\\bin"),
             ("LOCALAPPDATA", "Programs\\OpenAI\\Codex\\bin"),
@@ -209,9 +210,11 @@ fn bundled_dirs() -> Vec<PathBuf> {
                 out.push(Path::new(&base).join(sub));
             }
         }
-        // Claude 앱의 claude.exe. `%LOCALAPPDATA%\AnthropicClaude\claude.exe`는 데스크톱 앱 자체라 넣지 않는다.
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            out.extend(claude_app_cli(&Path::new(&appdata).join("Claude\\claude-code")));
+        // Claude 앱이 받아 둔 claude.exe. 앱(`%LOCALAPPDATA%\AnthropicClaude\claude.exe`, 이것은 데스크톱 앱 자체라 넣지 않는다)이
+        // 깔려 있을 때만 쓴다. 앱을 지워도 `%APPDATA%\Claude\claude-code`의 사본은 남고 더는 업데이트되지 않는다(오멘, 2026-12-01).
+        if let (Ok(appdata), Ok(local)) = (std::env::var("APPDATA"), std::env::var("LOCALAPPDATA")) {
+            let apps = [Path::new(&local).join("AnthropicClaude\\claude.exe")];
+            out.extend(desktop_claude(&apps, &Path::new(&appdata).join("Claude\\claude-code")));
         }
         // 코덱스 앱(스토어 앱)의 codex.exe: `Program Files\WindowsApps\OpenAI.Codex_<버전>_x64__<게시자>\app\resources`. 가장 새 버전을 쓴다.
         let apps = PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into())).join("WindowsApps");
@@ -234,6 +237,14 @@ fn bundled_dirs() -> Vec<PathBuf> {
 #[allow(dead_code)]
 fn version_key(v: &str) -> Vec<u64> {
     v.split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect()
+}
+
+/// Claude 데스크톱 앱이 받아 둔 CLI의 폴더. 앱(`apps` 가운데 하나)이 깔려 있을 때만.
+/// 데스크톱 앱은 로그인할 때와 실행할 때 코드 탭용 사본을 데이터 폴더에 받고 업데이트한다(공식 문서, docs/CLI_FLAGS.md 19번).
+/// CLI만 깐 사람은 PATH와 공식 설치 자리에서 먼저 찾으므로 영향이 없다.
+#[allow(dead_code)]
+fn desktop_claude(apps: &[PathBuf], data: &Path) -> Vec<PathBuf> {
+    if apps.iter().any(|a| a.exists()) { claude_app_cli(data) } else { vec![] }
 }
 
 /// Claude 앱이 CLI를 두는 `claude-code\<버전>\<해시>` 폴더들. 가장 새 버전의 것만.
@@ -312,6 +323,21 @@ pub fn trash(file: &Path, free_name: impl Fn(&Path, &str) -> String) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_claude_copy_only_while_app_installed() {
+        let root = std::env::temp_dir().join(format!("office-desktop-claude-{}", std::process::id()));
+        let data = root.join("claude-code");
+        std::fs::create_dir_all(data.join("2.1.321").join("d0e2")).unwrap();
+        std::fs::create_dir_all(data.join("2.1.308").join("c17a")).unwrap();
+        let app = root.join("Claude.app");
+        // 앱을 지웠고 사본만 남았으면 쓰지 않는다.
+        assert!(desktop_claude(&[app.clone()], &data).is_empty());
+        // 앱이 있으면 가장 새 판의 사본을 쓴다.
+        std::fs::create_dir_all(&app).unwrap();
+        assert_eq!(desktop_claude(&[app], &data), vec![data.join("2.1.321").join("d0e2")]);
+        std::fs::remove_dir_all(&root).ok();
+    }
 
     #[test]
     fn home_is_found() {
