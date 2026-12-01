@@ -946,7 +946,7 @@ function MyAis({ statuses, usage, open, onOpen }: { statuses: Partial<Statuses>;
 }
 
 /** 사용량 창: AI마다 플랜, 모든 한도의 막대와 초기화까지, 크레딧. "내 AI" 칸 옆에 붙어 뜬다. 밖을 누르거나 Esc로 닫힌다. */
-function UsagePop({ statuses, usage, reading, onRefresh, onClose }: { statuses: Partial<Statuses>; usage: UsageMap; reading: boolean; onRefresh: () => void; onClose: () => void }) {
+function UsagePop({ statuses, usage, reading, at, onRefresh, onClose }: { statuses: Partial<Statuses>; usage: UsageMap; reading: boolean; at: number | null; onRefresh: () => void; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const out = (e: Event) => {
@@ -961,9 +961,13 @@ function UsagePop({ statuses, usage, reading, onRefresh, onClose }: { statuses: 
   return (
     <div className="pop" id="usage-pop" role="dialog" aria-label="사용량" ref={box}>
       <div className="row between">
-        <h2>사용량</h2>
+        <div className="pop-title">
+          <h2>사용량</h2>
+          {/* 읽는 동안은 "확인 중", 다 읽으면 그 시각. 새로 고침이 됐는지 여기서 보인다. */}
+          <span id="usage-at" data-reading={reading || undefined}>{reading ? "확인 중" : at ? `${clock(new Date(at).toISOString())} 기준` : ""}</span>
+        </div>
         <div className="row">
-          <button type="button" className="icon bare-icon" id="usage-refresh" aria-label="새로 고침" disabled={reading} onClick={onRefresh}><Glyph name="refresh" /></button>
+          <button type="button" className="icon bare-icon" id="usage-refresh" aria-label="새로 고침" aria-busy={reading} disabled={reading} onClick={onRefresh}><Glyph name="refresh" /></button>
           <button type="button" className="icon bare-icon" id="usage-close" aria-label="닫기" onClick={onClose}><Glyph name="x" /></button>
         </div>
       </div>
@@ -1162,6 +1166,8 @@ export default function App({ backend }: { backend: Backend }) {
 
   // 사용량. 아직 읽지 않은 AI는 없고(undefined), 읽지 못하면 null이다. 다시 읽는 동안에는 앞의 값을 그대로 보인다.
   const [usage, setUsage] = useState<UsageMap>({});
+  // 마지막으로 다 읽은 때. 사용량 창 머리에 "오후 4:12 기준"으로 보인다.
+  const [usageAt, setUsageAt] = useState<number | null>(null);
   const [reading, setReading] = useState<Ai[]>([]);
   const readingNow = useRef(new Set<Ai>());
   const [usageOpen, setUsageOpen] = useState(false);
@@ -1174,7 +1180,11 @@ export default function App({ backend }: { backend: Backend }) {
       readUsage(backend, ai)
         .catch(() => null)
         .then((u) => setUsage((prev) => ({ ...prev, [ai]: u })))
-        .finally(() => { readingNow.current.delete(ai); setReading([...readingNow.current]); });
+        .finally(() => {
+          readingNow.current.delete(ai);
+          setReading([...readingNow.current]);
+          if (readingNow.current.size === 0) setUsageAt(Date.now());
+        });
     }
   }, [backend]);
 
@@ -1355,7 +1365,7 @@ export default function App({ backend }: { backend: Backend }) {
           </div>
           <MyAis statuses={statuses} usage={usage} open={usageOpen} onOpen={() => { if (!usageOpen) refreshUsage(okAis); setUsageOpen(!usageOpen); }} />
         </section>
-        {usageOpen && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} onRefresh={() => refreshUsage(okAis)} onClose={closeUsage} />}
+        {usageOpen && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} at={usageAt} onRefresh={() => refreshUsage(okAis)} onClose={closeUsage} />}
       </nav>
 
       {view === "office" ? (
