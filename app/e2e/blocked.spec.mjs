@@ -25,6 +25,8 @@ test('코덱스가 폴더 밖에 쓰려다 막히면, 원문이 말 아래 "막�
   await setText(p, '#msg', '셸에서 `sh check.sh`를 한 번만 실행하고, 됐는지만 한 문장으로 알려 줘. 다른 방법은 시도하지 마.');
   await p.click('#send');
   await p.waitForSelector('#live');
+  // 코덱스가 돌리는 명령은 출력에 오지 않아, 앱이 기록 파일에서 읽어 작업 중 표시에 띄운다.
+  await p.waitForFunction(`(document.querySelector('#live .note')?.textContent ?? '').includes('check.sh')`, 120000);
   await p.waitForFunction(`!document.querySelector('#live')`, 240000);
   expect(await p.count('#problem')).toBe(0);
   expect(fs.existsSync(PROBE)).toBe(false);

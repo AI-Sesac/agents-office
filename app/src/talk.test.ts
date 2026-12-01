@@ -4,7 +4,7 @@ import { memoryBackend, type FakeCli } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
 import { checkAll, installSteps, loginUrl } from "./status";
-import { MAX_AUTO_RUNS, createTalk, formatBlocked } from "./talk";
+import { CODEX_POLL_MS, MAX_AUTO_RUNS, createTalk, formatBlocked } from "./talk";
 
 const room: Room = { id: "r", topic: "방", folder: "/b/방", createdAt: "t", ais: ["claude"], roles: recommendRoles(["claude"]), levels: recommendLevels(), last: null };
 const SID = "8fd6ea18-afc4-47d8-aed7-dc3d39aff83c";
@@ -685,6 +685,24 @@ describe("막힌 것", () => {
     await backend.createRoom(room);
     await createTalk(backend, () => {}).say(room, "확인해 줘");
     expect((await backend.listMessages("r")).at(-1)!.blocked).toBe("Bash: xxd hello.txt\nThis Bash command contains multiple operations.");
+  });
+
+  it("코덱스가 일하는 동안 기록 파일의 새 명령을 작업 중 표시에 띄운다", async () => {
+    const shown: (string | null)[] = [];
+    let talk!: ReturnType<typeof createTalk>;
+    const backend = memoryBackend(async (_run, out) => {
+      out(JSON.stringify({ type: "thread.started", thread_id: "codex-1" }));
+      backend.codexCallLog.set("codex-1", [{ command: "flutter build web\n--release", output: "" }]);
+      await new Promise((r) => setTimeout(r, CODEX_POLL_MS + 300));
+      out(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "빌드했어요." } }));
+      out(JSON.stringify({ type: "turn.completed" }));
+    });
+    const solo: Room = { ...room, mode: "solo", ais: ["codex"], roles: recommendRoles(["codex"]) };
+    await backend.createRoom(solo);
+    talk = createTalk(backend, (id, what) => { if (what === "live") shown.push(talk.state(id).live?.detail ?? null); });
+    await talk.say(solo, "빌드해 줘");
+    expect(shown).toContain("flutter build web");
+    expect(talk.state("r").live).toBeNull();
   });
 
   it("같은 것은 한 번만 적는다", () => {

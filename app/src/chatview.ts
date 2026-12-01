@@ -22,10 +22,12 @@ export function span(sec: number): string {
   return m ? `${Math.floor(s / 3600)}시간 ${m}분` : `${s / 3600}시간`;
 }
 
-/** 답하는 AI가 지금 하는 일. 글이 흘러나오는 중이면 빈 글. 도구의 대상이 있으면 쌍점 뒤에 붙인다. */
+/**
+ * 답하는 AI가 지금 하는 일. 도구를 쓰는 중이면 그 일, 글이 흘러나오는 중이면 빈 글. 도구의 대상이 있으면 쌍점 뒤에 붙인다.
+ * 글이 다시 흐르면 대화 진행 쪽이 도구를 지운다. 말한 뒤에 명령을 돌리는 AI(코덱스)의 일이 가려지지 않게 한다.
+ */
 export function doing(live: Pick<Live, "text" | "tool" | "detail">): string {
-  if (live.text) return "";
-  if (!live.tool) return "생각 중";
+  if (!live.tool) return live.text ? "" : "생각 중";
   const what =
     /^(Read|Grep|Glob|LS)$/.test(live.tool) ? "읽는 중"
     : /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(live.tool) ? "고치는 중"

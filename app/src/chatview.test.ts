@@ -26,7 +26,9 @@ describe("지금 하는 일", () => {
     expect(doing({ text: "", tool: "Bash", detail: "git fetch origin" })).toBe("명령 실행 중: git fetch origin");
     expect(doing({ text: "", tool: "Read", detail: "메뉴.md" })).toBe("읽는 중: 메뉴.md");
     expect(doing({ text: "", tool: "Edit", detail: null })).toBe("고치는 중");
-    expect(doing({ text: "답", tool: "Bash", detail: "ls" })).toBe("");
+    // 말한 뒤에 도구를 쓰면 그 일을 보인다. 글이 다시 흐르면 대화 진행 쪽이 도구를 지운다.
+    expect(doing({ text: "실행하겠습니다.", tool: "Bash", detail: "sh check.sh" })).toBe("명령 실행 중: sh check.sh");
+    expect(doing({ text: "답", tool: null, detail: null })).toBe("");
   });
 });
 

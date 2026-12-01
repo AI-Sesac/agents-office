@@ -43,6 +43,9 @@ export function formatBlocked(list: Blocked[]): string {
   return [...new Set(blocks)].slice(0, 10).join("\n\n");
 }
 
+/** 코덱스가 일하는 동안 기록 파일을 읽는 간격. */
+export const CODEX_POLL_MS = 1000;
+
 /** 팀장의 대화가 대화창의 이만큼 차면 새 대화로 옮긴다. */
 export const ROTATE_AT = 0.7;
 
@@ -107,6 +110,16 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const write = room.mode === "solo" || WRITES.includes(role);
     const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder) });
     const started = Date.now();
+    // 코덱스는 코드로 도구를 부르는 방식에서 돌리는 명령을 출력에 알리지 않는다. 일하는 동안 기록 파일을 읽어 작업 중 표시에 띄운다.
+    let running = true;
+    let seen = 0;
+    const poll = live.ai === "codex" ? setInterval(async () => {
+      if (!session) return;
+      const list = await backend.codexCalls(session, startedIso).catch(() => []);
+      if (!running || list.length <= seen) return;
+      seen = list.length;
+      show({ tool: "Bash", detail: list[list.length - 1].command.split("\n")[0].slice(0, 120) });
+    }, CODEX_POLL_MS) : null;
     try {
       // 띄우기도 전에 멈췄으면 띄우지 않는다.
       if (stopped.has(room.id)) throw "cancelled";
@@ -117,8 +130,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
             // 없는 대화 id를 줘도 말없이 새 대화로 답하는 AI가 있다. 받은 id가 다르면 바로 끊는다.
             if (resume && e.id !== resume && !lost) { lost = true; void backend.cancel(live.runId); }
           }
-          else if (e.kind === "text") { partial += e.delta; if (!quiet) show({ text: visible(join([...blocks, partial])) }); }
-          else if (e.kind === "message") { blocks.push(e.text); partial = ""; if (!quiet) show({ text: visible(join(blocks)) }); }
+          else if (e.kind === "text") { partial += e.delta; if (!quiet) show({ text: visible(join([...blocks, partial])), tool: null, detail: null }); }
+          else if (e.kind === "message") { blocks.push(e.text); partial = ""; if (!quiet) show({ text: visible(join(blocks)), tool: null, detail: null }); }
           else if (e.kind === "usage") { if (e.used !== undefined) used = e.used; if (e.window !== undefined) window = e.window; }
           else if (e.kind === "tool") {
             if (e.ref) calls.set(e.ref, { tool: e.name, detail: e.detail });
@@ -135,6 +148,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       });
     } catch (e) {
       error = String(e);
+    } finally {
+      running = false;
+      if (poll) clearInterval(poll);
     }
     // 파일을 쓸 수 있는 턴이 끝나면, 그 턴에 바뀐 글 파일을 BOM 없는 UTF-8로 맞춘다. 윈도우의 셸은 지시를 어기면 CP949나 UTF-16으로 쓴다(뒤쪽 text.rs).
     if (write) await backend.fixText(room.folder, started);
