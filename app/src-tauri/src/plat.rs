@@ -271,14 +271,27 @@ pub fn add_bundled_path() {
 pub fn open(target: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let r = Command::new("open").arg(target).spawn();
-    // 주소는 기본 브라우저로 넘긴다. `explorer <주소>`는 브라우저와 함께 파일 탐색기 창도 하나 띄운다(오멘, 2026-12-01).
+    // 주소는 윈도우의 "기본 앱으로 열기"(ShellExecuteW)로 기본 브라우저에 넘긴다(오멘, 2026-12-01).
+    // `explorer <주소>`는 브라우저와 함께 파일 탐색기 창을 하나 더 띄웠고, 앱이 띄운 `rundll32 url.dll,FileProtocolHandler <주소>`는
+    // 한 번 불렀는데 크롬 탭이 두 개 열렸다(앱의 기록으로 한 번 부른 것을 확인).
     #[cfg(windows)]
-    let r = if target.starts_with("https://") || target.starts_with("http://") {
-        quiet("rundll32").args(["url.dll,FileProtocolHandler", target]).spawn()
-    } else {
-        quiet("explorer").arg(target).spawn()
-    };
+    if target.starts_with("https://") || target.starts_with("http://") {
+        return shell_open(target);
+    }
+    #[cfg(windows)]
+    let r = quiet("explorer").arg(target).spawn();
     r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// 주소를 기본 브라우저로 연다(윈도우). 성공하면 ShellExecuteW가 32보다 큰 값을 돌려준다.
+#[cfg(windows)]
+fn shell_open(url: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (verb, file) = (wide("open"), wide(url));
+    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
+    if r as isize > 32 { Ok(()) } else { Err(format!("shell_execute:{}", r as isize)) }
 }
 
 /// 글을 클립보드에 넣는다. 시험용 빌드에서 자료 폴더를 따로 준 경우, 맥은 쓰던 클립보드를 건드리지 않게 다른 보드(ruler)에 넣는다.

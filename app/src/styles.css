@@ -135,6 +135,8 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 #ai-setup .ais { gap: 0; border-top: 1px solid var(--line); }
 #ai-setup .ais li { height: 80px; border-bottom: 1px solid var(--line); font-size: 19px; }
 .actions.spread { justify-content: space-between; }
+/* 왼쪽 끝으로 미는 단추. 나머지는 오른쪽에 모인다. */
+.actions .push { margin-right: auto; }
 
 .said { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; max-width: 70%; }
 .said .bubble { max-width: 100%; }

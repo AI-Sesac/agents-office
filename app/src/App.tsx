@@ -1086,7 +1086,7 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
   // 로그인하는 중인 AI와 그 실행. 브라우저에서 허용하면 명령이 스스로 끝난다.
   const [login, setLogin] = useState<{ ai: Ai; runId: string } | null>(null);
   // 인증 코드를 받는 중인 로그인(제미나이). 코드를 넣으면 그 실행의 입력으로 넘긴다.
-  const [ask, setAsk] = useState<{ ai: Ai; runId: string } | null>(null);
+  const [ask, setAsk] = useState<{ ai: Ai; runId: string; url: string } | null>(null);
   // 설치 중인 AI. 앱이 공식 설치 스크립트를 돌린다.
   const [installing, setInstalling] = useState<{ ai: Ai; runId: string } | null>(null);
   // 앱 안의 설치가 실패한 AI. 같은 명령을 사용자가 돌리는 방법을 보인다.
@@ -1113,12 +1113,13 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
     let opened = false;
     try {
       await backend.runCli({ runId, cmd: AI_CMD[ai], args: LOGIN[ai]!, prompt: "", keepStdin: code }, (line) => {
-        // 로그인 주소가 나오면 브라우저로 열고 인증 코드 창을 띄운다.
+        // 로그인 주소가 나오면 인증 코드 창을 띄운다. 윈도우에서는 앱이 띄운 agy가 브라우저를 스스로 열어
+        // 앱이 또 열면 탭이 둘이 된다(오멘, 2026-12-01). 맥은 앱이 연다. 안 열렸으면 창의 "브라우저 열기"로 연다.
         const url = code && !opened ? loginUrl(line) : null;
         if (!url) return;
         opened = true;
-        backend.openLoginUrl(url).catch(() => {});
-        setAsk({ ai, runId });
+        if (!ON_WINDOWS) backend.openLoginUrl(url).catch(() => {});
+        setAsk({ ai, runId, url });
       });
     } catch {
       // 취소했거나 실패했다(코드가 틀린 경우 포함). 어느 쪽이든 상태를 다시 보면 드러난다.
@@ -1156,13 +1157,13 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
         </div>
       </div>
     </div>
-    {ask && <LoginCode backend={backend} ai={ask.ai} onSubmit={(code) => backend.cliInput(ask.runId, code)} onCancel={() => backend.cancel(ask.runId)} />}
+    {ask && <LoginCode backend={backend} ai={ask.ai} onOpen={() => backend.openLoginUrl(ask.url).catch(() => {})} onSubmit={(code) => backend.cliInput(ask.runId, code)} onCancel={() => backend.cancel(ask.runId)} />}
     </>
   );
 }
 
 /** 인증 코드 창. 브라우저에서 로그인을 마치면 나오는 코드를 받는다. 입력은 가려서 보이고 어디에도 남기지 않는다. */
-function LoginCode({ backend, ai, onSubmit, onCancel }: { backend: Backend; ai: Ai; onSubmit: (code: string) => Promise<void>; onCancel: () => void }) {
+function LoginCode({ backend, ai, onOpen, onSubmit, onCancel }: { backend: Backend; ai: Ai; onOpen: () => void; onSubmit: (code: string) => Promise<void>; onCancel: () => void }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   // 브라우저가 앞으로 나와 이 창이 가려진다. 작업 표시줄(맥은 Dock) 아이콘으로 돌아올 곳만 알린다.
@@ -1194,6 +1195,7 @@ function LoginCode({ backend, ai, onSubmit, onCancel }: { backend: Backend; ai: 
           <input id="login-code-input" type="password" autoFocus autoComplete="off" spellCheck={false} disabled={busy} value={code} onChange={(e) => setCode(e.target.value)} />
         </label>
         <div className="actions">
+          <button type="button" id="login-code-open" className="push" onClick={onOpen}>브라우저 열기</button>
           <button type="button" id="login-code-cancel" onClick={onCancel}>취소</button>
           <button type="submit" id="login-code-ok" className="primary" disabled={!code.trim() || busy}>확인</button>
         </div>

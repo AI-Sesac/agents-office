@@ -21,6 +21,10 @@ test('로그인을 누르면 인증 코드 창이 뜨고, 코드는 가려서 �
   await expect(p.locator('#login-code-title')).toHaveText('제미나이 로그인');
   expect(await p.getAttribute('#login-code-input', 'type')).toBe('password');
   expect(await p.isDisabled('#login-code-ok')).toBe(true);
+  // 브라우저가 열리지 않았을 때 직접 여는 단추가 있다. 시험용 빌드는 실제로 열지 않는다.
+  await expect(p.locator('#login-code-open')).toHaveText('브라우저 열기');
+  await p.click('#login-code-open');
+  expect(await p.count('#login-code')).toBe(1);
   // 로그인하는 동안 그 AI의 버튼은 취소로 바뀐다.
   await expect(p.locator('#ai-setup [data-login-cancel="gemini"]')).toHaveText('취소');
 });
