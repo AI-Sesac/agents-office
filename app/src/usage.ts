@@ -10,9 +10,12 @@ export type Usage = { plan: string | null; windows: Window[]; credits?: string |
 
 const MONTH: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 
-/** "Dec 1 at 5:59pm", "Dec 7 at 3am", "5:59pm"(오늘)을 이 기기의 시각으로 읽는다. 지난 날이면 다음 해로 본다. */
+/**
+ * "Dec 1 at 5:59pm", "Dec 7, 3am"(윈도우의 CLI가 이렇게 쓴다), "5:59pm"(날짜 없음)을 이 기기의 시각으로 읽는다.
+ * 날짜가 없는데 이미 지난 시각이면 내일로, 날짜가 있는데 하루 넘게 지났으면 다음 해로 본다.
+ */
 export function parseReset(text: string, now = new Date()): number | null {
-  const m = /(?:([A-Za-z]{3})[a-z]*\s+(\d{1,2})\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(text);
+  const m = /(?:([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:\s+at\s+|,\s*|\s+))?(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(text);
   if (!m) return null;
   let hour = Number(m[3]) % 12;
   if (m[5].toLowerCase() === "pm") hour += 12;
@@ -23,7 +26,8 @@ export function parseReset(text: string, now = new Date()): number | null {
     d.setMonth(month, Number(m[2]));
   }
   d.setHours(hour, Number(m[4] ?? 0), 0, 0);
-  if (d.getTime() < now.getTime() - 86400000) d.setFullYear(d.getFullYear() + 1);
+  if (!m[1] && d.getTime() < now.getTime() - 60000) d.setDate(d.getDate() + 1);
+  if (m[1] && d.getTime() < now.getTime() - 86400000) d.setFullYear(d.getFullYear() + 1);
   return d.getTime();
 }
 

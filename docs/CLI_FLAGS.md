@@ -377,6 +377,7 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 | agy | `agy -p "/usage"` | 탭 구분 한 줄: `Gemini Models	Weekly Limit Remaining	100%	2026-12-08T06:38:39Z`(남은 양) | 5초 남짓 |
 
 - codex app-server는 입력이 닫히면 답하기 전에 끝난다(세 줄을 넣고 바로 닫으면 `id:2`의 답이 오지 않았다). 앱은 입력을 열어 둔 채(`keepStdin`) 답을 받으면 끈다. 15초 안에 답이 없으면 끈다.
+- 판마다 초기화 시각의 모양이 다르다: 2.1.333(맥)은 `resets Dec 7 at 2:59am`, 2.1.327(오멘)은 `resets Dec 7, 3am`. 둘 다 읽는다. 앞의 모양만 읽던 0.1.2 첫 빌드는 오멘에서 주간 한도가 "0분 후 초기화"로 나왔다.
 - claude의 `/usage` 글은 사람이 읽는 영어라, 판이 바뀌면 모양이 달라질 수 있다. 읽지 못하면 사용량 창에 "사용량을 읽지 못했습니다."가 뜬다.
 - 공식 문서에서 확인한 것: claude의 `/usage`(Pro, Max 등에서 한도를 보인다). codex app-server의 이 요청은 공식 문서를 보지 못했고, 공개된 여러 도구의 코드와 실제 응답으로 확인했다.
 

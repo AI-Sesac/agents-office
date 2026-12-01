@@ -23,6 +23,11 @@ describe("클로드", () => {
     expect(parseReset("resets 6pm", now)).toBe(new Date(2026, 11, 1, 18, 0).getTime());
     expect(parseReset("resets Jan 2 at 12am", now)).toBe(new Date(2027, 0, 2, 0, 0).getTime());
     expect(parseReset("곧", now)).toBeNull();
+    // 윈도우의 CLI(2026-12-01 오멘에서 봤다): 쉼표, "at" 없음.
+    expect(parseReset("resets Dec 7, 3am (Asia/Seoul)", now)).toBe(new Date(2026, 11, 7, 3, 0).getTime());
+    expect(parseReset("resets Dec 1, 6pm (Asia/Seoul)", now)).toBe(new Date(2026, 11, 1, 18, 0).getTime());
+    // 날짜 없이 이미 지난 시각은 내일이다.
+    expect(parseReset("resets 3am", now)).toBe(new Date(2026, 11, 2, 3, 0).getTime());
   });
   it("플랜은 auth status에서", () => {
     expect(claudePlan('{"loggedIn":true,"subscriptionType":"max"}')).toBe("Max");
