@@ -52,4 +52,8 @@ xcrun stapler staple "$DMG"
 xcrun stapler staple "$APP"
 spctl --assess --type execute --verbose=2 "$APP"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+# 받는 주소가 판마다 바뀌지 않게 판이 없는 이름으로도 둔다. 릴리스에는 이 파일을 올린다.
+mkdir -p src-tauri/target/release-files
+cp "$DMG" src-tauri/target/release-files/Agent-Office-mac.dmg
 echo "완료: $DMG"
+echo "올릴 파일: src-tauri/target/release-files/Agent-Office-mac.dmg"

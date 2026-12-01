@@ -1,10 +1,14 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, inv } from './fixtures.mjs';
 
 // 도움말: 왼쪽 위의 물음표를 누르면 설명서와 자주 묻는 질문이 팝업으로 뜬다. AI를 부르지 않는다.
 const headings = (p) => p.allTextContents('#help-body h3');
 
 test('물음표를 누르면 설명서가 뜨고, 자주 묻는 질문으로 바꿀 수 있다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#rooms');
+  // 앱 이름 옆에 판이 작게 보인다. 배포판의 판과 같다.
+  const conf = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  await expect(p.locator('#version')).toHaveText(`v${conf.version}`);
+  expect(await inv(p, 'plugin:app|version')).toEqual({ ok: conf.version });
   expect(await p.getAttribute('#help', 'aria-label')).toBe('도움말');
   await p.click('#help');
   await p.waitForSelector('#help-sheet');

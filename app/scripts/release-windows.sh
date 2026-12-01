@@ -11,3 +11,7 @@ export PATH=/opt/homebrew/opt/llvm/bin:$PATH
 rm -rf src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis
 npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis
 ls -la src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*setup.exe
+# 받는 주소가 판마다 바뀌지 않게 판이 없는 이름으로도 둔다. 릴리스에는 이 파일을 올린다.
+mkdir -p src-tauri/target/release-files
+cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*setup.exe src-tauri/target/release-files/Agent-Office-windows-setup.exe
+echo "올릴 파일: src-tauri/target/release-files/Agent-Office-windows-setup.exe"
