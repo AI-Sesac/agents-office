@@ -2,7 +2,7 @@
  * 확인 카드. 되돌리기 어려운 일은 AI가 하지 못하고, 사용자가 승인하면 앱이 실행한다. (docs/기획서.md 6.5, docs/기술명세.md 4.6)
  */
 export type ConfirmKind = "delete" | "export" | "install" | "uninstall" | "publish" | "pay" | "run";
-export type ConfirmStatus = "pending" | "later" | "approved" | "running" | "done" | "failed";
+export type ConfirmStatus = "pending" | "later" | "approved" | "running" | "done" | "failed" | "dismissed";
 
 export type Confirm = {
   id: string;

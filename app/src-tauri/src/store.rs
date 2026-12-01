@@ -616,6 +616,7 @@ pub struct Confirm {
     /// delete, export는 방의 폴더에서 본 파일 경로(줄마다 하나). 나머지는 승인 뒤 방의 폴더에서 실행할 명령.
     pub detail: String,
     /// pending → (later) → approved → running → done | failed. 승인 없이는 running이 될 수 없다.
+    /// 나중에로 둔 카드를 사용자가 삭제하면 dismissed가 된다(목록에서 빠진다).
     #[serde(default)]
     pub status: String,
     #[serde(default)]
@@ -709,6 +710,18 @@ pub fn confirm_decide(db: State<Db>, id: String, approve: bool, at: String) -> R
         )
         .map_err(err)?;
     if n == 1 { Ok(()) } else { Err("not_pending".into()) }
+}
+
+/// 나중에로 둔 카드를 삭제한다. 실행하지 않고 목록에서 뺀다. 같은 일을 AI가 다시 물으면 새 카드가 생긴다.
+#[tauri::command]
+pub fn confirm_dismiss(db: State<Db>, id: String, at: String) -> Result<(), String> {
+    let n = db
+        .0
+        .lock()
+        .unwrap()
+        .execute("update confirms set status = 'dismissed', decided_at = ?2 where id = ?1 and status = 'later'", params![id, at])
+        .map_err(err)?;
+    if n == 1 { Ok(()) } else { Err("not_later".into()) }
 }
 
 /// 실행을 시작한다. 승인된 카드만 넘어간다. 한 번 넘어가면 다시 실행할 수 없다.

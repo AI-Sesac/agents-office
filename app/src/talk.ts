@@ -416,6 +416,12 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     await chain(room, card.summary, [], resultPrompt(card, ok, result));
   }
 
+  /** 나중에로 둔 카드를 삭제한다. 실행하지 않고, AI도 부르지 않는다. */
+  async function dismiss(room: Room, card: Confirm): Promise<void> {
+    await backend.dismissConfirm(card.id);
+    onChange(room.id, "log");
+  }
+
   return {
     state: (roomId: string): TalkState => states.get(roomId) ?? IDLE,
     /** 사용자의 말을 보낸다. 일하는 중이면 쌓인다. 곧바로 보낸 경우는 그 일이(실패, 멈춤 포함) 끝나면 돌아온다. replyTo는 답글이 가리키는 말의 id다. */
@@ -449,6 +455,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       if (last) await chain(room, last.body, last.attachments, undefined, last.replyTo);
     },
     decide,
+    dismiss,
     /** 팀장(1:1이면 그 AI)의 대화를 지금 새로 연다. 인계 노트를 받아 두고, 다음 말부터 새 대화로 이어간다. 일하는 중이면 하지 않는다. */
     async renew(stale: Room): Promise<void> {
       if (states.get(stale.id)?.live) return;

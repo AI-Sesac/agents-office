@@ -203,7 +203,7 @@ test('같은 일을 묻는 카드는 하나만 뜬다. 이미 실행한 일을 �
   expect(await inv(p, 'confirm_decide', { id: fresh.id, approve: false, at: new Date().toISOString() })).toEqual({ ok: null });
 });
 
-// 셸 카드를 나중에로 남기므로 맨 뒤에 둔다.
+// 셸 카드를 나중에로 남겼다가 삭제한다. 맨 뒤에 둔다.
 test('실행 카드를 계속 허용하면 그 프로그램의 다음 카드는 묻지 않고 돈다. 셸은 계속 허용할 수 없다', async ({ tauriPage: p }) => {
   test.setTimeout(300000);
   const sh = { ...card('run', '스크립트를 실행할까요?', 'sh x.sh'), id: `card-run-sh-${Date.now()}` };
@@ -223,4 +223,9 @@ test('실행 카드를 계속 허용하면 그 프로그램의 다음 카드는 
   expect(fs.existsSync(here('allowed-2.txt'))).toBe(true);
   expect((await inv(p, 'allow_list', { roomId: room.id })).ok).toEqual(['touch']);
   expect(await p.count('#problem')).toBe(0);
+  // 나중에로 둔 셸 카드는 삭제로 닫는다. 실행되지 않고 뒤쪽도 실행을 거절한다.
+  await expect(p.locator(`[data-card="${sh.id}"] [data-dismiss]`)).toHaveText('삭제');
+  await p.click(`[data-card="${sh.id}"] [data-dismiss]`);
+  await p.waitForFunction(`!document.querySelector('[data-card="${sh.id}"]')`);
+  expect(await inv(p, 'confirm_run', { id: sh.id })).toEqual({ err: 'not_approved' });
 });

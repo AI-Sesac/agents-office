@@ -487,6 +487,17 @@ describe("확인 카드", () => {
     expect(backend.runs.length).toBe(1);
   });
 
+  it("나중에로 둔 카드만 삭제할 수 있고, 삭제하면 실행하지 않고 목록에서 빠진다", async () => {
+    const { backend, talk, card } = await setupCard([ASK]);
+    await expect(backend.dismissConfirm(card.id)).rejects.toBe("not_later");
+    await talk.decide(room, card, false);
+    await talk.dismiss(room, card);
+    expect(await backend.listConfirms("r")).toEqual([]);
+    await expect(backend.runConfirm(card.id)).rejects.toBe("not_approved");
+    await expect(backend.decideConfirm(card.id, true)).rejects.toBe("not_pending");
+    expect(backend.runs.length).toBe(1);
+  });
+
   it("승인하면 실행되고, 결과를 팀장이 받아 알린다. 두 번 실행되지 않는다", async () => {
     const { backend, talk, card } = await setupCard([ASK, "지웠어요."]);
     await talk.decide(room, card, true);

@@ -727,6 +727,7 @@ pub fn run() {
             store::confirm_add,
             store::confirm_list,
             store::confirm_decide,
+            store::confirm_dismiss,
             store::confirm_finish,
             confirm_run
         ])

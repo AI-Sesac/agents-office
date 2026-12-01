@@ -681,8 +681,8 @@ function Composer({ backend, room, busy, since, pull, reply, onReply, onSend, on
   );
 }
 
-/** 확인 카드 하나. 무엇을 하는지, 하면 어떻게 되는지, 실행과 나중에. (docs/기획서.md 6.5) */
-function Card({ card, busy, onDecide }: { card: Confirm; busy: boolean; onDecide: (approve: boolean, remember?: boolean) => void }) {
+/** 확인 카드 하나. 무엇을 하는지, 하면 어떻게 되는지, 실행과 나중에. 나중에로 둔 카드는 삭제할 수 있다. (docs/기획서.md 6.5) */
+function Card({ card, busy, onDecide, onDismiss }: { card: Confirm; busy: boolean; onDecide: (approve: boolean, remember?: boolean) => void; onDismiss: () => void }) {
   const waiting = card.status === "pending" || card.status === "later";
   // 실행 카드의 프로그램을 이 방에서 계속 허용한다. 무엇이든 돌릴 수 있는 프로그램은 고를 수 없다.
   const key = allowKey(card);
@@ -706,6 +706,7 @@ function Card({ card, busy, onDecide }: { card: Confirm; busy: boolean; onDecide
           <button className="primary grow" data-approve disabled={busy} onClick={() => onDecide(true)}>{ACTION[shownKind(card)]}</button>
           {key && <button data-remember disabled={busy} onClick={() => onDecide(true, true)}>{key} 계속 허용</button>}
           {card.status === "pending" && <button data-later disabled={busy} onClick={() => onDecide(false)}>나중에</button>}
+          {card.status === "later" && <button data-dismiss disabled={busy} onClick={onDismiss}>삭제</button>}
         </div>
       ) : (
         <span className="note">실행 중</span>
@@ -1595,6 +1596,7 @@ export default function App({ backend }: { backend: Backend }) {
                   const dest = approve && card.kind === "export" ? await backend.pickFolder() : undefined;
                   if (dest !== null) talk.decide(room, card, approve, dest, remember);
                 }}
+                onDismiss={() => talk.dismiss(room, card)}
               />
             ))}
           </ul>
