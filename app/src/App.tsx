@@ -762,7 +762,7 @@ function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
     return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); window.removeEventListener("blur", onClose); };
   }, [onClose]);
   // 창 밖으로 나가지 않게 한다.
-  const left = Math.min(menu.x, window.innerWidth - 200);
+  const left = Math.min(menu.x, window.innerWidth - 236);
   const top = Math.min(menu.y, window.innerHeight - menu.items.length * 44 - 16);
   return (
     <ul className="menu" id="menu" role="menu" ref={box} style={{ left, top }}>
@@ -1100,7 +1100,7 @@ export default function App({ backend }: { backend: Backend }) {
     openMenu(e, [
       { label: "답글", run: () => setReply(m) },
       { label: "복사", run: () => void backend.copyText(m.body) },
-      { label: "아이디 복사", run: () => void backend.copyText(msgRef(m.id)) },
+      { label: "메시지 아이디 복사", run: () => void backend.copyText(msgRef(m.id)) },
     ]);
   // 방을 바꾸거나 오피스에서 돌아오면 자리를 다시 맞춘다.
   useLayoutEffect(() => { entering.current = true; }, [entryKey]);
@@ -1148,7 +1148,7 @@ export default function App({ backend }: { backend: Backend }) {
         <ul className="rooms" id="rooms">
           {rooms?.map((r) => (
             <li key={r.id}>
-              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "아이디 복사", run: () => void backend.copyText(roomRef(r.id)) }])}>
+              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "방 아이디 복사", run: () => void backend.copyText(roomRef(r.id)) }])}>
                 <b>{r.topic}</b>
                 {talk.state(r.id).live && <i className="dot s-working busy" data-busy={talk.state(r.id).live!.ai} />}
                 {r.last && <small>{r.last.replace(/\*\*|`/g, "")}</small>}

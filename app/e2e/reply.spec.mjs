@@ -84,8 +84,8 @@ const pick = async (p, label) => {
 test('말을 오른쪽 버튼으로 누르면 아이디를 복사할 수 있다', async ({ tauriPage: p }) => {
   await rightClick(p, `#m-${FIRST}`);
   await p.waitForSelector('#menu');
-  expect(await p.allTextContents('#menu button')).toEqual(['답글', '복사', '아이디 복사']);
-  await pick(p, '아이디 복사');
+  expect(await p.allTextContents('#menu button')).toEqual(['답글', '복사', '메시지 아이디 복사']);
+  await pick(p, '메시지 아이디 복사');
   expect(pasted()).toBe('#말:00000000');
   // 메뉴의 답글도 버튼과 같다.
   await rightClick(p, `#m-${FIRST}`);
@@ -97,8 +97,8 @@ test('말을 오른쪽 버튼으로 누르면 아이디를 복사할 수 있다'
 test('방을 오른쪽 버튼으로 누르면 방의 아이디를 복사할 수 있다', async ({ tauriPage: p }) => {
   await rightClick(p, `#rooms [data-room="${room.id}"]`);
   await p.waitForSelector('#menu');
-  expect(await p.allTextContents('#menu button')).toEqual(['아이디 복사']);
-  await pick(p, '아이디 복사');
+  expect(await p.allTextContents('#menu button')).toEqual(['방 아이디 복사']);
+  await pick(p, '방 아이디 복사');
   expect(pasted()).toBe(`#방:${room.id.slice(0, 8)}`);
   // 누르지 않고 닫을 수 있다.
   await rightClick(p, `#rooms [data-room="${room.id}"]`);
