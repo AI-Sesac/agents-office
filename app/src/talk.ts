@@ -145,8 +145,17 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     return { raw: r.raw, text };
   }
 
+  /**
+   * 넘겨받은 일 하나는 새 대화로 시작한다. 받는 쪽은 필요한 것을 머리말로 모두 받으므로 앞의 대화가 필요 없고,
+   * 이어가면 대화만 무거워진다. 검토는 앞의 판단에 끌려가지 않는다. 같은 일을 고치는 동안은 이어간다.
+   */
+  async function fresh(room: Room, ...roles: Role[]): Promise<void> {
+    for (const role of roles) await backend.setSession(room.id, room.roles[role], role, null);
+  }
+
   /** 만들기에게 시키고, 검토가 통과시킬 때까지(정해진 횟수 안에서) 고치게 한다. 팀장에게 돌려줄 글을 만든다. */
   async function build(room: Room, request: string, task: string, images: string[]): Promise<string> {
+    await fresh(room, "build", "review");
     let report = await ask(room, "build", PROMPTS.task(task), images);
     for (let fixes = 0; ; fixes++) {
       const review = await ask(room, "review", PROMPTS.review(request, task, report.text), images);
@@ -182,7 +191,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         // 넘긴다고 말만 하고 모양을 빠뜨렸으면 한 번 되묻는다. 모양만 오면 글이 비어 새 말로 남지 않는다.
         if (!handoff && promisedHandoff(lead.raw)) handoff = parseHandoff((await ask(room, "lead", PROMPTS.remind)).raw);
         if (!handoff || handoffs >= MAX_HANDOFFS) break;
-        toLead = handoff.to === "build" ? await build(room, request, handoff.task, images) : PROMPTS.designed((await ask(room, "design", PROMPTS.task(handoff.task), images)).text);
+        if (handoff.to === "build") toLead = await build(room, request, handoff.task, images);
+        else {
+          await fresh(room, "design");
+          toLead = PROMPTS.designed((await ask(room, "design", PROMPTS.task(handoff.task), images)).text);
+        }
       }
     } catch (e) {
       problem = e instanceof Stop ? e.problem : e instanceof Steer ? null : "failed";

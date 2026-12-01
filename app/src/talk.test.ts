@@ -321,6 +321,19 @@ describe("넘기기와 교차 검토", () => {
     expect(backend.runs[5].prompt).toContain("[만들기의 보고]\n'안녕'으로 고쳤습니다.");
   });
 
+  it("만들기와 검토는 넘겨받은 일마다 새 대화로 시작한다. 팀장은 이어간다", async () => {
+    const pass = "문제없습니다.\n<verdict>pass</verdict>";
+    const { backend, talk } = await setupDuo([HANDOFF, "만들었습니다.", pass, "다 됐어요.", HANDOFF, "또 만들었습니다.", pass, "또 됐어요."]);
+    await talk.say(duo, "인사 파일 만들어 줘");
+    await talk.say(duo, "하나 더 만들어 줘");
+    const [lead, build, review] = backend.runs.slice(4);
+    expect(lead.args.slice(-2)).toEqual(["--resume", "claude-1"]);
+    expect(build.args).not.toContain("resume");
+    expect(build.prompt.startsWith("너는 이 팀의 만들기 담당이다")).toBe(true);
+    expect(review.args).not.toContain("--resume");
+    expect(review.prompt.startsWith("너는 이 팀의 검토 담당이다")).toBe(true);
+  });
+
   it("검토가 판정 한 줄만 써도 검토의 말이 남는다", async () => {
     const { backend, talk, log } = await setupDuo([HANDOFF, "만들었습니다.", "<verdict>pass</verdict>", "다 됐어요."]);
     await talk.say(duo, "인사 파일 만들어 줘");
@@ -385,6 +398,11 @@ describe("넘기기와 교차 검토", () => {
     await talk.say(duo, "끝없이");
     // 팀장 4번(처음 + 넘긴 뒤 3번), 설계 3번.
     expect(backend.runs.length).toBe(7);
+    // 설계는 넘겨받을 때마다 새 대화로 시작한다.
+    for (const i of [1, 3, 5]) {
+      expect(backend.runs[i].args).not.toContain("--resume");
+      expect(backend.runs[i].prompt.startsWith("너는 이 팀의 설계 담당이다")).toBe(true);
+    }
     expect(talk.state("r")).toEqual({ live: null, problem: null });
   });
 
