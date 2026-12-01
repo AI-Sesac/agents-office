@@ -528,3 +528,74 @@ describe("AI 상태", () => {
     expect(seen).toContain("gemini:login");
   });
 });
+
+describe("쌓인 말과 바로 보내기", () => {
+  const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
+  /** 첫 실행은 문이 열릴 때까지 기다린다. 그동안 다음 말을 보낸다. */
+  function gated(replies: string[]) {
+    const cli = scripted(replies);
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    let first = true;
+    const f: FakeCli = async (run, out, c) => { if (first) { first = false; await gate; } return cli(run, out, c); };
+    return { f, open: () => open() };
+  }
+  const until = async (ok: () => boolean | Promise<boolean>) => { for (let i = 0; i < 400 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 5)); };
+  async function setupGated(r: Room, replies: string[]) {
+    const g = gated(replies);
+    const backend = memoryBackend(g.f);
+    await backend.createRoom(r);
+    const talk = createTalk(backend, () => {});
+    const log = async () => (await backend.listMessages("r")).map((m) => (m.author === "user" ? `나: ${m.body}` : `${m.role}/${m.ai}: ${m.body}`));
+    return { backend, talk, log, open: g.open };
+  }
+
+  it("일하는 동안 보낸 말은 쌓였다가 차례로 보내진다. 지운 말은 보내지 않는다", async () => {
+    const { talk, log, open } = await setupGated(room, ["하나 답", "둘 답"]);
+    void talk.say(room, "하나");
+    await until(() => !!talk.state("r").live);
+    await talk.say(room, "둘", ["첨부/a.txt"]);
+    await talk.say(room, "셋");
+    expect(talk.queue("r").map((q) => q.body)).toEqual(["둘", "셋"]);
+    // 쌓인 말은 보내기 전까지 대화에 남지 않는다.
+    expect(await log()).toEqual(["나: 하나"]);
+    talk.unqueue("r", talk.queue("r")[1].id);
+    open();
+    await until(async () => (await log()).length === 4 && !talk.state("r").live);
+    expect(await log()).toEqual(["나: 하나", "lead/claude: 하나 답", "나: 둘", "lead/claude: 둘 답"]);
+    expect(talk.queue("r")).toEqual([]);
+  });
+
+  it("바로 보내기: 지금 답하는 AI는 끊지 않고, 그 답이 끝나면 남은 넘기기를 건너뛰고 보낸다", async () => {
+    const { backend, talk, log, open } = await setupGated(duo, ['맡길게요.\n<handoff to="build">\nhello.txt를 만들어라.\n</handoff>', "방향을 바꿨습니다."]);
+    void talk.say(duo, "만들어 줘");
+    await until(() => !!talk.state("r").live);
+    await talk.say(duo, "잠깐, 다른 걸로");
+    await talk.say(duo, "그다음");
+    const id = talk.queue("r")[1].id;
+    await talk.sendNow(duo, id);
+    // 누른 말이 맨 앞으로 오고 다음 차례로 표시된다.
+    expect(talk.queue("r").map((q) => [q.body, !!q.next])).toEqual([["그다음", true], ["잠깐, 다른 걸로", false]]);
+    open();
+    await until(async () => (await log()).length >= 4 && !talk.state("r").live);
+    expect((await log()).slice(0, 4)).toEqual(["나: 만들어 줘", "lead/claude: 맡길게요.", "나: 그다음", "lead/claude: 방향을 바꿨습니다."]);
+    // 만들기는 띄우지 않았다.
+    expect(backend.runs.some((r) => r.cmd === "codex")).toBe(false);
+  });
+
+  it("쉬는 중에 바로 보내기를 누르면 곧바로 보낸다", async () => {
+    const { talk, log, open } = await setupGated(room, ["하나 답", "멈춘 뒤 답"]);
+    void talk.say(room, "하나");
+    await until(() => !!talk.state("r").live);
+    await talk.say(room, "다음");
+    // 사용자가 멈추면 쌓인 말을 저절로 보내지 않는다.
+    await talk.stop("r");
+    open();
+    await until(() => !talk.state("r").live);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(talk.queue("r").map((q) => q.body)).toEqual(["다음"]);
+    await talk.sendNow(room, talk.queue("r")[0].id);
+    expect((await log()).filter((l) => l.startsWith("나:"))).toEqual(["나: 하나", "나: 다음"]);
+    expect(talk.queue("r")).toEqual([]);
+  });
+});

@@ -359,3 +359,13 @@ button.bare-icon:hover { color: var(--ink); background: var(--side); }
 button#usage-refresh:disabled { opacity: 1; color: var(--ink); }
 button#usage-refresh[aria-busy="true"] svg { animation: spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { button#usage-refresh[aria-busy="true"] svg { animation: none; } }
+
+/* 쌓인 말: 입력칸 바로 위. 줄마다 카드로 나누지 않고 한 상자 안에 선으로 나눈다. */
+.queue { margin: 0 28px -8px; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 10px; background: var(--side); }
+.queue li { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 8px 6px 14px; font-size: 15px; }
+.queue li + li { border-top: 1px solid var(--line); }
+.queue .n { width: 18px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.queue .text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 17px; }
+.queue .files, .queue .soon { color: var(--muted); white-space: nowrap; flex: none; }
+.queue .soon { color: var(--ink); font-weight: 600; padding: 0 8px; }
+.queue button.small { background: var(--bg); flex: none; }

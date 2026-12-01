@@ -18,10 +18,14 @@ export type Problem = "auth" | "limit" | "failed";
 export type TalkState = { live: Live | null; problem: Problem | null; who?: Ai | null };
 
 const IDLE: TalkState = { live: null, problem: null };
+/** 일하는 동안 보낸 말. 앞의 일이 끝나면 차례로 보낸다. next는 "바로 보내기"를 눌러 지금 답이 끝나면 보낼 말이다. */
+export type Queued = { id: string; body: string; attachments: string[]; replyTo: string | null; next?: boolean };
 const join = (parts: string[]) => parts.filter((s) => s.trim()).join("\n\n");
 
 /** 한 역할이 한 번 답한 것. raw에는 앱이 읽는 넘기기와 판정이 들어 있고, text는 화면에 남은 글이다. */
 type Said = { raw: string; text: string };
+/** "바로 보내기": 지금 답하는 역할이 끝나면 남은 넘기기를 건너뛴다. */
+class Steer extends Error {}
 class Stop extends Error {
   constructor(readonly problem: Problem | null, readonly ai: Ai | null = null) {
     super("stop");
@@ -37,6 +41,9 @@ class Stop extends Error {
 export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log") => void, catalog: () => Promise<Catalog> = async () => EMPTY) {
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
+  const queues = new Map<string, Queued[]>();
+  // "바로 보내기"를 누른 방. 다음 역할을 띄우기 전에 흐름을 끊고 큐의 맨 앞을 보낸다.
+  const steering = new Set<string>();
   const set = (roomId: string, s: TalkState) => {
     states.set(roomId, s);
     onChange(roomId, "live");
@@ -88,6 +95,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
 
   /** 역할 하나에게 말을 건네고 답을 받아 남긴다. 받지 못하면 Stop을 던진다. */
   async function ask(room: Room, role: Role, prompt: string, images: string[] = []): Promise<Said> {
+    // 바로 보낼 말이 있으면 다음 역할을 띄우지 않는다. 지금까지 남은 말은 그대로 둔다.
+    if (steering.has(room.id)) throw new Steer();
     const ai = room.roles[role];
     const live: Live = { runId: crypto.randomUUID(), ai, role, text: "", tool: null, detail: null, began: Date.now() };
     set(room.id, { live, problem: null });
@@ -176,22 +185,64 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         toLead = handoff.to === "build" ? await build(room, request, handoff.task, images) : PROMPTS.designed((await ask(room, "design", PROMPTS.task(handoff.task), images)).text);
       }
     } catch (e) {
-      problem = e instanceof Stop ? e.problem : "failed";
+      problem = e instanceof Stop ? e.problem : e instanceof Steer ? null : "failed";
       who = e instanceof Stop ? e.ai : null;
     } finally {
+      // 사용자가 멈췄거나 답을 받지 못했으면 쌓인 말을 보내지 않고 둔다. 바로 보내기로 하나씩 보낼 수 있다.
+      const halted = stopped.has(room.id) || problem !== null;
       stopped.delete(room.id);
+      steering.delete(room.id);
       set(room.id, who ? { live: null, problem, who } : { live: null, problem });
+      if (!halted) void sendNext(room);
     }
+  }
+
+  /** 쌓인 말의 맨 앞을 보낸다. */
+  async function sendNext(room: Room): Promise<void> {
+    const first = (queues.get(room.id) ?? []).shift();
+    if (!first) return;
+    onChange(room.id, "live");
+    await say(room, first.body, first.attachments, first.replyTo);
+  }
+
+  /** 사용자의 말과 붙인 파일을 남기고 AI들의 답을 받는다. 일하는 중이면 쌓아 두고, 앞의 일이 끝나면 보낸다. */
+  async function say(room: Room, body: string, attachments: string[] = [], replyTo: string | null = null): Promise<void> {
+    if (states.get(room.id)?.live) {
+      queues.set(room.id, [...(queues.get(room.id) ?? []), { id: crypto.randomUUID(), body, attachments, replyTo }]);
+      onChange(room.id, "live");
+      return;
+    }
+    await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "user", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments, replyTo });
+    onChange(room.id, "log");
+    await chain(room, body, attachments, undefined, replyTo);
   }
 
   return {
     state: (roomId: string): TalkState => states.get(roomId) ?? IDLE,
-    /** 사용자의 말과 붙인 파일을 남기고 AI들의 답을 받는다. 다 끝나면(실패, 멈춤 포함) 돌아온다. replyTo는 답글이 가리키는 말의 id다. */
-    async say(room: Room, body: string, attachments: string[] = [], replyTo: string | null = null): Promise<void> {
-      if (states.get(room.id)?.live) return;
-      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "user", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments, replyTo });
-      onChange(room.id, "log");
-      await chain(room, body, attachments, undefined, replyTo);
+    /** 사용자의 말을 보낸다. 일하는 중이면 쌓인다. 곧바로 보낸 경우는 그 일이(실패, 멈춤 포함) 끝나면 돌아온다. replyTo는 답글이 가리키는 말의 id다. */
+    say,
+    /** 그 방에 쌓인 말. */
+    queue: (roomId: string): Queued[] => queues.get(roomId) ?? [],
+    /** 쌓인 말을 지운다. */
+    unqueue(roomId: string, id: string): void {
+      queues.set(roomId, (queues.get(roomId) ?? []).filter((q) => q.id !== id));
+      onChange(roomId, "live");
+    },
+    /**
+     * 쌓인 말을 바로 보낸다. 쉬는 중이면 곧바로 보낸다.
+     * 일하는 중이면 지금 답하는 AI는 끊지 않고, 그 답이 끝나는 대로 남은 넘기기를 건너뛰고 이 말을 보낸다.
+     */
+    async sendNow(room: Room, id: string): Promise<void> {
+      const q = queues.get(room.id) ?? [];
+      const item = q.find((x) => x.id === id);
+      if (!item) return;
+      queues.set(room.id, [{ ...item, next: true }, ...q.filter((x) => x.id !== id).map((x) => ({ ...x, next: false }))]);
+      if (states.get(room.id)?.live) {
+        steering.add(room.id);
+        onChange(room.id, "live");
+        return;
+      }
+      await sendNext(room);
     },
     /** 답을 받지 못한 마지막 말을 처음부터 다시 한다. 말을 또 남기지는 않는다. */
     async retry(room: Room): Promise<void> {

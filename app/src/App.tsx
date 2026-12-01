@@ -14,7 +14,7 @@ import { snippet, speaker } from "./reply";
 import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState } from "./office/layout";
 import { matchSkills, putSkill, slashQuery, type Skill } from "./skills";
 import { checkAll, LOGIN, LOGIN_CODE, loginUrl, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
-import { createTalk, type Live, type Problem } from "./talk";
+import { createTalk, type Live, type Problem, type Queued } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
 import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
 
@@ -548,8 +548,9 @@ function Composer({ backend, room, busy, reply, onReply, onSend, onStop }: { bac
   // 키보드로 고른 스킬이 목록 밖에 있으면 보이게 한다.
   useEffect(() => { document.querySelector('#slash-list [aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [active, skillHits.length]);
 
+  // 일하는 중에 보내면 입력칸 위에 쌓였다가 앞의 일이 끝나면 차례로 보내진다.
   function send() {
-    if ((!body && files.length === 0) || busy) return;
+    if (!body && files.length === 0) return;
     setText("");
     setFiles([]);
     onSend(body, files, reply?.id ?? null);
@@ -623,15 +624,18 @@ function Composer({ backend, room, busy, reply, onReply, onSend, onStop }: { bac
           <button type="button" id="attach" className="icon" aria-label="파일 넣기" onClick={async () => attach(await backend.pickFiles())}>
             <Glyph name="plus" />
           </button>
-          {busy ? (
-            <button type="button" id="stop" className="icon primary" aria-label="멈추기" onClick={onStop}>
-              <Glyph name="stop" />
-            </button>
-          ) : (
-            <button type="submit" id="send" className="icon primary" aria-label="보내기" disabled={!body && files.length === 0}>
-              <Glyph name="up" />
-            </button>
-          )}
+          <div className="row">
+            {busy && (
+              <button type="button" id="stop" className={"icon" + (body || files.length > 0 ? "" : " primary")} aria-label="멈추기" onClick={onStop}>
+                <Glyph name="stop" />
+              </button>
+            )}
+            {(!busy || body || files.length > 0) && (
+              <button type="submit" id="send" className="icon primary" aria-label="보내기" disabled={!body && files.length === 0}>
+                <Glyph name="up" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </form>
@@ -907,6 +911,23 @@ function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]
         </button>
       )}
     </div>
+  );
+}
+
+/** 일하는 동안 보낸 말. 입력칸 위에 차례로 쌓이고, 앞의 일이 끝나면 하나씩 보내진다. 바로 보내기, 삭제. */
+function QueueList({ items, onNow, onDelete }: { items: Queued[]; onNow: (id: string) => void; onDelete: (id: string) => void }) {
+  return (
+    <ol className="queue" id="queue">
+      {items.map((q, i) => (
+        <li key={q.id} data-queued={q.id} data-next={q.next || undefined}>
+          <span className="n">{i + 1}</span>
+          <span className="text">{q.body.replace(/\s+/g, " ").trim() || q.attachments.map(fileName).join(", ")}</span>
+          {q.body && q.attachments.length > 0 && <span className="files">파일 {q.attachments.length}개</span>}
+          {q.next ? <span className="soon">다음 차례</span> : <button type="button" className="small" data-now={q.id} onClick={() => onNow(q.id)}>바로 보내기</button>}
+          <button type="button" className="small" data-unqueue={q.id} onClick={() => onDelete(q.id)}>삭제</button>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -1420,6 +1441,7 @@ export default function App({ backend }: { backend: Backend }) {
             </div>
             </div>
             {dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
+            {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { stick.current = true; void talk.sendNow(room, id); }} onDelete={(id) => talk.unqueue(room.id, id)} />}
             <Composer key={room.id} backend={backend} room={room} busy={!!live} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
           </>
         )}
