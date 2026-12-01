@@ -16,8 +16,15 @@ describe("클로드 출력 해석", () => {
     expect(parseClaude(L.result)).toEqual([{ kind: "done", ok: true, text: "파랑\n1 2 3 4 5" }]);
   });
   it("도구를 쓴 것과 권한이 막힌 것을 구분한다", () => {
-    expect(parseClaude(L.assistantTool)).toEqual([{ kind: "tool", name: "Read", detail: "note.txt" }]);
-    expect(parseClaude(L.denied)).toEqual([{ kind: "tool", name: "Write", denied: true }]);
+    expect(parseClaude(L.assistantTool)).toEqual([{ kind: "tool", name: "Read", detail: "note.txt", ref: "toolu_01CHzhw2xfZm5odVZH7SK6MQ" }]);
+    // 막힌 것의 원문은 앱이 따로 모은다. 무엇이 막혔는지는 message 끝에 있다.
+    expect(parseClaude(L.denied)).toEqual([
+      { kind: "tool", name: "Write", denied: true },
+      { kind: "blocked", tool: "Write", reason: "Claude requested permissions to write to /w/w3/hello.txt, but you haven't granted it yet.", ref: "toolu_018oMJ24odbb4MAnBSJQpfQ7" },
+    ]);
+    // 샌드박스 안의 명령이 막히면 결과 글로만 온다.
+    const result = JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "zsh:1: operation not permitted: /Users/me/Documents/a" }] } });
+    expect(parseClaude(result)).toEqual([{ kind: "blocked", reason: "zsh:1: operation not permitted: /Users/me/Documents/a", ref: "t1" }]);
   });
   it("로그인이 안 됐을 때의 안내문은 말로 치지 않는다", () => {
     expect(parseClaude(L.authAssistant)).toEqual([{ kind: "fail", reason: "auth" }]);

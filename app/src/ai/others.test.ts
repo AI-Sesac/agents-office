@@ -13,7 +13,9 @@ describe("코덱스", () => {
   });
   it("셸 명령은 도구로 알리고, 나머지 줄은 버린다", () => {
     expect(parseCodex(C.commandStarted)).toEqual([{ kind: "tool", name: "Bash", detail: "cat note.txt" }]);
-    for (const l of [C.turnStarted, C.commandDone, "", "Reading prompt from stdin..."]) expect(parseCodex(l)).toEqual([]);
+    for (const l of [C.turnStarted, "", "Reading prompt from stdin..."]) expect(parseCodex(l)).toEqual([]);
+    // 명령의 결과에서 막혔다는 줄을 모은다. 거부 신호가 따로 오지 않는다.
+    expect(parseCodex(C.commandDone)).toEqual([{ kind: "blocked", tool: "Bash", detail: expect.stringContaining("printf '%s' '안녕' > hello.txt"), reason: "zsh:2: operation not permitted: hello.txt\nzsh:3: operation not permitted: ../outside-x.txt" }]);
   });
   it("권한을 항상 명시하고, 전부 허용하는 옵션은 쓰지 않는다", () => {
     const fresh = codexArgs({ resume: null, write: false, level: "high" });
@@ -92,7 +94,10 @@ describe("제미나이", () => {
   it("권한이 거부돼 답이 비면 성공이 아니다", () => {
     expect(parseAgy(A.toolActive)).toEqual([{ kind: "tool", name: "Edit", detail: "hello.txt" }]);
     expect(parseAgy(A.toolDone)).toEqual([]);
-    expect(parseAgy(A.toolDenied)).toEqual([{ kind: "tool", name: "Edit", denied: true }]);
+    expect(parseAgy(A.toolDenied)).toEqual([
+      { kind: "tool", name: "Edit", denied: true },
+      { kind: "blocked", tool: "Edit", detail: "outside-x.txt", reason: 'permission check failed for write_file "/w/outside-x.txt": user denied permission for write_file(/w/outside-x.txt)' },
+    ]);
     expect(parseAgy(A.resultDenied)).toEqual([{ kind: "fail", reason: "other" }, { kind: "done", ok: false }]);
   });
   it("읽기만 할 때는 쓰기와 셸을 거부 규칙으로 막는다", () => {

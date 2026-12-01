@@ -41,6 +41,8 @@ export type Backend = {
   setHandover(roomId: string, role: Role, note: string, createdAt: string): Promise<void>;
   /** 코덱스 대화의 크기. 코덱스가 남기는 기록 파일에서 읽는다. 못 찾으면 null. */
   codexContext(threadId: string): Promise<{ used: number; window: number | null } | null>;
+  /** 코덱스가 since(ISO 시각) 뒤에 돌린 명령과 결과. 기록 파일에서 읽는다. */
+  codexCalls(threadId: string, since: string): Promise<{ command: string; output: string }[]>;
   /** 확인 카드를 만든다. 항상 대기로 시작한다. */
   addConfirm(card: Pick<Confirm, "id" | "roomId" | "kind" | "summary" | "detail" | "createdAt">): Promise<void>;
   /** 방의 끝나지 않은 카드. */
@@ -115,6 +117,7 @@ export async function tauriBackend(): Promise<Backend> {
     getHandover: (roomId, role) => invoke("handover_get", { roomId, role }),
     setHandover: (roomId, role, note, createdAt) => invoke("handover_set", { roomId, role, note, createdAt }),
     codexContext: (threadId) => invoke("codex_context", { threadId }),
+    codexCalls: (threadId, since) => invoke("codex_calls", { threadId, since }),
     addConfirm: (confirm) => invoke("confirm_add", { confirm }),
     listConfirms: (roomId) => invoke("confirm_list", { roomId }),
     listAllows: (roomId) => invoke("allow_list", { roomId }),
@@ -164,7 +167,7 @@ export async function tauriBackend(): Promise<Backend> {
 /** input은 keepStdin으로 띄운 실행에 cliInput으로 넣은 글이다. */
 export type FakeCli = (run: Run, onLine: (line: string) => void, cancelled: Promise<void>, input?: Promise<string>) => Promise<void>;
 
-export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[]; opened: string[]; fixed: { folder: string; sinceMs: number }[]; codexContexts: Map<string, { used: number; window: number | null }> } {
+export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[]; opened: string[]; fixed: { folder: string; sinceMs: number }[]; codexContexts: Map<string, { used: number; window: number | null }>; codexCallLog: Map<string, { command: string; output: string }[]> } {
   const inputs = new Map<string, (text: string) => void>();
   const opened: string[] = [];
   const rooms: Room[] = [];
@@ -173,6 +176,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   const usage = new Map<string, SessionUsage>();
   const handovers = new Map<string, Handover>();
   const codexContexts = new Map<string, { used: number; window: number | null }>();
+  const codexCallLog = new Map<string, { command: string; output: string }[]>();
   const stops = new Map<string, () => void>();
   const runs: Run[] = [];
   // fixText를 부른 기록.
@@ -192,6 +196,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   return {
     runs,
     codexContexts,
+    codexCallLog,
     opened,
     fixed,
     // 최근에 말한 방이 위. 말이 없는 방은 만든 때로 친다.
@@ -263,6 +268,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     getHandover: async (roomId, role) => handovers.get(`${roomId}|${role}`) ?? null,
     setHandover: async (roomId, role, note, createdAt) => { handovers.set(`${roomId}|${role}`, { note, createdAt }); },
     codexContext: async (threadId) => codexContexts.get(threadId) ?? null,
+    codexCalls: async (threadId) => codexCallLog.get(threadId) ?? [],
     addConfirm: async (c) => {
       // 같은 일을 묻는 카드가 아직 열려 있으면 또 만들지 않는다.
       const same = (x: Confirm) => x.roomId === c.roomId && x.kind === c.kind && x.detail === c.detail.trim();

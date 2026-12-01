@@ -44,6 +44,7 @@ create table if not exists messages (
   created_at text not null,
   reply_to text,                 -- 답글이면 가리킨 말의 id
   took integer,                  -- AI의 말이면 답하는 데 걸린 초
+  blocked text,                  -- AI의 말이면 그 턴에 막힌 도구와 명령, 거부 문구의 원문(줄마다 하나)
   unique (room_id, seq)
 );
 create table if not exists attachments (
@@ -82,7 +83,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 9;
+const VERSION: i64 = 10;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -126,6 +127,13 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
         let has: bool = c.prepare("select 1 from pragma_table_info('messages') where name = 'took'").map_err(err)?.exists([]).map_err(err)?;
         if !has {
             c.execute_batch("alter table messages add column took integer;").map_err(err)?;
+        }
+    }
+    if (1..=9).contains(&version) {
+        // 10판: AI의 말에 그 턴에 막힌 것의 원문. 그 전의 말은 비워 둔다.
+        let has: bool = c.prepare("select 1 from pragma_table_info('messages') where name = 'blocked'").map_err(err)?.exists([]).map_err(err)?;
+        if !has {
+            c.execute_batch("alter table messages add column blocked text;").map_err(err)?;
         }
     }
     // 8판: 실행 카드의 "계속 허용"(room_allows). 새 표라 위의 SCHEMA가 만든다.
@@ -195,6 +203,9 @@ pub struct Message {
     /// AI의 말이면 답하는 데 걸린 초.
     #[serde(default)]
     took: Option<i64>,
+    /// AI의 말이면 그 턴에 막힌 도구와 명령, 거부 문구의 원문.
+    #[serde(default)]
+    blocked: Option<String>,
 }
 
 #[tauri::command]
@@ -495,7 +506,7 @@ pub fn session_set(db: State<Db>, room_id: String, ai: String, role: String, ses
 pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, String> {
     let c = db.0.lock().unwrap();
     let mut st = c
-        .prepare("select id, room_id, seq, author, ai, role, body, created_at, reply_to, took from messages where room_id = ?1 order by seq")
+        .prepare("select id, room_id, seq, author, ai, role, body, created_at, reply_to, took, blocked from messages where room_id = ?1 order by seq")
         .map_err(err)?;
     let mut list: Vec<Message> = st
         .query_map([&room_id], |r| {
@@ -511,6 +522,7 @@ pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, Stri
                 attachments: vec![],
                 reply_to: r.get(8)?,
                 took: r.get(9)?,
+                blocked: r.get(10)?,
             })
         })
         .map_err(err)?
@@ -532,7 +544,7 @@ pub fn message_find(db: State<Db>, prefix: String) -> Result<Option<Message>, St
     let c = db.0.lock().unwrap();
     let found: Option<Message> = c
         .query_row(
-            "select id, room_id, seq, author, ai, role, body, created_at, reply_to, took from messages where id like ?1 || '%' order by rowid limit 1",
+            "select id, room_id, seq, author, ai, role, body, created_at, reply_to, took, blocked from messages where id like ?1 || '%' order by rowid limit 1",
             [&prefix],
             |r| {
                 Ok(Message {
@@ -547,6 +559,7 @@ pub fn message_find(db: State<Db>, prefix: String) -> Result<Option<Message>, St
                     attachments: vec![],
                     reply_to: r.get(8)?,
                     took: r.get(9)?,
+                    blocked: r.get(10)?,
                 })
             },
         )
@@ -579,8 +592,8 @@ pub fn message_add(db: State<Db>, message: Message) -> Result<i64, String> {
         .query_row("select coalesce(max(seq), 0) + 1 from messages where room_id = ?1", [&message.room_id], |r| r.get(0))
         .map_err(err)?;
     tx.execute(
-        "insert into messages(id, room_id, seq, author, ai, role, body, created_at, reply_to, took) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![message.id, message.room_id, seq, message.author, message.ai, message.role, message.body, message.created_at, message.reply_to, message.took],
+        "insert into messages(id, room_id, seq, author, ai, role, body, created_at, reply_to, took, blocked) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![message.id, message.room_id, seq, message.author, message.ai, message.role, message.body, message.created_at, message.reply_to, message.took, message.blocked],
     )
     .map_err(err)?;
     for path in &message.attachments {

@@ -32,6 +32,8 @@ export type Message = {
   replyTo?: string | null;
   /** AI의 말이면 답하는 데 걸린 초. */
   took?: number | null;
+  /** AI의 말이면 그 턴에 막힌 도구와 명령, 거부 문구의 원문. 화면에서는 접어 둔다. */
+  blocked?: string | null;
 };
 
 /** 주제의 앞뒤 공백을 떼고 줄바꿈과 겹친 공백을 한 칸으로 줄인다. */

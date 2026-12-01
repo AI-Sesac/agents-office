@@ -183,17 +183,23 @@ export function visible(text: string): string {
     .trim();
 }
 
+/**
+ * 담당이 일하다 막힌 것의 원문. 담당의 보고는 화면에 보이므로 원문을 옮기지 않게 했다. 원문은 앱이 출력에서 모아 팀장에게 따로 건넨다.
+ * 팀장은 이것을 보고 정확한 명령으로 실행 카드를 낼 수 있다.
+ */
+const blockedNote = (blocked: string) => (blocked ? `\n\n[막힌 것: 앱이 모은 원문. 사용자에게 옮기지 않는다]\n${blocked}` : "");
+
 /** 역할끼리 주고받는 글. 받는 쪽은 앞의 대화를 보지 못하므로 필요한 것을 다 담는다. */
 export const PROMPTS = {
   task: (task: string) => `[팀장의 지시]\n${task}`,
   review: (request: string, task: string, report: string) =>
     `[사용자의 요청]\n${request}\n\n[팀장의 지시]\n${task}\n\n[만들기의 보고]\n${report}\n\n이 폴더의 파일을 직접 읽고 검토해 줘.`,
   fix: (findings: string) => `[검토의 지적]\n${findings}\n\n지적된 것을 고치고 무엇을 고쳤는지 보고해 줘.`,
-  built: (report: string, verdict: "pass" | "fix", findings: string) =>
-    `[만들기의 보고]\n${report}\n\n[검토 결과: ${verdict === "pass" ? "통과" : "고칠 것이 남음"}]\n${findings}\n\n사용자에게 결과를 알려 줘.`,
-  designed: (answer: string) => `[설계의 답]\n${answer}\n\n이어서 할 일을 정해 줘.`,
-  /** 팀장이 넘긴다고 말만 하고 넘기기 모양을 빠뜨렸을 때 한 번 되묻는다. 다른 말 없이 모양만 쓰게 해 같은 말이 두 번 남지 않게 한다. */
+  built: (report: string, verdict: "pass" | "fix", findings: string, blocked = "") =>
+    `[만들기의 보고]\n${report}\n\n[검토 결과: ${verdict === "pass" ? "통과" : "고칠 것이 남음"}]\n${findings}${blockedNote(blocked)}\n\n사용자에게 결과를 알려 줘.`,
+  designed: (answer: string, blocked = "") => `[설계의 답]\n${answer}${blockedNote(blocked)}\n\n이어서 할 일을 정해 줘.`,
   /** 대화가 차서 새 대화로 옮기기 직전에, 앞의 대화에게 받는 인계 노트. 화면에 보이지 않고 대화에 남지 않는다. */
   handover: `[앱의 알림]\n이 대화가 길어져 새 대화로 옮긴다. 새 대화의 너는 이 대화를 보지 못하고, 아래 노트와 최근의 대화만 받는다.\n다른 말 없이 인계 노트만 3,000자 안에서 써라. 항목:\n- 목표: 사용자가 이루려는 것\n- 정한 것: 사용자와 정한 것, 그 까닭\n- 지금 상태: 만든 것, 고친 파일, 확인한 것\n- 남은 일: 아직 하지 않은 것, 걸린 문제\n- 사용자가 원하거나 금한 것: 말투, 방식, 하지 말라고 한 것\n사용자에게 하는 말은 쓰지 않는다.`,
+  /** 팀장이 넘긴다고 말만 하고 넘기기 모양을 빠뜨렸을 때 한 번 되묻는다. 다른 말 없이 모양만 쓰게 해 같은 말이 두 번 남지 않게 한다. */
   remind: `[앱의 알림]\n방금 답에서 다른 담당에게 맡긴다고 했지만, 넘기기 모양이 없어 아무에게도 넘어가지 않았다.\n- 넘길 거라면 다른 말 없이 <handoff to="build"> 또는 <handoff to="design"> 모양만 지시와 함께 써라.\n- 넘기지 않을 거라면 다른 말 없이 <handoff to="none"></handoff>만 써라.\n사용자에게 하는 말은 쓰지 않는다.`,
 };

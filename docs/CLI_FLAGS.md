@@ -414,6 +414,22 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 - 빈 대화도 크다. 지시문과 도구 설명만으로 claude 약 4만, codex 약 2만, agy 약 1.4만 토큰이다.
 - codex의 기록 파일은 대화를 처음 연 날짜의 폴더에 있다. 이어가는 날이 다르면 날짜 폴더를 거슬러 찾아야 한다. 파일 이름 끝이 대화 id다.
 
+## 18. 막힌 것의 원문 모으기 (2026-12-01, claude 2.1.333, codex 0.172.0, agy 1.5.21)
+
+담당의 말에는 거부 문구를 옮기지 않게 했으므로, 원문은 앱이 출력에서 직접 모은다.
+
+| AI | 어디서 | 모양 |
+| --- | --- | --- |
+| claude | `system/permission_denied` 줄 | `tool_name`, `tool_use_id`, `message`. 무엇이 막혔는지는 `message` 끝의 `What required approval: …`(예: `Claude requested permissions to write to /w/w3/hello.txt, …`). `tool_use_id`로 앞의 `tool_use`(명령, 파일)와 짝짓는다 |
+| claude (샌드박스 안의 셸) | `user` 줄의 `tool_result` 글 | 거부 신호 없이 `Operation not permitted` 같은 결과 글로만 온다 |
+| agy | `step_update`의 `tool`, `state: "ERROR"` | `tool_info.error.message`: `permission check failed for write_file "/w/outside-x.txt": …`, `tool_info.parameters`에 대상 |
+| codex (명령을 바로 돌리는 방식) | `item.completed`의 `command_execution` | `command`, `aggregated_output`(`zsh:2: operation not permitted: hello.txt`), `exit_code`. 거부 신호는 따로 없다 |
+| codex (코드로 도구를 부르는 방식) | **출력에 없다.** 기록 파일의 `response_item`: `custom_tool_call`(`name: "exec"`, `input`은 `tools.exec_command({cmd:"…"})`를 부르는 자바스크립트)과 `custom_tool_call_output`(`output`은 `input_text` 배열) | `call_id`로 짝짓는다. 줄마다 `timestamp`(UTC ISO)가 있어 그 턴 뒤의 것만 읽는다 |
+
+- codex 0.172 + gpt-6-luna는 명령을 코드로 도구를 부르는 방식으로 돌렸다. `exec --json`에는 말 두 줄만 왔고 명령은 보이지 않았다. 그래서 앱의 작업 중 표시에도 코덱스의 명령이 뜨지 않는다.
+- 맥 샌드박스의 시스템 기록(`log stream --style ndjson --predicate 'sender == "Sandbox"'`)에는 `Sandbox: bash(80746) deny(1) file-write-create /Users/…/Documents/office-probe2`처럼 정확히 남는다. 다만 `sysctl-read`, `/dev/tty`, 다른 앱의 거부가 섞인다. `codex sandbox --log-denials`는 이 환경에서 `None found`였다. 앱은 아직 쓰지 않는다.
+- 막혔다는 줄을 가리는 말: `operation not permitted`, `permission denied`, `requires approval`, `denied automatically`, `could not resolve host`, `sandbox_apply`, `EPERM`, `EACCES` 등(`app/src/ai/events.ts`의 `denialLines`).
+
 ## agy (Antigravity CLI) 1.5.19
 
 측정일 2026-11-29, macOS (Darwin 25.6.0, arm64). 전부 이 맥에서 실제로 실행해 관찰한 내용이다. 실행하지 못한 것은 "미확인"으로 적었다.

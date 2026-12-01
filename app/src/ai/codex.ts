@@ -1,6 +1,6 @@
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
-import { toolDetail, unwrapShell, withDetail, type AiEvent } from "./events";
+import { denialLines, toolDetail, unwrapShell, withDetail, type AiEvent } from "./events";
 import { secret, writable, type Reach } from "./reach";
 import { ON_WINDOWS } from "../platform";
 
@@ -86,8 +86,13 @@ export function parseCodex(line: string): AiEvent[] {
       return typeof j.thread_id === "string" ? [{ kind: "session", id: j.thread_id }] : [];
     case "item.started":
       return j.item?.type && j.item.type !== "agent_message" && j.item.type !== "reasoning" ? [withDetail({ kind: "tool", name: toolName(j.item.type) }, codexDetail(j.item))] : [];
-    case "item.completed":
-      return j.item?.type === "agent_message" && j.item.text ? [{ kind: "message", text: j.item.text }] : [];
+    case "item.completed": {
+      if (j.item?.type === "agent_message" && j.item.text) return [{ kind: "message", text: j.item.text }];
+      // 명령이 샌드박스에 막혀도 거부 신호는 따로 오지 않는다. 결과 글에서 막혔다는 줄을 찾는다.
+      // 코드로 도구를 부르는 방식(0.172)에서는 이 줄 자체가 오지 않아, 대화 진행 쪽이 기록 파일에서 읽는다(codexCalls).
+      const reason = j.item?.type === "command_execution" ? denialLines(String(j.item.aggregated_output ?? "")) : null;
+      return reason ? [{ kind: "blocked", tool: "Bash", detail: unwrapShell(String(j.item.command ?? "")), reason }] : [];
+    }
     case "turn.completed":
       return [{ kind: "done", ok: true }];
     // 없는 모델이나 이 구독으로 쓸 수 없는 모델을 주면 error와 turn.failed가 온다:

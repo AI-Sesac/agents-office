@@ -4,7 +4,7 @@ import { memoryBackend, type FakeCli } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
 import { checkAll, installSteps, loginUrl } from "./status";
-import { MAX_AUTO_RUNS, createTalk } from "./talk";
+import { MAX_AUTO_RUNS, createTalk, formatBlocked } from "./talk";
 
 const room: Room = { id: "r", topic: "방", folder: "/b/방", createdAt: "t", ais: ["claude"], roles: recommendRoles(["claude"]), levels: recommendLevels(), last: null };
 const SID = "8fd6ea18-afc4-47d8-aed7-dc3d39aff83c";
@@ -649,6 +649,47 @@ describe("대화의 크기와 새 대화", () => {
     await backend.createRoom(duo);
     await createTalk(backend, () => {}).say(duo, "하나");
     expect(await backend.listUsage("r")).toEqual([{ ai: "codex", role: "lead", used: 20280, window: 258400 }]);
+  });
+});
+
+describe("막힌 것", () => {
+  const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
+  const HAND = '코덱스에게 맡길게요.\n<handoff to="build">hello.txt에 안녕이라고 써라.</handoff>';
+
+  it("코덱스가 막힌 명령은 기록 파일에서 모아 말에 적고, 팀장에게 원문을 건넨다", async () => {
+    const backend = memoryBackend(scripted([HAND, "만들었지만 폴더 밖에는 쓰지 못했습니다.", "문제없습니다.\n<verdict>pass</verdict>", "다 됐어요."]));
+    backend.codexCallLog.set("codex-2", [
+      { command: "echo 안녕 > hello.txt", output: "" },
+      { command: "echo x > ~/Documents/a.txt", output: "zsh:1: operation not permitted: /Users/me/Documents/a.txt\n" },
+    ]);
+    await backend.createRoom(duo);
+    await createTalk(backend, () => {}).say(duo, "인사 파일 만들어 줘");
+    const build = (await backend.listMessages("r")).find((m) => m.role === "build")!;
+    expect(build.blocked).toBe("Bash: echo x > ~/Documents/a.txt\nzsh:1: operation not permitted: /Users/me/Documents/a.txt");
+    // 화면에 보이는 말은 짧은 그대로다.
+    expect(build.body).toBe("만들었지만 폴더 밖에는 쓰지 못했습니다.");
+    const wrap = backend.runs.at(-1)!.prompt;
+    expect(wrap).toContain("[막힌 것: 앱이 모은 원문. 사용자에게 옮기지 않는다]\nBash: echo x > ~/Documents/a.txt\nzsh:1: operation not permitted");
+    // 막힌 것이 없는 말에는 적지 않는다.
+    expect((await backend.listMessages("r")).find((m) => m.role === "review")!.blocked).toBeFalsy();
+  });
+
+  it("클로드의 거부는 도구 호출과 짝지어 도구, 대상, 원문으로 적는다", async () => {
+    const backend = memoryBackend(async (_run, out) => {
+      out(JSON.stringify({ type: "system", subtype: "init", session_id: "s1" }));
+      out(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "xxd hello.txt" } }] } }));
+      out(JSON.stringify({ type: "system", subtype: "permission_denied", tool_name: "Bash", tool_use_id: "t1", message: "Permission denied. What required approval: This Bash command contains multiple operations." }));
+      out(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "바이트는 확인하지 못했습니다." }] } }));
+      out(JSON.stringify({ type: "result", is_error: false, result: "바이트는 확인하지 못했습니다." }));
+    });
+    await backend.createRoom(room);
+    await createTalk(backend, () => {}).say(room, "확인해 줘");
+    expect((await backend.listMessages("r")).at(-1)!.blocked).toBe("Bash: xxd hello.txt\nThis Bash command contains multiple operations.");
+  });
+
+  it("같은 것은 한 번만 적는다", () => {
+    const one = { tool: "Bash", detail: "ls ~/.ssh", reason: "ls: /Users/me/.ssh: Operation not permitted" };
+    expect(formatBlocked([one, one, { reason: "Could not resolve host: x" }])).toBe("Bash: ls ~/.ssh\nls: /Users/me/.ssh: Operation not permitted\n\nCould not resolve host: x");
   });
 });
 

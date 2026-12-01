@@ -1,6 +1,6 @@
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
-import { toolDetail, withDetail, type AiEvent } from "./events";
+import { denialLines, toolDetail, withDetail, type AiEvent } from "./events";
 import { secret, writable, type Reach } from "./reach";
 
 /**
@@ -71,7 +71,12 @@ export function parseClaude(line: string): AiEvent[] {
   switch (j?.type) {
     case "system":
       if (j.subtype === "init" && typeof j.session_id === "string") return [{ kind: "session", id: j.session_id }];
-      if (j.subtype === "permission_denied") return [{ kind: "tool", name: String(j.tool_name), denied: true }];
+      if (j.subtype === "permission_denied") {
+        // message 끝의 "What required approval: …"가 무엇이 막혔는지(경로, 명령)를 담는다. 없으면 까닭을 쓴다.
+        const what = /What required approval:\s*([^\n]+)/.exec(String(j.message ?? ""))?.[1];
+        const reason = String(what ?? j.decision_reason ?? j.message ?? "permission denied").split("\n")[0].slice(0, 300);
+        return [{ kind: "tool", name: String(j.tool_name), denied: true }, { kind: "blocked", tool: String(j.tool_name), reason, ...(j.tool_use_id ? { ref: String(j.tool_use_id) } : {}) }];
+      }
       return [];
     case "stream_event": {
       const d = j.event?.delta;
@@ -86,7 +91,18 @@ export function parseClaude(line: string): AiEvent[] {
       if (u) out.push({ kind: "usage", used: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) });
       for (const c of j.message?.content ?? []) {
         if (c.type === "text" && c.text) out.push({ kind: "message", text: c.text });
-        if (c.type === "tool_use") out.push(withDetail({ kind: "tool", name: String(c.name) }, toolDetail(c.input)));
+        if (c.type === "tool_use") out.push(withDetail({ kind: "tool", name: String(c.name), ...(c.id ? { ref: String(c.id) } : {}) }, toolDetail(c.input)));
+      }
+      return out;
+    }
+    case "user": {
+      // 도구의 결과. 샌드박스 안의 명령이 막히면 거부 신호 없이 결과 글로만 온다(Operation not permitted 등).
+      const out: AiEvent[] = [];
+      for (const c of j.message?.content ?? []) {
+        if (c.type !== "tool_result") continue;
+        const text = typeof c.content === "string" ? c.content : Array.isArray(c.content) ? c.content.map((x: any) => x?.text ?? "").join("\n") : "";
+        const reason = denialLines(text);
+        if (reason) out.push({ kind: "blocked", reason, ...(c.tool_use_id ? { ref: String(c.tool_use_id) } : {}) });
       }
       return out;
     }

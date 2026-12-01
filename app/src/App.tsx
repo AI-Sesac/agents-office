@@ -876,7 +876,7 @@ function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: 
   );
 }
 
-function AiSays({ ai, role, text, note, took, id, acts, onMenu, working }: { ai: Ai; role?: Role | null; text: string; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean }) {
+function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked }: { ai: Ai; role?: Role | null; text: string; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean; blocked?: string | null }) {
   return (
     <div className="line theirs" id={id && `m-${id}`} onContextMenu={onMenu}>
       <div className="said">
@@ -888,6 +888,13 @@ function AiSays({ ai, role, text, note, took, id, acts, onMenu, working }: { ai:
           {took}
         </div>
         {text && <Md text={text} />}
+        {/* 그 턴에 막힌 것의 원문. 말에는 짧게만 쓰게 했으므로 원인을 찾을 때 연다. 확인 카드의 "자세히"와 같은 예외다. */}
+        {blocked && (
+          <details className="blocked" data-blocked={id}>
+            <summary>막힌 것</summary>
+            <pre>{blocked}</pre>
+          </details>
+        )}
         {acts}
       </div>
     </div>
@@ -1476,7 +1483,7 @@ export default function App({ backend }: { backend: Backend }) {
               {messages.map((m) => [
                 m.id === fresh && <div key="new" className="new-line" id="new-line"><span>새 메시지</span></div>,
                 m.author === "ai" && m.ai ? (
-                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
+                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} blocked={m.blocked} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
                 ) : (
                   <div key={m.id} className="line mine" id={`m-${m.id}`} onContextMenu={msgMenu(m)}>
                     <div className="sent">

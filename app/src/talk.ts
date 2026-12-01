@@ -1,6 +1,7 @@
 import { ADAPTERS } from "./ai/adapter";
 import type { AiEvent } from "./ai/events";
 import { sdkRoot, type Reach } from "./ai/reach";
+import { denialLines } from "./ai/events";
 import type { Backend } from "./backend";
 import { isImage, withFiles } from "./attach";
 import { EMPTY, resolveModel, type Catalog } from "./models";
@@ -24,13 +25,22 @@ export type Queued = { id: string; body: string; attachments: string[]; replyTo:
 const join = (parts: string[]) => parts.filter((s) => s.trim()).join("\n\n");
 
 /** 한 역할이 한 번 답한 것. raw에는 앱이 읽는 넘기기와 판정이 들어 있고, text는 화면에 남은 글이다. */
-type Said = { raw: string; text: string };
+type Said = { raw: string; text: string; blocked: string };
 /** "먼저 보내기": 지금 답하는 역할이 끝나면 남은 넘기기를 건너뛴다. */
 class Steer extends Error {}
 class Stop extends Error {
   constructor(readonly problem: Problem | null, readonly ai: Ai | null = null) {
     super("stop");
   }
+}
+
+/** 한 턴에 막힌 것 하나. */
+type Blocked = { tool?: string; detail?: string; reason: string };
+
+/** 막힌 것을 글로. 도구와 대상 한 줄, 그 아래 거부 문구의 원문. 같은 것은 한 번만. */
+export function formatBlocked(list: Blocked[]): string {
+  const blocks = list.map((b) => [b.tool && `${b.tool}${b.detail ? `: ${b.detail.split("\n")[0].slice(0, 200)}` : ""}`, b.reason].filter(Boolean).join("\n"));
+  return [...new Set(blocks)].slice(0, 10).join("\n\n");
 }
 
 /** 팀장의 대화가 대화창의 이만큼 차면 새 대화로 옮긴다. */
@@ -80,6 +90,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 지금 대화의 크기와 대화창 크기. 마지막에 온 값이 그 대화의 지금 크기다.
     let used: number | null = null;
     let window: number | null = null;
+    // 막힌 것. 도구 호출의 id(ref)로 앞의 도구 이름과 대상을 짝짓는다.
+    const blocked: Blocked[] = [];
+    const calls = new Map<string, { tool: string; detail?: string }>();
+    const startedIso = new Date().toISOString();
     let partial = "";
     let session: string | null = null;
     let fail: "auth" | "model" | "other" | null = null;
@@ -106,7 +120,14 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
           else if (e.kind === "text") { partial += e.delta; if (!quiet) show({ text: visible(join([...blocks, partial])) }); }
           else if (e.kind === "message") { blocks.push(e.text); partial = ""; if (!quiet) show({ text: visible(join(blocks)) }); }
           else if (e.kind === "usage") { if (e.used !== undefined) used = e.used; if (e.window !== undefined) window = e.window; }
-          else if (e.kind === "tool") { if (!e.denied) show({ tool: e.name, detail: e.detail ?? null }); }
+          else if (e.kind === "tool") {
+            if (e.ref) calls.set(e.ref, { tool: e.name, detail: e.detail });
+            if (!e.denied) show({ tool: e.name, detail: e.detail ?? null });
+          }
+          else if (e.kind === "blocked") {
+            const call = e.ref ? calls.get(e.ref) : undefined;
+            blocked.push({ tool: e.tool ?? call?.tool, detail: e.detail ?? call?.detail, reason: e.reason });
+          }
           else if (e.kind === "limit") limit = true;
           else if (e.kind === "fail") fail = e.reason;
           else if (e.kind === "done") done = e;
@@ -119,12 +140,18 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (write) await backend.fixText(room.folder, started);
     if (error && adapter.lost(error)) lost = true;
     const ok = !error && !lost && done !== null && (done as { ok: boolean }).ok && !fail;
-    // 코덱스는 출력에 대화의 크기를 주지 않는다. 남기는 기록 파일에서 읽는다.
-    if (ok && session && live.ai === "codex") {
-      const c = await backend.codexContext(session).catch(() => null);
-      if (c) { used = c.used; window = c.window; }
+    // 코덱스는 출력에 대화의 크기를 주지 않고, 코드로 도구를 부르는 방식에서는 돌린 명령도 알려 주지 않는다. 남기는 기록 파일에서 읽는다.
+    if (session && live.ai === "codex") {
+      if (ok) {
+        const c = await backend.codexContext(session).catch(() => null);
+        if (c) { used = c.used; window = c.window; }
+      }
+      for (const call of await backend.codexCalls(session, startedIso).catch(() => [])) {
+        const reason = denialLines(call.output);
+        if (reason) blocked.push({ tool: "Bash", detail: call.command, reason });
+      }
     }
-    return { ok, lost, session, fail, limit, used, window, raw: join(ok ? blocks : [...blocks, partial]) || (ok ? ((done as { text?: string } | null)?.text ?? "") : "") };
+    return { ok, lost, session, fail, limit, used, window, blocked: formatBlocked(blocked), raw: join(ok ? blocks : [...blocks, partial]) || (ok ? ((done as { text?: string } | null)?.text ?? "") : "") };
   }
 
   /** 팀장(1:1이면 그 AI)의 대화가 정해진 만큼(ROTATE_AT) 찼는지. 대화창 크기를 모르면(제미나이) 차지 않은 것으로 본다. */
@@ -211,7 +238,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 멈추면 그때까지 흘러나온 글은 남긴다.
     if (text && (r.ok || cancelled)) {
       // 1:1 방의 말에는 역할이 없다.
-      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "ai", ai, role: solo ? null : role, body: text, createdAt: new Date().toISOString(), attachments: [], took: Math.round((Date.now() - live.began) / 1000) });
+      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "ai", ai, role: solo ? null : role, body: text, createdAt: new Date().toISOString(), attachments: [], took: Math.round((Date.now() - live.began) / 1000), blocked: r.blocked || null });
       onChange(room.id, "log");
     }
     if (cancelled) throw new Stop(null);
@@ -226,7 +253,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       await backend.addConfirm({ ...c, id: crypto.randomUUID(), roomId: room.id, createdAt: new Date().toISOString() });
       onChange(room.id, "log");
     }
-    return { raw: r.raw, text };
+    return { raw: r.raw, text, blocked: r.blocked };
   }
 
   /**
@@ -244,7 +271,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     for (let fixes = 0; ; fixes++) {
       const review = await ask(room, "review", PROMPTS.review(request, task, report.text), images);
       const verdict = parseVerdict(review.raw);
-      if (verdict === "pass" || fixes >= MAX_FIXES) return PROMPTS.built(report.text, verdict, review.text);
+      if (verdict === "pass" || fixes >= MAX_FIXES) return PROMPTS.built(report.text, verdict, review.text, [report.blocked, review.blocked].filter(Boolean).join("\n\n"));
       report = await ask(room, "build", PROMPTS.fix(review.text));
     }
   }
@@ -278,7 +305,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         if (handoff.to === "build") toLead = await build(room, request, handoff.task, images);
         else {
           await fresh(room, "design");
-          toLead = PROMPTS.designed((await ask(room, "design", PROMPTS.task(handoff.task), images)).text);
+          const designed = await ask(room, "design", PROMPTS.task(handoff.task), images);
+          toLead = PROMPTS.designed(designed.text, designed.blocked);
         }
       }
     } catch (e) {

@@ -354,11 +354,9 @@ struct Context {
     window: Option<i64>,
 }
 
-/// 코덱스 대화의 크기. `codex exec --json`은 알려 주지 않아, 코덱스가 남기는 기록 파일
-/// (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<시각>-<대화 id>.jsonl`, 기본 `~/.codex`)의 마지막 `token_count`를 읽는다.
-/// 대화를 연 날짜의 폴더에 있으므로 최근 폴더부터 찾는다. 못 찾으면 `None`. (docs/CLI_FLAGS.md 17번)
-#[tauri::command]
-fn codex_context(thread_id: String) -> Option<Context> {
+/// 코덱스가 남기는 대화 기록 파일(`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<시각>-<대화 id>.jsonl`, 기본 `~/.codex`).
+/// 대화를 연 날짜의 폴더에 있으므로 최근 폴더부터 찾는다.
+fn codex_rollout(thread_id: &str) -> Option<std::path::PathBuf> {
     if thread_id.is_empty() || thread_id.contains(['/', '\\', '.']) {
         return None;
     }
@@ -370,8 +368,100 @@ fn codex_context(thread_id: String) -> Option<Context> {
         v
     };
     let tail = format!("-{thread_id}.jsonl");
-    let file = sorted(&base).iter().flat_map(|y| sorted(y)).flat_map(|m| sorted(&m)).find_map(|d| sorted(&d).into_iter().find(|f| f.to_string_lossy().ends_with(&tail)))?;
-    let text = std::fs::read_to_string(file).ok()?;
+    sorted(&base).iter().flat_map(|y| sorted(y)).flat_map(|m| sorted(&m)).find_map(|d| sorted(&d).into_iter().find(|f| f.to_string_lossy().ends_with(&tail)))
+}
+
+/// 코드로 도구를 부르는 글(`tools.exec_command({cmd:"…"})`)에서 `cmd`의 문자열들을 꺼낸다.
+fn js_cmds(input: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut rest = input;
+    while let Some(i) = rest.find("cmd") {
+        rest = &rest[i + 3..];
+        let t = rest.trim_start();
+        let Some(t) = t.strip_prefix(':') else { continue };
+        let t = t.trim_start();
+        let Some(q) = t.chars().next().filter(|c| *c == '"' || *c == '\'' || *c == '`') else { continue };
+        let body = &t[1..];
+        let mut end = None;
+        let mut esc = false;
+        for (k, c) in body.char_indices() {
+            if esc { esc = false; continue; }
+            if c == '\\' { esc = true; continue; }
+            if c == q { end = Some(k); break; }
+        }
+        let Some(end) = end else { break };
+        let raw = &body[..end];
+        out.push(if q == '"' { serde_json::from_str::<String>(&format!("\"{raw}\"")).unwrap_or_else(|_| raw.to_string()) } else { raw.replace("\\'", "'") });
+        rest = &body[end..];
+    }
+    out
+}
+
+#[derive(serde::Serialize)]
+struct CodexCall {
+    /// 돌린 명령. 코드로 도구를 부르는 방식(`exec`)이면 그 안의 `cmd`들을 줄마다 하나씩.
+    command: String,
+    /// 결과 글. 길면 끝 2,000자.
+    output: String,
+}
+
+/// 코덱스가 `since`(ISO 시각) 뒤에 돌린 명령과 결과. `codex exec --json`은 코드로 도구를 부르는 방식(0.172)에서
+/// 명령을 알려 주지 않아, 기록 파일의 `custom_tool_call`/`function_call`과 그 결과를 짝지어 읽는다. (docs/CLI_FLAGS.md 18번)
+#[tauri::command]
+fn codex_calls(thread_id: String, since: String) -> Vec<CodexCall> {
+    let Some(text) = codex_rollout(&thread_id).and_then(|f| std::fs::read_to_string(f).ok()) else { return vec![] };
+    let mut calls: Vec<(String, String)> = vec![];
+    let mut outputs: std::collections::HashMap<String, String> = Default::default();
+    for line in text.lines() {
+        let Ok(j) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        if j.get("timestamp").and_then(|t| t.as_str()).is_some_and(|t| t < since.as_str()) {
+            continue;
+        }
+        let Some(p) = j.get("payload") else { continue };
+        let id = p.get("call_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+        match p.get("type").and_then(|v| v.as_str()) {
+            Some("custom_tool_call") => {
+                let input = p.get("input").and_then(|v| v.as_str()).unwrap_or_default();
+                let cmds = js_cmds(input);
+                calls.push((id, if cmds.is_empty() { input.chars().take(300).collect() } else { cmds.join("\n") }));
+            }
+            Some("function_call") => {
+                let args: serde_json::Value = p.get("arguments").and_then(|v| v.as_str()).and_then(|a| serde_json::from_str(a).ok()).unwrap_or_default();
+                let cmd = match args.get("cmd").or_else(|| args.get("command")) {
+                    Some(serde_json::Value::String(s)) => s.clone(),
+                    Some(serde_json::Value::Array(a)) => a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(" "),
+                    _ => continue,
+                };
+                calls.push((id, cmd));
+            }
+            Some("custom_tool_call_output") | Some("function_call_output") => {
+                let out = match p.get("output") {
+                    Some(serde_json::Value::String(s)) => s.clone(),
+                    Some(serde_json::Value::Array(a)) => a.iter().filter_map(|x| x.get("text").and_then(|t| t.as_str())).collect::<Vec<_>>().join(""),
+                    Some(serde_json::Value::Object(o)) => o.get("output").and_then(|t| t.as_str()).unwrap_or_default().to_string(),
+                    _ => String::new(),
+                };
+                outputs.insert(id, out);
+            }
+            _ => {}
+        }
+    }
+    calls
+        .into_iter()
+        .map(|(id, command)| {
+            let output = outputs.remove(&id).unwrap_or_default();
+            let n = output.chars().count();
+            CodexCall { command, output: if n > 2000 { output.chars().skip(n - 2000).collect() } else { output } }
+        })
+        .collect()
+}
+
+/// 코덱스 대화의 크기. `codex exec --json`은 알려 주지 않아, 코덱스가 남기는 기록 파일
+/// (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<시각>-<대화 id>.jsonl`, 기본 `~/.codex`)의 마지막 `token_count`를 읽는다.
+/// 대화를 연 날짜의 폴더에 있으므로 최근 폴더부터 찾는다. 못 찾으면 `None`. (docs/CLI_FLAGS.md 17번)
+#[tauri::command]
+fn codex_context(thread_id: String) -> Option<Context> {
+    let text = std::fs::read_to_string(codex_rollout(&thread_id)?).ok()?;
     text.lines().rev().find_map(|line| {
         if !line.contains("\"token_count\"") {
             return None;
@@ -598,6 +688,7 @@ pub fn run() {
             which,
             reach_paths,
             codex_context,
+            codex_calls,
             env_path,
             list_files,
             attach_copy,
@@ -666,4 +757,14 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod codex_trace_tests {
+    #[test]
+    fn js_cmds_reads_commands_from_code_mode_calls() {
+        let input = "const r = await tools.exec_command({cmd:\"echo x > ~/Documents/a \\\"q\\\"\", max_output_tokens:1000});\nawait tools.exec_command({ cmd: 'ls -la' });";
+        assert_eq!(super::js_cmds(input), vec!["echo x > ~/Documents/a \"q\"".to_string(), "ls -la".to_string()]);
+        assert!(super::js_cmds("text('no commands')").is_empty());
+    }
 }

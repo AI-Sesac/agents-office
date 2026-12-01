@@ -1,6 +1,6 @@
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
-import { toolDetail, withDetail, type AiEvent } from "./events";
+import { denialLines, toolDetail, withDetail, type AiEvent } from "./events";
 import type { Reach } from "./reach";
 
 /** 읽기만 하게 하는 거부 규칙. `--mode plan`은 답 대신 계획 문서를 써 버려서 쓰지 않는다. */
@@ -46,8 +46,11 @@ export function parseAgy(line: string): AiEvent[] {
     if (s.step_type === "agent_response" && s.text_delta) return [...usage, { kind: "text", delta: s.text_delta }];
     if (usage.length) return usage;
     if (s.step_type === "tool" && s.state === "ACTIVE") return [withDetail({ kind: "tool", name: toolName(String(s.tool_name)) }, toolDetail(s.tool_info?.parameters))];
-    if (s.step_type === "tool" && s.state === "ERROR" && /permission/i.test(s.tool_info?.error?.message ?? "")) {
-      return [{ kind: "tool", name: toolName(String(s.tool_name)), denied: true }];
+    if (s.step_type === "tool" && s.state === "ERROR") {
+      const message = String(s.tool_info?.error?.message ?? "");
+      const name = toolName(String(s.tool_name));
+      const reason = /permission/i.test(message) ? message.split("\n")[0].slice(0, 300) : denialLines(message);
+      if (reason) return [{ kind: "tool", name, denied: true }, { kind: "blocked", tool: name, reason, ...withTarget(toolDetail(s.tool_info?.parameters)) }];
     }
     return [];
   }
@@ -61,6 +64,8 @@ export function parseAgy(line: string): AiEvent[] {
   }
   return [];
 }
+
+const withTarget = (detail: string | undefined) => (detail ? { detail } : {});
 
 const toolName = (name: string) => (name === "run_command" ? "Bash" : name === "write_file" || name === "replace_file_content" ? "Edit" : name === "read_file" || name === "list_dir" ? "Read" : name);
 
