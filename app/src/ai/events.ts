@@ -3,7 +3,23 @@ export type AiEvent =
   | { kind: "session"; id: string }
   | { kind: "text"; delta: string } // 글자 단위 증분
   | { kind: "message"; text: string } // 완성된 말 한 덩어리. 한 턴에 여럿 올 수 있다
-  | { kind: "tool"; name: string; denied?: boolean } // 도구를 썼다. denied면 권한이 없어 막혔다
+  | { kind: "tool"; name: string; denied?: boolean; detail?: string } // 도구를 썼다. denied면 권한이 없어 막혔다. detail은 그 대상(명령 첫 줄, 파일 이름, 찾는 말)
   | { kind: "limit" } // 한도에 걸렸다
   | { kind: "fail"; reason: "auth" | "model" | "other" } // model: 지정한 모델이 없거나 이 구독으로는 쓸 수 없다
   | { kind: "done"; ok: boolean; text?: string };
+
+/** 도구의 대상을 한 줄로 줄인다. 파일은 경로를 빼고 이름만, 명령은 첫 줄만 남긴다. */
+export function toolDetail(input: Record<string, unknown> | undefined): string | undefined {
+  if (!input) return undefined;
+  const pick = (...keys: string[]) => keys.map((k) => input[k]).find((v) => typeof v === "string" && v.trim()) as string | undefined;
+  const file = pick("file_path", "notebook_path", "path", "Path", "AbsolutePath", "TargetFile", "DirectoryPath");
+  if (file) return file.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || undefined;
+  const text = pick("command", "CommandLine", "pattern", "query", "Query", "url", "Url", "description");
+  return text ? text.trim().split("\n")[0].trim() || undefined : undefined;
+}
+
+/** 셸 감싸기(`/bin/zsh -lc "…"`)를 벗긴다. */
+export const unwrapShell = (cmd: string) => cmd.replace(/^\S*(?:zsh|bash|sh|pwsh|powershell)(?:\.exe)?\s+(?:-\w+\s+)*(["'])([\s\S]*)\1\s*$/, "$2");
+
+/** 대상이 있을 때만 detail을 붙인다. */
+export const withDetail = (e: Extract<AiEvent, { kind: "tool" }>, detail: string | undefined): AiEvent => (detail ? { ...e, detail } : e);

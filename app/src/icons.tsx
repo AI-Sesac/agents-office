@@ -10,6 +10,8 @@ const ROLE_PATH: Record<Role, string> = {
 const GLYPH = {
   pencil: "M4 20 L4 16 L15 5 L19 9 L8 20 Z M13 7 L17 11",
   up: "M12 19 V5 M6 11 L12 5 L18 11",
+  down: "M12 5 V19 M6 13 L12 19 L18 13",
+  search: "M10.5 4 A6.5 6.5 0 1 0 10.5 17 A6.5 6.5 0 1 0 10.5 4 Z M15.5 15.5 L20 20",
   check: "M5 12.5 L10 17.5 L19 7.5",
   stop: "M7 7 H17 V17 H7 Z",
   plus: "M12 5 V19 M5 12 H19",

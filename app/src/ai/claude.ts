@@ -1,6 +1,6 @@
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
-import type { AiEvent } from "./events";
+import { toolDetail, withDetail, type AiEvent } from "./events";
 
 /**
  * 사용자 설정 위에 덮는 값. 훅을 모두 끄고, 어느 자리의 CLAUDE.md도 읽지 않는다.
@@ -63,7 +63,7 @@ export function parseClaude(line: string): AiEvent[] {
       const out: AiEvent[] = [];
       for (const c of j.message?.content ?? []) {
         if (c.type === "text" && c.text) out.push({ kind: "message", text: c.text });
-        if (c.type === "tool_use") out.push({ kind: "tool", name: String(c.name) });
+        if (c.type === "tool_use") out.push(withDetail({ kind: "tool", name: String(c.name) }, toolDetail(c.input)));
       }
       return out;
     }

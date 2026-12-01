@@ -1,6 +1,6 @@
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
-import type { AiEvent } from "./events";
+import { toolDetail, unwrapShell, withDetail, type AiEvent } from "./events";
 
 
 /**
@@ -69,7 +69,7 @@ export function parseCodex(line: string): AiEvent[] {
     case "thread.started":
       return typeof j.thread_id === "string" ? [{ kind: "session", id: j.thread_id }] : [];
     case "item.started":
-      return j.item?.type && j.item.type !== "agent_message" && j.item.type !== "reasoning" ? [{ kind: "tool", name: toolName(j.item.type) }] : [];
+      return j.item?.type && j.item.type !== "agent_message" && j.item.type !== "reasoning" ? [withDetail({ kind: "tool", name: toolName(j.item.type) }, codexDetail(j.item))] : [];
     case "item.completed":
       return j.item?.type === "agent_message" && j.item.text ? [{ kind: "message", text: j.item.text }] : [];
     case "turn.completed":
@@ -84,6 +84,13 @@ export function parseCodex(line: string): AiEvent[] {
     default:
       return [];
   }
+}
+
+/** 명령은 셸 감싸기를 벗긴 첫 줄, 파일 고치기는 첫 파일의 이름, 찾기는 찾는 말. */
+function codexDetail(item: any): string | undefined {
+  if (typeof item.command === "string") return toolDetail({ command: unwrapShell(item.command) });
+  if (Array.isArray(item.changes) && item.changes[0]) return toolDetail({ path: item.changes[0].path });
+  return toolDetail({ query: item.query });
 }
 
 const toolName = (type: string) => (type === "command_execution" ? "Bash" : type === "file_change" ? "Edit" : type === "web_search" ? "WebSearch" : type);

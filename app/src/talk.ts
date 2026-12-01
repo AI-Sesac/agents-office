@@ -10,8 +10,8 @@ import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
 
-/** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구. */
-export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null };
+/** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구, detail은 그 대상. began은 이 역할이 일을 받은 때(밀리초). */
+export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null; detail: string | null; began: number };
 /** 답을 받지 못한 까닭. */
 export type Problem = "auth" | "limit" | "failed";
 /** who는 문제가 난 AI다. 로그인 실패면 그 AI를 다시 로그인하게 한다. */
@@ -70,7 +70,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
           }
           else if (e.kind === "text") show({ text: visible(join([...blocks, (partial += e.delta)])) });
           else if (e.kind === "message") { blocks.push(e.text); partial = ""; show({ text: visible(join(blocks)) }); }
-          else if (e.kind === "tool") { if (!e.denied) show({ tool: e.name }); }
+          else if (e.kind === "tool") { if (!e.denied) show({ tool: e.name, detail: e.detail ?? null }); }
           else if (e.kind === "limit") limit = true;
           else if (e.kind === "fail") fail = e.reason;
           else if (e.kind === "done") done = e;
@@ -89,7 +89,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   /** 역할 하나에게 말을 건네고 답을 받아 남긴다. 받지 못하면 Stop을 던진다. */
   async function ask(room: Room, role: Role, prompt: string, images: string[] = []): Promise<Said> {
     const ai = room.roles[role];
-    const live: Live = { runId: crypto.randomUUID(), ai, role, text: "", tool: null };
+    const live: Live = { runId: crypto.randomUUID(), ai, role, text: "", tool: null, detail: null, began: Date.now() };
     set(room.id, { live, problem: null });
     const solo = room.mode === "solo";
     // 사용자와 직접 말하는 쪽(팀장, 1:1의 AI)이 새 대화로 시작하는데 방에 앞선 대화가 있으면, 그것을 글로 건넨다.
@@ -122,7 +122,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 멈추면 그때까지 흘러나온 글은 남긴다.
     if (text && (r.ok || cancelled)) {
       // 1:1 방의 말에는 역할이 없다.
-      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "ai", ai, role: solo ? null : role, body: text, createdAt: new Date().toISOString(), attachments: [] });
+      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "ai", ai, role: solo ? null : role, body: text, createdAt: new Date().toISOString(), attachments: [], took: Math.round((Date.now() - live.began) / 1000) });
       onChange(room.id, "log");
     }
     if (cancelled) throw new Stop(null);

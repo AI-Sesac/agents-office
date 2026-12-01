@@ -14,20 +14,22 @@ import { snippet, speaker } from "./reply";
 import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState } from "./office/layout";
 import { matchSkills, putSkill, slashQuery, type Skill } from "./skills";
 import { checkAll, LOGIN, LOGIN_CODE, loginUrl, OFFICIAL_APP, type AiStatus, type Statuses } from "./status";
-import { createTalk, type Live, type Problem } from "./talk";
+import { createTalk, type Problem } from "./talk";
+import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
 const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", failed: "응답을 받지 못했습니다" };
 /** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
 const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
 
-function doing(live: Live): string {
-  if (live.text) return "";
-  if (!live.tool) return "생각 중";
-  if (/^(Read|Grep|Glob)$/.test(live.tool)) return "읽는 중";
-  if (/^(Write|Edit|NotebookEdit)$/.test(live.tool)) return "고치는 중";
-  if (/^Web/.test(live.tool)) return "찾는 중";
-  return "작업 중";
+/** 답하는 동안 흐르는 시간. 1초마다 다시 그린다. */
+function Elapsed({ since }: { since: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return <span className="took" id="elapsed">{span((Date.now() - since) / 1000)}</span>;
 }
 
 // 오피스는 3D 그리기 도구가 커서, 처음 열 때 따로 불러온다.
@@ -712,8 +714,8 @@ function Help({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** 말 아래의 버튼 줄: 답글, 복사. 평소에는 숨어 있다가 그 말에 포인터를 올리거나 키보드로 닿으면 보인다. */
-function Acts({ id, onReply, onCopy }: { id: string; onReply: () => void; onCopy: () => Promise<void> }) {
+/** 말 아래의 버튼 줄: 답글, 복사, 남긴 시각. 평소에는 숨어 있다가 그 말에 포인터를 올리거나 키보드로 닿으면 보인다. */
+function Acts({ id, at, onReply, onCopy }: { id: string; at: string; onReply: () => void; onCopy: () => Promise<void> }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -728,6 +730,7 @@ function Acts({ id, onReply, onCopy }: { id: string; onReply: () => void; onCopy
       <button type="button" className="bare act" aria-label="복사" data-copy={id} data-copied={copied || undefined} onClick={() => onCopy().then(() => setCopied(true))}>
         <Glyph name={copied ? "check" : "copy"} size={18} />
       </button>
+      {clock(at, new Date(), true) && <time className="when" data-when={id} dateTime={at}>{clock(at, new Date(), true)}</time>}
     </div>
   );
 }
@@ -781,7 +784,49 @@ function Quote({ to }: { to: Message }) {
   );
 }
 
-function AiSays({ ai, role, text, note, id, acts, onMenu }: { ai: Ai; role?: Role | null; text: string; note?: string; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void }) {
+/**
+ * 대화 맵: 대화창 오른쪽 끝에 내 말마다 눈금 하나. 지금 보고 있는 자리의 눈금은 길고 진하다.
+ * 눈금에 포인터를 올리거나 키보드로 닿으면 내 말 목록이 뜨고, 찾기로 거를 수 있다. 누르면 그 말로 간다.
+ */
+function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: (id: string) => void }) {
+  const [query, setQuery] = useState("");
+  const rows = filterMap(users, query);
+  const list = useRef<HTMLUListElement>(null);
+  // 목록이 뜨면 지금 위치가 보이게 한다.
+  const show = () => list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  const go = (id: string) => {
+    onGo(id);
+    (document.activeElement as HTMLElement | null)?.blur();
+  };
+  return (
+    <nav className="map" id="map" aria-label="대화 맵" onMouseEnter={show} onFocus={show} onKeyDown={(e) => { if (e.key === "Escape") (document.activeElement as HTMLElement | null)?.blur(); }}>
+      <div className="map-list" id="map-list">
+        <label className="map-find">
+          <Glyph name="search" size={18} />
+          <input id="map-find" aria-label="찾기" placeholder="찾기" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        <ul ref={list}>
+          {rows.map(({ n, m }) => (
+            <li key={m.id}>
+              <button type="button" data-map-row={m.id} aria-current={n - 1 === spot} onClick={() => go(m.id)}>
+                <span className="n">{n}</span>
+                <span className="text">{oneLine(m)}</span>
+                <time>{clock(m.createdAt)}</time>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="ticks" style={{ height: users.length * 24 }}>
+        {users.map((m, i) => (
+          <button key={m.id} type="button" className="tick" data-map={m.id} aria-label={`${i + 1}`} aria-current={i === spot} tabIndex={i === spot ? 0 : -1} onClick={() => go(m.id)} />
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+function AiSays({ ai, role, text, note, took, id, acts, onMenu }: { ai: Ai; role?: Role | null; text: string; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void }) {
   return (
     <div className="line theirs" id={id && `m-${id}`} onContextMenu={onMenu}>
       <div className="said">
@@ -789,6 +834,7 @@ function AiSays({ ai, role, text, note, id, acts, onMenu }: { ai: Ai; role?: Rol
           <Who ai={ai} />
           {role && <span className="role"><RoleIcon role={role} size={16} />{ROLE_NAME[role]}</span>}
           {note && <span className="note">{note}</span>}
+          {took}
         </div>
         {text && <Md text={text} />}
         {acts}
@@ -942,7 +988,22 @@ export default function App({ backend }: { backend: Backend }) {
   const catalogOnce = useMemo(() => loadCatalog(backend).catch(() => EMPTY), [backend]);
   const [catalog, setCatalog] = useState<Catalog>(EMPTY);
   useEffect(() => { catalogOnce.then(setCatalog); }, [catalogOnce]);
-  const end = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  // 방마다 마지막으로 보던 자리. 오피스에 다녀오거나 방을 바꿨다 돌아와도 그 자리로 간다. end면 맨 아래에 있었다.
+  const spots = useRef(new Map<string, { top: number; end: boolean }>());
+  // 맨 아래에 있는 동안만 새 글을 따라 내려간다. 위로 올려 읽는 중이면 자리를 지킨다.
+  const stick = useRef(true);
+  const [atEnd, setAtEnd] = useState(true);
+  // 대화 맵에서 지금 위치인 내 말의 차례.
+  const [spot, setSpot] = useState(0);
+  // 방마다 마지막으로 본 말의 순번. 대화 화면에 그 방이 떠 있는 동안 늘어난다.
+  const seen = useRef(new Map<string, number>());
+  // 방(또는 대화 화면)에 들어온 때 그 방의 seen. 그 뒤에 온 AI의 말 앞에 "새 메시지" 선을 긋는다.
+  const entryKey = view === "chat" && currentId ? currentId : "";
+  const [entry, setEntry] = useState<{ key: string; seen: number | null }>({ key: "", seen: null });
+  if (entry.key !== entryKey) setEntry({ key: entryKey, seen: entryKey ? (seen.current.get(entryKey) ?? null) : null });
+  // 들어온 뒤 말이 뜨면 자리를 한 번 맞춘다.
+  const entering = useRef(true);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }); };
@@ -1021,18 +1082,55 @@ export default function App({ backend }: { backend: Backend }) {
       const m = refMsg(part.key);
       return m ? <button key={i} type="button" className="ref" data-ref={part.token} onClick={() => goMsg(m)}>{speaker(m)}: {snippet(m, 30)}</button> : part.token;
     });
+  const users = useMemo(() => messages.filter((m) => m.author === "user"), [messages]);
+  const fresh = firstNew(messages, entry.key === entryKey ? entry.seen : null);
+  /** 스크롤할 때마다: 맨 아래인지, 대화 맵의 지금 위치, 이 방의 자리를 적어 둔다. */
+  const onScroll = () => {
+    const el = log.current;
+    if (!el || !currentId || entering.current) return;
+    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stick.current = bottom;
+    setAtEnd(bottom);
+    spots.current.set(currentId, { top: el.scrollTop, end: bottom });
+    const top = el.getBoundingClientRect().top;
+    setSpot(spotOf(users.map((m) => (document.getElementById(`m-${m.id}`)?.getBoundingClientRect().top ?? 0) - top), el.clientHeight));
+  };
+  const toEnd = () => log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
   const msgMenu = (m: Message) => (e: React.MouseEvent) =>
     openMenu(e, [
       { label: "답글", run: () => setReply(m) },
       { label: "복사", run: () => void backend.copyText(m.body) },
       { label: "아이디 복사", run: () => void backend.copyText(msgRef(m.id)) },
     ]);
+  // 방을 바꾸거나 오피스에서 돌아오면 자리를 다시 맞춘다.
+  useLayoutEffect(() => { entering.current = true; }, [entryKey]);
+  // 대화 화면에 떠 있는 방의 말은 본 것으로 친다.
+  useEffect(() => {
+    const last = messages.at(-1);
+    if (entryKey && last) seen.current.set(entryKey, last.seq);
+  }, [entryKey, messages]);
   // 그리기 전에 맞춘다. 그린 뒤에 맞추면 방을 열 때 맨 위가 잠깐 보였다가 내려간다.
   useLayoutEffect(() => {
-    // 다른 방의 말을 찾아온 것이면 끝이 아니라 그 말로 간다.
+    const el = log.current;
+    if (!el || !currentId) return;
+    if (entering.current) {
+      // 방의 말이 아직 뜨지 않았다.
+      if (messages.length === 0 && !live && !problem) return;
+      entering.current = false;
+      const was = spots.current.get(currentId);
+      // 다른 방의 말을 찾아온 것이면 그 말로 간다.
+      if (pending.current && jump(pending.current)) pending.current = null;
+      // 위로 올려 읽던 방이면 그 자리로.
+      else if (was && !was.end) el.scrollTop = was.top;
+      // 맨 아래에 있었는데(또는 처음 여는데) 그 뒤에 새 말이 왔으면 새 말의 처음으로.
+      else if (fresh) document.getElementById(`m-${fresh}`)?.scrollIntoView({ block: "start" });
+      else el.scrollTop = el.scrollHeight;
+      onScroll();
+      return;
+    }
     if (pending.current && jump(pending.current)) return void (pending.current = null);
-    end.current?.scrollIntoView({ block: "end" });
-  }, [messages, live?.text, problem]);
+    if (stick.current) el.scrollTop = el.scrollHeight;
+  }, [messages, live?.text, !!live, live?.detail, problem, entryKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveTopic(topic: string) {
     await backend.setTopic(room!.id, topic);
@@ -1082,22 +1180,24 @@ export default function App({ backend }: { backend: Backend }) {
         {room && (
           <>
             <Topic room={room} busy={!!live} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => setSheet("delete")} />
-            <div className="log" id="log">
-              {messages.map((m) =>
+            <div className="logwrap">
+            <div className="log" id="log" ref={log} onScroll={onScroll}>
+              {messages.map((m) => [
+                m.id === fresh && <div key="new" className="new-line" id="new-line"><span>새 메시지</span></div>,
                 m.author === "ai" && m.ai ? (
-                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} onMenu={msgMenu(m)} acts={<Acts id={m.id} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
+                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
                 ) : (
                   <div key={m.id} className="line mine" id={`m-${m.id}`} onContextMenu={msgMenu(m)}>
                     <div className="sent">
                       {m.replyTo && byId.has(m.replyTo) && <Quote to={byId.get(m.replyTo)!} />}
                       {m.attachments.length > 0 && <div className="chips">{m.attachments.map((f) => <Chip key={f} path={f} />)}</div>}
                       {m.body && <p className="bubble">{withRefs(m.body)}</p>}
-                      <Acts id={m.id} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />
+                      <Acts id={m.id} at={m.createdAt} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />
                     </div>
                   </div>
                 ),
-              )}
-              {live && <div id="live"><AiSays ai={live.ai} role={room.mode === "solo" ? null : live.role} text={live.text} note={doing(live)} /></div>}
+              ])}
+              {live && <div id="live"><AiSays ai={live.ai} role={room.mode === "solo" ? null : live.role} text={live.text} note={doing(live)} took={<Elapsed key={live.began} since={live.began} />} /></div>}
               {problem && (
                 <div className="problem" id="problem" data-problem={problem}>
                   <span>{PROBLEM_NAME[problem]}</span>
@@ -1105,10 +1205,16 @@ export default function App({ backend }: { backend: Backend }) {
                   <button id="retry" className="small" onClick={() => talk.retry(room)}>다시</button>
                 </div>
               )}
-              <div ref={end} />
+            </div>
+            {users.length >= 2 && <ChatMap users={users} spot={spot} onGo={(id) => jump(id)} />}
+            {!atEnd && (
+              <button type="button" id="to-end" className="icon to-end" aria-label="맨 아래로" onClick={toEnd}>
+                <Glyph name="down" />
+              </button>
+            )}
             </div>
             {dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
-            <Composer key={room.id} backend={backend} room={room} busy={!!live} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => talk.say(room, body, files, replyTo)} onStop={() => talk.stop(room.id)} />
+            <Composer key={room.id} backend={backend} room={room} busy={!!live} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
           </>
         )}
       </main>

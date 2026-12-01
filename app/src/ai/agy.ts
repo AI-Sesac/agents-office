@@ -1,6 +1,6 @@
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
-import type { AiEvent } from "./events";
+import { toolDetail, withDetail, type AiEvent } from "./events";
 
 /** 읽기만 하게 하는 거부 규칙. `--mode plan`은 답 대신 계획 문서를 써 버려서 쓰지 않는다. */
 const READ_ONLY = JSON.stringify({ permissions: { deny: ["write_file(*)", "command(*)"] } });
@@ -35,7 +35,7 @@ export function parseAgy(line: string): AiEvent[] {
   if (j?.event === "step_update") {
     const s = j.step_update ?? {};
     if (s.step_type === "agent_response" && s.text_delta) return [{ kind: "text", delta: s.text_delta }];
-    if (s.step_type === "tool" && s.state === "ACTIVE") return [{ kind: "tool", name: toolName(String(s.tool_name)) }];
+    if (s.step_type === "tool" && s.state === "ACTIVE") return [withDetail({ kind: "tool", name: toolName(String(s.tool_name)) }, toolDetail(s.tool_info?.parameters))];
     if (s.step_type === "tool" && s.state === "ERROR" && /permission/i.test(s.tool_info?.error?.message ?? "")) {
       return [{ kind: "tool", name: toolName(String(s.tool_name)), denied: true }];
     }

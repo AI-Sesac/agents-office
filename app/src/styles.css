@@ -71,7 +71,9 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .head { height: 68px; flex: none; padding: 0 28px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
 .head h1 { font-size: 22px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .head input { height: 46px; max-width: 420px; font-size: 20px; font-weight: 600; }
-.log { flex: 1; min-height: 0; overflow-y: auto; padding: 28px; display: flex; flex-direction: column; gap: 16px; }
+.logwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* 오른쪽은 대화 맵 자리를 비운다. */
+.log { flex: 1; min-height: 0; overflow-y: auto; padding: 28px 64px 28px 28px; display: flex; flex-direction: column; gap: 16px; }
 .line { display: flex; }
 .line.mine { justify-content: flex-end; }
 .bubble { max-width: 70%; padding: 12px 16px; border-radius: 14px; background: var(--side); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -277,3 +279,35 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .roles.detailed.solo li { grid-template-columns: minmax(0, 1fr) 14px; }
 .roles.detailed.solo .detail { grid-column: 1 / -1; }
 .chip-tag:has(> .dot:only-child) { padding: 0 6px; }
+
+/* 걸린 시간 */
+.took { color: var(--muted); font-variant-numeric: tabular-nums; }
+.note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#live .by { max-width: 100%; }
+.acts .when { align-self: center; margin-left: 6px; font-size: 15px; color: var(--muted); }
+
+/* 새 메시지 선 */
+.new-line { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 600; color: var(--ink); }
+.new-line::after { content: ""; flex: 1; border-top: 1px solid var(--ink); }
+
+/* 맨 아래로 */
+button.to-end { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: 44px; height: 44px; border-radius: 50%; background: var(--bg); box-shadow: 0 4px 14px rgba(0, 0, 0, .12); z-index: 2; }
+
+/* 대화 맵 */
+.map { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); max-height: calc(100% - 64px); display: flex; align-items: center; z-index: 2; }
+.ticks { display: flex; flex-direction: column; justify-content: center; max-height: calc(100vh - 360px); }
+button.tick { flex: 0 1 24px; min-height: 0; width: 32px; height: auto; padding: 0; border: 0; border-radius: 0; background: none; position: relative; }
+button.tick::before { content: ""; position: absolute; right: 6px; top: 50%; width: 16px; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--off); }
+button.tick[aria-current="true"]::before { width: 22px; background: var(--ink); }
+button.tick:hover::before { background: var(--border); }
+.map-list { display: none; position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 440px; max-height: min(560px, calc(100vh - 260px)); padding: 8px; margin-right: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); flex-direction: column; gap: 6px; }
+.map:hover .map-list, .map:focus-within .map-list { display: flex; }
+.map-find { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); flex: none; }
+.map-find input { height: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--ink); }
+.map-list ul { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.map-list li button { width: 100%; height: 42px; padding: 0 10px 0 12px; border: 0; border-left: 3px solid transparent; border-radius: 6px; background: none; display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 400; color: var(--muted); text-align: left; }
+.map-list li button:hover { background: var(--side); }
+.map-list li button[aria-current="true"] { border-left-color: var(--ink); color: var(--ink); font-weight: 600; }
+.map-list .n { width: 26px; text-align: right; flex: none; font-variant-numeric: tabular-nums; }
+.map-list .text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); }
+.map-list time { flex: none; }

@@ -12,7 +12,7 @@ describe("코덱스", () => {
     expect(parseCodex(C.done)).toEqual([{ kind: "done", ok: true }]);
   });
   it("셸 명령은 도구로 알리고, 나머지 줄은 버린다", () => {
-    expect(parseCodex(C.commandStarted)).toEqual([{ kind: "tool", name: "Bash" }]);
+    expect(parseCodex(C.commandStarted)).toEqual([{ kind: "tool", name: "Bash", detail: "cat note.txt" }]);
     for (const l of [C.turnStarted, C.commandDone, "", "Reading prompt from stdin..."]) expect(parseCodex(l)).toEqual([]);
   });
   it("권한을 항상 명시하고, 전부 허용하는 옵션은 쓰지 않는다", () => {
@@ -90,7 +90,7 @@ describe("제미나이", () => {
     expect(text).not.toContain("file://");
   });
   it("권한이 거부돼 답이 비면 성공이 아니다", () => {
-    expect(parseAgy(A.toolActive)).toEqual([{ kind: "tool", name: "Edit" }]);
+    expect(parseAgy(A.toolActive)).toEqual([{ kind: "tool", name: "Edit", detail: "hello.txt" }]);
     expect(parseAgy(A.toolDone)).toEqual([]);
     expect(parseAgy(A.toolDenied)).toEqual([{ kind: "tool", name: "Edit", denied: true }]);
     expect(parseAgy(A.resultDenied)).toEqual([{ kind: "fail", reason: "other" }, { kind: "done", ok: false }]);

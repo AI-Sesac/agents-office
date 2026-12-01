@@ -43,6 +43,7 @@ create table if not exists messages (
   body text not null,
   created_at text not null,
   reply_to text,                 -- 답글이면 가리킨 말의 id
+  took integer,                  -- AI의 말이면 답하는 데 걸린 초
   unique (room_id, seq)
 );
 create table if not exists attachments (
@@ -68,7 +69,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 6;
+const VERSION: i64 = 7;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -105,6 +106,13 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
         let has: bool = c.prepare("select 1 from pragma_table_info('rooms') where name = 'mode'").map_err(err)?.exists([]).map_err(err)?;
         if !has {
             c.execute_batch("alter table rooms add column mode text not null default 'team';").map_err(err)?;
+        }
+    }
+    if (1..=6).contains(&version) {
+        // 7판: AI가 답하는 데 걸린 시간. 그 전의 말은 비워 둔다.
+        let has: bool = c.prepare("select 1 from pragma_table_info('messages') where name = 'took'").map_err(err)?.exists([]).map_err(err)?;
+        if !has {
+            c.execute_batch("alter table messages add column took integer;").map_err(err)?;
         }
     }
     if version != VERSION {
@@ -161,6 +169,9 @@ pub struct Message {
     /// 답글이면 가리킨 말의 id.
     #[serde(default)]
     reply_to: Option<String>,
+    /// AI의 말이면 답하는 데 걸린 초.
+    #[serde(default)]
+    took: Option<i64>,
 }
 
 #[tauri::command]
@@ -384,7 +395,7 @@ pub fn session_set(db: State<Db>, room_id: String, ai: String, role: String, ses
 pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, String> {
     let c = db.0.lock().unwrap();
     let mut st = c
-        .prepare("select id, room_id, seq, author, ai, role, body, created_at, reply_to from messages where room_id = ?1 order by seq")
+        .prepare("select id, room_id, seq, author, ai, role, body, created_at, reply_to, took from messages where room_id = ?1 order by seq")
         .map_err(err)?;
     let mut list: Vec<Message> = st
         .query_map([&room_id], |r| {
@@ -399,6 +410,7 @@ pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, Stri
                 created_at: r.get(7)?,
                 attachments: vec![],
                 reply_to: r.get(8)?,
+                took: r.get(9)?,
             })
         })
         .map_err(err)?
@@ -420,7 +432,7 @@ pub fn message_find(db: State<Db>, prefix: String) -> Result<Option<Message>, St
     let c = db.0.lock().unwrap();
     let found: Option<Message> = c
         .query_row(
-            "select id, room_id, seq, author, ai, role, body, created_at, reply_to from messages where id like ?1 || '%' order by rowid limit 1",
+            "select id, room_id, seq, author, ai, role, body, created_at, reply_to, took from messages where id like ?1 || '%' order by rowid limit 1",
             [&prefix],
             |r| {
                 Ok(Message {
@@ -434,6 +446,7 @@ pub fn message_find(db: State<Db>, prefix: String) -> Result<Option<Message>, St
                     created_at: r.get(7)?,
                     attachments: vec![],
                     reply_to: r.get(8)?,
+                    took: r.get(9)?,
                 })
             },
         )
@@ -466,8 +479,8 @@ pub fn message_add(db: State<Db>, message: Message) -> Result<i64, String> {
         .query_row("select coalesce(max(seq), 0) + 1 from messages where room_id = ?1", [&message.room_id], |r| r.get(0))
         .map_err(err)?;
     tx.execute(
-        "insert into messages(id, room_id, seq, author, ai, role, body, created_at, reply_to) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        params![message.id, message.room_id, seq, message.author, message.ai, message.role, message.body, message.created_at, message.reply_to],
+        "insert into messages(id, room_id, seq, author, ai, role, body, created_at, reply_to, took) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![message.id, message.room_id, seq, message.author, message.ai, message.role, message.body, message.created_at, message.reply_to, message.took],
     )
     .map_err(err)?;
     for path in &message.attachments {

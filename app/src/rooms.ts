@@ -30,6 +30,8 @@ export type Message = {
   attachments: string[];
   /** 답글이면 가리킨 말의 id. */
   replyTo?: string | null;
+  /** AI의 말이면 답하는 데 걸린 초. */
+  took?: number | null;
 };
 
 /** 주제의 앞뒤 공백을 떼고 줄바꿈과 겹친 공백을 한 칸으로 줄인다. */
