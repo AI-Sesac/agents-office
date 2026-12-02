@@ -187,14 +187,14 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 .sheet.wide { width: 1040px; }
 /* 새 방(팀): 창을 넓게 써서 왼쪽에 방의 정보, 오른쪽에 역할을 둔다. 창이 좁으면 위아래로 쌓는다. */
 .new-cols, .new-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
-/* 역할을 고치기 전에는 목록만 보이므로 오른쪽 칸을 좁게 둔다. 표로 고칠 때만 창을 넓힌다. */
-.sheet.new-team { width: 900px; }
-.sheet.new-team.editing { width: 1280px; }
-.sheet.new-team .new-cols { display: grid; grid-template-columns: 400px minmax(0, 1fr); column-gap: 36px; align-items: stretch; }
+.sheet.new-team { width: 1280px; }
+/* 창의 너비는 그대로 두고 칸의 몫만 바꾼다. 역할을 고치기 전에는 왼쪽(방의 정보)이 넓고 오른쪽은 목록만큼만, 표로 고칠 때는 왼쪽이 좁아지고 오른쪽이 넓어진다. */
+.sheet.new-team .new-cols { display: grid; grid-template-columns: minmax(0, 1fr) 380px; column-gap: 36px; align-items: stretch; }
+.sheet.new-team.editing .new-cols { grid-template-columns: 400px minmax(0, 1fr); }
 /* 두 칸 사이의 줄. 오른쪽 칸을 왼쪽 칸의 높이까지 늘여 줄이 끝까지 간다. */
 .sheet.new-team #new-roles { border-left: 1px solid var(--line); padding-left: 36px; justify-content: flex-start; }
 @media (max-width: 1240px) {
-  .sheet.new-team .new-cols { grid-template-columns: minmax(0, 1fr); }
+  .sheet.new-team .new-cols, .sheet.new-team.editing .new-cols { grid-template-columns: minmax(0, 1fr); }
   .sheet.new-team #new-roles { border-left: 0; padding-left: 0; }
 }
 .team { width: 100%; border-collapse: collapse; }
