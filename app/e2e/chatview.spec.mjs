@@ -70,6 +70,48 @@ test('보던 자리는 방을 바꾸거나 오피스에 다녀와도 남는다',
   expect(await p.count('#to-end')).toBe(1);
 });
 
+/** 대화, 터미널, 분할 사이를 오간다. */
+const panes = async (p, ...list) => {
+  for (const name of list) {
+    await p.click(`#pane-${name}`);
+    await p.waitForFunction(`document.querySelector('.chat').dataset.pane === '${name}' && !!document.getElementById('log') === ${name !== 'term'}`);
+  }
+};
+
+test('보던 자리는 터미널과 분할을 오가도 남는다', async ({ tauriPage: p }) => {
+  const y = await scrollTo(p, 500);
+  for (const path of [['term', 'talk'], ['term', 'split'], ['talk'], ['split', 'term', 'talk']]) {
+    await panes(p, ...path);
+    expect([path.join(), await top(p)]).toEqual([path.join(), y]);
+    expect(await p.count('#to-end')).toBe(1);
+  }
+  // 맨 아래를 보고 있었으면 맨 아래에 남는다. 분할로 칸이 줄어도 그렇다.
+  await p.click('#to-end');
+  await p.waitForFunction(`!document.querySelector('#to-end')`, 5000);
+  for (const path of [['term', 'talk'], ['split'], ['term', 'split'], ['talk']]) {
+    await panes(p, ...path);
+    expect([path.join(), await atBottom(p)]).toEqual([path.join(), true]);
+    expect(await p.count('#to-end')).toBe(0);
+  }
+  // 다음 시험은 위로 올려 둔 채로 시작한다.
+  await scrollTo(p, 500);
+  await p.waitForSelector('#to-end');
+});
+
+test('터미널인 채로 방을 바꿔도, 대화를 열면 그 방의 자리로 간다', async ({ tauriPage: p }) => {
+  await p.click('#to-end');
+  await p.waitForFunction(`!document.querySelector('#to-end')`, 5000);
+  await panes(p, 'term');
+  await openRoom(p, B);
+  await openRoom(p, A);
+  await panes(p, 'talk');
+  await p.waitForFunction(`document.querySelectorAll('#log .line').length === 40`);
+  expect(await atBottom(p)).toBe(true);
+  expect(await p.count('#new-line')).toBe(0);
+  await scrollTo(p, 500);
+  await p.waitForSelector('#to-end');
+});
+
 test('다른 곳에 있는 동안 온 말 앞에 새 메시지 선이 생기고, 그리로 간다', async ({ tauriPage: p }) => {
   await p.click('#to-end');
   await p.waitForFunction(`!document.querySelector('#to-end')`, 5000);

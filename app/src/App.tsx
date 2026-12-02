@@ -1437,7 +1437,8 @@ export default function App({ backend }: { backend: Backend }) {
   // 방마다 마지막으로 본 말의 순번. 대화 화면에 그 방이 떠 있는 동안 늘어난다.
   const seen = useRef(new Map<string, number>());
   // 방(또는 대화 화면)에 들어온 때 그 방의 seen. 그 뒤에 온 AI의 말 앞에 "새 메시지" 선을 긋는다.
-  const entryKey = view === "chat" && currentId ? currentId : "";
+  // 터미널만 보는 동안에는 대화가 화면에서 빠진다. 오피스에 가 있는 것과 같다.
+  const entryKey = view === "chat" && pane !== "term" && currentId ? currentId : "";
   const [entry, setEntry] = useState<{ key: string; seen: number | null }>({ key: "", seen: null });
   if (entry.key !== entryKey) setEntry({ key: entryKey, seen: entryKey ? (seen.current.get(entryKey) ?? null) : null });
   // 들어온 뒤 말이 뜨면 자리를 한 번 맞춘다.
@@ -1648,7 +1649,7 @@ export default function App({ backend }: { backend: Backend }) {
       { label: "복사", run: () => void backend.copyText(m.body) },
       { label: "메시지 아이디 복사", run: () => void backend.copyText(msgRef(m.id)) },
     ]);
-  // 방을 바꾸거나 오피스에서 돌아오면 자리를 다시 맞춘다.
+  // 방을 바꾸거나 오피스, 터미널에서 돌아오면 자리를 다시 맞춘다.
   useLayoutEffect(() => { entering.current = true; }, [entryKey]);
   // 대화 화면에 떠 있는 방의 말은 본 것으로 친다.
   useEffect(() => {
@@ -1675,8 +1676,9 @@ export default function App({ backend }: { backend: Backend }) {
       return;
     }
     if (pending.current && jump(pending.current)) return void (pending.current = null);
+    // 분할을 켜고 끄면 대화 칸의 높이가 바뀐다. 맨 아래를 보고 있었으면 맨 아래를 지킨다.
     if (stick.current) el.scrollTop = el.scrollHeight;
-  }, [messages, live?.text, !!live, live?.detail, problem, entryKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [messages, live?.text, !!live, live?.detail, problem, entryKey, pane]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveTopic(topic: string) {
     await backend.setTopic(room!.id, topic);
