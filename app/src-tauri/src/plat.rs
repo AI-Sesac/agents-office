@@ -137,8 +137,9 @@ pub fn process_name(pid: u32) -> String {
     #[cfg(windows)]
     let out = quiet("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).output();
     let text = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    // 그 pid가 없으면 tasklist는 표의 줄 대신 안내 문구를 낸다. 표의 줄은 따옴표로 시작한다.
     #[cfg(windows)]
-    let text = text.split(',').next().unwrap_or("").trim_matches('"').to_string();
+    let text = if text.starts_with('"') { text.split(',').next().unwrap_or("").trim_matches('"').to_string() } else { String::new() };
     base_name(&text)
 }
 
@@ -355,6 +356,33 @@ mod tests {
         std::fs::create_dir_all(&app).unwrap();
         assert_eq!(desktop_claude(&[app], &data), vec![data.join("2.1.321").join("d0e2")]);
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 스크립트로 된 CLI는 다른 프로그램이 돌린다(맥은 셸이나 node, 윈도우의 `.cmd`는 `cmd.exe`).
+    /// 남은 것을 치울 때는 명령의 이름이 아니라 이 이름으로 알아본다.
+    #[test]
+    fn script_cli_runs_under_its_runner_name() {
+        let dir = std::env::temp_dir().join(format!("office-script-cli-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        #[cfg(unix)]
+        let (file, body, runner) = (dir.join("fakecli"), "#!/bin/sh\nsleep 30\n", "sh");
+        #[cfg(windows)]
+        let (file, body, runner) = (dir.join("fakecli.cmd"), "@ping -n 30 127.0.0.1 >nul\r\n", "cmd");
+        std::fs::write(&file, body).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut child = command(&file.to_string_lossy(), &[]).spawn().unwrap();
+        let name = process_name(child.id());
+        kill_group(child.id());
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(name, runner);
+        assert_ne!(name, base_name(&file.to_string_lossy()));
+        // 끝난 pid는 이름이 없다. 치우기는 이름이 같을 때만 끝내므로 건드리지 않는다.
+        assert_eq!(process_name(child.id()), "");
     }
 
     #[test]

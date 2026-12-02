@@ -81,12 +81,20 @@ fn untrack(app: &AppHandle, pid: u32) {
     write_pids(app, &rows);
 }
 
+/// 목록에 적을 이름: 띄운 직후 그 pid가 실제로 돌리는 프로그램의 이름. 띄운 명령의 이름과 다를 수 있다.
+/// 윈도우에서 npm으로 깐 CLI(`codex.cmd`)는 `cmd.exe`가 돌리고, 맥에서 스크립트로 된 CLI는 `node`가 돌린다.
+/// 이름을 읽지 못하면 명령의 이름을 적는다.
+fn tracked_name(pid: u32, cmd: &str) -> String {
+    let comm = plat::process_name(pid);
+    if comm.is_empty() { plat::base_name(cmd) } else { comm }
+}
+
 /// 지난 실행이 남긴 CLI를 끝낸다. pid가 다른 프로그램에 다시 쓰였을 수 있으므로 이름이 같을 때만 끝낸다.
 fn sweep_orphans(app: &AppHandle) -> usize {
     let mut n = 0;
-    for (pid, cmd) in read_pids(app) {
+    for (pid, name) in read_pids(app) {
         let comm = plat::process_name(pid);
-        if !comm.is_empty() && comm == plat::base_name(&cmd) {
+        if !comm.is_empty() && comm == plat::base_name(&name) {
             plat::kill_group(pid);
             n += 1;
         }
@@ -127,7 +135,7 @@ async fn run_cli(
         let mut child = c.spawn().map_err(|e| format!("spawn_failed:{:?}:{e}", e.kind()))?;
         let pid = child.id();
         app.state::<Runs>().0.lock().unwrap().insert(run_id.clone(), pid);
-        track(&app, pid, &cmd);
+        track(&app, pid, &tracked_name(pid, &cmd));
 
         // stdin, stderr를 따로 돌려야 큰 입력·큰 오류 출력에서 서로 막히지 않는다.
         let mut stdin = child.stdin.take().unwrap();
