@@ -21,7 +21,8 @@ export type Message = {
   id: string;
   roomId: string;
   seq: number;
-  author: "user" | "ai";
+  /** app은 앱이 남기는 알림 한 줄이다(예: 지침 파일의 바로가기를 만들었다). AI에게 건네는 대화에는 넣지 않는다. */
+  author: "user" | "ai" | "app";
   ai: Ai | null;
   role: keyof Roles | null;
   body: string;

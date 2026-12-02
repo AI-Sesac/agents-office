@@ -1,4 +1,5 @@
 mod plat;
+mod rules;
 mod store;
 mod term;
 mod text;
@@ -335,6 +336,16 @@ fn which(cmd: String) -> Option<String> {
 
 /// AI가 셸로 닿는 범위를 정하는 데 쓰는 경로: 홈 폴더와 맥의 사용자 캐시 폴더(`/var/folders/…/C`, Xcode와 clang이 쓴다).
 /// 범위 자체는 화면 쪽(`app/src/ai/reach.ts`)이 정한다.
+/// 방의 폴더에 지침 파일이 하나라도 있으면, 켜진 AI가 읽는 이름으로 없는 것을 채운다. 만든 것을 돌려준다.
+#[tauri::command]
+fn rules_sync(folder: String, ais: Vec<String>) -> Vec<rules::Made> {
+    let dir = std::path::Path::new(&folder);
+    if !dir.is_dir() {
+        return vec![];
+    }
+    rules::sync(dir, &ais)
+}
+
 /// 사용자 전역의 지침 파일이 있는 폴더들. AI가 프로젝트(방의 폴더)의 지침만 따르게, 이 폴더들의 지침은 읽지 않게 한다.
 /// 클로드: `CLAUDE_CONFIG_DIR`(있으면)과 홈의 `.claude`. 무늬로 쓰이므로 경로는 `/`로 적는다.
 #[tauri::command]
@@ -734,6 +745,7 @@ pub fn run() {
             which,
             reach_paths,
             user_rule_dirs,
+            rules_sync,
             codex_context,
             codex_calls,
             env_path,

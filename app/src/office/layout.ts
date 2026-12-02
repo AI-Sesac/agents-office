@@ -31,7 +31,7 @@ export function statesOf(room: Room, usable: Ai[], working: { role: Role } | nul
 }
 
 /** 마지막 사용자의 말 뒤에 답을 남긴 역할. 그 일에서 제 몫을 마친 역할이다. 1:1 방의 말에는 역할이 없어, 답이 있으면 팀장의 자리로 친다. */
-export function spokeAfterUser(messages: { author: "user" | "ai"; role: Role | null }[]): Role[] {
+export function spokeAfterUser(messages: { author: "user" | "ai" | "app"; role: Role | null }[]): Role[] {
   const from = messages.map((m) => m.author).lastIndexOf("user");
   return [...new Set(messages.slice(from + 1).flatMap((m) => (m.author === "ai" ? [m.role ?? "lead"] : [])))];
 }

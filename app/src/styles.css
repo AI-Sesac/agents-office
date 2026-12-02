@@ -368,6 +368,8 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 /* 새 메시지 선 */
 .new-line { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 600; color: var(--ink); }
 .new-line::after { content: ""; flex: 1; border-top: 1px solid var(--ink); }
+/* 앱이 남긴 알림 한 줄(지침 파일의 바로가기를 만들었다 등). 대화의 말과 구분되게 가운데에 흐리게 둔다. */
+.app-line { align-self: center; max-width: 90%; font-size: 15px; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 
 /* 맨 아래로 */
 /* 대화창 아래 가운데에 뜨는 것: 다른 방 실행 칩, 맨 아래로 */

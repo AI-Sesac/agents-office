@@ -1765,7 +1765,10 @@ export default function App({ backend }: { backend: Backend }) {
             <div className="log" id="log" ref={log} onScroll={onScroll}>
               {messages.map((m) => [
                 m.id === fresh && <div key="new" className="new-line" id="new-line"><span>새 메시지</span></div>,
-                m.author === "ai" && m.ai ? (
+                m.author === "app" ? (
+                  // 앱이 남긴 알림 한 줄. 말풍선이 아니고, 답글이나 복사도 없다.
+                  <div key={m.id} className="app-line" id={`m-${m.id}`} data-app-line>{m.body}</div>
+                ) : m.author === "ai" && m.ai ? (
                   <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} blocked={m.blocked} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
                 ) : (
                   <div key={m.id} className="line mine" id={`m-${m.id}`} onContextMenu={msgMenu(m)}>

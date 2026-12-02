@@ -39,7 +39,9 @@ const said = (m: Message) => cut(m.body.trim() || m.attachments.map(fileName).jo
 const who = (m: Message) => (m.author === "ai" ? speaker(m) : "사용자");
 
 /** 대화를 글로 옮긴 것. 길 수 있어 최근 것부터 정해진 길이까지만 적는다. */
-export function transcript(messages: Message[]): string {
+export function transcript(all: Message[]): string {
+  // 앱의 알림은 대화가 아니다.
+  const messages = all.filter((m) => m.author !== "app");
   const lines: string[] = [];
   let size = 0;
   for (const m of [...messages].reverse()) {

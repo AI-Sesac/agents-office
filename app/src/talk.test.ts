@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import L from "./ai/claude.lines.json";
 import { memoryBackend, type FakeCli } from "./backend";
+import { transcript } from "./ref";
 import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
 import { checkAll, installCommand, installSteps, loginUrl } from "./status";
@@ -33,6 +34,27 @@ describe("대화", () => {
     expect(talk.state("r")).toEqual({ live: null, problem: null });
     const m = (await backend.listMessages("r"))[1];
     expect([m.ai, m.role]).toEqual(["claude", "lead"]);
+  });
+
+  it("프로젝트의 지침 파일을 방의 AI들에 맞추고, 만든 것을 대화에 한 줄로 남긴다", async () => {
+    const { backend, talk, bodies } = await setup(good);
+    const asked: [string, string[]][] = [];
+    // 처음 한 번만 만든다. 그다음부터는 만들 것이 없다.
+    backend.syncRules = async (folder, ais) => { asked.push([folder, ais]); return asked.length === 1 ? [{ made: "AGENTS.md", from: "CLAUDE.md", link: true }] : []; };
+    await talk.say(room, "세어 줘");
+    // 내 말 다음, AI의 답 앞에 앱의 알림이 남는다.
+    expect(await bodies()).toEqual(["user:세어 줘", "app:AGENTS.md를 CLAUDE.md의 바로가기로 만들었습니다.", "ai:파랑\n1 2 3 4 5"]);
+    expect(asked[0]).toEqual(["/b/방", ["claude"]]);
+    // 클로드는 사용자 전역의 지침 폴더를 빼고 뜬다(방의 폴더의 것만 따른다).
+    expect(JSON.parse(backend.runs[0].args[backend.runs[0].args.indexOf("--settings") + 1]).claudeMdExcludes).toEqual(["/Users/me/.claude/**"]);
+    await talk.say(room, "한 번 더");
+    expect((await bodies()).filter((b) => b.startsWith("app:")).length).toBe(1);
+    // 앱의 알림은 대화가 아니다. AI에게 건네는 대화 기록에 넣지 않는다.
+    expect(transcript(await backend.listMessages("r"))).not.toContain("바로가기");
+    // 윈도우처럼 바로가기를 만들지 못한 경우의 문구.
+    backend.syncRules = async () => [{ made: "CLAUDE.md", from: "AGENTS.md", link: false }];
+    await talk.say(room, "또");
+    expect(await bodies()).toContain("app:AGENTS.md를 읽으라는 CLAUDE.md를 만들었습니다.");
   });
 
   it("방의 폴더에서, 팀장의 권한과 추론 수준로 띄운다", async () => {

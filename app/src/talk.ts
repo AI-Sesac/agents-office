@@ -93,6 +93,18 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   // 사용자 전역의 지침 폴더. 한 번만 묻는다. 묻지 못하면 비워 둔다(그러면 전역 지침도 읽힌다).
   let ruleDirs: Promise<string[]> | null = null;
   const userRuleDirs = () => (ruleDirs ??= backend.userRuleDirs().catch(() => []));
+  /**
+   * 프로젝트의 지침 파일을 방의 AI들이 모두 읽게 맞춘다. AI마다 읽는 이름이 달라(CLAUDE.md, AGENTS.md), 하나만 있으면 나머지는 모른다.
+   * 없는 이름을 원본의 바로가기로 만들고, 만든 것을 대화에 한 줄로 남긴다. 사용자의 폴더에 앱이 파일을 만드는 유일한 경우다.
+   */
+  async function syncRules(room: Room): Promise<void> {
+    const made = await backend.syncRules(room.folder, room.ais).catch(() => []);
+    for (const m of made) {
+      const body = m.link ? `${m.made}를 ${m.from}의 바로가기로 만들었습니다.` : `${m.from}를 읽으라는 ${m.made}를 만들었습니다.`;
+      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "app", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] });
+    }
+    if (made.length) onChange(room.id, "log");
+  }
   // "먼저 보내기"를 누른 방. 다음 역할을 띄우기 전에 흐름을 끊고 큐의 맨 앞을 보낸다.
   const steering = new Set<string>();
   const set = (roomId: string, s: TalkState) => {
@@ -322,6 +334,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     let who: Ai | null = null;
     // 화면이 들고 있는 방은 낡았을 수 있다. 역할과 추론 수준는 저장된 것을 따른다.
     const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
+    await syncRules(room);
     // 붙인 파일은 글 뒤에 경로로 적어 건넨다. 이미지는 옵션으로 받는 AI를 위해 절대 경로도 함께 준다.
     // 답글이면 가리킨 말을 앞에 인용으로 적는다.
     const target = replyTo ? (await backend.listMessages(stale.id)).find((m) => m.id === replyTo) : null;

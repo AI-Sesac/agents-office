@@ -16,6 +16,8 @@ e2e/run.sh auth-fail.spec.mjs env PATH=$PWD/e2e/fake-claude:$PATH OFFICE_NO_PATH
 # 여러 방이 함께 도는 것: 몇 초 걸려 답하는 가짜 claude를 PATH 맨 앞에 둔다. AI를 부르지 않는다.
 e2e/run.sh others.spec.mjs env PATH=$PWD/e2e/fake-slow:$PATH OFFICE_NO_PATHFIX=1 || exit 1
 e2e/run.sh queue.spec.mjs env PATH=$PWD/e2e/fake-slow:$PATH OFFICE_NO_PATHFIX=1 || exit 1
+# 프로젝트의 지침 파일 맞추기: 같은 가짜 claude로, 답을 1초 만에 받는다. AI를 부르지 않는다.
+e2e/run.sh rules.spec.mjs env FAKE_SLOW=1 PATH=$PWD/e2e/fake-slow:$PATH OFFICE_NO_PATHFIX=1 || exit 1
 # 아이콘으로 띄운 것과 같은 최소 환경에서 AI를 찾는지 본다.
 e2e/run.sh path.spec.mjs env -i HOME=$HOME PATH=/usr/bin:/bin || exit 1
 # CLI를 따로 설치하지 않은 사람처럼: 로그인 셸에 묻지 않고 공식 앱 안의 CLI만으로.

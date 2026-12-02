@@ -75,6 +75,8 @@ export type Backend = {
   reachPaths(): Promise<{ home: string | null; userCache: string | null }>;
   /** 사용자 전역의 지침 파일이 있는 폴더들(클로드의 설정 폴더). AI가 방의 폴더의 지침만 따르게 하는 데 쓴다. */
   userRuleDirs(): Promise<string[]>;
+  /** 방의 폴더에 지침 파일이 있으면, 켜진 AI가 읽는 이름으로 없는 것을 채운다(맥은 바로가기). 만든 것을 돌려준다. */
+  syncRules(folder: string, ais: Ai[]): Promise<{ made: string; from: string; link: boolean }[]>;
   /** 폴더 고르는 창. 취소하면 null. */
   pickFolder(): Promise<string | null>;
   /** 파일 고르는 창. 취소하면 빈 목록. */
@@ -163,6 +165,7 @@ export async function tauriBackend(): Promise<Backend> {
     which: (cmd) => invoke("which", { cmd }),
     reachPaths: () => invoke("reach_paths"),
     userRuleDirs: () => invoke("user_rule_dirs"),
+    syncRules: (folder, ais) => invoke("rules_sync", { folder, ais }),
     pickFolder: async () => {
       const p = await open({ directory: true, canCreateDirectories: true });
       return typeof p === "string" ? p : null;
@@ -361,6 +364,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     which: async (cmd) => `/usr/local/bin/${cmd}`,
     reachPaths: async () => ({ home: "/Users/me", userCache: "/var/folders/xx/C" }),
     userRuleDirs: async () => ["/Users/me/.claude"],
+    syncRules: async () => [],
     pickFolder: async () => null,
     pickFiles: async () => [],
     listFiles: async () => [],
