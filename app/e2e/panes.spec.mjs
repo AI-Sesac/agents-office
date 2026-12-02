@@ -95,8 +95,11 @@ test('내 AI를 접으면 AI마다 점과 사용량만 한 줄로 남고, 방 �
   expect(await tall()).toBe(before[1]);
 });
 
-test('방 머리의 단추들은 같은 간격으로 놓인다', async ({ tauriPage: p }) => {
+test('방 머리: 대화와 터미널은 한 덩어리로 붙고, 폴더와 삭제는 떨어져 있다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#pane-talk');
   const gaps = await p.evaluate(`(() => { const r = ['#pane-talk', '#pane-term', '#room-folder', '#room-delete'].map((s) => document.querySelector(s).getBoundingClientRect()); return [r[1].left - r[0].right, r[2].left - r[1].right, r[3].left - r[2].right].map(Math.round); })()`);
-  expect(gaps).toEqual([12, 12, 12]);
+  // 전환 둘은 테두리를 함께 쓴다(-1). 전환과 단추 사이(24)는 단추끼리(12)의 두 배다.
+  expect(gaps).toEqual([-1, 24, 12]);
+  // 붙은 쪽 모서리는 각지고, 바깥쪽만 둥글다.
+  expect(await p.evaluate(`[getComputedStyle(document.querySelector('#pane-talk')).borderTopRightRadius, getComputedStyle(document.querySelector('#pane-term')).borderTopLeftRadius, getComputedStyle(document.querySelector('#pane-talk')).borderTopLeftRadius]`)).toEqual(['0px', '0px', '6px']);
 });

@@ -456,8 +456,12 @@ button#stop { border-radius: 50%; }
 button#stop svg path { fill: currentColor; }
 
 /* 방의 가운데를 대화와 터미널로 바꾸는 단추. */
-/* 방 머리의 단추들(대화, 터미널, 폴더, 삭제)은 같은 간격으로 둔다. 방 머리의 틈(12)과 같다. */
-.views.panes { grid-template-columns: auto auto; gap: 12px; }
+/* 방 머리: 대화와 터미널은 가운데에 보일 것을 고르는 전환이라 한 덩어리로 붙인다. 폴더와 삭제는 누르면 일이 일어나는 단추라 떨어뜨려 둔다. */
+.views.panes { grid-template-columns: auto auto; gap: 0; margin-right: 12px; }
+.views.panes button { border-radius: 0; position: relative; }
+.views.panes button:first-child { border-radius: 6px 0 0 6px; }
+.views.panes button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.views.panes button[aria-pressed="true"] { z-index: 1; }
 /* 터미널 탭: 위에 터미널 목록, 아래에 고른 터미널. */
 .terms { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .term-bar { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 28px; border-bottom: 1px solid var(--line); }
