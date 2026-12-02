@@ -60,7 +60,9 @@ describe("클로드 옵션", () => {
     expect(args[args.indexOf("--setting-sources") + 1]).toBe("user,project");
     expect(args).toContain("--strict-mcp-config");
     const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
-    expect(settings).toMatchObject({ disableAllHooks: true, claudeMdExcludes: ["**/*"] });
+    expect(settings).toMatchObject({ disableAllHooks: true });
+    // 지침 파일은 끄지 않는다. 프로젝트의 CLAUDE.md를 따른다(코덱스와 제미나이가 AGENTS.md를 따르는 것과 맞춘다).
+    expect(settings).not.toHaveProperty("claudeMdExcludes");
     // 구독 로그인만 쓴다. 사용자 설정의 API 키, 키를 만드는 명령, 다른 서버 주소는 빈 값으로 덮어 끈다.
     expect(settings.apiKeyHelper).toBe("");
     for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"]) expect(settings.env[k]).toBe("");

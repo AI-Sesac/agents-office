@@ -668,6 +668,15 @@ spawn 시점부터의 초.
 | `codex exec --ignore-user-config --ignore-rules -s read-only` | `AGENTS.md` | `파란색 [표식-7391]` | 따랐다 |
 
 - `agy`의 규칙 문서: 지침 파일은 작업 폴더에서 저장소의 뿌리까지 올라가며 읽고, "always active"다. 끄는 옵션과 설정을 찾지 못했다.
-- 클로드는 이번에 다시 재지 않았다. `claudeMdExcludes`로 끈 것은 13번의 실측이다.
+- 클로드(2.1.333, haiku)도 쟀다. 지침에 든 낱말이 보이는지 물었다.
+
+  | `claudeMdExcludes` | 방 폴더의 `CLAUDE.md` | 사용자 설정 폴더의 `CLAUDE.md` |
+  | --- | --- | --- |
+  | `["**/*"]` (전의 값) | 읽지 않음 | 읽지 않음 |
+  | 없음 (지금의 값) | 읽음 | 읽음 |
+  | 설정 폴더의 절대 경로 둘(`<CLAUDE_CONFIG_DIR>/**`, `~/.claude/**`) | 재지 않음 | 읽지 않음 |
+
+  방 폴더가 임시 폴더(`/private/tmp` 아래)면 `claudeMdExcludes`가 없어도 그 폴더와 위 폴더의 `CLAUDE.md`를 읽지 않았다(`git init`을 해도 같다). 홈 아래의 폴더(문서 폴더)에서는 읽었다. 방의 폴더는 문서 폴더 아래에 만들어지므로 읽힌다.
+- 2026-12-02부터 앱은 `claudeMdExcludes`를 주지 않는다(프로젝트의 지침은 따른다, 대표님 결정). 13번의 명령 예시는 그 전의 값이다.
 - 재지 않은 것: 전역 지침 파일(`~/.gemini/GEMINI.md`, `~/.codex/AGENTS.md`), 이어 가는 대화에서의 반영, 윈도우.
 

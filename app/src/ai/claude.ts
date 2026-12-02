@@ -4,13 +4,13 @@ import { denialLines, toolDetail, withDetail, type AiEvent } from "./events";
 import { secret, writable, type Reach } from "./reach";
 
 /**
- * 사용자 설정 위에 덮는 값. 훅을 모두 끄고, 어느 자리의 CLAUDE.md도 읽지 않는다.
+ * 사용자 설정 위에 덮는 값. 훅을 모두 끈다. 지침 파일(CLAUDE.md)은 끄지 않는다: 프로젝트의 지침은 따른다(2026-12-02, 대표님 결정).
+ * 코덱스와 제미나이는 방 폴더의 AGENTS.md를 끌 길 없이 따르므로, 클로드도 CLAUDE.md를 읽게 맞췄다. (실측은 docs/CLI_FLAGS.md 18번)
  * 구독 로그인만 쓰게 한다: 사용자 설정이나 방 폴더의 설정에 API 키, 키를 만드는 명령, 다른 서버 주소가 있으면
  * `auth status`는 로그인됨인데 대화는 그쪽으로 가서 실패한다(다른 맥에서 실제로 있었다, 2026-11-30). 빈 값으로 덮어 끈다.
  */
 const BASE_SETTINGS = {
   disableAllHooks: true,
-  claudeMdExcludes: ["**/*"],
   apiKeyHelper: "",
   env: { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "", CLAUDE_CODE_USE_BEDROCK: "", CLAUDE_CODE_USE_VERTEX: "", CLAUDE_CODE_USE_FOUNDRY: "" },
 };
@@ -41,7 +41,7 @@ export function claudeArgs(o: { resume: string | null; write: boolean; level: Le
     "--output-format", "stream-json",
     "--verbose",
     "--include-partial-messages",
-    // 사용자의 스킬(사용자 폴더와 방 폴더)은 읽고, 훅, MCP 서버, 지침(CLAUDE.md)은 끈다. 앱이 정한 대로만 움직이게 한다.
+    // 사용자의 스킬(사용자 폴더와 방 폴더)과 지침(CLAUDE.md)은 읽고, 훅과 MCP 서버는 끈다.
     // --safe-mode는 스킬까지 끄고, --bare는 구독 로그인을 읽지 않아 쓰지 않는다. (실측은 docs/CLI_FLAGS.md 13번)
     "--setting-sources", "user,project",
     "--strict-mcp-config",
