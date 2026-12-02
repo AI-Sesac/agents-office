@@ -90,6 +90,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const p = await paths;
     return p && { ...p, folder };
   }
+  // 사용자 전역의 지침 폴더. 한 번만 묻는다. 묻지 못하면 비워 둔다(그러면 전역 지침도 읽힌다).
+  let ruleDirs: Promise<string[]> | null = null;
+  const userRuleDirs = () => (ruleDirs ??= backend.userRuleDirs().catch(() => []));
   // "먼저 보내기"를 누른 방. 다음 역할을 띄우기 전에 흐름을 끊고 큐의 맨 앞을 보낸다.
   const steering = new Set<string>();
   const set = (roomId: string, s: TalkState) => {
@@ -118,7 +121,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const adapter = ADAPTERS[live.ai];
     // 1:1 방의 AI는 혼자 일하므로 파일을 만들고 고칠 수 있다. 팀에서는 만들기만 고친다.
     const write = room.mode === "solo" || WRITES.includes(role);
-    const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder) });
+    const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder), userRuleDirs: await userRuleDirs() });
     const started = Date.now();
     // 코덱스는 코드로 도구를 부르는 방식에서 돌리는 명령을 출력에 알리지 않는다. 일하는 동안 기록 파일을 읽어 작업 중 표시에 띄운다.
     let running = true;

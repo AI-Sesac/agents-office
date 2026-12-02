@@ -335,6 +335,25 @@ fn which(cmd: String) -> Option<String> {
 
 /// AI가 셸로 닿는 범위를 정하는 데 쓰는 경로: 홈 폴더와 맥의 사용자 캐시 폴더(`/var/folders/…/C`, Xcode와 clang이 쓴다).
 /// 범위 자체는 화면 쪽(`app/src/ai/reach.ts`)이 정한다.
+/// 사용자 전역의 지침 파일이 있는 폴더들. AI가 프로젝트(방의 폴더)의 지침만 따르게, 이 폴더들의 지침은 읽지 않게 한다.
+/// 클로드: `CLAUDE_CONFIG_DIR`(있으면)과 홈의 `.claude`. 무늬로 쓰이므로 경로는 `/`로 적는다.
+#[tauri::command]
+fn user_rule_dirs() -> Vec<String> {
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(d) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        dirs.push(d.into());
+    }
+    dirs.push(plat::home().join(".claude"));
+    let mut out: Vec<String> = dirs.iter().map(|d| rule_dir(&d.to_string_lossy())).filter(|d| !d.is_empty()).collect();
+    out.dedup();
+    out
+}
+
+/// 폴더 경로를 무늬에 쓸 모양으로: 윈도우의 `\\`를 `/`로 바꾸고 끝의 `/`를 뗀다.
+fn rule_dir(path: &str) -> String {
+    path.replace('\\', "/").trim_end_matches('/').to_string()
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ReachPaths {
@@ -714,6 +733,7 @@ pub fn run() {
             cancel,
             which,
             reach_paths,
+            user_rule_dirs,
             codex_context,
             codex_calls,
             env_path,
@@ -802,6 +822,14 @@ pub fn run() {
 
 #[cfg(test)]
 mod codex_trace_tests {
+    #[test]
+    fn rule_dir_uses_forward_slashes() {
+        assert_eq!(super::rule_dir(r"C:\Users\x\.claude"), "C:/Users/x/.claude");
+        assert_eq!(super::rule_dir("/Users/x/.claude/"), "/Users/x/.claude");
+        // 홈의 .claude는 언제나 들어간다.
+        assert!(super::user_rule_dirs().iter().any(|d| d.ends_with("/.claude")));
+    }
+
     #[test]
     fn js_cmds_reads_commands_from_code_mode_calls() {
         let input = "const r = await tools.exec_command({cmd:\"echo x > ~/Documents/a \\\"q\\\"\", max_output_tokens:1000});\nawait tools.exec_command({ cmd: 'ls -la' });";

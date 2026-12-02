@@ -61,8 +61,13 @@ describe("클로드 옵션", () => {
     expect(args).toContain("--strict-mcp-config");
     const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
     expect(settings).toMatchObject({ disableAllHooks: true });
-    // 지침 파일은 끄지 않는다. 프로젝트의 CLAUDE.md를 따른다(코덱스와 제미나이가 AGENTS.md를 따르는 것과 맞춘다).
+    // 방 폴더의 CLAUDE.md는 따른다(코덱스와 제미나이가 AGENTS.md를 따르는 것과 맞춘다). 모두 끄는 무늬는 주지 않는다.
     expect(settings).not.toHaveProperty("claudeMdExcludes");
+    // 사용자 전역의 지침 폴더를 받으면 그 안만 뺀다. 읽기만 하는 역할과 고치는 역할 모두.
+    for (const write of [false, true]) {
+      const a = claudeArgs({ resume: null, write, level: "high", userRuleDirs: ["/Users/me/Library/Application Support/x/home", "/Users/me/.claude"] });
+      expect(JSON.parse(a[a.indexOf("--settings") + 1]).claudeMdExcludes).toEqual(["/Users/me/Library/Application Support/x/home/**", "/Users/me/.claude/**"]);
+    }
     // 구독 로그인만 쓴다. 사용자 설정의 API 키, 키를 만드는 명령, 다른 서버 주소는 빈 값으로 덮어 끈다.
     expect(settings.apiKeyHelper).toBe("");
     for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"]) expect(settings.env[k]).toBe("");
