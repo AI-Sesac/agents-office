@@ -176,6 +176,18 @@ test('다른 곳에 있는 동안 온 말 앞에 새 메시지 선이 생기고,
   await openRoom(p, A);
   await p.waitForFunction(`document.querySelectorAll('#log .line').length === 41`);
   expect(await p.count('#new-line')).toBe(0);
+  // 터미널만 보는 동안 온 말도 같다.
+  await panes(p, 'term');
+  await openRoom(p, B);
+  const unseen = crypto.randomUUID();
+  await add(p, unseen, 'ai', '터미널을 보는 동안 온 답', { took: 3 });
+  await openRoom(p, A);
+  await panes(p, 'talk');
+  await p.waitForSelector('#new-line');
+  expect(await p.evaluate(`document.getElementById('new-line').nextElementSibling.id`)).toBe(`m-${unseen}`);
+  await panes(p, 'term', 'talk');
+  await p.waitForFunction(`document.querySelectorAll('#log .line').length === 42`);
+  expect(await p.count('#new-line')).toBe(0);
 });
 
 test('대화 맵: 내 말마다 눈금, 목록에서 찾고 누르면 그 말로 간다', async ({ tauriPage: p }) => {
