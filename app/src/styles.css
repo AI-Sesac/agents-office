@@ -80,7 +80,7 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .head { height: 68px; flex: none; padding: 0 28px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
 .head h1 { font-size: 22px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .head input { height: 46px; max-width: 420px; font-size: 20px; font-weight: 600; }
-/* 카드 칸이 생겨 대화 칸이 좁아지면 방 머리를 두 줄로 나눈다: 주제, 그 아래에 단추들. */
+/* 창이 좁아 대화 칸이 좁으면 방 머리를 두 줄로 나눈다: 주제, 그 아래에 단추들. */
 .chat { container-type: inline-size; }
 @container (max-width: 620px) {
   .head { height: auto; flex-wrap: wrap; padding: 12px 28px; row-gap: 8px; }
@@ -104,16 +104,16 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .info { border-left: 1px solid var(--line); padding: 22px; min-height: 0; overflow-y: auto; }
 .info h2 { font-size: 19px; font-weight: 700; height: 38px; display: flex; align-items: center; }
 .info .row.between { margin-bottom: 8px; }
-/* 방과 역할 칸의 접기 단추, 접은 모습(역할의 그림과 상태 점), 카드 칸. */
+/* 오피스와 역할 묶음을 위로 접는 단추. 펼친 동안에는 작은 오피스의 오른쪽 위에 얹고, 접으면 역할의 그림과 상태 점이 한 줄로 남는다. */
 .info { position: relative; }
-.info .fold { position: absolute; top: 14px; left: -1px; z-index: 2; width: 22px; height: 44px; padding: 0; border-radius: 0 8px 8px 0; border-color: var(--line); border-left-color: transparent; color: var(--muted); }
-.info .fold:hover { color: var(--ink); }
-.info.folded { padding: 14px 0; display: flex; flex-direction: column; align-items: center; gap: 18px; overflow: hidden; }
-.info.folded .fold { position: static; width: 40px; height: 40px; border-radius: 8px; border-color: transparent; }
-.strip { display: flex; flex-direction: column; gap: 14px; color: var(--muted); }
-.strip li { display: flex; flex-direction: column; align-items: center; gap: 5px; }
-.cardcol { border-left: 1px solid var(--line); padding: 22px; min-width: 0; min-height: 0; overflow-y: auto; }
-.cardcol .cards { margin-top: 0; padding-top: 0; border-top: 0; }
+.fold-row { position: absolute; top: 30px; right: 30px; z-index: 2; }
+.fold-row .fold { width: 34px; height: 34px; background: var(--bg); border-color: var(--line); color: var(--muted); }
+.fold-row .fold:hover { color: var(--ink); }
+.fold-row.shut { position: static; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; }
+.fold-row.shut .fold { border-color: transparent; background: transparent; }
+.strip { display: flex; align-items: center; gap: 18px; color: var(--muted); }
+.strip li { display: flex; align-items: center; gap: 6px; }
+.info[data-folded="true"] .cards { margin-top: 14px; padding-top: 14px; }
 
 .roles { display: flex; flex-direction: column; gap: 10px; }
 .roles li { display: flex; justify-content: space-between; align-items: center; }
