@@ -152,6 +152,13 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
   const [chosen, setChosen] = useState<Ai | null>(null);
   const solo = chosen && found.includes(chosen) ? chosen : (found[0] ?? null);
   const members = mode === "solo" ? (solo ? [solo] : []) : on;
+  // 1:1 방도 역할이 있다: 그 AI가 팀장 하나를 맡는다. 추론 수준과 모델은 추천에서 시작하고, AI를 바꾸면 모델은 추천으로 돌아간다.
+  const [soloLevel, setSoloLevel] = useState<Level>(recommendLevels().lead);
+  const [soloModel, setSoloModel] = useState<string | null>(null);
+  useEffect(() => { setSoloModel(null); }, [solo]);
+  // 제미나이는 모델마다 추론 수준이 정해져 있다. 추론 수준이 모델을 따라간다.
+  const soloShown = (solo === "gemini" && levelOf(resolveModel("gemini", soloLevel, soloModel, catalog))) || soloLevel;
+  const all = <T,>(v: T) => Object.fromEntries(ROLES.map((r) => [r, v])) as Record<Role, T>;
   // 팀의 역할: 처음에는 추천. 바꾸기를 누르면 역할 창과 같은 표로 고친다. 켠 AI가 바뀌면 추천으로 다시 맞춘다.
   const recommended = (ais: Ai[]): Team => ({ ais, roles: ais.length ? recommendRoles(ais) : recommendRoles(["claude"]), levels: recommendLevels(), models: {} });
   const [team, setTeam, resetTeam] = useTeam(recommended(on), catalog);
@@ -178,7 +185,7 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
     if (!ready) return;
     setBusy(true);
     const custom = mode === "team" && team.ais.join(",") === members.join(",");
-    const room: Room = { id: newId(), topic: name, folder, createdAt: now(), ais: members, roles: custom ? team.roles : recommendRoles(members), levels: custom ? team.levels : recommendLevels(), models: custom ? team.models : {}, last: null, mode };
+    const room: Room = { id: newId(), topic: name, folder, createdAt: now(), ais: members, roles: custom ? team.roles : recommendRoles(members), levels: custom ? team.levels : mode === "solo" ? all(soloShown) : recommendLevels(), models: custom ? team.models : mode === "solo" ? all(soloModel) : {}, last: null, mode };
     setFailed(false);
     try {
       await backend.createRoom(room);
@@ -193,7 +200,7 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
   return (
     <Veil onClose={onClose}>
       <form
-        className={"sheet" + (mode === "team" ? " new-team" + (editing ? " editing" : "") : "")}
+        className={"sheet new-team" + (editing && mode === "team" ? " editing" : "")}
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-room-title"
@@ -276,6 +283,48 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
               <TeamTable id="new-team" team={team} setTeam={setTeam} catalog={catalog} />
             ) : (
               <div className="panel"><RoleList roles={team.roles} detail={(role) => roleDetail({ ...team, models: team.models } as Room, role, catalog)} /></div>
+            )}
+          </div>
+        )}
+        {mode === "solo" && solo && (
+          // 1:1: 역할은 팀장 하나다. 바꾸기로 그 AI의 추론 수준과 모델을 고른다.
+          <div className="field new-col" id="new-roles">
+            <div className="row between">
+              <span>역할</span>
+              {editing ? (
+                <span className="row">
+                  <button type="button" className="small" id="new-solo-recommend" onClick={() => { setSoloLevel(recommendLevels().lead); setSoloModel(null); }}>추천으로</button>
+                  <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>완료</button>
+                </span>
+              ) : (
+                <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>바꾸기</button>
+              )}
+            </div>
+            <div className="panel">
+              <ul className="roles detailed">
+                <li data-role="lead">
+                  <span className="role"><RoleIcon role="lead" />{ROLE_NAME.lead}</span>
+                  <Who ai={solo} />
+                  <small className="detail">{roleDetail({ roles: all(solo), levels: all(soloShown), models: all(soloModel) } as Room, "lead", catalog)}</small>
+                </li>
+              </ul>
+            </div>
+            {editing && (
+              <>
+                <label className="field">
+                  <span>추론 수준</span>
+                  <select id="new-solo-level" disabled={solo === "gemini"} value={soloShown} onChange={(e) => setSoloLevel(e.target.value as Level)}>
+                    {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>모델</span>
+                  <select id="new-solo-model" value={soloModel ?? ""} onChange={(e) => setSoloModel(e.target.value || null)}>
+                    <option value="">{["추천", modelName(solo, resolveModel(solo, soloShown, null, catalog), catalog)].filter(Boolean).join(": ")}</option>
+                    {catalog[solo].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
+                  </select>
+                </label>
+              </>
             )}
           </div>
         )}

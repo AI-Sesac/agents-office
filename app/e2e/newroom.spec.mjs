@@ -68,3 +68,40 @@ test('켠 AI를 바꾸면 역할은 다시 추천으로 맞춘다', async ({ tau
   await p.waitForFunction(`document.querySelector('#new-team tr[data-role="build"] input:checked')?.dataset.ai === 'codex'`);
   await p.click('#new-cancel');
 });
+
+test('1:1도 역할이 있다: 팀장 하나를 그 AI가 맡고, 바꾸기로 추론 수준과 모델을 고른다', async ({ tauriPage: p }) => {
+  const TOPIC = '혼자 묻는 새 방';
+  for (const r of (await inv(p, 'room_list')).ok.filter((x) => x.topic === TOPIC)) await inv(p, 'room_delete', { id: r.id });
+  await p.click('#new-room');
+  await aiReady(p);
+  await p.click('#new-mode-solo');
+  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
+  // 팀과 같은 두 칸이고, 오른쪽에는 팀장 한 줄만 있다.
+  await p.waitForSelector('#new-roles');
+  expect(await p.evaluate(`[...document.querySelectorAll('#new-roles .roles li')].map((li) => li.dataset.role + ':' + li.querySelector('.role').textContent + ':' + li.querySelector('.who').textContent)`)).toEqual(['lead:팀장:클로드']);
+  await p.waitForFunction(`/높음\\)?$/.test(document.querySelector('#new-roles .detail').textContent)`);
+  expect(await p.evaluate(`Math.round(document.querySelector('.sheet').getBoundingClientRect().width)`)).toBe(1280);
+  expect(await p.evaluate(`getComputedStyle(document.querySelector('#new-roles')).borderLeftWidth`)).toBe('1px');
+  // 바꾸기: 추론 수준을 낮추면 줄의 글이 따라 바뀐다. 완료로 돌아가도 남는다.
+  await p.click('#new-roles-edit');
+  await p.waitForSelector('#new-solo-level');
+  await p.evaluate(`(() => { const el = document.querySelector('#new-solo-level'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, 'low'); el.dispatchEvent(new Event('change', { bubbles: true })); return el.value; })()`);
+  await p.waitForFunction(`/낮음\\)?$/.test(document.querySelector('#new-roles .detail').textContent)`);
+  await p.click('#new-roles-done');
+  await p.waitForFunction(`!document.querySelector('#new-solo-level')`);
+  expect(await p.evaluate(`document.querySelector('#new-roles .detail').textContent`)).toMatch(/낮음\)?$/);
+  // AI를 바꾸면 그 AI가 팀장이 된다.
+  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="codex"]').click(), true)`);
+  await p.waitForFunction(`document.querySelector('#new-roles .who').textContent === '코덱스'`);
+  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
+  await setText(p, '#new-topic', TOPIC);
+  await p.click('#new-create');
+  await expect(p.locator('#topic')).toHaveText(TOPIC);
+  const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === TOPIC);
+  expect(room.mode).toBe('solo');
+  expect(room.ais).toEqual(['claude']);
+  expect(room.roles.lead).toBe('claude');
+  expect(room.levels).toEqual({ lead: 'low', design: 'low', build: 'low', review: 'low' });
+  await expect(p.locator('#room-solo .detail')).toHaveText(/낮음\)$/);
+  expect(await inv(p, 'room_delete', { id: room.id })).toEqual({ ok: null });
+});
