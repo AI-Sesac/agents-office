@@ -65,7 +65,7 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 - 실제 앱 시험은 클로드, 코덱스, 제미나이(`agy`)가 모두 깔려 있고 로그인돼 있어야 통과한다. `bundled.spec.mjs`는 세 공식 데스크톱 앱(Claude, ChatGPT, Gemini)도 깔려 있어야 한다.
 - `npm run e2e`가 도는 동안 다른 곳에서 클로드를 `--permission-prompts none`으로 띄우면(예: `npm run measure`) 멈추기 시험이 실패한다. 함께 돌리지 않는다.
 - `npm run measure`는 교차 검토의 효과를 재는 실험이다(`docs/교차검토_측정.md`). 실제 AI를 수십 번 부르고, 가계부 앱(`MEASURE_ONLY=ledger`)은 구성 넷을 함께 돌려 한 회차에 7분쯤 걸린다. 채점 도구를 고치면 떠 둔 결과물을 AI 없이 다시 채점할 수 있다(`measure/ledger/regrade.measure.ts`). 무료 제미나이는 검토 한 번에 주간 한도의 5%를 쓴다. 만들기를 맡은 코덱스가 만든 것을 시험하려고 크롬을 띄우려다 죽는 일이 있었다(충돌 기록이 남는다. 쓰던 크롬은 영향이 없다).
-- 실제 포인터로 끌어다 놓기: `app/e2e/drag.sh`. `npm run e2e` 다음에, 돌리기 전에 알리고 돌린다. 앱은 `CLAUDE_CONFIG_DIR`의 로그인을 쓴다. 원래 기기는 `~/.claude`의 로그인이 만료돼 있어, 아이콘으로 띄우면 "로그인 필요"가 뜬다.
+- 실제 포인터로 끌어다 놓기: `app/e2e/drag.sh`. `npm run e2e` 다음에, 돌리기 전에 알리고 돌린다. 앱은 `CLAUDE_CONFIG_DIR`의 로그인을 쓰고, 아이콘으로 띄우면 `~/.claude`의 로그인을 쓴다. 원래 기기의 `~/.claude` 로그인은 살아 있다(2026-12-02 확인. 전에는 만료돼 있어 "로그인 필요"가 떴다).
 - 화면을 바꾼 뒤에는 `npm run e2e:build`를 다시 돌려야 시험에 반영된다.
 - 화면 모양을 직접 보려면 `e2e/run.sh shot.spec.mjs`. `app/e2e/shot-*.png`가 생긴다.
 - 프로세스를 이름으로 끝낼 때 느슨한 식(`pkill -f vite`, `pkill -f "node server.js"`)을 쓰지 않는다. 대표님의 다른 작업이 함께 꺼진다.
