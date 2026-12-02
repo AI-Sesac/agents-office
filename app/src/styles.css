@@ -456,7 +456,8 @@ button#stop { border-radius: 50%; }
 button#stop svg path { fill: currentColor; }
 
 /* 방의 가운데를 대화와 터미널로 바꾸는 단추. */
-.views.panes { grid-template-columns: auto auto; gap: 4px; }
+/* 방 머리의 단추들(대화, 터미널, 폴더, 삭제)은 같은 간격으로 둔다. 방 머리의 틈(12)과 같다. */
+.views.panes { grid-template-columns: auto auto; gap: 12px; }
 /* 터미널 탭: 위에 터미널 목록, 아래에 고른 터미널. */
 .terms { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .term-bar { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 28px; border-bottom: 1px solid var(--line); }

@@ -94,3 +94,9 @@ test('내 AI를 접으면 AI마다 점과 사용량만 한 줄로 남고, 방 �
   expect(await p.evaluate(`localStorage.getItem('office.ais.folded')`)).toBe('0');
   expect(await tall()).toBe(before[1]);
 });
+
+test('방 머리의 단추들은 같은 간격으로 놓인다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#pane-talk');
+  const gaps = await p.evaluate(`(() => { const r = ['#pane-talk', '#pane-term', '#room-folder', '#room-delete'].map((s) => document.querySelector(s).getBoundingClientRect()); return [r[1].left - r[0].right, r[2].left - r[1].right, r[3].left - r[2].right].map(Math.round); })()`);
+  expect(gaps).toEqual([12, 12, 12]);
+});
