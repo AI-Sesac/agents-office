@@ -1707,20 +1707,17 @@ export default function App({ backend }: { backend: Backend }) {
       </main>
 
       <aside className="info" id="info" data-folded={folded}>
-        {/* 오피스와 역할은 한 묶음이다. 위로 접으면 역할의 그림과 상태 점 한 줄만 남고, 카드가 그 아래로 올라온다. */}
-        <div className={"fold-row" + (folded ? " shut" : "")}>
-          {folded && room && states && (
-            <ul className="strip" id="info-strip">
-              {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
-                <li key={role} data-role={role} data-state={states[role]} title={`${room.mode === "solo" ? AI_NAME[room.roles[role]] : ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
-                  {room.mode === "solo" ? <i className={"dot " + room.roles[role]} /> : <RoleIcon role={role} />}
-                  <i className={"dot s-" + states[role]} />
-                </li>
-              ))}
-            </ul>
-          )}
-          {room && <button type="button" id="info-fold" className="icon fold" aria-label={folded ? "오피스와 역할 펼치기" : "오피스와 역할 접기"} title={folded ? "펼치기" : "접기"} aria-expanded={!folded} onClick={toggleFold}><Glyph name={folded ? "chevDown" : "chevUp"} size={20} /></button>}
-        </div>
+        {/* 오피스와 역할은 한 묶음이다. 접으면 역할의 그림과 상태 점 한 줄만 남는다. */}
+        {folded && room && states && (
+          <ul className="strip" id="info-strip">
+            {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
+              <li key={role} data-role={role} data-state={states[role]} title={`${room.mode === "solo" ? AI_NAME[room.roles[role]] : ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
+                {room.mode === "solo" ? <i className={"dot " + room.roles[role]} /> : <RoleIcon role={role} />}
+                <i className={"dot s-" + states[role]} />
+              </li>
+            ))}
+          </ul>
+        )}
         {!folded && (
           <>
         {room && (
@@ -1757,6 +1754,12 @@ export default function App({ backend }: { backend: Backend }) {
           </section>
         )}
           </>
+        )}
+        {/* 접는 단추는 묶음과 카드 사이의 줄에 둔다. 묶음 전체를 접는다는 것이 자리로 읽힌다. */}
+        {room && (
+          <div className="fold-line">
+            <button type="button" id="info-fold" className="fold" aria-label={folded ? "오피스와 역할 펼치기" : "오피스와 역할 접기"} title={folded ? "펼치기" : "접기"} aria-expanded={!folded} onClick={toggleFold}><Glyph name={folded ? "chevDown" : "chevUp"} size={18} /></button>
+          </div>
         )}
         {cardList}
       </aside>
