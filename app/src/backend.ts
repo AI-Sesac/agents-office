@@ -75,8 +75,8 @@ export type Backend = {
   reachPaths(): Promise<{ home: string | null; userCache: string | null }>;
   /** 사용자 전역의 지침 파일이 있는 폴더들(클로드의 설정 폴더). AI가 방의 폴더의 지침만 따르게 하는 데 쓴다. */
   userRuleDirs(): Promise<string[]>;
-  /** 방의 폴더에 지침 파일이 있으면, 켜진 AI가 읽는 이름으로 없는 것을 채운다(맥은 바로가기). 만든 것을 돌려준다. */
-  syncRules(folder: string, ais: Ai[]): Promise<{ made: string; from: string; link: boolean }[]>;
+  /** 방의 폴더에 지침 파일이 있으면, 켜진 AI가 읽는 이름으로 없는 것을 채운다. 만든 것과 만든 방식(link: 바로가기, same: 하드 링크, copy: 사본)을 돌려준다. */
+  syncRules(folder: string, ais: Ai[]): Promise<{ made: string; from: string; how: "link" | "same" | "copy" }[]>;
   /** 폴더 고르는 창. 취소하면 null. */
   pickFolder(): Promise<string | null>;
   /** 파일 고르는 창. 취소하면 빈 목록. */

@@ -40,7 +40,7 @@ describe("대화", () => {
     const { backend, talk, bodies } = await setup(good);
     const asked: [string, string[]][] = [];
     // 처음 한 번만 만든다. 그다음부터는 만들 것이 없다.
-    backend.syncRules = async (folder, ais) => { asked.push([folder, ais]); return asked.length === 1 ? [{ made: "AGENTS.md", from: "CLAUDE.md", link: true }] : []; };
+    backend.syncRules = async (folder, ais) => { asked.push([folder, ais]); return asked.length === 1 ? [{ made: "AGENTS.md", from: "CLAUDE.md", how: "link" }] : []; };
     await talk.say(room, "세어 줘");
     // 내 말 다음, AI의 답 앞에 앱의 알림이 남는다.
     expect(await bodies()).toEqual(["user:세어 줘", "app:AGENTS.md를 CLAUDE.md의 바로가기로 만들었습니다.", "ai:파랑\n1 2 3 4 5"]);
@@ -51,10 +51,11 @@ describe("대화", () => {
     expect((await bodies()).filter((b) => b.startsWith("app:")).length).toBe(1);
     // 앱의 알림은 대화가 아니다. AI에게 건네는 대화 기록에 넣지 않는다.
     expect(transcript(await backend.listMessages("r"))).not.toContain("바로가기");
-    // 윈도우처럼 바로가기를 만들지 못한 경우의 문구.
-    backend.syncRules = async () => [{ made: "CLAUDE.md", from: "AGENTS.md", link: false }];
+    // 바로가기를 만들지 못한 경우(윈도우의 권한 등)의 문구.
+    backend.syncRules = async () => [{ made: "CLAUDE.md", from: "AGENTS.md", how: "same" }, { made: "GEMINI.md", from: "AGENTS.md", how: "copy" }];
     await talk.say(room, "또");
-    expect(await bodies()).toContain("app:AGENTS.md를 읽으라는 CLAUDE.md를 만들었습니다.");
+    expect(await bodies()).toContain("app:CLAUDE.md를 AGENTS.md와 같은 파일로 만들었습니다.");
+    expect(await bodies()).toContain("app:GEMINI.md를 AGENTS.md의 사본으로 만들었습니다.");
   });
 
   it("방의 폴더에서, 팀장의 권한과 추론 수준로 띄운다", async () => {

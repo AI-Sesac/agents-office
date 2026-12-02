@@ -23,8 +23,8 @@ pub struct Made {
     pub made: String,
     /// 가리키는 원본의 이름.
     pub from: String,
-    /// 바로가기(심볼릭 링크)로 만들었나. 아니면 원본을 읽으라는 글이다(윈도우).
-    pub link: bool,
+    /// 만든 방식: link(바로가기), same(하드 링크), copy(사본).
+    pub how: &'static str,
 }
 
 /// 끊어진 바로가기도 "있는 것"으로 친다. 덮어쓰지 않으려는 것이다.
@@ -40,28 +40,35 @@ pub fn sync(dir: &Path, ais: &[String]) -> Vec<Made> {
         let names = reads(ai);
         // 그 AI가 읽는 이름이 하나라도 있으면 됐다(앞의 AI를 위해 방금 만든 것 포함).
         let Some(target) = names.first().copied().filter(|_| !names.iter().any(|n| present(dir, n))) else { continue };
-        if let Ok(link) = point(dir, target, source) {
-            made.push(Made { made: target.to_string(), from: source.to_string(), link });
+        if let Ok(how) = point(dir, target, source) {
+            made.push(Made { made: target.to_string(), from: source.to_string(), how });
         }
     }
     made
 }
 
-/// 원본을 가리키는 파일을 만든다. 맥은 바로가기라 원본의 내용이 그대로 읽힌다(세 AI 모두 따르는 것을 실측, 2026-12-02).
-#[cfg(unix)]
-fn point(dir: &Path, target: &str, source: &str) -> std::io::Result<bool> {
-    std::os::unix::fs::symlink(source, dir.join(target))?;
-    Ok(true)
-}
-
-/// 윈도우는 바로가기를 만들 권한이 없는 경우가 많아 글로 가리킨다. 클로드는 `@파일`이 그 파일을 끌어온다.
-#[cfg(windows)]
-fn point(dir: &Path, target: &str, source: &str) -> std::io::Result<bool> {
-    let body = if target == "CLAUDE.md" { format!("@{source}\n") } else { format!("이 프로젝트의 지침은 같은 폴더의 `{source}`에 있다. 일을 시작하기 전에 그 파일을 읽고 따른다.\n") };
+/// 원본과 같은 내용이 읽히는 파일을 만든다. 되는 것 가운데 앞의 것을 쓴다(세 AI가 셋 다 따르는 것을 맥과 윈도우에서 실측, 2026-12-02).
+/// - link: 바로가기(심볼릭 링크). 윈도우는 개발자 모드가 꺼져 있으면 권한이 없어 실패한다.
+/// - same: 하드 링크. 같은 파일에 이름이 하나 더 붙는다. 권한이 필요 없다. 편집기가 파일을 바꿔치기로 저장하면 끊긴다.
+/// - copy: 사본. 원본을 고쳐도 따라오지 않는다.
+/// "원본을 읽어라"라는 글로 가리키는 방식은 쓰지 않는다. 윈도우의 코덱스가 따르지 않았다.
+fn point(dir: &Path, target: &str, source: &str) -> std::io::Result<&'static str> {
+    let to = dir.join(target);
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(source, &to);
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(source, &to);
+    if linked.is_ok() {
+        return Ok("link");
+    }
+    if std::fs::hard_link(dir.join(source), &to).is_ok() {
+        return Ok("same");
+    }
     // 그사이에 생겼으면 덮어쓰지 않는다.
+    let body = std::fs::read(dir.join(source))?;
     use std::io::Write;
-    std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(target))?.write_all(body.as_bytes())?;
-    Ok(false)
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&to)?.write_all(&body)?;
+    Ok("copy")
 }
 
 #[cfg(test)]
@@ -97,9 +104,14 @@ mod tests {
         assert_eq!(made.len(), 1);
         assert_eq!((made[0].made.as_str(), made[0].from.as_str()), ("AGENTS.md", "CLAUDE.md"));
         assert!(!present(&d, "GEMINI.md"));
-        // 만든 것으로 원본의 내용이 읽힌다(맥). 윈도우는 원본을 가리키는 글이다.
-        let body = std::fs::read_to_string(d.join("AGENTS.md")).unwrap();
-        if made[0].link { assert_eq!(body, "프로젝트의 지침") } else { assert!(body.contains("CLAUDE.md")) }
+        // 어느 방식으로 만들었든 원본의 내용이 그대로 읽힌다.
+        assert!(["link", "same", "copy"].contains(&made[0].how));
+        assert_eq!(std::fs::read_to_string(d.join("AGENTS.md")).unwrap(), "프로젝트의 지침");
+        // 바로가기와 하드 링크는 원본을 고치면 함께 바뀐다.
+        if made[0].how != "copy" {
+            std::fs::write(d.join("CLAUDE.md"), "고친 지침").unwrap();
+            assert_eq!(std::fs::read_to_string(d.join("AGENTS.md")).unwrap(), "고친 지침");
+        }
         // 다시 불러도 더 만들지 않는다.
         assert_eq!(sync(&d, &ais(&["claude", "codex", "gemini"])), vec![]);
         let _ = std::fs::remove_dir_all(&d);

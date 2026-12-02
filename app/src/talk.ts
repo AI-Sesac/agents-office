@@ -95,12 +95,14 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   const userRuleDirs = () => (ruleDirs ??= backend.userRuleDirs().catch(() => []));
   /**
    * 프로젝트의 지침 파일을 방의 AI들이 모두 읽게 맞춘다. AI마다 읽는 이름이 달라(CLAUDE.md, AGENTS.md), 하나만 있으면 나머지는 모른다.
-   * 없는 이름을 원본의 바로가기로 만들고, 만든 것을 대화에 한 줄로 남긴다. 사용자의 폴더에 앱이 파일을 만드는 유일한 경우다.
+   * 없는 이름을 원본의 바로가기로 만들고(안 되면 같은 파일, 그것도 안 되면 사본), 만든 것을 대화에 한 줄로 남긴다.
+   * 사용자의 폴더에 앱이 파일을 만드는 유일한 경우다.
    */
+  const RULE_MADE = { link: "의 바로가기로", same: "와 같은 파일로", copy: "의 사본으로" } as const;
   async function syncRules(room: Room): Promise<void> {
     const made = await backend.syncRules(room.folder, room.ais).catch(() => []);
     for (const m of made) {
-      const body = m.link ? `${m.made}를 ${m.from}의 바로가기로 만들었습니다.` : `${m.from}를 읽으라는 ${m.made}를 만들었습니다.`;
+      const body = `${m.made}를 ${m.from}${RULE_MADE[m.how] ?? RULE_MADE.copy} 만들었습니다.`;
       await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "app", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] });
     }
     if (made.length) onChange(room.id, "log");
