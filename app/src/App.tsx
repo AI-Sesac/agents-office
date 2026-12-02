@@ -18,6 +18,7 @@ import { ON_WINDOWS } from "./platform";
 import { createTalk, type Live, type Problem, type Queued } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
 import { SYSTEM_NAME, THEMES, THEME_IDS, savedMode, setMode, type ThemeMode } from "./theme";
+import { panes } from "./panes";
 import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
@@ -1342,6 +1343,14 @@ export default function App({ backend }: { backend: Backend }) {
   // 들어온 뒤 말이 뜨면 자리를 한 번 맞춘다.
   const entering = useRef(true);
   const [menu, setMenu] = useState<MenuAt | null>(null);
+  const [width, setWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const size = () => setWidth(window.innerWidth);
+    window.addEventListener("resize", size);
+    return () => window.removeEventListener("resize", size);
+  }, []);
+  const [folded, setFolded] = useState(() => { try { return localStorage.getItem("office.info.folded") === "1"; } catch { return false; } });
+  const toggleFold = () => setFolded((f) => { try { localStorage.setItem("office.info.folded", f ? "0" : "1"); } catch { /* 남기지 못해도 이번 실행에서는 바뀐다. */ } return !f; });
   // 테마: 시스템을 따르거나 색 구성 하나로 고정한다. 창의 제목줄도 그 구성의 밝기에 맞춘다.
   const [mode, setModeState] = useState<ThemeMode>(savedMode);
   useEffect(() => { void backend.setWindowTheme(mode === "system" ? null : THEMES[mode].kind).catch(() => {}); }, [backend, mode]);
@@ -1576,8 +1585,28 @@ export default function App({ backend }: { backend: Backend }) {
     setRooms((list) => list!.map((r) => (r.id === room!.id ? { ...r, topic } : r)));
   }
 
+  // 카드 칸은 카드가 있고 자리가 날 때만 생긴다. 방과 역할 칸은 오른쪽 끝에 두고, 접은 것은 이 기기에 남긴다.
+  const paned = panes(width, folded, !!room && cards.length > 0 && view === "chat");
+  const cardList = room && cards.length > 0 && (
+            <ul className="cards" id="cards">
+            {cards.map((card) => (
+              <Card
+                key={card.id}
+                card={card}
+                busy={!!live}
+                onDecide={async (approve, remember) => {
+                  // 내보내기는 어디로 꺼낼지 사용자가 고른다. 고르지 않으면 아무 일도 하지 않는다.
+                  const dest = approve && card.kind === "export" ? await backend.pickFolder() : undefined;
+                  if (dest !== null) talk.decide(room, card, approve, dest, remember);
+                }}
+                onDismiss={() => talk.dismiss(room, card)}
+              />
+            ))}
+          </ul>
+  );
+
   return (
-    <div className="app">
+    <div className="app" style={view === "chat" ? { gridTemplateColumns: paned.columns } : undefined}>
       <nav className="side">
         <div className="brand">
           <span>Agent Office<small id="version">v{__APP_VERSION__}</small></span>
@@ -1686,7 +1715,22 @@ export default function App({ backend }: { backend: Backend }) {
         )}
       </main>
 
-      <aside className="info">
+      {paned.cardCol && <aside className="cardcol" id="card-col">{cardList}</aside>}
+      <aside className={"info" + (folded ? " folded" : "")} id="info" data-folded={folded}>
+        <button type="button" id="info-fold" className="icon fold" aria-label={folded ? "방과 역할 펼치기" : "방과 역할 접기"} title={folded ? "펼치기" : "접기"} aria-expanded={!folded} onClick={toggleFold}><Glyph name={folded ? "back" : "fold"} size={20} /></button>
+        {folded && room && states && (
+          // 접어도 누가 일하는 중인지는 보인다: 역할의 그림과 상태 점.
+          <ul className="strip" id="info-strip">
+            {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
+              <li key={role} data-role={role} data-state={states[role]} title={`${room.mode === "solo" ? AI_NAME[room.roles[role]] : ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
+                {room.mode === "solo" ? <i className={"dot " + room.roles[role]} /> : <RoleIcon role={role} />}
+                <i className={"dot s-" + states[role]} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {!folded && (
+          <>
         {room && (
           <Suspense fallback={<div className="office mini" />}>
             <Office roomId={room.id} seats={states ? seatsOf(room, states) : []} look={lookOf(room.id)} solo={room.mode === "solo"} onOpen={() => setView("office")} />
@@ -1720,22 +1764,8 @@ export default function App({ backend }: { backend: Backend }) {
             <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />
           </section>
         )}
-        {room && cards.length > 0 && (
-          <ul className="cards" id="cards">
-            {cards.map((card) => (
-              <Card
-                key={card.id}
-                card={card}
-                busy={!!live}
-                onDecide={async (approve, remember) => {
-                  // 내보내기는 어디로 꺼낼지 사용자가 고른다. 고르지 않으면 아무 일도 하지 않는다.
-                  const dest = approve && card.kind === "export" ? await backend.pickFolder() : undefined;
-                  if (dest !== null) talk.decide(room, card, approve, dest, remember);
-                }}
-                onDismiss={() => talk.dismiss(room, card)}
-              />
-            ))}
-          </ul>
+        {!paned.cardCol && cardList}
+          </>
         )}
       </aside>
         </>
