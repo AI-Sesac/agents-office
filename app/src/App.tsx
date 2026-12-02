@@ -1585,8 +1585,9 @@ export default function App({ backend }: { backend: Backend }) {
     setRooms((list) => list!.map((r) => (r.id === room!.id ? { ...r, topic } : r)));
   }
 
-  // 카드 칸은 카드가 있고 자리가 날 때만 생긴다. 방과 역할 칸은 오른쪽 끝에 두고, 접은 것은 이 기기에 남긴다.
+  // 카드는 언제나 카드 칸에 둔다. 방과 역할 칸은 오른쪽 끝에 두고, 접은 것은 이 기기에 남긴다.
   const paned = panes(width, folded, !!room && cards.length > 0 && view === "chat");
+  const shut = paned.folded;
   const cardList = room && cards.length > 0 && (
             <ul className="cards" id="cards">
             {cards.map((card) => (
@@ -1716,9 +1717,9 @@ export default function App({ backend }: { backend: Backend }) {
       </main>
 
       {paned.cardCol && <aside className="cardcol" id="card-col">{cardList}</aside>}
-      <aside className={"info" + (folded ? " folded" : "")} id="info" data-folded={folded}>
-        <button type="button" id="info-fold" className="icon fold" aria-label={folded ? "방과 역할 펼치기" : "방과 역할 접기"} title={folded ? "펼치기" : "접기"} aria-expanded={!folded} onClick={toggleFold}><Glyph name={folded ? "back" : "fold"} size={20} /></button>
-        {folded && room && states && (
+      <aside className={"info" + (shut ? " folded" : "")} id="info" data-folded={shut}>
+        <button type="button" id="info-fold" className="icon fold" aria-label={shut ? "방과 역할 펼치기" : "방과 역할 접기"} title={shut ? "펼치기" : "접기"} aria-expanded={!shut} disabled={paned.forced} onClick={toggleFold}><Glyph name={shut ? "back" : "fold"} size={20} /></button>
+        {shut && room && states && (
           // 접어도 누가 일하는 중인지는 보인다: 역할의 그림과 상태 점.
           <ul className="strip" id="info-strip">
             {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
@@ -1729,7 +1730,7 @@ export default function App({ backend }: { backend: Backend }) {
             ))}
           </ul>
         )}
-        {!folded && (
+        {!shut && (
           <>
         {room && (
           <Suspense fallback={<div className="office mini" />}>
@@ -1764,7 +1765,6 @@ export default function App({ backend }: { backend: Backend }) {
             <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />
           </section>
         )}
-        {!paned.cardCol && cardList}
           </>
         )}
       </aside>
