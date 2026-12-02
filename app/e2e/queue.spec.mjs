@@ -57,6 +57,12 @@ test('일하는 동안 보낸 말은 입력칸 위에 쌓이고, 앞의 일이 �
   await send(p, '둘 고침');
   await p.waitForFunction(`document.querySelectorAll('#queue [data-queued]').length === 2`, 5000);
   expect(await p.allTextContents('#queue .text')).toEqual(['셋', '둘 고침']);
+  // 보내면 입력칸이 빈다. 터미널에 다녀와도 돌려놓았던 글이 다시 들어오지 않는다.
+  await p.click('#pane-term');
+  await p.waitForFunction(`!document.getElementById('msg')`);
+  await p.click('#pane-talk');
+  await p.waitForSelector('#msg');
+  expect(await p.inputValue('#msg')).toBe('');
   await p.evaluate(`([...document.querySelectorAll('#queue li')].find((li) => li.querySelector('.text').textContent === '셋').querySelector('[data-unqueue]').click(), true)`);
   await p.waitForFunction(`document.querySelectorAll('#queue [data-queued]').length === 1`, 5000);
   // 하나의 답이 끝나면 둘이 저절로 보내지고, 쌓인 것이 비면 목록이 사라진다.

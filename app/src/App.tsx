@@ -646,19 +646,30 @@ function Chip({ path, onRemove }: { path: string; onRemove?: () => void }) {
   );
 }
 
+/** 입력칸에 쓰다 만 글과 붙인 파일. */
+type Draft = { text: string; files: string[] };
+const NO_DRAFT: Draft = { text: "", files: [] };
+
 /**
  * 입력창. 상자 하나에 붙인 파일, 글, + 버튼, 보내기 버튼이 있다. (docs/기획서.md 7.1)
  * 파일을 넣는 길은 넷이다: + 버튼, 끌어다 놓기, @로 방 폴더의 파일 고르기, 붙여넣기.
  */
-function Composer({ backend, room, busy, since, pull, reply, onReply, onSend, onStop }: { backend: Backend; room: Room; busy: boolean; since: number | null; pull: { n: number; body: string; files: string[] }; reply: Message | null; onReply: (m: Message | null) => void; onSend: (body: string, files: string[], replyTo: string | null) => void; onStop: () => void }) {
-  const [text, setText] = useState("");
-  const [files, setFiles] = useState<string[]>([]);
+function Composer({ backend, room, drafts, busy, since, pull, reply, onReply, onSend, onStop }: { backend: Backend; room: Room; drafts: Map<string, Draft>; busy: boolean; since: number | null; pull: { n: number; body: string; files: string[] }; reply: Message | null; onReply: (m: Message | null) => void; onSend: (body: string, files: string[], replyTo: string | null) => void; onStop: () => void }) {
+  // 쓰던 것은 방마다 drafts에 남는다. 입력칸이 화면에서 빠졌다가(터미널, 오피스, 다른 방) 돌아오면 거기서 받는다.
+  const [{ text, files }, setDraft] = useState(() => drafts.get(room.id) ?? NO_DRAFT);
+  const change = (f: (d: Draft) => Partial<Draft>) => {
+    const old = drafts.get(room.id) ?? NO_DRAFT;
+    const next = { ...old, ...f(old) };
+    drafts.set(room.id, next);
+    setDraft(next);
+  };
+  const setText = (text: string) => change(() => ({ text }));
   const [caret, setCaret] = useState(0);
   const [names, setNames] = useState<string[] | null>(null);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const body = text.trim();
-  const add = (paths: string[]) => setFiles((list) => [...list, ...paths.filter((p) => !list.includes(p))]);
+  const add = (paths: string[]) => change(({ files }) => ({ files: [...files, ...paths.filter((p) => !files.includes(p))] }));
   const attach = async (sources: string[]) => add(await Promise.all(sources.map((s) => backend.attachFile(room.folder, s))));
   // 글의 줄 수에 맞춰 입력칸을 키운다. 정해진 높이를 넘으면 안에서 스크롤된다. (CSS의 field-sizing은 앱 창에서 듣지 않는다.)
   useLayoutEffect(() => {
@@ -668,10 +679,13 @@ function Composer({ backend, room, busy, since, pull, reply, onReply, onSend, on
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
   // 쌓인 말을 고치려고 돌려놓으면 그 글과 파일을 받는다. 쓰던 글이 있으면 그 뒤에 붙인다.
+  // 입력칸이 다시 만들어질 때는 이미 받은 것이므로 또 받지 않는다.
+  const pulled = useRef(pull.n);
   useEffect(() => {
-    if (!pull.n) return;
-    setText((t) => (t.trim() ? `${t}\n${pull.body}` : pull.body));
-    setFiles((list) => [...list, ...pull.files.filter((p) => !list.includes(p))]);
+    if (pulled.current === pull.n) return;
+    pulled.current = pull.n;
+    change(({ text }) => ({ text: text.trim() ? `${text}\n${pull.body}` : pull.body }));
+    add(pull.files);
     input.current?.focus();
   }, [pull.n]); // eslint-disable-line react-hooks/exhaustive-deps
   // 답글을 고르면 바로 칠 수 있게 입력칸으로 간다.
@@ -724,8 +738,7 @@ function Composer({ backend, room, busy, since, pull, reply, onReply, onSend, on
   // 일하는 중에 보내면 입력칸 위에 쌓였다가 앞의 일이 끝나면 차례로 보내진다.
   function send() {
     if (!body && files.length === 0) return;
-    setText("");
-    setFiles([]);
+    change(() => NO_DRAFT);
     onSend(body, files, reply?.id ?? null);
     onReply(null);
   }
@@ -770,7 +783,7 @@ function Composer({ backend, room, busy, since, pull, reply, onReply, onSend, on
         )}
         {files.length > 0 && (
           <div className="chips" id="chips">
-            {files.map((f) => <Chip key={f} path={f} onRemove={() => setFiles(files.filter((x) => x !== f))} />)}
+            {files.map((f) => <Chip key={f} path={f} onRemove={() => change((d) => ({ files: d.files.filter((x) => x !== f) }))} />)}
           </div>
         )}
         <textarea
@@ -1429,6 +1442,8 @@ export default function App({ backend }: { backend: Backend }) {
   const log = useRef<HTMLDivElement>(null);
   // 방마다 마지막으로 보던 자리. 오피스에 다녀오거나 방을 바꿨다 돌아와도 그 자리로 간다. end면 맨 아래에 있었다.
   const spots = useRef(new Map<string, { top: number; end: boolean }>());
+  // 방마다 입력칸에 쓰다 만 것.
+  const drafts = useRef(new Map<string, Draft>());
   // 맨 아래에 있는 동안만 새 글을 따라 내려간다. 위로 올려 읽는 중이면 자리를 지킨다.
   const stick = useRef(true);
   const [atEnd, setAtEnd] = useState(true);
@@ -1810,7 +1825,7 @@ export default function App({ backend }: { backend: Backend }) {
               if (q.replyTo) setReply(byId.get(q.replyTo) ?? null);
               setPull((n) => ({ n: n.n + 1, body: q.body, files: q.attachments }));
             }} onDelete={(id) => talk.unqueue(room.id, id)} />}
-            <Composer key={room.id} backend={backend} room={room} busy={!!live} since={live?.began ?? null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
+            <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!live} since={live?.began ?? null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
             </div>
             )}
             {pane !== "talk" && (

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect, inv, setText, createRoom, openRoom, makeFast } from './fixtures.mjs';
 
 // 대화창의 편의: 보던 자리 기억, 맨 아래로, 새 메시지 선, 걸린 시간과 남긴 시각, 대화 맵. 실제 클로드를 한 번 부른다(가벼운 모델과 낮은 추론 수준).
@@ -80,17 +82,17 @@ const panes = async (p, ...list) => {
 
 test('보던 자리는 터미널과 분할을 오가도 남는다', async ({ tauriPage: p }) => {
   const y = await scrollTo(p, 500);
-  for (const path of [['term', 'talk'], ['term', 'split'], ['talk'], ['split', 'term', 'talk']]) {
-    await panes(p, ...path);
-    expect([path.join(), await top(p)]).toEqual([path.join(), y]);
+  for (const to of [['term', 'talk'], ['term', 'split'], ['talk'], ['split', 'term', 'talk']]) {
+    await panes(p, ...to);
+    expect([to.join(), await top(p)]).toEqual([to.join(), y]);
     expect(await p.count('#to-end')).toBe(1);
   }
   // 맨 아래를 보고 있었으면 맨 아래에 남는다. 분할로 칸이 줄어도 그렇다.
   await p.click('#to-end');
   await p.waitForFunction(`!document.querySelector('#to-end')`, 5000);
-  for (const path of [['term', 'talk'], ['split'], ['term', 'split'], ['talk']]) {
-    await panes(p, ...path);
-    expect([path.join(), await atBottom(p)]).toEqual([path.join(), true]);
+  for (const to of [['term', 'talk'], ['split'], ['term', 'split'], ['talk']]) {
+    await panes(p, ...to);
+    expect([to.join(), await atBottom(p)]).toEqual([to.join(), true]);
     expect(await p.count('#to-end')).toBe(0);
   }
   // 다음 시험은 위로 올려 둔 채로 시작한다.
@@ -108,6 +110,49 @@ test('터미널인 채로 방을 바꿔도, 대화를 열면 그 방의 자리�
   await p.waitForFunction(`document.querySelectorAll('#log .line').length === 40`);
   expect(await atBottom(p)).toBe(true);
   expect(await p.count('#new-line')).toBe(0);
+  await scrollTo(p, 500);
+  await p.waitForSelector('#to-end');
+});
+
+test('쓰다 만 글과 붙인 파일은 터미널, 오피스, 다른 방에 다녀와도 남고, 방끼리 섞이지 않는다', async ({ tauriPage: p }) => {
+  const state = () => p.evaluate(`[document.getElementById('msg').value, [...document.querySelectorAll('#chips .chip')].map((c) => c.dataset.file.normalize('NFC'))]`);
+  const text = '쓰다 만 글\n둘째 줄';
+  fs.writeFileSync(path.join(room.folder, 'memo.txt'), '메모');
+  await setText(p, '#msg', '@memo');
+  await p.waitForFunction(`document.querySelectorAll('#at-list li').length === 1`);
+  await p.evaluate(`(document.querySelector('#at-list li').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })), true)`);
+  await p.waitForFunction(`document.querySelectorAll('#chips .chip').length === 1`);
+  await setText(p, '#msg', text);
+  const kept = await state();
+  expect(kept[0]).toBe(text);
+  const tall = () => p.evaluate(`document.getElementById('msg').clientHeight`);
+  const height = await tall();
+  for (const to of [['term', 'talk'], ['term', 'split'], ['talk']]) {
+    await panes(p, ...to);
+    expect(await state()).toEqual(kept);
+    // 줄 수에 맞춘 입력칸의 높이도 그대로다.
+    expect(await tall()).toBe(height);
+  }
+  await p.click('#office-mini');
+  await p.waitForSelector('#view-chat');
+  await p.click('#view-chat');
+  await p.waitForSelector('#msg');
+  expect(await state()).toEqual(kept);
+  await openRoom(p, B);
+  expect(await state()).toEqual(['', []]);
+  await setText(p, '#msg', '옆 방의 글');
+  await openRoom(p, A);
+  expect(await state()).toEqual(kept);
+  await openRoom(p, B);
+  expect(await state()).toEqual(['옆 방의 글', []]);
+  await setText(p, '#msg', '');
+  await openRoom(p, A);
+  // 지운 것은 다녀와도 지워져 있다.
+  await p.evaluate(`(document.querySelector('#chips .chip button').click(), true)`);
+  await setText(p, '#msg', '');
+  await panes(p, 'term', 'talk');
+  expect(await state()).toEqual(['', []]);
+  await p.waitForFunction(`document.querySelectorAll('#log .line').length === 40`);
   await scrollTo(p, 500);
   await p.waitForSelector('#to-end');
 });
