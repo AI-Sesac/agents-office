@@ -32,6 +32,8 @@ test('다크를 고르면 화면이 어두워지고, 고른 것이 남는다', a
   expect(await bg(p)).toBe('rgb(23, 25, 28)');
   expect(await saved(p)).toBe('dark');
   expect(await p.getAttribute('#theme', 'data-mode')).toBe('dark');
+  // 단추의 그림: 어두우면 달, 밝으면 해.
+  expect(await p.getAttribute('#theme', 'data-kind')).toBe('dark');
   // 창도 어두워져, 시스템의 밝기를 묻는 값이 따라온다.
   await p.waitForFunction(`matchMedia('(prefers-color-scheme: dark)').matches`, 5000);
   await p.click('#theme');
@@ -45,6 +47,7 @@ test('라이트를 고르면 밝아진다', async ({ tauriPage: p }) => {
   expect(await theme(p)).toBe('light');
   expect(await bg(p)).toBe('rgb(255, 255, 255)');
   expect(await saved(p)).toBe('light');
+  expect(await p.getAttribute('#theme', 'data-kind')).toBe('light');
   await p.waitForFunction(`!matchMedia('(prefers-color-scheme: dark)').matches`, 5000);
 });
 

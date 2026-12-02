@@ -17,7 +17,7 @@ import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, ty
 import { ON_WINDOWS } from "./platform";
 import { createTalk, type Live, type Problem, type Queued } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
-import { SYSTEM_NAME, THEMES, THEME_IDS, savedMode, setMode, type ThemeMode } from "./theme";
+import { SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTheme, savedMode, setMode, type ThemeMode } from "./theme";
 import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
@@ -1413,6 +1413,13 @@ export default function App({ backend }: { backend: Backend }) {
   // 테마: 시스템을 따르거나 색 구성 하나로 고정한다. 창의 제목줄도 그 구성의 밝기에 맞춘다.
   const [mode, setModeState] = useState<ThemeMode>(savedMode);
   useEffect(() => { void backend.setWindowTheme(mode === "system" ? null : THEMES[mode].kind).catch(() => {}); }, [backend, mode]);
+  // 단추의 그림은 지금 보이는 구성의 밝기를 따른다(시스템을 따를 때 시스템이 바뀌어도).
+  const [kind, setKind] = useState(() => THEMES[currentTheme()].kind);
+  useEffect(() => {
+    const seen = () => setKind(THEMES[currentTheme()].kind);
+    window.addEventListener(THEME_EVENT, seen);
+    return () => window.removeEventListener(THEME_EVENT, seen);
+  }, []);
   const themeMenu = (e: React.MouseEvent) => {
     const at = e.currentTarget.getBoundingClientRect();
     setMenu({ x: at.left, y: at.bottom + 6, items: (["system", ...THEME_IDS] as ThemeMode[]).map((m, i, all) => ({
@@ -1668,7 +1675,7 @@ export default function App({ backend }: { backend: Backend }) {
         <div className="brand">
           <span>Agent Office<small id="version">v{__APP_VERSION__}</small></span>
           <span className="row tools">
-            <button type="button" id="theme" className="icon" aria-label="테마" title="테마" aria-haspopup="menu" data-mode={mode} onClick={themeMenu}><Glyph name="theme" size={22} /></button>
+            <button type="button" id="theme" className="icon" aria-label="테마" title="테마" aria-haspopup="menu" data-mode={mode} data-kind={kind} onClick={themeMenu}><Glyph name={kind === "dark" ? "moon" : "sun"} size={22} /></button>
             <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
           </span>
         </div>
