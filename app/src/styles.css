@@ -209,6 +209,9 @@ button.grow { flex: 1; }
 .md pre { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 15px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .empty { flex: 1; display: grid; place-items: center; }
 .empty button { height: 54px; padding: 0 28px; font-size: 17px; }
+.fail { flex: 1; display: grid; place-items: center; align-content: center; gap: 20px; font-size: 17px; }
+.fail.whole { height: 100%; }
+.sheet:focus { outline: none; }
 
 .guide { margin: 0; padding: 16px 18px 16px 40px; background: var(--side); border-radius: 8px; list-style: decimal; display: flex; flex-direction: column; gap: 6px; }
 

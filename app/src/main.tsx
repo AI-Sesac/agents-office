@@ -1,13 +1,42 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-import { inTauri, memoryBackend, tauriBackend } from "./backend";
+import { inTauri, memoryBackend, tauriBackend, type Backend } from "./backend";
 import "./styles.css";
 
-const backend = inTauri() ? await tauriBackend() : memoryBackend();
+/** 화면을 그리다 멈췄거나 뒤쪽에 붙지 못했을 때. 빈 창으로 두지 않고 다시 열 단추를 둔다. */
+function Crash() {
+  return (
+    <div className="fail whole" id="crash" role="alert">
+      <span>문제가 생겼습니다.</span>
+      <button className="primary" id="crash-reload" onClick={() => location.reload()}>다시 열기</button>
+    </div>
+  );
+}
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <App backend={backend} />
-  </React.StrictMode>,
-);
+class Guard extends React.Component<{ children: React.ReactNode }, { broken: boolean }> {
+  state = { broken: false };
+  static getDerivedStateFromError() {
+    return { broken: true };
+  }
+  render() {
+    return this.state.broken ? <Crash /> : this.props.children;
+  }
+}
+
+const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+let backend: Backend | null = null;
+try {
+  backend = inTauri() ? await tauriBackend() : memoryBackend();
+} catch {
+  root.render(<Crash />);
+}
+if (backend) {
+  root.render(
+    <React.StrictMode>
+      <Guard>
+        <App backend={backend} />
+      </Guard>
+    </React.StrictMode>,
+  );
+}

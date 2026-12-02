@@ -102,6 +102,39 @@ function TalkMeter({ usage, busy, onRenew }: { usage: SessionUsage | null; busy:
   );
 }
 
+const FOCUSABLE = "button, input, select, textarea, a[href], [tabindex]:not([tabindex='-1'])";
+
+/** 대화 상자의 바탕. 떠 있는 동안 Tab이 상자 밖으로 나가지 않고, 닫히면 열기 전에 있던 자리로 포커스를 돌려준다. */
+function Veil({ onClose, children }: { onClose?: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  // 상자 안의 칸이 포커스를 가져가기 전에 적어 둔다.
+  const [back] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(() => {
+    const el = box.current;
+    // 포커스를 받는 칸이 없는 상자는 상자 자체가 받는다. 그래야 Esc가 듣는다.
+    if (el && !el.contains(document.activeElement)) {
+      const sheet = el.firstElementChild as HTMLElement | null;
+      sheet?.setAttribute("tabindex", "-1");
+      sheet?.focus();
+    }
+    return () => back?.focus();
+  }, [back]);
+  const trap = (e: React.KeyboardEvent) => {
+    if (e.key !== "Tab" || !box.current) return;
+    const items = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0);
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const to = e.shiftKey ? (at <= 0 ? items.at(-1) : null) : at === items.length - 1 || at === -1 ? items[0] : null;
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+  };
+  return (
+    <div className="veil" ref={box} onMouseDown={(e) => e.target === e.currentTarget && onClose?.()} onKeyDown={trap}>
+      {children}
+    </div>
+  );
+}
+
 function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { backend: Backend; rooms: Room[]; statuses: Partial<Statuses>; catalog: Catalog; onClose: () => void; onCreated: (room: Room) => void }) {
   const [topic, setTopic] = useState("");
   const [base, setBase] = useState("");
@@ -112,6 +145,7 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
   const [off, setOff] = useState<Ai[]>([]);
   const on = found.filter((ai) => !off.includes(ai));
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   // 방의 방식: 역할을 나눈 팀, 또는 AI 하나와 1:1.
   const [mode, setMode] = useState<"team" | "solo">("team");
   const [chosen, setChosen] = useState<Ai | null>(null);
@@ -144,16 +178,19 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
     setBusy(true);
     const custom = mode === "team" && team.ais.join(",") === members.join(",");
     const room: Room = { id: newId(), topic: name, folder, createdAt: now(), ais: members, roles: custom ? team.roles : recommendRoles(members), levels: custom ? team.levels : recommendLevels(), models: custom ? team.models : {}, last: null, mode };
+    setFailed(false);
     try {
       await backend.createRoom(room);
       onCreated(room);
+    } catch {
+      setFailed(true);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <Veil onClose={onClose}>
       <form
         className={"sheet" + (editing && mode === "team" ? " wide" : "")}
         role="dialog"
@@ -233,12 +270,13 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
             )}
           </div>
         )}
+        {failed && <p id="new-failed" className="problem" role="alert">방을 만들지 못했습니다.</p>}
         <div className="actions">
           <button type="button" id="new-cancel" onClick={onClose}>취소</button>
           <button type="submit" id="new-create" className="primary" disabled={!ready}>만들기</button>
         </div>
       </form>
-    </div>
+    </Veil>
   );
 }
 
@@ -354,21 +392,26 @@ function TeamTable({ id, team, setTeam, catalog, can }: { id: string; team: Team
 function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Partial<Statuses>; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
   const [team, setTeam] = useTeam({ ais: room.ais, roles: room.roles, levels: room.levels, models: room.models ?? {} }, catalog);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const on = team.ais;
   async function save() {
     setBusy(true);
+    setFailed(false);
     try {
       await onSave(team);
+    } catch {
+      setFailed(true);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <Veil onClose={onClose}>
       <form className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="roles-title" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h2 id="roles-title">역할</h2>
         <TeamTable id="team" team={team} setTeam={setTeam} catalog={catalog} can={usable(statuses)} />
+        {failed && <p id="team-failed" className="problem" role="alert">저장하지 못했습니다.</p>}
         <div className="actions spread">
           <button type="button" id="team-recommend" onClick={() => setTeam({ ais: on, roles: recommendRoles(on), levels: recommendLevels(), models: {} })}>추천으로</button>
           <div className="row">
@@ -377,7 +420,7 @@ function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
           </div>
         </div>
       </form>
-    </div>
+    </Veil>
   );
 }
 
@@ -387,21 +430,25 @@ function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
   const [level, setLevel] = useState<Level>(room.levels.lead);
   const [model, setModel] = useState<string | null>(room.models?.lead ?? null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   // 지금 쓰는 AI는 연결이 끊겼어도 그대로 둘 수 있다. 바꾸는 것은 연결된 AI로만.
   const can = usable(statuses);
   // 제미나이는 모델마다 추론 수준이 정해져 있다. 추론 수준이 모델을 따라간다.
   const shown = (ai === "gemini" && levelOf(resolveModel("gemini", level, model, catalog))) || level;
   async function save() {
     setBusy(true);
+    setFailed(false);
     const all = <T,>(v: T) => Object.fromEntries(ROLES.map((r) => [r, v])) as Record<Role, T>;
     try {
       await onSave({ ais: [ai], roles: all(ai), levels: all(shown), models: all(model) });
+    } catch {
+      setFailed(true);
     } finally {
       setBusy(false);
     }
   }
   return (
-    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <Veil onClose={onClose}>
       <form className="sheet" id="solo-sheet" role="dialog" aria-modal="true" aria-labelledby="solo-title" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h2 id="solo-title">AI</h2>
         <fieldset className="field">
@@ -429,29 +476,42 @@ function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
             {model && !catalog[ai].some((m) => m.id === model) && <option value={model}>{model}</option>}
           </select>
         </label>
+        {failed && <p id="solo-failed" className="problem" role="alert">저장하지 못했습니다.</p>}
         <div className="actions">
           <button type="button" id="solo-cancel" onClick={onClose}>취소</button>
           <button type="submit" id="solo-save" className="primary" disabled={busy}>저장</button>
         </div>
       </form>
-    </div>
+    </Veil>
   );
 }
 
 /** 방을 지우기 전에 묻는다. 대화는 되돌릴 수 없고, 폴더와 파일은 남는다. */
 function DeleteRoom({ room, onDelete, onClose }: { room: Room; onDelete: () => Promise<void>; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function run() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await onDelete();
+    } catch {
+      setFailed(true);
+      setBusy(false);
+    }
+  }
   return (
-    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <Veil onClose={onClose}>
       <div className="sheet narrow" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h2 id="delete-title">{room.topic}</h2>
         <p id="delete-effect">대화는 삭제되고, 폴더와 파일은 유지됩니다.</p>
+        {failed && <p id="delete-failed" className="problem" role="alert">삭제하지 못했습니다.</p>}
         <div className="actions">
           <button type="button" id="delete-cancel" autoFocus onClick={onClose}>취소</button>
-          <button type="button" id="delete-confirm" className="primary" disabled={busy} onClick={async () => { setBusy(true); await onDelete(); }}>삭제</button>
+          <button type="button" id="delete-confirm" className="primary" disabled={busy} onClick={run}>삭제</button>
         </div>
       </div>
-    </div>
+    </Veil>
   );
 }
 
@@ -467,7 +527,9 @@ function Panes({ pane, running, onPane }: { pane: "talk" | "term"; running: numb
 
 function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room: Room; busy: boolean; panes: ReactNode; onSave: (topic: string) => Promise<void>; onFolder: () => void; onDelete: () => void }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => setDraft(null), [room.id]);
+  useEffect(() => { if (draft === null) setFailed(false); }, [draft]);
 
   if (draft === null) {
     return (
@@ -490,12 +552,18 @@ function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room: Room; 
       onSubmit={async (e) => {
         e.preventDefault();
         if (!name) return;
-        if (name !== room.topic) await onSave(name);
-        setDraft(null);
+        setFailed(false);
+        try {
+          if (name !== room.topic) await onSave(name);
+          setDraft(null);
+        } catch {
+          setFailed(true);
+        }
       }}
       onKeyDown={(e) => e.key === "Escape" && setDraft(null)}
     >
       <input id="topic-input" aria-label="주제" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.target.select()} />
+      {failed && <span id="topic-failed" className="problem" role="alert">저장하지 못했습니다.</span>}
       <button type="submit" id="topic-save" className="primary" disabled={!name}>저장</button>
       <button type="button" id="topic-cancel" onClick={() => setDraft(null)}>취소</button>
     </form>
@@ -751,7 +819,7 @@ function Help({ onClose }: { onClose: () => void }) {
   // 탭을 바꾸면 맨 위부터 보인다.
   useLayoutEffect(() => { body.current?.scrollTo(0, 0); }, [tab]);
   return (
-    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <Veil onClose={onClose}>
       <div className="sheet wide help" id="help-sheet" role="dialog" aria-modal="true" aria-labelledby="help-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <div className="help-head">
           <h2 id="help-title">도움말</h2>
@@ -773,7 +841,7 @@ function Help({ onClose }: { onClose: () => void }) {
           <button type="button" id="help-close" className="primary" autoFocus onClick={onClose}>닫기</button>
         </div>
       </div>
-    </div>
+    </Veil>
   );
 }
 
@@ -1152,7 +1220,7 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
   };
   return (
     <>
-    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <Veil onClose={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h2 id="ai-setup-title">AI 연결</h2>
         <div id="ai-setup"><AiList statuses={statuses} action={button} busy={installing ? { [installing.ai]: "설치 중" } : undefined} /></div>
@@ -1168,7 +1236,7 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
           <button type="button" id="ai-close" className="primary" autoFocus onClick={onClose}>닫기</button>
         </div>
       </div>
-    </div>
+    </Veil>
     {ask && <LoginCode backend={backend} ai={ask.ai} onOpen={() => backend.openLoginUrl(ask.url).catch(() => {})} onSubmit={(code) => backend.cliInput(ask.runId, code)} onCancel={() => backend.cancel(ask.runId)} />}
     </>
   );
@@ -1191,7 +1259,7 @@ function LoginCode({ backend, ai, onOpen, onSubmit, onCancel }: { backend: Backe
     }
   }
   return (
-    <div className="veil">
+    <Veil>
       <form
         className="sheet narrow"
         id="login-code"
@@ -1212,7 +1280,7 @@ function LoginCode({ backend, ai, onOpen, onSubmit, onCancel }: { backend: Backe
           <button type="submit" id="login-code-ok" className="primary" disabled={!code.trim() || busy}>확인</button>
         </div>
       </form>
-    </div>
+    </Veil>
   );
 }
 
@@ -1324,14 +1392,20 @@ export default function App({ backend }: { backend: Backend }) {
     return checkAll(backend, (ai, status) => run === findRun.current && setStatuses((prev) => ({ ...prev, [ai]: status })));
   }, [backend]);
 
-  useEffect(() => {
+  // 방 목록을 읽지 못하면 가운데에 알리고 다시 읽을 단추를 둔다.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadRooms = useCallback(() => {
+    setLoadFailed(false);
     backend.listRooms().then((list) => {
       setRooms(list);
       setCurrentId(list[0]?.id ?? null);
-    });
+    }).catch(() => setLoadFailed(true));
+  }, [backend]);
+  useEffect(() => {
+    loadRooms();
     // 쓸 수 있는 AI가 하나도 없으면 연결 화면부터 보여 준다.
     find().then((found) => usable(found).length === 0 && setSheet("ai"));
-  }, [backend, find]);
+  }, [backend, find, loadRooms]);
 
   useEffect(() => backend.onDrag((e) => setDragging(e.type === "enter")), [backend]);
 
@@ -1518,6 +1592,12 @@ export default function App({ backend }: { backend: Backend }) {
       ) : (
         <>
       <main className="chat">
+        {loadFailed && (
+          <div className="fail" id="load-failed">
+            <span>불러오지 못했습니다.</span>
+            <button id="load-retry" onClick={loadRooms}>다시</button>
+          </div>
+        )}
         {rooms && rooms.length === 0 && (
           <div className="empty" id="empty">
             <button className="primary" onClick={() => setSheet("room")}>새 방</button>
