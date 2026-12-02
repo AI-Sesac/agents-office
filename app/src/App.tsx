@@ -193,7 +193,7 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
   return (
     <Veil onClose={onClose}>
       <form
-        className={"sheet" + (editing && mode === "team" ? " wide" : "")}
+        className={"sheet" + (mode === "team" ? " new-team" : "")}
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-room-title"
@@ -201,6 +201,9 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
         onKeyDown={(e) => e.key === "Escape" && onClose()}
       >
         <h2 id="new-room-title">새 방</h2>
+        {/* 팀 방은 좌우 두 칸으로 편다: 왼쪽에 방의 정보, 오른쪽에 역할. 세로로 길어 스크롤하던 것을 한 화면에 담는다. */}
+        <div className="new-cols">
+        <div className="new-col">
         <label className="field">
           <span>주제</span>
           <input id="new-topic" autoFocus value={topic} onChange={(e) => setTopic(e.target.value)} />
@@ -254,8 +257,9 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
             })}
           </div>
         </fieldset>
+        </div>
         {mode === "team" && on.length > 0 && (
-          <div className="field">
+          <div className="field new-col" id="new-roles">
             <div className="row between">
               <span>역할</span>
               {editing ? (
@@ -271,6 +275,7 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
             )}
           </div>
         )}
+        </div>
         {failed && <p id="new-failed" className="problem" role="alert">방을 만들지 못했습니다.</p>}
         <div className="actions">
           <button type="button" id="new-cancel" onClick={onClose}>취소</button>
