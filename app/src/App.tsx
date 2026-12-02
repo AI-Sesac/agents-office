@@ -193,7 +193,7 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
   return (
     <Veil onClose={onClose}>
       <form
-        className={"sheet" + (mode === "team" ? " new-team" : "")}
+        className={"sheet" + (mode === "team" ? " new-team" + (editing ? " editing" : "") : "")}
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-room-title"

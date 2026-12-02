@@ -16,9 +16,13 @@ test('새 방 창에는 추천 역할이 모델과 추론 수준과 함께 보�
   expect(await p.evaluate(`[...document.querySelectorAll('.sheet .roles li')].map((li) => li.dataset.role + ':' + li.querySelector('small').textContent)`)).toEqual(
     // 모델 이름은 모델 목록을 읽은 뒤에 붙는다. 추론 수준은 바로 보인다.
     expect.arrayContaining([expect.stringMatching(/^lead:.*높음\)?$/), expect.stringMatching(/^build:.*중간\)?$/)]));
+  // 고치기 전에는 창이 좁고, 표로 고칠 때만 넓어진다.
+  const wide = () => p.evaluate(`Math.round(document.querySelector('.sheet').getBoundingClientRect().width)`);
+  expect(await wide()).toBe(900);
   await p.click('#new-roles-edit');
   await p.waitForSelector('#new-team');
   expect(await picked(p, 'build')).toBe('codex');
+  expect(await wide()).toBe(1280);
   // 새 방 창에서는 AI를 위에서 고른다. 표의 칸 머리에는 체크가 없다.
   expect(await p.count('#new-team thead input')).toBe(0);
   await pick(p, 'build', 'claude');
@@ -28,6 +32,7 @@ test('새 방 창에는 추천 역할이 모델과 추론 수준과 함께 보�
   // 완료를 누르면 고친 것을 그대로 둔 채 목록으로 돌아가고, 다시 바꾸기로 들어갈 수 있다.
   await p.click('#new-roles-done');
   await p.waitForFunction(`!document.querySelector('#new-team')`);
+  expect(await wide()).toBe(900);
   await p.waitForFunction(`document.querySelector('.sheet [data-role="build"] .who')?.textContent.includes('클로드')`);
   expect(await p.evaluate(`document.querySelector('.sheet [data-role="design"] small').textContent`)).toMatch(/매우 높음\)?$/);
   await p.click('#new-roles-edit');
