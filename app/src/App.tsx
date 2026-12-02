@@ -575,11 +575,13 @@ function DeleteRoom({ room, onDelete, onClose }: { room: Room; onDelete: () => P
 }
 
 /** 방의 가운데: 대화와 터미널. 터미널 탭에는 돌고 있는 터미널 수를 붙인다. */
-function Panes({ pane, running, onPane }: { pane: "talk" | "term"; running: number; onPane: (p: "talk" | "term") => void }) {
+type Pane = "talk" | "term" | "split";
+function Panes({ pane, running, onPane }: { pane: Pane; running: number; onPane: (p: Pane) => void }) {
   return (
     <div className="views panes" role="group" aria-label="보기">
       <button type="button" id="pane-talk" className="small" aria-pressed={pane === "talk"} onClick={() => onPane("talk")}>대화</button>
       <button type="button" id="pane-term" className="small" aria-pressed={pane === "term"} onClick={() => onPane("term")}>{running > 0 ? `터미널 (${running})` : "터미널"}</button>
+      <button type="button" id="pane-split" className="small" aria-pressed={pane === "split"} onClick={() => onPane("split")}>분할</button>
     </div>
   );
 }
@@ -1413,7 +1415,7 @@ export default function App({ backend }: { backend: Backend }) {
   // 대화 화면과 오피스 화면.
   const [view, setView] = useState<"chat" | "office">("chat");
   // 방의 가운데에 보이는 것(대화, 터미널)과 지금 방의 터미널.
-  const [pane, setPane] = useState<"talk" | "term">("talk");
+  const [pane, setPane] = useState<Pane>("talk");
   const [terms, setTerms] = useState<TermInfo[]>([]);
   const loadTermsFor = (roomId: string) => backend.listTerms(roomId).then((list) => roomId === current.current && setTerms(list)).catch(() => {});
   // 창 위로 파일을 끌고 들어온 동안에는 대화 영역 전체가 놓는 곳이 된다.
@@ -1741,7 +1743,7 @@ export default function App({ backend }: { backend: Backend }) {
         </Suspense>
       ) : (
         <>
-      <main className="chat">
+      <main className="chat" data-pane={pane}>
         {loadFailed && (
           <div className="fail" id="load-failed">
             <span>불러오지 못했습니다.</span>
@@ -1756,12 +1758,9 @@ export default function App({ backend }: { backend: Backend }) {
         {room && (
           <>
             <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => setSheet("delete")} />
-            {pane === "term" ? (
-              <Suspense fallback={<div className="terms" />}>
-                <Terminals backend={backend} room={room} terms={terms} onChanged={loadTerms} />
-              </Suspense>
-            ) : (
-            <>
+            {/* 가운데: 대화, 터미널, 또는 위아래로 나눠 둘 다(위에 대화, 아래에 터미널). */}
+            {pane !== "term" && (
+            <div className="part part-talk" id="part-talk">
             <div className="logwrap">
             <div className="log" id="log" ref={log} onScroll={onScroll}>
               {messages.map((m) => [
@@ -1807,7 +1806,14 @@ export default function App({ backend }: { backend: Backend }) {
               setPull((n) => ({ n: n.n + 1, body: q.body, files: q.attachments }));
             }} onDelete={(id) => talk.unqueue(room.id, id)} />}
             <Composer key={room.id} backend={backend} room={room} busy={!!live} since={live?.began ?? null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
-            </>
+            </div>
+            )}
+            {pane !== "talk" && (
+              <div className="part part-term" id="part-term">
+                <Suspense fallback={<div className="terms" />}>
+                  <Terminals backend={backend} room={room} terms={terms} onChanged={loadTerms} />
+                </Suspense>
+              </div>
             )}
           </>
         )}

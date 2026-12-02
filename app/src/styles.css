@@ -457,10 +457,15 @@ button#stop svg path { fill: currentColor; }
 
 /* 방의 가운데를 대화와 터미널로 바꾸는 단추. */
 /* 방 머리: 대화와 터미널은 가운데에 보일 것을 고르는 전환이라 한 덩어리로 붙인다. 폴더와 삭제는 누르면 일이 일어나는 단추라 떨어뜨려 둔다. */
-.views.panes { grid-template-columns: auto auto; gap: 0; margin-right: 12px; }
+.views.panes { grid-template-columns: none; grid-auto-flow: column; gap: 0; margin-right: 12px; }
 .views.panes button { border-radius: 0; position: relative; }
+.views.panes button + button { margin-left: -1px; }
 .views.panes button:first-child { border-radius: 6px 0 0 6px; }
-.views.panes button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.views.panes button:last-child { border-radius: 0 6px 6px 0; }
+/* 가운데 칸의 몫. 분할이면 위에 대화(3), 아래에 터미널(2)을 두고 사이에 줄을 긋는다. */
+.part { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.chat[data-pane="split"] .part-talk { flex: 3; }
+.chat[data-pane="split"] .part-term { flex: 2; border-top: 1px solid var(--line); }
 .views.panes button[aria-pressed="true"] { z-index: 1; }
 /* 터미널 탭: 위에 터미널 목록, 아래에 고른 터미널. */
 .terms { flex: 1; min-height: 0; display: flex; flex-direction: column; }

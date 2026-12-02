@@ -95,11 +95,39 @@ test('내 AI를 접으면 AI마다 점과 사용량만 한 줄로 남고, 방 �
   expect(await tall()).toBe(before[1]);
 });
 
-test('방 머리: 대화와 터미널은 한 덩어리로 붙고, 폴더와 삭제는 떨어져 있다', async ({ tauriPage: p }) => {
+test('방 머리: 대화, 터미널, 분할은 한 덩어리로 붙고, 폴더와 삭제는 떨어져 있다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#pane-talk');
-  const gaps = await p.evaluate(`(() => { const r = ['#pane-talk', '#pane-term', '#room-folder', '#room-delete'].map((s) => document.querySelector(s).getBoundingClientRect()); return [r[1].left - r[0].right, r[2].left - r[1].right, r[3].left - r[2].right].map(Math.round); })()`);
-  // 전환 둘은 테두리를 함께 쓴다(-1). 전환과 단추 사이(24)는 단추끼리(12)의 두 배다.
-  expect(gaps).toEqual([-1, 24, 12]);
+  const gaps = await p.evaluate(`(() => { const r = ['#pane-talk', '#pane-term', '#pane-split', '#room-folder', '#room-delete'].map((s) => document.querySelector(s).getBoundingClientRect()); return [r[1].left - r[0].right, r[2].left - r[1].right, r[3].left - r[2].right, r[4].left - r[3].right].map(Math.round); })()`);
+  // 전환 셋은 테두리를 함께 쓴다(-1). 전환과 단추 사이(24)는 단추끼리(12)의 두 배다.
+  expect(gaps).toEqual([-1, -1, 24, 12]);
   // 붙은 쪽 모서리는 각지고, 바깥쪽만 둥글다.
   expect(await p.evaluate(`[getComputedStyle(document.querySelector('#pane-talk')).borderTopRightRadius, getComputedStyle(document.querySelector('#pane-term')).borderTopLeftRadius, getComputedStyle(document.querySelector('#pane-talk')).borderTopLeftRadius]`)).toEqual(['0px', '0px', '6px']);
+});
+
+test('분할을 고르면 위에 대화, 아래에 터미널이 함께 보인다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#pane-split');
+  await expect(p.locator('#pane-split')).toHaveText('분할');
+  const box = (sel) => p.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r ? [Math.round(r.top), Math.round(r.bottom), Math.round(r.height)] : null; })()`);
+  // 처음에는 대화만 있다.
+  expect(await p.count('#part-term')).toBe(0);
+  const whole = await box('#part-talk');
+  await p.click('#pane-split');
+  await p.waitForSelector('#part-term');
+  expect(await p.getAttribute('#pane-split', 'aria-pressed')).toBe('true');
+  const talk = await box('#part-talk');
+  const term = await box('#part-term');
+  // 대화가 위, 터미널이 아래. 둘이 가운데 칸을 3:2로 나눠 가진다.
+  expect(talk[1]).toBe(term[0]);
+  expect(talk[2] + term[2]).toBe(whole[2]);
+  expect(Math.abs(talk[2] / term[2] - 1.5)).toBeLessThan(0.02);
+  // 대화의 입력칸과 터미널(또는 새 터미널 단추)이 함께 있다.
+  expect(await p.count('#part-talk #msg')).toBe(1);
+  await p.waitForSelector('#part-term #term-new');
+  // 터미널만, 대화만으로 돌아갈 수 있다.
+  await p.click('#pane-term');
+  await p.waitForFunction(`!document.querySelector('#part-talk')`);
+  expect((await box('#part-term'))[2]).toBe(whole[2]);
+  await p.click('#pane-talk');
+  await p.waitForFunction(`!document.querySelector('#part-term')`);
+  expect(await box('#part-talk')).toEqual(whole);
 });
