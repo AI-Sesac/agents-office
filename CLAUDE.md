@@ -27,7 +27,7 @@
 
 ```bash
 rustc --version && node -v            # Rust, Node 22 이상
-for c in claude codex agy grok; do command -v $c || echo "$c 없음"; done
+for c in claude codex agy; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install

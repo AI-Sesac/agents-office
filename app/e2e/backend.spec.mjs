@@ -92,7 +92,7 @@ test('폴더의 파일 목록을 읽는다', async ({ tauriPage: p }) => {
 
 test('AI CLI 위치를 찾는다', async ({ tauriPage: p }) => {
   const found = {};
-  for (const c of ['claude', 'codex', 'agy', 'grok']) found[c] = (await inv(p, 'which', { cmd: c })).ok;
+  for (const c of ['claude', 'codex', 'agy']) found[c] = (await inv(p, 'which', { cmd: c })).ok;
   console.log('CLI 위치:', JSON.stringify(found));
   expect(found.claude).toBeTruthy();
 });
