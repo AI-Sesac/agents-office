@@ -5,13 +5,15 @@ const theme = (p) => p.evaluate(`document.documentElement.dataset.theme`);
 const bg = (p) => p.evaluate(`getComputedStyle(document.documentElement).backgroundColor`);
 const saved = (p) => p.evaluate(`localStorage.getItem('office.theme')`);
 const system = (p) => p.evaluate(`matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'`);
+/** 테마 창을 열어 하나를 고르고 닫는다. 고르면 바로 바뀌고 창은 떠 있다. */
 const pick = async (p, label) => {
-  await p.click('#theme');
+  if (!(await p.count('#menu'))) await p.click('#theme');
   await p.waitForSelector('#menu');
-  await p.evaluate(`([...document.querySelectorAll('#menu button')].find((b) => b.textContent === ${JSON.stringify(label)}).click(), true)`);
+  await p.evaluate(`([...document.querySelectorAll('#menu [data-item]')].find((b) => b.textContent === ${JSON.stringify(label)}).click(), true)`);
+  await p.click('#theme-close');
   await p.waitForFunction(`!document.querySelector('#menu')`);
 };
-const checked = (p) => p.evaluate(`[...document.querySelectorAll('#menu button')].map((b) => b.textContent + ':' + b.getAttribute('aria-checked'))`);
+const checked = (p) => p.evaluate(`[...document.querySelectorAll('#menu [data-item]')].map((b) => b.textContent + ':' + b.getAttribute('aria-checked'))`);
 
 test('테마 메뉴에 시스템과 색 구성들이 있고 지금 고른 것이 표시된다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#theme');
@@ -64,6 +66,38 @@ test('다른 색 구성을 고르면 바탕과 글자색이 그 구성으로 바
   expect(await theme(p)).toBe('light');
   expect(await bg(p)).toBe('rgb(253, 246, 227)');
   await p.waitForFunction(`!matchMedia('(prefers-color-scheme: dark)').matches`, 5000);
+});
+
+test('고른 뒤에도 창이 떠 있어 이어서 눌러 볼 수 있고, 닫기나 Esc나 바깥 누르기로 닫는다', async ({ tauriPage: p }) => {
+  const click = (label) => p.evaluate(`([...document.querySelectorAll('#menu [data-item]')].find((b) => b.textContent === ${JSON.stringify(label)}).click(), true)`);
+  await p.click('#theme');
+  await p.waitForSelector('#menu');
+  await click('Nord');
+  expect(await p.evaluate(`document.documentElement.dataset.palette`)).toBe('nord');
+  expect(await saved(p)).toBe('nord');
+  expect(await p.count('#menu')).toBe(1);
+  expect((await checked(p)).filter((x) => x.endsWith(':true'))).toEqual(['Nord:true']);
+  await click('Monokai');
+  expect(await p.evaluate(`document.documentElement.dataset.palette`)).toBe('monokai');
+  expect(await p.count('#menu')).toBe(1);
+  await expect(p.locator('#theme-close')).toHaveText('닫기');
+  await p.click('#theme-close');
+  await p.waitForFunction(`!document.querySelector('#menu')`);
+  // 닫아도 고른 것은 그대로다.
+  expect(await saved(p)).toBe('monokai');
+  // Esc로도, 바깥을 눌러도 닫힌다. 테마 단추를 다시 눌러도 닫힌다.
+  await p.click('#theme');
+  await p.waitForSelector('#menu');
+  await p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
+  await p.waitForFunction(`!document.querySelector('#menu')`);
+  await p.click('#theme');
+  await p.waitForSelector('#menu');
+  await p.evaluate(`(document.querySelector('main.chat').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), true)`);
+  await p.waitForFunction(`!document.querySelector('#menu')`);
+  await p.click('#theme');
+  await p.waitForSelector('#menu');
+  await p.click('#theme');
+  await p.waitForFunction(`!document.querySelector('#menu')`);
 });
 
 test('시스템을 고르면 남긴 것을 지우고 시스템의 밝기를 따른다', async ({ tauriPage: p }) => {

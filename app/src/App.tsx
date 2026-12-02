@@ -938,7 +938,46 @@ function jump(id: string): boolean {
   return true;
 }
 
-type MenuItem = { label: string; run: () => void; on?: boolean; id?: string; sep?: boolean };
+/**
+ * 테마 고르기. 줄을 누르면 바로 바뀌고 남는다. 창은 그대로 떠 있어 이것저것 눌러 볼 수 있다.
+ * 닫기, Esc, 바깥 누르기로 닫는다.
+ */
+function ThemeMenu({ at, mode, onPick, onClose }: { at: { x: number; y: number }; mode: ThemeMode; onPick: (m: ThemeMode) => void; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // 테마 단추를 다시 누른 것은 단추가 닫는다. 여기서도 닫으면 닫았다가 다시 열린다.
+    const out = (e: Event) => { const t = e.target as Element; if (!box.current?.contains(t) && !t.closest?.("#theme")) onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("pointerdown", out, true);
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); };
+  }, [onClose]);
+  const modes = ["system", ...THEME_IDS] as ThemeMode[];
+  const kindOf = (m: ThemeMode) => (m === "system" ? "system" : THEMES[m].kind);
+  // 창 밖으로 나가지 않게 한다.
+  const left = Math.min(at.x, window.innerWidth - 236);
+  const top = Math.max(8, Math.min(at.y, window.innerHeight - modes.length * 44 - 2 * 9 - 66 - 16));
+  return (
+    <div className="menu theme-menu" id="menu" role="dialog" aria-label="테마" ref={box} style={{ left, top }}>
+      <ul role="radiogroup" aria-label="테마">
+        {modes.map((m, i) => [
+          // 시스템, 밝은 구성, 어두운 구성 사이에 줄을 긋는다.
+          i > 0 && kindOf(modes[i - 1]) !== kindOf(m) && <li key={m + "-sep"} role="separator" />,
+          <li key={m} role="none">
+            <button type="button" role="radio" aria-checked={m === mode} data-item={m} onClick={() => onPick(m)}>
+              {m === "system" ? SYSTEM_NAME : THEMES[m].name}{m === mode && <Glyph name="check" size={18} />}
+            </button>
+          </li>,
+        ])}
+      </ul>
+      <div className="actions">
+        <button type="button" id="theme-close" className="small" onClick={onClose}>닫기</button>
+      </div>
+    </div>
+  );
+}
+
+type MenuItem = { label: string; run: () => void };
 type MenuAt = { x: number; y: number; items: MenuItem[] };
 /** 오른쪽 버튼 메뉴. 밖을 누르거나 Esc를 누르면 닫힌다. */
 function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
@@ -953,19 +992,14 @@ function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
   }, [onClose]);
   // 창 밖으로 나가지 않게 한다.
   const left = Math.min(menu.x, window.innerWidth - 236);
-  const top = Math.max(8, Math.min(menu.y, window.innerHeight - menu.items.length * 44 - menu.items.filter((i) => i.sep).length * 9 - 16));
+  const top = Math.max(8, Math.min(menu.y, window.innerHeight - menu.items.length * 44 - 16));
   return (
     <ul className="menu" id="menu" role="menu" ref={box} style={{ left, top }}>
-      {menu.items.map((item) => [
-        item.sep && <li key={item.label + "-sep"} role="separator" />,
+      {menu.items.map((item) => (
         <li key={item.label} role="none">
-          {item.on === undefined ? (
-            <button type="button" role="menuitem" onClick={() => { onClose(); item.run(); }}>{item.label}</button>
-          ) : (
-            <button type="button" role="menuitemradio" aria-checked={item.on} data-item={item.id} onClick={() => { onClose(); item.run(); }}>{item.label}{item.on && <Glyph name="check" size={18} />}</button>
-          )}
-        </li>,
-      ])}
+          <button type="button" role="menuitem" onClick={() => { onClose(); item.run(); }}>{item.label}</button>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -1420,17 +1454,13 @@ export default function App({ backend }: { backend: Backend }) {
     window.addEventListener(THEME_EVENT, seen);
     return () => window.removeEventListener(THEME_EVENT, seen);
   }, []);
+  const [themeAt, setThemeAt] = useState<{ x: number; y: number } | null>(null);
+  const closeTheme = useCallback(() => setThemeAt(null), []);
   const themeMenu = (e: React.MouseEvent) => {
     const at = e.currentTarget.getBoundingClientRect();
-    setMenu({ x: at.left, y: at.bottom + 6, items: (["system", ...THEME_IDS] as ThemeMode[]).map((m, i, all) => ({
-      id: m,
-      label: m === "system" ? SYSTEM_NAME : THEMES[m].name,
-      on: m === mode,
-      // 시스템, 밝은 구성, 어두운 구성 사이에 줄을 긋는다.
-      sep: i > 0 && (all[i - 1] === "system" || THEMES[all[i - 1] as keyof typeof THEMES].kind !== THEMES[m as keyof typeof THEMES].kind),
-      run: () => { setMode(m); setModeState(m); },
-    })) });
+    setThemeAt(themeAt ? null : { x: at.left, y: at.bottom + 6 });
   };
+  const pickTheme = useCallback((m: ThemeMode) => { setMode(m); setModeState(m); }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
   const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }); };
   // 글에서 가리킨 다른 방의 말. 아이디(앞 여덟 글자)로 찾아 둔다. 없으면 null.
@@ -1675,7 +1705,7 @@ export default function App({ backend }: { backend: Backend }) {
         <div className="brand">
           <span>Agent Office<small id="version">v{__APP_VERSION__}</small></span>
           <span className="row tools">
-            <button type="button" id="theme" className="icon" aria-label="테마" title="테마" aria-haspopup="menu" data-mode={mode} data-kind={kind} onClick={themeMenu}><Glyph name={kind === "dark" ? "moon" : "sun"} size={22} /></button>
+            <button type="button" id="theme" className="icon" aria-label="테마" title="테마" aria-haspopup="dialog" aria-expanded={!!themeAt} data-mode={mode} data-kind={kind} onClick={themeMenu}><Glyph name={kind === "dark" ? "moon" : "sun"} size={22} /></button>
             <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
           </span>
         </div>
@@ -1916,6 +1946,7 @@ export default function App({ backend }: { backend: Backend }) {
       {sheet === "help" && <Help onClose={() => setSheet(null)} />}
       {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={find} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => setSheet(null)} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
+      {themeAt && <ThemeMenu at={themeAt} mode={mode} onPick={pickTheme} onClose={closeTheme} />}
     </div>
   );
 }

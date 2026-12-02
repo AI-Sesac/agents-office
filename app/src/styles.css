@@ -300,8 +300,12 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .menu { position: fixed; z-index: 20; width: 220px; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); display: flex; flex-direction: column; gap: 2px; }
 .menu button { width: 100%; height: 42px; padding: 0 12px; border: 0; border-radius: 6px; background: none; text-align: left; font-weight: 400; }
 .menu button:hover, .menu button:focus-visible { background: var(--sel); }
-.menu button[role="menuitemradio"] { display: flex; align-items: center; justify-content: space-between; }
-.menu button[aria-checked="true"] { font-weight: 600; }
+/* 테마 고르기: 누르면 바로 바뀌고 창은 떠 있다. 아래의 닫기로 닫는다. */
+.theme-menu ul { display: flex; flex-direction: column; gap: 2px; }
+.theme-menu button[role="radio"] { display: flex; align-items: center; justify-content: space-between; }
+.theme-menu button[aria-checked="true"] { font-weight: 600; }
+.theme-menu .actions { margin-top: 6px; padding: 8px 6px 2px; border-top: 1px solid var(--line); }
+.theme-menu .actions button { width: auto; height: 38px; padding: 0 16px; border: 1px solid var(--border); font-weight: 600; text-align: center; }
 .menu { max-height: calc(100vh - 16px); overflow-y: auto; }
 .menu li[role="separator"] { height: 1px; margin: 4px 6px; background: var(--line); flex: none; }
 /* 글에서 가리킨 말과 방 */
