@@ -148,7 +148,8 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .dot.claude { background: var(--claude); } .dot.codex { background: var(--codex); } .dot.gemini { background: var(--gemini); }
 .who.off .dot { background: var(--off); }
 
-.veil { position: fixed; inset: 0; background: rgba(62, 70, 82, 0.5); display: grid; place-items: center; }
+/* 대화 상자는 화면의 떠 있는 것들(대화 맵, 맨 아래로, 다른 방 칩, 사용량 창) 위에 뜬다. 오른쪽 단추 메뉴(20)보다는 아래다. */
+.veil { position: fixed; inset: 0; z-index: 15; background: rgba(62, 70, 82, 0.5); display: grid; place-items: center; }
 .sheet { width: 620px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); overflow-y: auto; background: var(--bg); border-radius: 12px; padding: 32px; display: flex; flex-direction: column; gap: 24px; }
 .sheet h2 { font-size: 26px; font-weight: 700; }
 .field { display: flex; flex-direction: column; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; }

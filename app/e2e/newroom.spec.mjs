@@ -33,6 +33,8 @@ test('새 방 창에는 추천 역할이 모델과 추론 수준과 함께 보�
   await p.click('#new-roles-edit');
   await p.waitForSelector('#new-team');
   expect(await picked(p, 'build')).toBe('claude');
+  // 창 위로 화면의 다른 것이 올라오지 않는다: 창 안의 어느 자리를 짚어도 창의 것이다(대화 맵이 역할 위로 올라온 적이 있다).
+  expect(await p.evaluate(`(() => { const r = document.querySelector('.sheet').getBoundingClientRect(); const pts = []; for (let x = r.left + 20; x < r.right; x += 40) for (let y = r.top + 20; y < r.bottom; y += 40) pts.push([x, y]); return pts.every(([x, y]) => document.elementFromPoint(x, y)?.closest('.sheet')); })()`)).toBe(true);
   // 두 칸 사이에 줄이 있다.
   expect(await p.evaluate(`getComputedStyle(document.querySelector('#new-roles')).borderLeftWidth`)).toBe('1px');
   await setText(p, '#new-topic', '역할 고른 방');
