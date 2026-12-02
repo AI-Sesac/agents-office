@@ -187,8 +187,13 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 /* 새 방(팀): 창을 넓게 써서 왼쪽에 방의 정보, 오른쪽에 역할을 둔다. 창이 좁으면 위아래로 쌓는다. */
 .new-cols, .new-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .sheet.new-team { width: 1280px; }
-.sheet.new-team .new-cols { display: grid; grid-template-columns: 400px minmax(0, 1fr); column-gap: 40px; align-items: start; }
-@media (max-width: 1240px) { .sheet.new-team .new-cols { grid-template-columns: minmax(0, 1fr); } }
+.sheet.new-team .new-cols { display: grid; grid-template-columns: 400px minmax(0, 1fr); column-gap: 36px; align-items: stretch; }
+/* 두 칸 사이의 줄. 오른쪽 칸을 왼쪽 칸의 높이까지 늘여 줄이 끝까지 간다. */
+.sheet.new-team #new-roles { border-left: 1px solid var(--line); padding-left: 36px; justify-content: flex-start; }
+@media (max-width: 1240px) {
+  .sheet.new-team .new-cols { grid-template-columns: minmax(0, 1fr); }
+  .sheet.new-team #new-roles { border-left: 0; padding-left: 0; }
+}
 .team { width: 100%; border-collapse: collapse; }
 .team th, .team td { height: 64px; padding: 0 8px; text-align: center; border-bottom: 1px solid var(--line); font-weight: 400; }
 .team thead th, .team thead td { height: 52px; }

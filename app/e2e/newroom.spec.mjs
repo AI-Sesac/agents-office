@@ -25,6 +25,16 @@ test('새 방 창에는 추천 역할이 모델과 추론 수준과 함께 보�
   // 만들기와 검토가 같은 AI면 알려 준다.
   await p.waitForSelector('#new-team-notice');
   await level(p, 'design', 'xhigh');
+  // 완료를 누르면 고친 것을 그대로 둔 채 목록으로 돌아가고, 다시 바꾸기로 들어갈 수 있다.
+  await p.click('#new-roles-done');
+  await p.waitForFunction(`!document.querySelector('#new-team')`);
+  await p.waitForFunction(`document.querySelector('.sheet [data-role="build"] .who')?.textContent.includes('클로드')`);
+  expect(await p.evaluate(`document.querySelector('.sheet [data-role="design"] small').textContent`)).toMatch(/매우 높음\)?$/);
+  await p.click('#new-roles-edit');
+  await p.waitForSelector('#new-team');
+  expect(await picked(p, 'build')).toBe('claude');
+  // 두 칸 사이에 줄이 있다.
+  expect(await p.evaluate(`getComputedStyle(document.querySelector('#new-roles')).borderLeftWidth`)).toBe('1px');
   await setText(p, '#new-topic', '역할 고른 방');
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText('역할 고른 방');

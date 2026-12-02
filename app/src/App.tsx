@@ -263,7 +263,11 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
             <div className="row between">
               <span>역할</span>
               {editing ? (
-                <button type="button" className="small" id="new-team-recommend" onClick={() => resetTeam(recommended(on))}>추천으로</button>
+                // 고친 것은 그대로 두고 목록으로 돌아간다.
+                <span className="row">
+                  <button type="button" className="small" id="new-team-recommend" onClick={() => resetTeam(recommended(on))}>추천으로</button>
+                  <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>완료</button>
+                </span>
               ) : (
                 <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>바꾸기</button>
               )}
