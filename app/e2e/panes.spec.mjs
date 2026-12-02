@@ -65,3 +65,32 @@ test('만든 방을 지운다', async ({ tauriPage: p }) => {
   await p.click('#delete-confirm');
   await p.waitForFunction(`![...document.querySelectorAll('#rooms .room b')].some((b) => b.textContent === ${JSON.stringify(TOPIC)})`);
 });
+
+test('내 AI를 접으면 AI마다 점과 사용량만 한 줄로 남고, 방 목록이 그만큼 길어진다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#ais-fold');
+  if (await p.getAttribute('#my-ais', 'data-folded') === 'true') await p.click('#ais-fold');
+  await p.waitForSelector('#my-ais[data-folded="false"]');
+  // 방 목록과 내 AI 사이에 줄이 있고, 접는 단추는 그 줄에 있다.
+  expect(await p.evaluate(`(() => { const l = document.querySelector('#ais-fold').parentElement; return l.className === 'fold-line' && l.previousElementSibling.id === 'rooms' && l.nextElementSibling.id === 'my-ais'; })()`)).toBe(true);
+  const rooms = () => p.evaluate(`Math.round(document.querySelector('#rooms').getBoundingClientRect().height)`);
+  const tall = () => p.evaluate(`Math.round(document.querySelector('#my-ais').getBoundingClientRect().height)`);
+  const before = [await rooms(), await tall()];
+  await p.click('#ais-fold');
+  await p.waitForSelector('#my-ais[data-folded="true"]');
+  expect(await p.evaluate(`localStorage.getItem('office.ais.folded')`)).toBe('1');
+  expect(await tall()).toBeLessThan(60);
+  expect(await rooms()).toBeGreaterThan(before[0] + 100);
+  // AI 셋이 같은 높이에 나란히 있고, 상태는 그대로 읽힌다(다른 시험들이 이 값으로 기다린다).
+  expect(await p.evaluate(`new Set([...document.querySelectorAll('#my-ais .ai-row')].map((r) => Math.round(r.getBoundingClientRect().top))).size`)).toBe(1);
+  expect(await p.count('#my-ais [data-ai][data-status]')).toBe(3);
+  expect(await p.evaluate(`getComputedStyle(document.querySelector('#ai-manage').parentElement).display`)).toBe('none');
+  // 접은 채로도 누르면 사용량 창이 뜬다.
+  await p.click('#usage-open');
+  await p.waitForSelector('#usage-pop');
+  await p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
+  await p.waitForFunction(`!document.querySelector('#usage-pop')`);
+  await p.click('#ais-fold');
+  await p.waitForSelector('#my-ais[data-folded="false"]');
+  expect(await p.evaluate(`localStorage.getItem('office.ais.folded')`)).toBe('0');
+  expect(await tall()).toBe(before[1]);
+});

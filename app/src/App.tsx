@@ -1290,6 +1290,13 @@ function LoginCode({ backend, ai, onOpen, onSubmit, onCancel }: { backend: Backe
   );
 }
 
+/** 접힘 상태 하나. 누를 때만 바뀌고, 이 기기에 남는다. */
+function useFold(key: string): [boolean, () => void] {
+  const [folded, setFolded] = useState(() => { try { return localStorage.getItem(key) === "1"; } catch { return false; } });
+  const toggle = () => setFolded((f) => { try { localStorage.setItem(key, f ? "0" : "1"); } catch { /* 남기지 못해도 이번 실행에서는 바뀐다. */ } return !f; });
+  return [folded, toggle];
+}
+
 export default function App({ backend }: { backend: Backend }) {
   const [rooms, setRooms] = useState<Room[] | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -1342,8 +1349,9 @@ export default function App({ backend }: { backend: Backend }) {
   // 들어온 뒤 말이 뜨면 자리를 한 번 맞춘다.
   const entering = useRef(true);
   const [menu, setMenu] = useState<MenuAt | null>(null);
-  const [folded, setFolded] = useState(() => { try { return localStorage.getItem("office.info.folded") === "1"; } catch { return false; } });
-  const toggleFold = () => setFolded((f) => { try { localStorage.setItem("office.info.folded", f ? "0" : "1"); } catch { /* 남기지 못해도 이번 실행에서는 바뀐다. */ } return !f; });
+  // 접어 둔 것은 이 기기에 남긴다: 오른쪽의 오피스와 역할 묶음, 왼쪽의 내 AI.
+  const [folded, toggleFold] = useFold("office.info.folded");
+  const [aisFolded, toggleAis] = useFold("office.ais.folded");
   // 테마: 시스템을 따르거나 색 구성 하나로 고정한다. 창의 제목줄도 그 구성의 밝기에 맞춘다.
   const [mode, setModeState] = useState<ThemeMode>(savedMode);
   useEffect(() => { void backend.setWindowTheme(mode === "system" ? null : THEMES[mode].kind).catch(() => {}); }, [backend, mode]);
@@ -1618,7 +1626,11 @@ export default function App({ backend }: { backend: Backend }) {
             </li>
           ))}
         </ul>
-        <section className="mine" id="my-ais">
+        {/* 방 목록과 내 AI 사이의 줄. 가운데의 단추로 내 AI를 접는다. 접으면 AI마다 점과 사용량만 한 줄로 남는다. */}
+        <div className="fold-line">
+          <button type="button" id="ais-fold" className="fold" aria-label={aisFolded ? "내 AI 펼치기" : "내 AI 접기"} title={aisFolded ? "펼치기" : "접기"} aria-expanded={!aisFolded} onClick={toggleAis}><Glyph name={aisFolded ? "chevUp" : "chevDown"} size={18} /></button>
+        </div>
+        <section className="mine" id="my-ais" data-folded={aisFolded}>
           <div className="row between">
             <h2>내 AI</h2>
             <button id="ai-manage" className="small" onClick={() => setSheet("ai")}>관리</button>

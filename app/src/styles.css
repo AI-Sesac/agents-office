@@ -112,6 +112,16 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .strip { display: flex; align-items: center; gap: 18px; min-height: 38px; color: var(--muted); }
 .strip li { display: flex; align-items: center; gap: 6px; }
 .info .cards { margin-top: 0; padding-top: 0; border-top: 0; }
+/* 왼쪽: 방 목록과 내 AI 사이의 줄. 칸의 틈(24)이 이미 있어 줄의 위아래 여백은 줄인다. */
+.side .fold-line { margin: -10px 0; flex: none; }
+.side .fold-line .fold { background: var(--side); }
+/* 접은 내 AI: 이름과 관리 단추, 막대, 초기화 시각을 감추고 AI마다 점과 사용량(또는 상태)만 한 줄에 둔다. */
+.mine[data-folded="true"] > .row { display: none; }
+.mine[data-folded="true"] button.usage-sum { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+.mine[data-folded="true"] .ai-row { width: auto; }
+.mine[data-folded="true"] .ai-row .track, .mine[data-folded="true"] .ai-row .sub { display: none; }
+.mine[data-folded="true"] .who { font-size: 0; gap: 0; }
+.mine[data-folded="true"] .pct, .mine[data-folded="true"] .status { font-size: 15px; }
 
 .roles { display: flex; flex-direction: column; gap: 10px; }
 .roles li { display: flex; justify-content: space-between; align-items: center; }
