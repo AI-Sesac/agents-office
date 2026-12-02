@@ -1,19 +1,62 @@
 import { describe, expect, it } from "vitest";
-import { parseMode, resolveTheme } from "./theme";
+import { THEMES, THEME_IDS, cssVars, parseMode, resolveTheme, termColors } from "./theme";
+
+/** 두 색의 대비(WCAG). */
+function contrast(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
 
 describe("테마", () => {
   it("남겨 둔 값이 없거나 모르는 값이면 시스템을 따른다", () => {
     expect(parseMode(null)).toBe("system");
     expect(parseMode("")).toBe("system");
     expect(parseMode("sepia")).toBe("system");
+    expect(parseMode("toString")).toBe("system");
     expect(parseMode("dark")).toBe("dark");
     expect(parseMode("light")).toBe("light");
+    expect(parseMode("dracula")).toBe("dracula");
   });
 
-  it("시스템을 따르면 시스템의 밝기대로, 고정하면 시스템과 관계없이 보인다", () => {
+  it("시스템을 따르면 시스템의 밝기대로 기본 라이트와 다크를, 고정하면 고른 색 구성을 보인다", () => {
     expect(resolveTheme("system", true)).toBe("dark");
     expect(resolveTheme("system", false)).toBe("light");
-    expect(resolveTheme("dark", false)).toBe("dark");
-    expect(resolveTheme("light", true)).toBe("light");
+    expect(resolveTheme("nord", false)).toBe("nord");
+    expect(resolveTheme("solarized-light", true)).toBe("solarized-light");
+  });
+
+  it.each(THEME_IDS)("%s: 글자가 바탕에서 읽힌다", (id) => {
+    const t = THEMES[id];
+    // 본문은 7, 흐린 글자(보조 설명)는 4.5, 단추의 테두리는 3 이상.
+    expect(contrast(t.ink, t.bg)).toBeGreaterThanOrEqual(7);
+    expect(contrast(t.ink, t.side)).toBeGreaterThanOrEqual(7);
+    expect(contrast(t.muted, t.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t.muted, t.side)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t.border, t.bg)).toBeGreaterThanOrEqual(3);
+    // 밝은 구성은 밝은 바탕, 어두운 구성은 어두운 바탕이다.
+    expect(contrast(t.bg, "#000000") > contrast(t.bg, "#ffffff")).toBe(t.kind === "light");
+  });
+
+  it.each(THEME_IDS)("%s: 터미널의 색이 바탕에서 읽힌다", (id) => {
+    const c = termColors(id);
+    expect(Object.keys(c)).toHaveLength(21);
+    // 검정 둘(어두운 구성)과 흰색 둘(밝은 구성)은 바탕에 묻히는 자리라 빼고 본다. 밝은 검정은 흐린 글에 쓰여 읽혀야 한다.
+    for (const [name, value] of Object.entries(c)) {
+      if (["background", "cursorAccent", "selectionBackground", "black"].includes(name)) continue;
+      expect(contrast(value, c.background), `${id} ${name}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("색 구성마다 같은 변수를 모두 넘긴다", () => {
+    const keys = Object.keys(cssVars("light"));
+    expect(keys).toHaveLength(15);
+    for (const id of THEME_IDS) expect(Object.keys(cssVars(id))).toEqual(keys);
+    // 기본 둘은 손으로 고른 값을 그대로 쓴다.
+    expect(cssVars("light")["--note"]).toBe("#fcefd2");
+    expect(cssVars("dark")["--bg"]).toBe("#17191c");
   });
 });

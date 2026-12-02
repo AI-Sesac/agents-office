@@ -1,4 +1,4 @@
-/* 색은 design/screens.py와 같다: 무채색 바탕에 AI 식별색만. */
+/* 기본 색은 design/screens.py와 같다: 무채색 바탕에 AI 식별색만. */
 :root {
   --bg: #ffffff; --side: #f4f5f6; --sel: #e4e7ea; --ink: #1c1f23; --muted: #59616b;
   --line: #dadde1; --border: #7f8791; --off: #b4bac1; --ok: #1f7a4d; --warn: #8a5300;
@@ -13,14 +13,8 @@
   color: var(--ink);
   background: var(--bg);
 }
-/* 다크: 같은 무채색을 뒤집는다. AI 식별색은 그대로 둔다. */
-:root[data-theme="dark"] {
-  --bg: #17191c; --side: #1f2226; --sel: #2e333a; --ink: #e9ebee; --muted: #a2aab4;
-  --line: #31363d; --border: #5f6771; --off: #555c65; --ok: #4cc38a; --warn: #e3a64c;
-  --run: #3ecf7c; --wait: #e9b53d;
-  --note: #3a3122; --office-in: #353941; --office-out: #1d2024;
-  color-scheme: dark;
-}
+/* 색 구성은 theme.ts가 위 변수를 바꿔 넣는다. 여기 값은 기본 라이트다. */
+:root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body { overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default; }
@@ -261,6 +255,8 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .menu button:hover, .menu button:focus-visible { background: var(--sel); }
 .menu button[role="menuitemradio"] { display: flex; align-items: center; justify-content: space-between; }
 .menu button[aria-checked="true"] { font-weight: 600; }
+.menu { max-height: calc(100vh - 16px); overflow-y: auto; }
+.menu li[role="separator"] { height: 1px; margin: 4px 6px; background: var(--line); flex: none; }
 /* 글에서 가리킨 말과 방 */
 .ref { height: auto; padding: 1px 8px; margin: 0 2px; border: 0; border-radius: 6px; background: color-mix(in srgb, currentColor 20%, transparent); color: inherit; font-weight: 600; text-align: left; vertical-align: baseline; }
 .ref:hover { background: color-mix(in srgb, currentColor 32%, transparent); }
