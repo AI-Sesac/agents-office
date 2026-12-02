@@ -1,0 +1,55 @@
+import { test, expect } from './fixtures.mjs';
+
+// 테마: 시스템을 따르거나 라이트, 다크로 고정한다. AI를 부르지 않는다. 끝나면 시스템으로 돌려놓는다.
+const theme = (p) => p.evaluate(`document.documentElement.dataset.theme`);
+const bg = (p) => p.evaluate(`getComputedStyle(document.documentElement).backgroundColor`);
+const saved = (p) => p.evaluate(`localStorage.getItem('office.theme')`);
+const system = (p) => p.evaluate(`matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'`);
+const pick = async (p, label) => {
+  await p.click('#theme');
+  await p.waitForSelector('#menu');
+  await p.evaluate(`([...document.querySelectorAll('#menu button')].find((b) => b.textContent === ${JSON.stringify(label)}).click(), true)`);
+  await p.waitForFunction(`!document.querySelector('#menu')`);
+};
+const checked = (p) => p.evaluate(`[...document.querySelectorAll('#menu button')].map((b) => b.textContent + ':' + b.getAttribute('aria-checked'))`);
+
+test('테마 메뉴에 시스템, 라이트, 다크가 있고 지금 고른 것이 표시된다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#theme');
+  await pick(p, '시스템');
+  await p.click('#theme');
+  await p.waitForSelector('#menu');
+  expect(await checked(p)).toEqual(['시스템:true', '라이트:false', '다크:false']);
+  await p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
+  await p.waitForFunction(`!document.querySelector('#menu')`);
+});
+
+test('다크를 고르면 화면이 어두워지고, 고른 것이 남는다', async ({ tauriPage: p }) => {
+  await pick(p, '다크');
+  expect(await theme(p)).toBe('dark');
+  expect(await bg(p)).toBe('rgb(23, 25, 28)');
+  expect(await saved(p)).toBe('dark');
+  expect(await p.getAttribute('#theme', 'data-mode')).toBe('dark');
+  // 창도 어두워져, 시스템의 밝기를 묻는 값이 따라온다.
+  await p.waitForFunction(`matchMedia('(prefers-color-scheme: dark)').matches`, 5000);
+  await p.click('#theme');
+  await p.waitForSelector('#menu');
+  expect(await checked(p)).toEqual(['시스템:false', '라이트:false', '다크:true']);
+  await p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
+});
+
+test('라이트를 고르면 밝아진다', async ({ tauriPage: p }) => {
+  await pick(p, '라이트');
+  expect(await theme(p)).toBe('light');
+  expect(await bg(p)).toBe('rgb(255, 255, 255)');
+  expect(await saved(p)).toBe('light');
+  await p.waitForFunction(`!matchMedia('(prefers-color-scheme: dark)').matches`, 5000);
+});
+
+test('시스템을 고르면 남긴 것을 지우고 시스템의 밝기를 따른다', async ({ tauriPage: p }) => {
+  await pick(p, '다크');
+  await pick(p, '시스템');
+  expect(await saved(p)).toBeNull();
+  // 창을 시스템에 돌려준 뒤 시스템의 밝기가 다시 읽힌다.
+  await new Promise((r) => setTimeout(r, 800));
+  expect(await theme(p)).toBe(await system(p));
+});

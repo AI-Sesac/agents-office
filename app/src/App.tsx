@@ -17,6 +17,7 @@ import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, ty
 import { ON_WINDOWS } from "./platform";
 import { createTalk, type Live, type Problem, type Queued } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
+import { THEME_MODES, THEME_NAME, savedMode, setMode, type ThemeMode } from "./theme";
 import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
@@ -879,7 +880,7 @@ function jump(id: string): boolean {
   return true;
 }
 
-type MenuItem = { label: string; run: () => void };
+type MenuItem = { label: string; run: () => void; on?: boolean };
 type MenuAt = { x: number; y: number; items: MenuItem[] };
 /** 오른쪽 버튼 메뉴. 밖을 누르거나 Esc를 누르면 닫힌다. */
 function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
@@ -899,7 +900,11 @@ function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
     <ul className="menu" id="menu" role="menu" ref={box} style={{ left, top }}>
       {menu.items.map((item) => (
         <li key={item.label} role="none">
-          <button type="button" role="menuitem" onClick={() => { onClose(); item.run(); }}>{item.label}</button>
+          {item.on === undefined ? (
+            <button type="button" role="menuitem" onClick={() => { onClose(); item.run(); }}>{item.label}</button>
+          ) : (
+            <button type="button" role="menuitemradio" aria-checked={item.on} onClick={() => { onClose(); item.run(); }}>{item.label}{item.on && <Glyph name="check" size={18} />}</button>
+          )}
         </li>
       ))}
     </ul>
@@ -1336,6 +1341,13 @@ export default function App({ backend }: { backend: Backend }) {
   // 들어온 뒤 말이 뜨면 자리를 한 번 맞춘다.
   const entering = useRef(true);
   const [menu, setMenu] = useState<MenuAt | null>(null);
+  // 테마: 시스템을 따르거나 라이트, 다크로 고정한다. 창의 제목줄도 함께 맞춘다.
+  const [mode, setModeState] = useState<ThemeMode>(savedMode);
+  useEffect(() => { void backend.setWindowTheme(mode === "system" ? null : mode).catch(() => {}); }, [backend, mode]);
+  const themeMenu = (e: React.MouseEvent) => {
+    const at = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: at.left, y: at.bottom + 6, items: THEME_MODES.map((m) => ({ label: THEME_NAME[m], on: m === mode, run: () => { setMode(m); setModeState(m); } })) });
+  };
   const closeMenu = useCallback(() => setMenu(null), []);
   const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }); };
   // 글에서 가리킨 다른 방의 말. 아이디(앞 여덟 글자)로 찾아 둔다. 없으면 null.
@@ -1561,7 +1573,10 @@ export default function App({ backend }: { backend: Backend }) {
       <nav className="side">
         <div className="brand">
           <span>Agent Office<small id="version">v{__APP_VERSION__}</small></span>
-          <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
+          <span className="row tools">
+            <button type="button" id="theme" className="icon" aria-label="테마" title="테마" aria-haspopup="menu" data-mode={mode} onClick={themeMenu}><Glyph name="theme" size={22} /></button>
+            <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
+          </span>
         </div>
         <button id="new-room" className="wide" onClick={() => setSheet("room")}>새 방</button>
         <ul className="rooms" id="rooms">

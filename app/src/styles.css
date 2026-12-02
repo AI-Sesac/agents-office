@@ -5,10 +5,21 @@
   --claude: #c2410c; --codex: #2563eb; --gemini: #7c3aed;
   /* 상태의 색: 진행 중과 완료, 대기. */
   --run: #1f9d57; --wait: #e0a11b;
+  /* 확인 카드와 알림의 바탕, 오피스의 배경. */
+  --note: #fcefd2; --office-in: #fdfaf5; --office-out: #f1ece4;
+  color-scheme: light;
   /* 윈도우: 한국어 윈도우의 system-ui(맑은 고딕)는 경로의 \를 ₩로 그린다. 글자는 Segoe UI로, 한글은 맑은 고딕으로 그린다. */
   font: 17px/1.45 -apple-system, "Apple SD Gothic Neo", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   color: var(--ink);
   background: var(--bg);
+}
+/* 다크: 같은 무채색을 뒤집는다. AI 식별색은 그대로 둔다. */
+:root[data-theme="dark"] {
+  --bg: #17191c; --side: #1f2226; --sel: #2e333a; --ink: #e9ebee; --muted: #a2aab4;
+  --line: #31363d; --border: #5f6771; --off: #555c65; --ok: #4cc38a; --warn: #e3a64c;
+  --run: #3ecf7c; --wait: #e9b53d;
+  --note: #3a3122; --office-in: #353941; --office-out: #1d2024;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
@@ -24,7 +35,7 @@ button {
 }
 button:not(:disabled):active { background: var(--sel); }
 button.primary { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-button.primary:not(:disabled):active { background: #000; }
+button.primary:not(:disabled):active { background: color-mix(in srgb, var(--ink) 80%, #000); }
 button:disabled { opacity: 0.4; }
 button.wide { width: 100%; }
 button.icon { width: 40px; height: 40px; padding: 0; border-radius: 8px; display: grid; place-items: center; flex: none; }
@@ -47,6 +58,9 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .brand small { margin-left: 8px; font-size: 15px; font-weight: 400; color: var(--muted); }
 .brand button.icon { width: 36px; height: 36px; color: var(--muted); border-color: transparent; background: transparent; }
 .brand button.icon:hover { color: var(--ink); }
+.brand > span:first-child { white-space: nowrap; }
+.brand .tools { gap: 0; flex: none; }
+.brand .tools button.icon { width: 34px; height: 34px; }
 /* 도움말: 머리와 버튼은 그대로 두고 글만 스크롤한다. */
 .sheet.help { width: 860px; height: calc(100vh - 48px); overflow: hidden; gap: 20px; }
 .help-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -161,7 +175,7 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 .radio.claude:checked { border-color: var(--claude); } .radio.codex:checked { border-color: var(--codex); } .radio.gemini:checked { border-color: var(--gemini); }
 .radio:disabled { background: var(--side); border-color: var(--line); }
 select { font: inherit; height: 42px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--ink); }
-.notice { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 18px; border-radius: 8px; background: #fcefd2; }
+.notice { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 18px; border-radius: 8px; background: var(--note); }
 
 .chat { position: relative; }
 .composer { position: relative; }
@@ -185,7 +199,7 @@ button.bare { width: 24px; height: 24px; padding: 0; border: 0; background: none
 .drop > div { height: 100%; border: 1px solid var(--ink); border-radius: 12px; background: var(--sel); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; font-size: 22px; }
 
 .cards { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--line); }
-.card { background: #fcefd2; border-radius: 8px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.card { background: var(--note); border-radius: 8px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
 .card > b { font-size: 19px; overflow-wrap: anywhere; }
 .card .effect { font-size: 15px; }
 .card .files { font-size: 15px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
@@ -195,7 +209,7 @@ button.bare { width: 24px; height: 24px; padding: 0; border: 0; background: none
 .blocked summary { cursor: pointer; width: fit-content; }
 .blocked pre { margin-top: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--side); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; font: 14px ui-monospace, Menlo, Consolas, monospace; -webkit-user-select: text; user-select: text; }
 .card pre { margin: 6px 0 0; padding: 8px 10px; background: var(--bg); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px ui-monospace, Menlo, Consolas, monospace; -webkit-user-select: text; user-select: text; }
-.card button { background: #fcefd2; }
+.card button { background: var(--note); }
 .card button.primary { background: var(--ink); }
 .card.later { background: var(--side); }
 .card.later button:not(.primary) { background: var(--side); }
@@ -245,12 +259,14 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .menu { position: fixed; z-index: 20; width: 220px; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); display: flex; flex-direction: column; gap: 2px; }
 .menu button { width: 100%; height: 42px; padding: 0 12px; border: 0; border-radius: 6px; background: none; text-align: left; font-weight: 400; }
 .menu button:hover, .menu button:focus-visible { background: var(--sel); }
+.menu button[role="menuitemradio"] { display: flex; align-items: center; justify-content: space-between; }
+.menu button[aria-checked="true"] { font-weight: 600; }
 /* 글에서 가리킨 말과 방 */
-.ref { height: auto; padding: 1px 8px; margin: 0 2px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .2); color: inherit; font-weight: 600; text-align: left; vertical-align: baseline; }
-.ref:hover { background: rgba(255, 255, 255, .32); }
+.ref { height: auto; padding: 1px 8px; margin: 0 2px; border: 0; border-radius: 6px; background: color-mix(in srgb, currentColor 20%, transparent); color: inherit; font-weight: 600; text-align: left; vertical-align: baseline; }
+.ref:hover { background: color-mix(in srgb, currentColor 32%, transparent); }
 
 /* 오피스 */
-.office { position: relative; grid-column: 2 / -1; min-width: 0; min-height: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 45%, #fdfaf5 0%, #f1ece4 100%); }
+.office { position: relative; grid-column: 2 / -1; min-width: 0; min-height: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 45%, var(--office-in) 0%, var(--office-out) 100%); }
 .office canvas { width: 100%; height: 100%; display: block; cursor: grab; }
 .office canvas:active { cursor: grabbing; }
 .office-back { position: absolute; top: 20px; left: 20px; height: 42px; padding: 0 16px 0 10px; display: inline-flex; align-items: center; gap: 6px; background: var(--bg); }

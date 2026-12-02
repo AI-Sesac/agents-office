@@ -639,6 +639,17 @@ fn request_attention(window: tauri::WebviewWindow) {
     let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
 }
 
+/// 창의 제목줄을 화면의 테마에 맞춘다. 고른 것이 없으면(None) 시스템을 따른다.
+#[tauri::command]
+fn window_theme(window: tauri::WebviewWindow, theme: Option<String>) {
+    let theme = match theme.as_deref() {
+        Some("dark") => Some(tauri::Theme::Dark),
+        Some("light") => Some(tauri::Theme::Light),
+        _ => None,
+    };
+    let _ = window.set_theme(theme);
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
@@ -721,6 +732,7 @@ pub fn run() {
             room_open_folder,
             copy_text,
             request_attention,
+            window_theme,
             store::room_role_set,
             store::room_team_set,
             store::session_get,
