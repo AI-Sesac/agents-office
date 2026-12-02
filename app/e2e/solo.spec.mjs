@@ -40,7 +40,9 @@ test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 나오지
   expect(/^room( \d+)?$/.test(path.basename(room.folder))).toBe(true);
   // 오른쪽에는 역할 목록 대신 그 AI 하나가 보인다.
   expect(await p.count('#room-roles')).toBe(0);
-  await expect(p.locator('#room-solo h2')).toHaveText('AI');
+  await expect(p.locator('#room-solo h2')).toHaveText('역할');
+  // 1:1 방의 역할은 팀장 하나다.
+  expect(await p.evaluate(`[...document.querySelectorAll('#room-solo .roles li')].map((li) => li.dataset.role + ':' + li.querySelector('.role').textContent)`)).toEqual(['lead:팀장']);
   await expect(p.locator('#room-solo .who')).toHaveText('클로드');
   await expect(p.locator('#room-solo .detail')).toHaveText('Opus (높음)');
   await expect(p.locator('#to-team')).toHaveText('팀으로');
@@ -94,7 +96,7 @@ test('오피스에는 그 AI의 자리 하나만 있다', async ({ tauriPage: p 
 test('AI 화면에서 추론 수준과 모델을 바꾼다', async ({ tauriPage: p }) => {
   await p.click('#roles-edit');
   await p.waitForSelector('#solo-sheet');
-  await expect(p.locator('#solo-title')).toHaveText('AI');
+  await expect(p.locator('#solo-title')).toHaveText('역할');
   expect(await p.evaluate(`document.querySelector('#solo-level').value`)).toBe('low');
   await p.evaluate(`(() => { const el = document.querySelector('#solo-level'); el.value = 'medium'; el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   await p.click('#solo-save');

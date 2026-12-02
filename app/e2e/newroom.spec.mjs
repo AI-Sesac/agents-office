@@ -103,5 +103,14 @@ test('1:1도 역할이 있다: 팀장 하나를 그 AI가 맡고, 바꾸기로 �
   expect(room.roles.lead).toBe('claude');
   expect(room.levels).toEqual({ lead: 'low', design: 'low', build: 'low', review: 'low' });
   await expect(p.locator('#room-solo .detail')).toHaveText(/낮음\)$/);
+  // 만든 방의 오른쪽 칸도 같은 모양이다: 역할, 팀장 한 줄.
+  await expect(p.locator('#room-solo h2')).toHaveText('역할');
+  expect(await p.evaluate(`[...document.querySelectorAll('#room-solo .roles li')].map((li) => li.dataset.role + ':' + li.querySelector('.role').textContent + ':' + li.querySelector('.who').textContent)`)).toEqual(['lead:팀장:클로드']);
+  // 접어도 팀장의 그림 하나가 남는다.
+  const was = await p.getAttribute('#info', 'data-folded');
+  if (was !== 'true') await p.click('#info-fold');
+  await p.waitForSelector('#info-strip');
+  expect(await p.evaluate(`[...document.querySelectorAll('#info-strip li')].map((li) => li.dataset.role + ':' + !!li.querySelector('svg'))`)).toEqual(['lead:true']);
+  if (was !== 'true') await p.click('#info-fold');
   expect(await inv(p, 'room_delete', { id: room.id })).toEqual({ ok: null });
 });

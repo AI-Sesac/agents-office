@@ -509,7 +509,7 @@ function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
   return (
     <Veil onClose={onClose}>
       <form className="sheet" id="solo-sheet" role="dialog" aria-modal="true" aria-labelledby="solo-title" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <h2 id="solo-title">AI</h2>
+        <h2 id="solo-title">역할</h2>
         <fieldset className="field">
           <legend>AI</legend>
           <div className="checks">
@@ -1781,8 +1781,8 @@ export default function App({ backend }: { backend: Backend }) {
         {folded && room && states && (
           <ul className="strip" id="info-strip">
             {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
-              <li key={role} data-role={role} data-state={states[role]} title={`${room.mode === "solo" ? AI_NAME[room.roles[role]] : ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
-                {room.mode === "solo" ? <i className={"dot " + room.roles[role]} /> : <RoleIcon role={role} />}
+              <li key={role} data-role={role} data-state={states[role]} title={`${ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
+                <RoleIcon role={role} />
                 <i className={"dot s-" + states[role]} />
               </li>
             ))}
@@ -1798,14 +1798,16 @@ export default function App({ backend }: { backend: Backend }) {
         {room && room.mode === "solo" && (
           <section id="room-solo">
             <div className="row between">
-              <h2>AI</h2>
+              <h2>역할</h2>
               <div className="row">
                 <button id="to-team" className="small" disabled={!!live} onClick={() => setSheet("toteam")}>팀으로</button>
                 <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("solo")}>바꾸기</button>
               </div>
             </div>
-            <ul className="roles detailed solo">
-              <li data-state={states?.lead}>
+            {/* 1:1 방의 역할은 팀장 하나다. 팀 방의 역할 줄과 같은 모양으로 보인다. */}
+            <ul className="roles detailed">
+              <li data-role="lead" data-state={states?.lead}>
+                <span className="role"><RoleIcon role="lead" />{ROLE_NAME.lead}</span>
                 <Who ai={room.roles.lead} />
                 {states && <i className={"dot s-" + states.lead} title={STATE_NAME[states.lead]} />}
                 <small className="detail">{roleDetail(room, "lead", catalog)}</small>
