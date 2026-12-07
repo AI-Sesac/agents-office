@@ -1553,8 +1553,9 @@ export default function App({ backend }: { backend: Backend }) {
   const entering = useRef(true);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   // 접어 둔 것은 이 기기에 남긴다: 오른쪽의 오피스와 역할 묶음, 왼쪽의 내 AI.
-  const [folded, toggleFold] = useFold("office.info.folded");
   const [aisFolded, toggleAis] = useFold("office.ais.folded");
+  // 오른쪽 칸을 옆으로 접은 것. 접으면 좁은 띠(역할의 그림과 상태 점, 카드의 수)만 남고 대화 칸이 넓어진다.
+  const [railed, toggleRail] = useFold("office.info.rail");
   // 테마: 시스템을 따르거나 색 구성 하나로 고정한다. 창의 제목줄도 그 구성의 밝기에 맞춘다.
   const [mode, setModeState] = useState<ThemeMode>(savedMode);
   useEffect(() => { void backend.setWindowTheme(mode === "system" ? null : THEMES[mode].kind).catch(() => {}); }, [backend, mode]);
@@ -1852,7 +1853,7 @@ export default function App({ backend }: { backend: Backend }) {
   );
 
   return (
-    <div className="app">
+    <div className="app" data-rail={(railed && !!room) || undefined}>
       <nav className="side">
         <div className="brand">
           <span>Agent Office<small id="version">v{__APP_VERSION__}</small></span>
@@ -1972,19 +1973,30 @@ export default function App({ backend }: { backend: Backend }) {
         )}
       </main>
 
-      <aside className="info" id="info" data-folded={folded}>
-        {/* 오피스와 역할은 한 묶음이다. 접으면 역할의 그림과 상태 점 한 줄만 남는다. */}
-        {folded && room && states && (
-          <ul className="strip" id="info-strip">
-            {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
-              <li key={role} data-role={role} data-state={states[role]} title={`${ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
-                <RoleIcon role={role} />
-                <i className={"dot s-" + states[role]} />
-              </li>
-            ))}
-          </ul>
+      <aside className="info" id="info" data-rail={(railed && !!room) || undefined} onClick={railed && room ? toggleRail : undefined}>
+        {/* 옆으로 접는 단추: 칸의 맨 위, 작은 오피스 위에 자리를 두고 오른쪽 끝에 둔다. 세 줄의 오른쪽 끝이 아래 줄들(오피스, 바꾸기)의 오른쪽 끝과 맞고, 접어도 같은 자리에 있다. 방 머리줄의 단추들과 높이가 같다. */}
+        {room && (
+          <div className="info-top">
+            <button type="button" id="info-side" className="icon" aria-label={railed ? "옆 칸 펼치기" : "옆 칸 접기"} title={railed ? "펼치기" : "접기"} aria-expanded={!railed} onClick={(e) => { e.stopPropagation(); toggleRail(); }}><Glyph name="bars" size={24} /></button>
+          </div>
         )}
-        {!folded && (
+        {/* 옆으로 접은 띠: 역할의 그림과 상태 점을 세로로, 그 아래에 카드의 수. 어디를 눌러도 펼쳐진다. */}
+        {railed && room && (
+          <>
+            {states && (
+              <ul className="rail" id="info-rail">
+                {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
+                  <li key={role} data-role={role} data-state={states[role]} title={`${ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
+                    <RoleIcon role={role} />
+                    <i className={"dot s-" + states[role]} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {cards.length > 0 && <button type="button" id="rail-cards" className="rail-cards" aria-label={`확인 카드 ${cards.length}`} title="확인 카드">{cards.length}</button>}
+          </>
+        )}
+        {!(railed && room) && (
           <>
         {room && (
           <Suspense fallback={<div className="office mini" />}>
@@ -2021,15 +2033,9 @@ export default function App({ backend }: { backend: Backend }) {
             <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />
           </section>
         )}
+        {cardList}
           </>
         )}
-        {/* 접는 단추는 묶음과 카드 사이의 줄에 둔다. 묶음 전체를 접는다는 것이 자리로 읽힌다. */}
-        {room && (
-          <div className="fold-line">
-            <button type="button" id="info-fold" className="fold" aria-label={folded ? "오피스와 역할 펼치기" : "오피스와 역할 접기"} title={folded ? "펼치기" : "접기"} aria-expanded={!folded} onClick={toggleFold}><Glyph name={folded ? "chevDown" : "chevUp"} size={18} /></button>
-          </div>
-        )}
-        {cardList}
       </aside>
         </>
       )}

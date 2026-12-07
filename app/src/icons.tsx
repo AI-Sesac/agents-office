@@ -23,6 +23,7 @@ const GLYPH = {
   back: "M15 5 L8 12 L15 19",
   chevUp: "M5 15 L12 8 L19 15",
   chevDown: "M5 9 L12 16 L19 9",
+  bars: "M5 7 H19 M5 12 H19 M5 17 H19",
   trash: "M5 7 H19 M10 7 V4 H14 V7 M7 7 L8 20 H16 L17 7 M10 11 V16 M14 11 V16",
   refresh: "M20 12 A8 8 0 1 1 17.6 6.3 M20 4 V9 H15",
   // 테마 단추: 밝은 구성이면 해, 어두운 구성이면 달.
