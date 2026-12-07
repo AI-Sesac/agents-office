@@ -106,11 +106,12 @@ test('1:1도 역할이 있다: 팀장 하나를 그 AI가 맡고, 바꾸기로 �
   // 만든 방의 오른쪽 칸도 같은 모양이다: 역할, 팀장 한 줄.
   await expect(p.locator('#room-solo h2')).toHaveText('역할');
   expect(await p.evaluate(`[...document.querySelectorAll('#room-solo .roles li')].map((li) => li.dataset.role + ':' + li.querySelector('.role').textContent + ':' + li.querySelector('.who').textContent)`)).toEqual(['lead:팀장:클로드']);
-  // 접어도 팀장의 그림 하나가 남는다.
-  const was = await p.getAttribute('#info', 'data-folded');
-  if (was !== 'true') await p.click('#info-fold');
-  await p.waitForSelector('#info-strip');
-  expect(await p.evaluate(`[...document.querySelectorAll('#info-strip li')].map((li) => li.dataset.role + ':' + !!li.querySelector('svg'))`)).toEqual(['lead:true']);
-  if (was !== 'true') await p.click('#info-fold');
+  // 옆으로 접어도 띠에 팀장의 그림 하나가 남는다.
+  const was = await p.evaluate(`document.querySelector('#info').hasAttribute('data-rail')`);
+  if (!was) await p.click('#info-side');
+  await p.waitForSelector('#info-rail');
+  expect(await p.evaluate(`[...document.querySelectorAll('#info-rail li')].map((li) => li.dataset.role + ':' + !!li.querySelector('svg'))`)).toEqual(['lead:true']);
+  if (!was) await p.click('#info-side');
+  await p.waitForSelector('#room-solo');
   expect(await inv(p, 'room_delete', { id: room.id })).toEqual({ ok: null });
 });

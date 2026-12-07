@@ -18,7 +18,7 @@ async function say(p, text) {
 }
 let room;
 
-test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 나오지 않는다', async ({ tauriPage: p }) => {
+test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 팀장 하나다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 30000);
   await p.click('#new-room');
   await aiReady(p);
@@ -27,7 +27,8 @@ test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 나오지
   expect(await p.count('.sheet .roles li')).toBe(4);
   await expect(p.locator('#new-mode-solo')).toHaveText('1:1');
   await p.click('#new-mode-solo');
-  expect(await p.count('.sheet .roles li')).toBe(0);
+  // 1:1도 역할을 보인다. 팀장 하나이고 고른 AI가 맡는다(2026-12-02부터).
+  expect(await p.evaluate(`[...document.querySelectorAll('.sheet .roles li')].map((li) => li.dataset.role)`)).toEqual(['lead']);
   expect(await p.count('.sheet [data-solo-ai]')).toBe(3);
   await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
   await setText(p, '#new-topic', TOPIC);
