@@ -1048,6 +1048,20 @@ function SizeButton({ backend }: { backend: Backend }) {
   );
 }
 
+/** 대화 칸의 크기를 한 줄로. 크기가 바뀌었는지 볼 때 쓴다. */
+const boxOf = (el: HTMLElement) => `${el.clientWidth}x${el.clientHeight}`;
+/** 대화 칸의 위쪽 끝(top)에 걸친 첫 말과, 그 말의 머리가 위쪽 끝에서 떨어진 거리. 말은 위에서 아래로 놓이므로 반씩 좁혀 찾는다. */
+function anchorOf(el: HTMLElement, top: number): { el: Element; off: number } | null {
+  const kids = el.children;
+  let lo = 0, hi = kids.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (kids[mid].getBoundingClientRect().bottom > top) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo < kids.length ? { el: kids[lo], off: kids[lo].getBoundingClientRect().top - top } : null;
+}
+
 type MenuItem = { label: string; run: () => void };
 type MenuAt = { x: number; y: number; items: MenuItem[] };
 /** 오른쪽 버튼 메뉴. 밖을 누르거나 Esc를 누르면 닫힌다. */
@@ -1513,7 +1527,10 @@ export default function App({ backend }: { backend: Backend }) {
   const catalogOnce = useMemo(() => loadCatalog(backend).catch(() => EMPTY), [backend]);
   const [catalog, setCatalog] = useState<Catalog>(EMPTY);
   useEffect(() => { catalogOnce.then(setCatalog); }, [catalogOnce]);
-  const log = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement | null>(null);
+  /** 대화 칸의 크기(마지막으로 자리를 맞춘 때의 것)와 그 크기를 지켜보는 것. */
+  const box = useRef("");
+  const watch = useRef<ResizeObserver | null>(null);
   // 방마다 마지막으로 보던 자리. 오피스에 다녀오거나 방을 바꿨다 돌아와도 그 자리로 간다. end면 맨 아래에 있었다.
   const spots = useRef(new Map<string, { top: number; end: boolean }>());
   // 방마다 입력칸에 쓰다 만 것.
@@ -1738,13 +1755,39 @@ export default function App({ backend }: { backend: Backend }) {
   const onScroll = () => {
     const el = log.current;
     if (!el || !currentId || entering.current) return;
+    // 칸의 크기가 바뀌는 사이에 난 스크롤은 사용자가 움직인 것이 아니다. 크기를 지켜보는 쪽이 자리를 맞춘 뒤 다시 부른다.
+    if (boxOf(el) !== box.current) return;
     const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     stick.current = bottom;
     setAtEnd(bottom);
     spots.current.set(currentId, { top: el.scrollTop, end: bottom });
     const top = el.getBoundingClientRect().top;
+    anchor.current = bottom ? null : anchorOf(el, top);
     setSpot(spotOf(users.map((m) => (document.getElementById(`m-${m.id}`)?.getBoundingClientRect().top ?? 0) - top), el.clientHeight));
   };
+  // 창의 크기나 글자 크기가 바뀌거나 오른쪽 칸을 옆으로 접으면 대화 칸의 크기와 글의 높이가 함께 바뀐다. 맨 아래를 보고 있었으면 맨 아래를, 올려 읽는 중이었으면 보던 말을 지킨다.
+  const anchor = useRef<{ el: Element; off: number } | null>(null);
+  const scrolled = useRef(onScroll);
+  scrolled.current = onScroll;
+  const setLog = useCallback((el: HTMLDivElement | null) => {
+    log.current = el;
+    watch.current?.disconnect();
+    watch.current = null;
+    if (!el) return;
+    box.current = boxOf(el);
+    watch.current = new ResizeObserver(() => {
+      if (boxOf(el) === box.current) return;
+      box.current = boxOf(el);
+      // 방에 들어서는 중이면 들어서는 쪽이 자리를 정한다.
+      const at = anchor.current;
+      if (entering.current) { /* 그대로 둔다 */ }
+      else if (stick.current) el.scrollTop = el.scrollHeight;
+      // 위로 올려 읽는 중이면 보던 말이 같은 높이에 오게 한다. 칸의 너비가 바뀌면 줄이 다시 나뉘어 위의 글의 높이가 달라진다.
+      else if (at?.el.isConnected) el.scrollTop += at.el.getBoundingClientRect().top - el.getBoundingClientRect().top - at.off;
+      scrolled.current();
+    });
+    watch.current.observe(el);
+  }, []);
   const toEnd = () => log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
   const msgMenu = (m: Message) => (e: React.MouseEvent) =>
     openMenu(e, [
@@ -1867,7 +1910,7 @@ export default function App({ backend }: { backend: Backend }) {
             {pane !== "term" && (
             <div className="part part-talk" id="part-talk">
             <div className="logwrap">
-            <div className="log" id="log" ref={log} onScroll={onScroll}>
+            <div className="log" id="log" ref={setLog} onScroll={onScroll}>
               {messages.map((m) => [
                 m.id === fresh && <div key="new" className="new-line" id="new-line"><span>새 메시지</span></div>,
                 m.author === "app" ? (
