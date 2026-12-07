@@ -1823,6 +1823,9 @@ export default function App({ backend }: { backend: Backend }) {
   useLayoutEffect(() => {
     const el = log.current;
     if (!el || !currentId) return;
+    // 여기서 자리를 맞추므로 칸의 크기도 지금 것으로 적는다(분할을 켜고 끄면 높이가, 글이 늘어 스크롤 막대가 생기면 너비가 바뀐다).
+    // 적지 않으면 크기를 지켜보는 쪽이 알아채기 전(같은 프레임)에 난 스크롤을 버리고, 뒤늦게 맨 아래로 되돌린다.
+    box.current = boxOf(el);
     if (entering.current) {
       // 방의 말이 아직 뜨지 않았다.
       if (messages.length === 0 && !live && !problem) return;
