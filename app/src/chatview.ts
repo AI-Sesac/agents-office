@@ -52,6 +52,30 @@ export function filterMap(users: Message[], query: string): { n: number; m: Mess
   return users.map((m, i) => ({ n: i + 1, m })).filter(({ m }) => !q || oneLine(m).toLowerCase().includes(q));
 }
 
+/** 대화 맵에 한 번에 그리는 눈금의 수의 상한. 내 말이 이보다 많으면 지금 위치 둘레의 눈금만 그린다. */
+export const MAP_TICKS = 20;
+/** 눈금 하나가 차지하는 높이(px). */
+export const MAP_PITCH = 24;
+/** 대화 칸이 아무리 낮아도 그리는 눈금의 수. 이것도 안 들어가면 눈금 사이가 줄어든다. */
+export const MAP_MIN = 5;
+
+/** 높이 room(px) 안에 들어가는 눈금의 수. 분할이나 작은 창처럼 대화 칸이 낮으면 눈금을 덜 그린다. */
+export function mapMax(room: number, pitch = MAP_PITCH, min = MAP_MIN, max = MAP_TICKS): number {
+  return Math.max(min, Math.min(max, Math.floor(room / pitch)));
+}
+
+/**
+ * 대화 맵에 그릴 눈금의 첫 차례. 내 말이 max개를 넘으면 from부터 max개만 그린다.
+ * 구간은 지금 위치가 끝에서 edge칸 안으로 들어올 때만 따라 움직인다. 그래야 지금 위치의 눈금이 띠 안에서 움직여 보인다. was는 앞서 그린 구간의 첫 차례다.
+ * 눈금이 적으면 edge를 줄여 지금 위치가 가운데에 머물게 한다.
+ */
+export function mapFrom(count: number, spot: number, was: number, max = MAP_TICKS, edge = 3): number {
+  if (count <= max) return 0;
+  const e = Math.min(edge, Math.floor((max - 1) / 2));
+  const from = Math.min(Math.max(was, spot + e + 1 - max), spot - e);
+  return Math.max(0, Math.min(from, count - max));
+}
+
 /** 위쪽 절반 안에 머리가 들어온 마지막 내 말. 대화 맵에서 지금 위치로 표시한다. 가운데로 찾아간 말이 지금 위치가 된다. tops는 대화창 위에서 잰 각 말의 위치다. */
 export function spotOf(tops: number[], height: number): number {
   let at = 0;

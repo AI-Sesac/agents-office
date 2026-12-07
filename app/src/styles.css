@@ -388,14 +388,14 @@ button.chip-run .dot.s-working { width: 14px; height: 14px; }
 .others-list b { max-width: 100%; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .others-list .role { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 
-/* 대화 맵 */
+/* 대화 맵. 띠와 목록은 대화 칸 안에 머문다. --map-room은 대화 칸의 높이에서 위아래 32px씩을 뺀 값이다(ChatMap이 잰다). */
 .map { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); max-height: calc(100% - 64px); display: flex; align-items: center; z-index: 2; }
-.ticks { display: flex; flex-direction: column; justify-content: center; max-height: calc(100vh - 360px); }
+.ticks { display: flex; flex-direction: column; justify-content: center; max-height: var(--map-room, calc(100vh - 360px)); }
 button.tick { flex: 0 1 24px; min-height: 0; width: 32px; height: auto; padding: 0; border: 0; border-radius: 0; background: none; position: relative; }
 button.tick::before { content: ""; position: absolute; right: 6px; top: 50%; width: 16px; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--off); }
 button.tick[aria-current="true"]::before { width: 22px; background: var(--ink); }
 button.tick:hover::before { background: var(--border); }
-.map-list { display: none; position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 440px; max-height: min(560px, calc(100vh - 260px)); padding: 8px; margin-right: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); flex-direction: column; gap: 6px; }
+.map-list { display: none; position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 440px; max-height: min(560px, calc(var(--map-room, calc(100vh - 308px)) + 48px)); padding: 8px; margin-right: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); flex-direction: column; gap: 6px; }
 .map:hover .map-list, .map:focus-within .map-list { display: flex; }
 .map-find { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); flex: none; }
 .map-find input { height: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--ink); }

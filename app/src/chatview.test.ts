@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
+import { MAP_MIN, MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMax, oneLine, span, spotOf } from "./chatview";
 import type { Message } from "./rooms";
 
 const msg = (seq: number, author: "user" | "ai", body = `${seq}`): Message => ({ id: `m${seq}`, roomId: "r", seq, author, ai: author === "ai" ? "claude" : null, role: null, body, createdAt: "2026-12-01T05:38:00Z", attachments: [] });
@@ -48,5 +48,48 @@ describe("새 메시지와 대화 맵", () => {
   it("위쪽 절반 안의 마지막 말이 지금 위치", () => {
     expect(spotOf([-500, -100, 450, 900], 1000)).toBe(2);
     expect(spotOf([600, 900], 1000)).toBe(0);
+  });
+  it("눈금은 상한까지만 그리고, 구간은 지금 위치가 끝에 가까워질 때만 움직인다", () => {
+    // 상한 이하면 전부 그린다.
+    expect(mapFrom(MAP_TICKS, 5, 0)).toBe(0);
+    expect(mapFrom(2, 1, 7)).toBe(0);
+    // 맨 아래에서 열면 구간이 끝에 붙는다.
+    expect(mapFrom(100, 99, 0)).toBe(80);
+    // 구간 안쪽에서 움직이는 동안은 그대로 둔다.
+    expect(mapFrom(100, 90, 80)).toBe(80);
+    expect(mapFrom(100, 83, 80)).toBe(80);
+    // 끝에서 세 칸 안으로 들어오면 따라 움직인다.
+    expect(mapFrom(100, 82, 80)).toBe(79);
+    expect(mapFrom(100, 97, 70)).toBe(80);
+    // 멀리 건너뛰어도 지금 위치가 구간 안에 있고, 처음과 끝을 넘지 않는다.
+    expect(mapFrom(100, 0, 80)).toBe(0);
+    expect(mapFrom(100, 50, 0)).toBe(34);
+    for (let spot = 0; spot < 100; spot++) for (const was of [0, 40, 80]) {
+      const from = mapFrom(100, spot, was);
+      expect(from >= 0 && from + MAP_TICKS <= 100 && spot >= from && spot < from + MAP_TICKS).toBe(true);
+    }
+  });
+  it("눈금의 수는 대화 칸의 높이를 따른다", () => {
+    // 넉넉하면 상한까지.
+    expect(mapMax(596)).toBe(MAP_TICKS);
+    expect(mapMax(MAP_TICKS * MAP_PITCH)).toBe(MAP_TICKS);
+    // 낮으면 들어가는 만큼만.
+    expect(mapMax(MAP_TICKS * MAP_PITCH - 1)).toBe(MAP_TICKS - 1);
+    expect(mapMax(270)).toBe(11);
+    // 아주 낮아도 하한만큼은 그린다.
+    expect(mapMax(115)).toBe(MAP_MIN);
+    expect(mapMax(0)).toBe(MAP_MIN);
+    expect(mapMax(-64)).toBe(MAP_MIN);
+  });
+  it("눈금이 적어도 지금 위치는 구간 안에 있다", () => {
+    for (const max of [MAP_MIN, 6, 7, 11]) for (let spot = 0; spot < 100; spot++) for (const was of [0, 40, 100 - max]) {
+      const from = mapFrom(100, spot, was, max);
+      expect(from >= 0 && from + max <= 100 && spot >= from && spot < from + max).toBe(true);
+    }
+    // 하한에서는 지금 위치가 가운데에 온다.
+    expect(mapFrom(100, 50, 0, MAP_MIN)).toBe(48);
+    // 높이가 바뀌어 눈금이 줄면 앞서의 구간에서 지금 위치 쪽으로 다시 잡는다.
+    expect(mapFrom(100, 99, 80, 11)).toBe(89);
+    expect(mapFrom(100, 80, 80, 11)).toBe(77);
   });
 });

@@ -18,7 +18,7 @@ import { ON_WINDOWS } from "./platform";
 import { createTalk, type Live, type Problem, type Queued } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
 import { SIZES, SIZE_IDS, SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTheme, saveSize, savedMode, savedSize, setMode, type SizeId, type ThemeMode } from "./theme";
-import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
+import { MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMax, oneLine, span, spotOf } from "./chatview";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
 const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", failed: "응답을 받지 못했습니다" };
@@ -1092,6 +1092,24 @@ function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: 
   const [query, setQuery] = useState("");
   const rows = filterMap(users, query);
   const list = useRef<HTMLUListElement>(null);
+  // 눈금의 띠는 대화 칸 안에 머문다. 칸의 높이를 재서 위아래로 32px씩 남긴 만큼만 쓴다. 분할이나 작은 창에서는 눈금을 덜 그린다.
+  const nav = useRef<HTMLElement>(null);
+  const [room, setRoom] = useState(MAP_TICKS * MAP_PITCH);
+  useLayoutEffect(() => {
+    const box = nav.current?.parentElement;
+    if (!box) return;
+    const fit = () => setRoom(Math.max(0, box.clientHeight - 64));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, []);
+  const max = mapMax(room);
+  // 눈금은 지금 위치 둘레의 max개만 그린다. 구간은 지금 위치가 끝에 가까워질 때만 따라 움직인다.
+  const [was, setWas] = useState(0);
+  const from = mapFrom(users.length, spot, was, max);
+  if (from !== was) setWas(from);
+  const ticks = users.slice(from, from + max);
   // 목록이 뜨면 지금 위치가 보이게 한다.
   const show = () => list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
   const go = (id: string) => {
@@ -1099,7 +1117,7 @@ function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: 
     (document.activeElement as HTMLElement | null)?.blur();
   };
   return (
-    <nav className="map" id="map" aria-label="대화 맵" onMouseEnter={show} onFocus={show} onKeyDown={(e) => { if (e.key === "Escape") (document.activeElement as HTMLElement | null)?.blur(); }}>
+    <nav className="map" id="map" ref={nav} aria-label="대화 맵" style={{ "--map-room": `${room}px` } as React.CSSProperties} onMouseEnter={show} onFocus={show} onKeyDown={(e) => { if (e.key === "Escape") (document.activeElement as HTMLElement | null)?.blur(); }}>
       <div className="map-list" id="map-list">
         <label className="map-find">
           <Glyph name="search" size={18} />
@@ -1117,9 +1135,9 @@ function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: 
           ))}
         </ul>
       </div>
-      <div className="ticks" style={{ height: users.length * 24 }}>
-        {users.map((m, i) => (
-          <button key={m.id} type="button" className="tick" data-map={m.id} aria-label={`${i + 1}`} aria-current={i === spot} tabIndex={i === spot ? 0 : -1} onClick={() => go(m.id)} />
+      <div className="ticks" style={{ height: ticks.length * MAP_PITCH }}>
+        {ticks.map((m, k) => (
+          <button key={m.id} type="button" className="tick" data-map={m.id} aria-label={`${from + k + 1}`} aria-current={from + k === spot} tabIndex={from + k === spot ? 0 : -1} onClick={() => go(m.id)} />
         ))}
       </div>
     </nav>
