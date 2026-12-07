@@ -109,6 +109,43 @@ describe("대화", () => {
     expect(await backend.getSession("r", "claude", "lead")).toBe(SID);
   });
 
+  it("서버 오류로 끊기면 그때까지 나온 글을 끊겼다고 적어 남기고, 까닭과 어느 AI인지 알린다", async () => {
+    const failed = '{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"API Error: 529 Overloaded. This is a server-side issue."}]},"error":"server_error"}';
+    const end = '{"type":"result","subtype":"success","is_error":true,"api_error_status":529,"result":"API Error: 529 Overloaded."}';
+    const seen: string[] = [];
+    const backend = memoryBackend(async (_run, out) => { for (const l of [L.init, L.delta1, L.delta2, '{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":500,"error_status":529,"error":"overloaded"}', failed, end]) out(l); throw "exit:1:"; });
+    await backend.createRoom(room);
+    const talk = createTalk(backend, (id) => { const r = talk.state(id).live?.retry; if (r) seen.push(`${r.attempt}/${r.max}:${r.network}:${r.code}`); });
+    await talk.say(room, "하나");
+    // 다시 시도하는 동안 몇 번째인지 화면에 알린다.
+    expect(seen).toContain("2/10:false:529");
+    // 오류의 안내문("API Error: …")은 말로 남기지 않는다. 끊기기 전까지 나온 글만 남는다.
+    const said = (await backend.listMessages("r")).filter((m) => m.author === "ai");
+    expect(said.map((m) => [m.body.includes("API Error"), m.cut, m.body.length > 0])).toEqual([[false, true, true]]);
+    // 서버가 낸 상태 코드도 함께 알린다.
+    expect(talk.state("r")).toMatchObject({ live: null, problem: "server", who: "claude", code: 529 });
+    // AI에게 건네는 대화에도 끊겼다고 적는다.
+    expect(transcript(await backend.listMessages("r"))).toContain("(여기서 답이 끊겼다)");
+    // 끊긴 대화의 id는 저장하지 않는다.
+    expect(await backend.getSession("r", "claude", "lead")).toBeNull();
+  });
+
+  it("서버에 닿지 못했으면 연결 문제로 알리고, 나온 글이 없으면 말을 남기지 않는다", async () => {
+    const failed = '{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"}]},"error":"server_error"}';
+    const { backend, talk, bodies } = await setup(async (_run, out) => { for (const l of [L.init, failed, '{"type":"result","subtype":"success","is_error":true,"api_error_status":null,"result":"API Error: Connection refused"}']) out(l); throw "exit:1:"; });
+    await talk.say(room, "하나");
+    expect(await bodies()).toEqual(["user:하나"]);
+    expect(talk.state("r")).toMatchObject({ problem: "network", who: "claude" });
+    expect(talk.state("r").code ?? null).toBeNull();
+    void backend;
+  });
+
+  it("끝까지 한 답과 사용자가 멈춘 답은 끊겼다고 적지 않는다", async () => {
+    const { backend, talk } = await setup(good);
+    await talk.say(room, "하나");
+    expect((await backend.listMessages("r")).filter((m) => m.author === "ai").map((m) => !!m.cut)).toEqual([false]);
+  });
+
   const noModel = (out: (line: string) => void) => { out(JSON.stringify({ type: "assistant", error: "model_not_found", message: { content: [{ type: "text", text: "There's an issue with the selected model." }] } })); throw "exit:1:"; };
   const modelOf = (args: string[]) => (args.includes("--model") ? args[args.indexOf("--model") + 1] : null);
 

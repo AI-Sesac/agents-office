@@ -23,6 +23,12 @@ describe("시각과 걸린 시간", () => {
 describe("지금 하는 일", () => {
   it("도구와 대상을 쌍점으로 잇는다", () => {
     expect(doing({ text: "", tool: null, detail: null })).toBe("생각 중");
+    // CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이면 그것을 알린다. 글이나 도구보다 앞선다.
+    expect(doing({ text: "쓰던 글", tool: "Bash", detail: "npm test", retry: { attempt: 2, max: 10, network: false } })).toBe("서버 오류: 다시 시도 중 (2/10)");
+    // 서버가 낸 상태 코드를 알면 붙인다.
+    expect(doing({ text: "", tool: null, detail: null, retry: { attempt: 2, max: 10, network: false, code: 529 } })).toBe("서버 오류 (529): 다시 시도 중 (2/10)");
+    expect(doing({ text: "", tool: null, detail: null, retry: { attempt: 1, max: 0, network: true } })).toBe("연결 끊김: 다시 시도 중 (1)");
+    expect(doing({ text: "", tool: null, detail: null, retry: null })).toBe("생각 중");
     expect(doing({ text: "", tool: "Bash", detail: "git fetch origin" })).toBe("명령 실행 중: git fetch origin");
     expect(doing({ text: "", tool: "Read", detail: "메뉴.md" })).toBe("읽는 중: 메뉴.md");
     expect(doing({ text: "", tool: "Edit", detail: null })).toBe("고치는 중");

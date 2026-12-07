@@ -1,6 +1,6 @@
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
-import { denialLines, toolDetail, unwrapShell, withDetail, type AiEvent } from "./events";
+import { denialLines, failed, toolDetail, unwrapShell, withDetail, type AiEvent } from "./events";
 import { secret, writable, type Reach } from "./reach";
 import { ON_WINDOWS } from "../platform";
 
@@ -100,7 +100,8 @@ export function parseCodex(line: string): AiEvent[] {
     case "turn.failed":
     case "error": {
       const message = String(j.message ?? j.error?.message ?? "");
-      return [{ kind: "fail", reason: /model/i.test(message) && /not supported|not found|does not exist/i.test(message) ? "model" : "other" }, { kind: "done", ok: false }];
+      // 그 밖의 실패는 글로 까닭을 가린다(서버 오류, 연결 문제). 코덱스의 서버 오류는 재 보지 못했다.
+      return [/model/i.test(message) && /not supported|not found|does not exist/i.test(message) ? { kind: "fail", reason: "model" } : failed(message), { kind: "done", ok: false }];
     }
     default:
       return [];

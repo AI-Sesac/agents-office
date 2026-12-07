@@ -21,7 +21,8 @@ import { SIZES, SIZE_IDS, SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTh
 import { MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMax, oneLine, span, spotOf } from "./chatview";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
-const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", failed: "응답을 받지 못했습니다" };
+// server는 AI 쪽 서버의 오류, network는 서버에 닿지 못한 것이다. failed는 까닭을 모를 때다.
+const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", server: "서버 오류", network: "연결 끊김", failed: "응답을 받지 못했습니다" };
 /** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
 const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
 
@@ -1160,7 +1161,7 @@ function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: 
   );
 }
 
-function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked }: { ai: Ai; role?: Role | null; text: string; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean; blocked?: string | null }) {
+function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked, cut }: { ai: Ai; role?: Role | null; text: string; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean; blocked?: string | null; cut?: boolean | null }) {
   return (
     <div className="line theirs" id={id && `m-${id}`} onContextMenu={onMenu}>
       <div className="said">
@@ -1170,6 +1171,8 @@ function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked
           {working && <i className="dot s-working" />}
           {note && <span className="note">{note}</span>}
           {took}
+          {/* 답이 끝나기 전에 끊겼다. 끊기기 전까지 나온 글만 남은 것이다. */}
+          {cut && <span className="cut" data-cut={id}>끊김</span>}
         </div>
         {text && <Md text={text} />}
         {/* 그 턴에 막힌 것의 원문. 말에는 짧게만 쓰게 했으므로 원인을 찾을 때 연다. 확인 카드의 "자세히"와 같은 예외다. */}
@@ -1679,7 +1682,7 @@ export default function App({ backend }: { backend: Backend }) {
   const loadTerms = () => { if (current.current) void loadTermsFor(current.current); };
 
   const room = rooms?.find((r) => r.id === currentId) ?? null;
-  const { live, problem, who } = talk.state(currentId ?? "");
+  const { live, problem, who, code } = talk.state(currentId ?? "");
   // Esc로 멈춘다. 멈추기 단추가 보이는 동안에만 듣는다. Esc를 먼저 받을 것이 있으면 그쪽에 맡긴다:
   // 열려 있는 창과 메뉴와 목록, 답글 취소, 메시지 칸이 아닌 입력칸, 터미널, 대화 맵. 한글을 조합하는 중의 Esc는 조합을 지우는 것이다.
   // 창과 메뉴는 Esc를 받으면 바로 닫히므로, 닫히기 전에 보도록 잡는 단계(capture)에서 듣는다.
@@ -1931,7 +1934,7 @@ export default function App({ backend }: { backend: Backend }) {
                   // 앱이 남긴 알림 한 줄. 말풍선이 아니고, 답글이나 복사도 없다.
                   <div key={m.id} className="app-line" id={`m-${m.id}`} data-app-line>{m.body}</div>
                 ) : m.author === "ai" && m.ai ? (
-                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} blocked={m.blocked} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
+                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} blocked={m.blocked} cut={m.cut} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
                 ) : (
                   <div key={m.id} className="line mine" id={`m-${m.id}`} onContextMenu={msgMenu(m)}>
                     <div className="sent">
@@ -1946,7 +1949,10 @@ export default function App({ backend }: { backend: Backend }) {
               {live && <div id="live"><AiSays ai={live.ai} role={room.mode === "solo" ? null : live.role} text={live.text} note={doing(live)} working took={<Elapsed key={live.began} id="elapsed" since={live.began} />} /></div>}
               {problem && (
                 <div className="problem" id="problem" data-problem={problem}>
-                  <span>{PROBLEM_NAME[problem]}</span>
+                  {/* 어느 AI에서 난 문제인지. 팀 방에서는 역할마다 AI가 다르다. */}
+                  {who && <b className="who" id="problem-who" data-ai={who}><i className={"dot " + who} />{AI_NAME[who]}</b>}
+                  {/* 서버 오류면 서버가 낸 상태 코드를 붙인다(예: "서버 오류 (529)"). 원인을 찾아볼 때 쓴다. */}
+                  <span>{PROBLEM_NAME[problem]}{code ? ` (${code})` : ""}</span>
                   {problem === "auth" && <button id="problem-login" className="small" onClick={() => setSheet("ai")}>로그인</button>}
                   <button id="retry" className="small" onClick={() => talk.retry(room)}>다시</button>
                 </div>

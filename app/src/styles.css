@@ -376,6 +376,9 @@ button.icon.size { width: 38px; height: 38px; font-size: 19px; font-weight: 600;
 
 /* 걸린 시간 */
 .took { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* 끊긴 답의 표시. 문제 줄과 같은 색. */
+.by .cut { color: var(--warn); font-weight: 600; }
+.problem b.who { color: var(--ink); font-weight: 600; }
 .note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* 이름, 역할, 시간은 줄지 않고 하는 일만 줄임표로 준다. 줄면 한 글자씩 세로로 꺾인다. */
 .by { max-width: 100%; }

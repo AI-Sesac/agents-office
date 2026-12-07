@@ -1,6 +1,6 @@
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
-import { denialLines, toolDetail, withDetail, type AiEvent } from "./events";
+import { denialLines, failed, toolDetail, withDetail, type AiEvent } from "./events";
 import { secret, writable, type Reach } from "./reach";
 
 /**
@@ -74,6 +74,8 @@ export function parseClaude(line: string): AiEvent[] {
   switch (j?.type) {
     case "system":
       if (j.subtype === "init" && typeof j.session_id === "string") return [{ kind: "session", id: j.session_id }];
+      // 서버 오류나 연결 문제면 CLI가 스스로 다시 시도한다(기본 열 번, 사이를 늘려 가며). 그동안 이 줄이 온다. error_status가 없으면 서버에 닿지 못한 것이다.
+      if (j.subtype === "api_retry") return [{ kind: "retry", attempt: Number(j.attempt) || 1, max: Number(j.max_retries) || 0, network: j.error_status == null, ...(typeof j.error_status === "number" ? { code: j.error_status } : {}) }];
       if (j.subtype === "permission_denied") {
         // message 끝의 "What required approval: …"가 무엇이 막혔는지(경로, 명령)를 담는다. 없으면 까닭을 쓴다.
         const what = /What required approval:\s*([^\n]+)/.exec(String(j.message ?? ""))?.[1];
@@ -87,6 +89,12 @@ export function parseClaude(line: string): AiEvent[] {
     }
     case "assistant": {
       // 로그인이 안 됐을 때는 안내문이 말처럼 온다. 말로 치지 않는다.
+      // 서버 오류와 연결 문제는 둘 다 "server_error"로 온다. 글로 가린다: "API Error: 529 Overloaded…"와 "API Error: Connection refused … (ECONNREFUSED)".
+      if (j.error === "server_error") {
+        const text = (j.message?.content ?? []).map((c: any) => c?.text ?? "").join(" ");
+        const f = failed(text);
+        return [f.reason === "other" ? { kind: "fail", reason: "server" } : f];
+      }
       if (j.error) return [{ kind: "fail", reason: j.error === "authentication_failed" ? "auth" : j.error === "model_not_found" ? "model" : "other" }];
       const out: AiEvent[] = [];
       // 요청 한 번의 입력 전체(캐시 포함)가 지금 대화의 크기다. 끝 줄의 modelUsage는 대화 전체를 더한 값이라 쓰지 않는다. (CLI_FLAGS.md 17번)
