@@ -625,6 +625,8 @@ function Topic({ room, busy, panes, size, onSave, onFolder, onDelete }: { room: 
       onKeyDown={(e) => e.key === "Escape" && setDraft(null)}
     >
       <input id="topic-input" aria-label="주제" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.target.select()} />
+      {/* 좁을 때 칸과 단추를 두 줄로 나누는 자리. 주제를 보일 때의 두 줄과 높이가 같아야 편집을 오갈 때 대화가 밀리지 않는다. */}
+      <span className="grow" />
       {failed && <span id="topic-failed" className="problem" role="alert">저장하지 못했습니다.</span>}
       <button type="submit" id="topic-save" className="primary" disabled={!name}>저장</button>
       <button type="button" id="topic-cancel" onClick={() => setDraft(null)}>취소</button>

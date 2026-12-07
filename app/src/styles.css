@@ -80,12 +80,17 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .head { height: 68px; flex: none; padding: 0 28px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
 .head h1 { font-size: 22px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .head input { height: 46px; max-width: 420px; font-size: 20px; font-weight: 600; }
+form.head .grow { display: none; }
 /* 창이 좁아 대화 칸이 좁으면 방 머리를 두 줄로 나눈다: 주제, 그 아래에 단추들. */
 .chat { container-type: inline-size; }
 @container (max-width: 620px) {
   .head { height: auto; flex-wrap: wrap; padding: 12px 28px; row-gap: 8px; }
   .head h1 { flex: 1; min-width: 0; }
   .head .grow { flex: 0 0 100%; height: 0; }
+  /* 주제를 고치는 동안에도 같은 두 줄, 같은 높이: 위에 칸(주제 줄의 40px), 아래에 저장과 취소(단추 줄의 38px). */
+  form.head .grow { display: block; }
+  form.head input { flex: 1; max-width: none; height: 40px; }
+  form.head button { height: 38px; }
 }
 .logwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* 오른쪽은 대화 맵 자리를 비운다. */

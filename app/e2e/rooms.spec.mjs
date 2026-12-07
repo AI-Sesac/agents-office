@@ -92,6 +92,30 @@ test('고치다 취소하면 바뀌지 않는다', async ({ tauriPage: p }) => {
   await expect(p.locator('#topic')).toHaveText('우리 가게 홈페이지');
 });
 
+test('주제를 고치는 동안에도 방 머리의 높이가 같다. 대화 칸이 좁아 두 줄일 때도', async ({ tauriPage: p }) => {
+  const tall = () => p.evaluate(`Math.round(document.querySelector('.head').getBoundingClientRect().height)`);
+  const both = async () => {
+    const view = await tall();
+    await p.click('#topic-edit');
+    await p.waitForSelector('#topic-input');
+    const edit = await tall();
+    await p.click('#topic-cancel');
+    await p.waitForSelector('#topic');
+    return [view, edit, await tall()];
+  };
+  const wide = await both();
+  expect(wide[1]).toBe(wide[0]);
+  expect(wide[2]).toBe(wide[0]);
+  // 대화 칸을 좁히면 방 머리가 두 줄이 된다.
+  await p.evaluate(`(document.querySelector('.chat').style.width = '500px', true)`);
+  await p.waitForFunction(`document.querySelector('.head').getBoundingClientRect().height > ${wide[0]} + 20`);
+  const narrow = await both();
+  expect(narrow[1]).toBe(narrow[0]);
+  expect(narrow[2]).toBe(narrow[0]);
+  await p.evaluate(`(document.querySelector('.chat').style.width = '', true)`);
+  await p.waitForFunction(`Math.round(document.querySelector('.head').getBoundingClientRect().height) === ${wide[0]}`);
+});
+
 // 이 방의 팀장은 로그인 안 된 AI가 아니므로 실제로 답한다. 답은 chat.spec.mjs가 본다. 여기서는 멈춰 두고 내 말만 본다.
 test('말을 하면 손실 없이 남는다', async ({ tauriPage: p }) => {
   await say(p, TRICKY);
