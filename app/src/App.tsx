@@ -1631,6 +1631,20 @@ export default function App({ backend }: { backend: Backend }) {
 
   const room = rooms?.find((r) => r.id === currentId) ?? null;
   const { live, problem, who } = talk.state(currentId ?? "");
+  // Esc로 멈춘다. 멈추기 단추가 보이는 동안에만 듣는다. Esc를 먼저 받을 것이 있으면 그쪽에 맡긴다:
+  // 열려 있는 창과 메뉴와 목록, 답글 취소, 메시지 칸이 아닌 입력칸, 터미널, 대화 맵. 한글을 조합하는 중의 Esc는 조합을 지우는 것이다.
+  // 창과 메뉴는 Esc를 받으면 바로 닫히므로, 닫히기 전에 보도록 잡는 단계(capture)에서 듣는다.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.repeat || e.isComposing || e.keyCode === 229 || !document.getElementById("stop")) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], #others-list, #replying')) return;
+      const at = document.activeElement;
+      if (at instanceof HTMLElement && at.id !== "msg" && (at.closest("#part-term, #map") || at.matches("input, textarea, select, [contenteditable]"))) return;
+      if (current.current) void talk.stop(current.current);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [talk]);
   const meter = room && (
     <TalkMeter usage={talkUsage.find((u) => u.role === "lead" && u.ai === room.roles.lead) ?? null} busy={!!live} onRenew={() => talk.renew(room)} />
   );

@@ -50,7 +50,15 @@ test('한글과 줄바꿈이 섞인 긴 말이 끝까지 전달된다', async ({
 test('멈추면 바로 끝나고 AI 프로세스가 남지 않는다', async ({ tauriPage: p }) => {
   const before = await say(p, '1부터 300까지 숫자를 한 줄에 하나씩 써 줘.');
   await p.waitForSelector('#live .bubble', 60000);
-  await p.click('#stop');
+  // Esc로 멈춘다. 열려 있는 창이 있으면 Esc는 그 창을 닫을 뿐이고, 일은 이어진다.
+  const esc = () => p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
+  await p.click('#theme');
+  await p.waitForSelector('#menu');
+  await esc();
+  await p.waitForFunction(`!document.querySelector('#menu')`);
+  expect(await p.count('#live')).toBe(1);
+  expect(await p.count('#stop')).toBe(1);
+  await esc();
   await p.waitForFunction(`!document.querySelector('#live')`, 10000);
   expect(await p.count('#problem')).toBe(0);
   expect(await p.count('#send')).toBe(1);
