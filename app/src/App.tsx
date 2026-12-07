@@ -17,7 +17,7 @@ import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, ty
 import { ON_WINDOWS } from "./platform";
 import { createTalk, type Live, type Problem, type Queued } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
-import { SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTheme, savedMode, setMode, type ThemeMode } from "./theme";
+import { SIZES, SIZE_IDS, SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTheme, saveSize, savedMode, savedSize, setMode, type SizeId, type ThemeMode } from "./theme";
 import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
@@ -586,7 +586,7 @@ function Panes({ pane, running, onPane }: { pane: Pane; running: number; onPane:
   );
 }
 
-function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room: Room; busy: boolean; panes: ReactNode; onSave: (topic: string) => Promise<void>; onFolder: () => void; onDelete: () => void }) {
+function Topic({ room, busy, panes, size, onSave, onFolder, onDelete }: { room: Room; busy: boolean; panes: ReactNode; size: ReactNode; onSave: (topic: string) => Promise<void>; onFolder: () => void; onDelete: () => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => setDraft(null), [room.id]);
@@ -601,6 +601,7 @@ function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room: Room; 
         </button>
         <span className="grow" />
         {panes}
+        {size}
         <button id="room-folder" className="small" title={showPath(room.folder)} onClick={onFolder}>폴더</button>
         <button id="room-delete" className="small" disabled={busy} onClick={onDelete}>삭제</button>
       </header>
@@ -989,6 +990,61 @@ function ThemeMenu({ at, mode, onPick, onClose }: { at: { x: number; y: number }
         <button type="button" id="theme-close" className="small" onClick={onClose}>닫기</button>
       </div>
     </div>
+  );
+}
+
+/**
+ * 글자 크기: 방 머리줄의 단추를 누르면 세 단계가 뜬다. 줄을 누르면 화면 전체의 배율이 바로 바뀌고 이 기기에 남는다.
+ * 창은 그대로 떠 있어 이것저것 눌러 볼 수 있다. 단추를 다시 누르거나, Esc, 바깥 누르기로 닫는다(닫기 단추는 두지 않는다).
+ * 배율이 바뀌면 단추의 자리도 바뀌므로, 창의 크기가 바뀔 때마다 단추 아래로 다시 맞춘다.
+ */
+function SizeButton({ backend }: { backend: Backend }) {
+  const [size, setSize] = useState<SizeId>(savedSize);
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const open = !!at;
+  // 배율이 걸린 뒤에 자리를 다시 맞출 때, 그사이에 닫혔으면 다시 열지 않는다.
+  const shown = useRef(open);
+  shown.current = open;
+  const place = useCallback(() => {
+    const r = btn.current?.getBoundingClientRect();
+    // 단추의 오른쪽 끝에 맞추고, 창 밖으로 나가지 않게 한다.
+    if (r) setAt({ left: Math.max(8, Math.min(r.right - 220, window.innerWidth - 236)), top: r.bottom + 6 });
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setAt(null);
+    // 단추를 다시 누른 것은 단추가 닫는다. 여기서도 닫으면 닫았다가 다시 열린다.
+    const out = (e: Event) => { const t = e.target as Node; if (!box.current?.contains(t) && !btn.current?.contains(t)) close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    window.addEventListener("pointerdown", out, true);
+    window.addEventListener("keydown", key);
+    window.addEventListener("resize", place);
+    return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); window.removeEventListener("resize", place); };
+  }, [open, place]);
+  const pick = (next: SizeId) => {
+    saveSize(next);
+    setSize(next);
+    void backend.setWindowZoom(SIZES[next].scale).then(() => requestAnimationFrame(() => { if (shown.current) place(); }), () => {});
+  };
+  return (
+    <>
+      <button type="button" id="size" className="icon size" aria-label="글자 크기" title="글자 크기" aria-haspopup="dialog" aria-expanded={open} data-size={size} ref={btn} onClick={() => (open ? setAt(null) : place())}>가</button>
+      {at && (
+        <div className="menu theme-menu" id="size-menu" role="dialog" aria-label="글자 크기" ref={box} style={at}>
+          <ul role="radiogroup" aria-label="글자 크기">
+            {SIZE_IDS.map((id) => (
+              <li key={id} role="none">
+                <button type="button" role="radio" aria-checked={id === size} data-item={id} onClick={() => pick(id)}>
+                  {SIZES[id].name}{id === size && <Glyph name="check" size={18} />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1774,7 +1830,7 @@ export default function App({ backend }: { backend: Backend }) {
         )}
         {room && (
           <>
-            <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => setSheet("delete")} />
+            <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} size={<SizeButton backend={backend} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => setSheet("delete")} />
             {/* 가운데: 대화, 터미널, 또는 위아래로 나눠 둘 다(위에 대화, 아래에 터미널). */}
             {pane !== "term" && (
             <div className="part part-talk" id="part-talk">

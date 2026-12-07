@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { THEMES, THEME_IDS, cssVars, parseMode, resolveTheme, termColors } from "./theme";
+import { SIZES, SIZE_IDS, THEMES, THEME_IDS, cssVars, parseMode, parseSize, resolveTheme, termColors } from "./theme";
 
 /** 두 색의 대비(WCAG). */
 function contrast(a: string, b: string): number {
@@ -58,5 +58,28 @@ describe("테마", () => {
     // 기본 둘은 손으로 고른 값을 그대로 쓴다.
     expect(cssVars("light")["--note"]).toBe("#fcefd2");
     expect(cssVars("dark")["--bg"]).toBe("#17191c");
+  });
+});
+
+describe("글자 크기", () => {
+  it("남겨 둔 값이 없거나 모르는 값이면 보통이다", () => {
+    expect(parseSize(null)).toBe("normal");
+    expect(parseSize("")).toBe("normal");
+    expect(parseSize("huge")).toBe("normal");
+    expect(parseSize("toString")).toBe("normal");
+    expect(parseSize("small")).toBe("small");
+    expect(parseSize("large")).toBe("large");
+    // 없앤 단계(아주 크게)를 남겨 둔 기기는 보통으로 돌아간다.
+    expect(parseSize("xlarge")).toBe("normal");
+  });
+
+  it("단계는 작은 것부터 차례로 커지고, 보통은 원래 크기다", () => {
+    expect(SIZE_IDS).toEqual(["small", "normal", "large"]);
+    expect(SIZES.normal.scale).toBe(1);
+    const scales = SIZE_IDS.map((id) => SIZES[id].scale);
+    expect(scales).toEqual([...scales].sort((a, b) => a - b));
+    expect(new Set(scales).size).toBe(scales.length);
+    // 뒤쪽이 받는 범위(0.5~2) 안에 있다.
+    expect(scales.every((x) => x >= 0.5 && x <= 2)).toBe(true);
   });
 });

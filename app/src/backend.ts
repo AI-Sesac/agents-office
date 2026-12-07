@@ -30,6 +30,8 @@ export type Backend = {
   requestAttention(): Promise<void>;
   /** 창의 제목줄을 테마에 맞춘다. null이면 시스템을 따른다. */
   setWindowTheme(theme: "light" | "dark" | null): Promise<void>;
+  /** 화면 전체의 배율을 바꾼다(글자 크기). 1이 원래 크기다. */
+  setWindowZoom(scale: number): Promise<void>;
   setRole(roomId: string, role: Role, ai: Ai, level: Level): Promise<void>;
   /** 방의 켠 AI, 역할, 추론 수준를 한꺼번에 바꾼다. AI가 바뀐 역할은 새 대화로 시작한다. */
   setTeam(roomId: string, team: Team): Promise<void>;
@@ -140,6 +142,7 @@ export async function tauriBackend(): Promise<Backend> {
     copyText: (text) => invoke("copy_text", { text }),
     requestAttention: () => invoke("request_attention"),
     setWindowTheme: (theme) => invoke("window_theme", { theme }),
+    setWindowZoom: (scale) => invoke("window_zoom", { scale }),
     setRole: (roomId, role, ai, level) => invoke("room_role_set", { roomId, role, ai, level }),
     setTeam: (roomId, team) => invoke("room_team_set", { roomId, ...team }),
     listMessages: (roomId) => invoke("message_list", { roomId }),
@@ -281,6 +284,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     copyText: async () => {},
     requestAttention: async () => {},
     setWindowTheme: async () => {},
+    setWindowZoom: async () => {},
     createRoom: async (r) => {
       if (!r.topic.trim()) throw new Error("empty_topic");
       if (r.mode === "solo" && r.ais.length !== 1) throw new Error("bad_mode");

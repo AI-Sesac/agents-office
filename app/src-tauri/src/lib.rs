@@ -680,6 +680,12 @@ fn window_theme(window: tauri::WebviewWindow, theme: Option<String>) {
     let _ = window.set_theme(theme);
 }
 
+/// 화면 전체의 배율을 바꾼다(글자 크기). 브라우저의 확대와 같아서 글자와 칸이 함께 커진다. 1이 원래 크기다.
+#[tauri::command]
+fn window_zoom(window: tauri::WebviewWindow, scale: f64) {
+    let _ = window.set_zoom(scale.clamp(0.5, 2.0));
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
@@ -765,6 +771,7 @@ pub fn run() {
             copy_text,
             request_attention,
             window_theme,
+            window_zoom,
             store::room_role_set,
             store::room_team_set,
             store::session_get,

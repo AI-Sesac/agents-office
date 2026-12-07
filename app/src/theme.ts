@@ -128,6 +128,41 @@ export function termColors(id: ThemeId): Record<string, string> {
   return out;
 }
 
+/**
+ * 글자 크기. 화면 전체의 배율로 바꾼다(브라우저의 확대와 같다). 글자만 키우면 높이를 px로 잡은 단추와 줄에서 잘리기 때문이다.
+ * 고른 것은 이 기기에 남긴다. 배율을 창에 거는 것은 뒤쪽 창구(`setWindowZoom`)가 한다.
+ */
+export const SIZES = {
+  small: { name: "작게", scale: 0.9 },
+  normal: { name: "보통", scale: 1 },
+  large: { name: "크게", scale: 1.1 },
+} as const;
+export type SizeId = keyof typeof SIZES;
+export const SIZE_IDS = Object.keys(SIZES) as SizeId[];
+const SIZE_KEY = "office.size";
+
+/** 남겨 둔 값을 읽는다. 없거나 모르는 값이면 보통이다. */
+export function parseSize(saved: string | null | undefined): SizeId {
+  return saved && Object.hasOwn(SIZES, saved) ? (saved as SizeId) : "normal";
+}
+
+export function savedSize(): SizeId {
+  try {
+    return parseSize(localStorage.getItem(SIZE_KEY));
+  } catch {
+    return "normal";
+  }
+}
+
+export function saveSize(size: SizeId) {
+  try {
+    if (size === "normal") localStorage.removeItem(SIZE_KEY);
+    else localStorage.setItem(SIZE_KEY, size);
+  } catch {
+    // 남기지 못해도 이번 실행에서는 바뀐다.
+  }
+}
+
 const media = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 export function savedMode(): ThemeMode {
