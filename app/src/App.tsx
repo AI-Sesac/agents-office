@@ -3,7 +3,7 @@ import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { parseMd, type Inline } from "./md";
 import MANUAL from "./help/manual.md?raw";
 import FAQ from "./help/faq.md?raw";
-import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, type Catalog } from "./models";
+import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, shownModel, type Catalog } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
 import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
@@ -70,7 +70,7 @@ function RoleList({ roles, detail, states, extra }: { roles: Roles; detail?: (ro
   );
 }
 
-/** 역할 목록에 보일 모델과 추론 수준. 예: "Opus (높음)". 제미나이는 모델에 추론 수준이 붙어 있어 그것을 따른다. */
+/** 역할 목록에 보일 모델과 추론 수준. 예: "Opus 5.5 (높음)". 제미나이는 모델에 추론 수준이 붙어 있어 그것을 따른다. */
 function roleDetail(room: Room, role: Role, catalog: Catalog): string {
   const ai = room.roles[role];
   const model = resolveModel(ai, room.levels[role], room.models?.[role], catalog);
@@ -426,12 +426,12 @@ function TeamTable({ id, team, setTeam, catalog, can }: { id: string; team: Team
                   <select
                     aria-label={`${ROLE_NAME[role]} 모델`}
                     data-model
-                    value={models[role] ?? ""}
+                    value={shownModel(roles[role], models[role], catalog, levels[role]) ?? ""}
                     onChange={(e) => setTeam({ ...team, models: { ...models, [role]: e.target.value || null } })}
                   >
                     <option value="">{["추천", modelName(roles[role], resolveModel(roles[role], levels[role], null, catalog), catalog)].filter(Boolean).join(": ")}</option>
                     {catalog[roles[role]].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
-                    {models[role] && !catalog[roles[role]].some((m) => m.id === models[role]) && <option value={models[role]!}>{models[role]}</option>}
+                    {shownModel(roles[role], models[role], catalog, levels[role]) && !catalog[roles[role]].some((m) => m.id === shownModel(roles[role], models[role], catalog, levels[role])) && <option value={shownModel(roles[role], models[role], catalog, levels[role])!}>{models[role]}</option>}
                   </select>
                 </td>
               </tr>
@@ -529,10 +529,10 @@ function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
         </label>
         <label className="field">
           <span>모델</span>
-          <select id="solo-model" value={model ?? ""} onChange={(e) => setModel(e.target.value || null)}>
+          <select id="solo-model" value={shownModel(ai, model, catalog, shown) ?? ""} onChange={(e) => setModel(e.target.value || null)}>
             <option value="">{["추천", modelName(ai, resolveModel(ai, shown, null, catalog), catalog)].filter(Boolean).join(": ")}</option>
             {catalog[ai].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
-            {model && !catalog[ai].some((m) => m.id === model) && <option value={model}>{model}</option>}
+            {shownModel(ai, model, catalog, shown) && !catalog[ai].some((m) => m.id === shownModel(ai, model, catalog, shown)) && <option value={shownModel(ai, model, catalog, shown)!}>{model}</option>}
           </select>
         </label>
         {failed && <p id="solo-failed" className="problem" role="alert">저장하지 못했습니다.</p>}
@@ -1526,9 +1526,19 @@ export default function App({ backend }: { backend: Backend }) {
   const [allCards, setCards] = useState<Confirm[]>([]);
   const cards = useMemo(() => allCards.filter((c) => c.roomId === currentId), [allCards, currentId]);
   // 각 AI에서 고를 수 있는 모델. 한 번만 묻는다. 대화를 띄울 때의 추천과 역할 화면이 같은 목록을 쓴다.
-  const catalogOnce = useMemo(() => loadCatalog(backend).catch(() => EMPTY), [backend]);
+  // 목록은 앱을 켤 때, 역할을 고르는 창을 열 때, 고른 모델이 거절됐을 때 다시 읽는다. 플랜이 바뀌어도 앱을 다시 켜지 않고 맞춰진다. AI를 부르지 않는다.
   const [catalog, setCatalog] = useState<Catalog>(EMPTY);
-  useEffect(() => { catalogOnce.then(setCatalog); }, [catalogOnce]);
+  const catalogNow = useRef<Promise<Catalog> | null>(null);
+  const reloadCatalog = useCallback(() => {
+    const p = loadCatalog(backend).catch(() => EMPTY);
+    catalogNow.current = p;
+    // 늦게 온 앞의 답이 새 답을 덮지 않게 한다.
+    void p.then((c) => { if (catalogNow.current === p) setCatalog(c); });
+    return p;
+  }, [backend]);
+  // 대화가 첫 말부터 같은 목록을 쓰도록, 그리기 전에 읽기 시작한다.
+  if (!catalogNow.current) reloadCatalog();
+  useEffect(() => { if (sheet === "room" || sheet === "roles" || sheet === "solo" || sheet === "toteam") void reloadCatalog(); }, [sheet, reloadCatalog]);
   const log = useRef<HTMLDivElement | null>(null);
   /** 대화 칸의 크기(마지막으로 자리를 맞춘 때의 것)와 그 크기를 지켜보는 것. */
   const box = useRef("");
@@ -1587,6 +1597,7 @@ export default function App({ backend }: { backend: Backend }) {
       createTalk(backend, (roomId, what) => {
         if (what === "live") return redraw((n) => n + 1);
         if (what === "terms") return void (roomId === current.current && loadTermsFor(roomId));
+        if (what === "models") return void reloadCatalog();
         if (what === "usage") {
           if (roomId === current.current) backend.listUsage(roomId).then((list) => roomId === current.current && setTalkUsage(list));
           return;
@@ -1595,8 +1606,8 @@ export default function App({ backend }: { backend: Backend }) {
         if (roomId !== current.current) return;
         backend.listMessages(roomId).then((list) => roomId === current.current && setMessages(list));
         backend.listConfirms(roomId).then((list) => roomId === current.current && setCards(list));
-      }, () => catalogOnce),
-    [backend, catalogOnce],
+      }, () => catalogNow.current ?? Promise.resolve(EMPTY)),
+    [backend, reloadCatalog],
   );
 
   // 사용량. 아직 읽지 않은 AI는 없고(undefined), 읽지 못하면 null이다. 다시 읽는 동안에는 앞의 값을 그대로 보인다.

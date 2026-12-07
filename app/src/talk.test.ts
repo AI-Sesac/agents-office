@@ -109,34 +109,71 @@ describe("대화", () => {
     expect(await backend.getSession("r", "claude", "lead")).toBe(SID);
   });
 
-  it("고른 모델을 쓸 수 없으면 모델을 정하지 않고 한 번 더 한다", async () => {
+  const noModel = (out: (line: string) => void) => { out(JSON.stringify({ type: "assistant", error: "model_not_found", message: { content: [{ type: "text", text: "There's an issue with the selected model." }] } })); throw "exit:1:"; };
+  const modelOf = (args: string[]) => (args.includes("--model") ? args[args.indexOf("--model") + 1] : null);
+
+  it("고른 모델을 쓸 수 없으면 그것을 뺀 목록에서의 추천으로 다시 하고, 어느 모델로 답했는지 알린다", async () => {
     let n = 0;
     const { backend, talk, bodies } = await setup(async (run, out, c) => {
-      if (n++ === 0) { out(JSON.stringify({ type: "assistant", error: "model_not_found", message: { content: [{ type: "text", text: "There's an issue with the selected model." }] } })); throw "exit:1:"; }
+      if (n++ === 0) noModel(out);
       await good(run, out, c);
     });
     await talk.say(room, "하나");
-    expect(backend.runs.map((r) => r.args.includes("--model"))).toEqual([true, false]);
+    // CLI의 기본에 맡기지 않는다. 앱이 다음 모델을 정해 넘긴다.
+    expect(backend.runs.map((r) => modelOf(r.args))).toEqual(["claude-opus-5-5", "claude-opus-5"]);
     expect(backend.runs[1].args.join(" ")).toContain("--effort high");
-    expect(await bodies()).toEqual(["user:하나", "ai:파랑\n1 2 3 4 5"]);
+    // 화면의 이름과 실제로 돈 모델이 다르므로 대화에 한 줄로 알린다.
+    expect(await bodies()).toEqual(["user:하나", "app:Opus 5.5: 이 계정으로 쓸 수 없어 Opus 5 모델로 답했습니다.", "ai:파랑\n1 2 3 4 5"]);
     expect(talk.state("r").problem).toBeNull();
+    // 같은 것은 다시 알리지 않는다.
+    n = 0;
+    await talk.say(room, "둘");
+    expect((await bodies()).filter((b) => b.startsWith("app:")).length).toBe(1);
+  });
+
+  it("잇달아 거절되면 될 때까지 다음 모델로 가고, 가장 비싼 모델로는 가지 않는다", async () => {
+    let n = 0;
+    const { backend, talk, bodies } = await setup(async (run, out, c) => {
+      if (n++ < 2) noModel(out);
+      await good(run, out, c);
+    });
+    await talk.say(room, "하나");
+    expect(backend.runs.map((r) => modelOf(r.args))).toEqual(["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
+    expect(backend.runs.map((r) => modelOf(r.args)).join(" ")).not.toMatch(/fable/);
+    expect((await bodies())[1]).toBe("app:Opus 5.5, Opus 5: 이 계정으로 쓸 수 없어 Sonnet 5.5 모델로 답했습니다.");
+  });
+
+  it("더 고를 모델이 없을 때만 모델을 정하지 않고 한 번 더 한다", async () => {
+    let n = 0;
+    const backend = memoryBackend(async (_run, out) => {
+      if (n++ === 0) { out(JSON.stringify({ type: "error", message: "The 'gpt-x' model is not supported when using Codex with a ChatGPT account." })); throw "exit:1:"; }
+      out(JSON.stringify({ type: "thread.started", thread_id: "codex-1" }));
+      out(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "파랑" } }));
+      out(JSON.stringify({ type: "turn.completed" }));
+    });
+    // 코덱스의 목록을 모르는 채로(읽지 못했다) 저장된 모델을 넘긴 경우.
+    await backend.createRoom({ ...room, ais: ["codex"], roles: { lead: "codex", design: "codex", build: "codex", review: "codex" }, models: { lead: "gpt-x" } });
+    const talk = createTalk(backend, () => {});
+    await talk.say({ ...room, ais: ["codex"], roles: { lead: "codex", design: "codex", build: "codex", review: "codex" }, models: { lead: "gpt-x" } }, "하나");
+    expect(backend.runs.map((r) => (r.args.includes("-m") ? r.args[r.args.indexOf("-m") + 1] : null))).toEqual(["gpt-x", null]);
+    expect((await backend.listMessages("r")).filter((m) => m.author === "app").map((m) => m.body)).toEqual(["gpt-x: 이 계정으로 쓸 수 없어 기본 모델로 답했습니다."]);
   });
 
   it("역할에 직접 고른 모델이 추천보다 앞선다", async () => {
     const backend = memoryBackend(good);
-    await backend.createRoom({ ...room, models: { lead: "fable" } });
+    await backend.createRoom({ ...room, models: { lead: "claude-fable-5-1" } });
     const talk = createTalk(backend, () => {});
     await talk.say(room, "하나");
     const args = backend.runs[0].args;
-    expect(args[args.indexOf("--model") + 1]).toBe("fable");
+    expect(args[args.indexOf("--model") + 1]).toBe("claude-fable-5-1");
   });
 
   it("고르지 않았으면 추천 모델로 띄운다", async () => {
     const { backend, talk } = await setup(good);
     await talk.say(room, "하나");
     const args = backend.runs[0].args;
-    // 추천은 주력 모델(opus)이다. 가장 비싼 모델은 쓰지 않는다.
-    expect(args[args.indexOf("--model") + 1]).toBe("opus");
+    // 추천은 주력 모델(Opus)이다. 별칭이 아니라 정확한 이름으로 넘겨 판을 고정한다. 가장 비싼 모델은 쓰지 않는다.
+    expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-5");
     expect(args.join(" ")).not.toMatch(/fable/);
   });
 

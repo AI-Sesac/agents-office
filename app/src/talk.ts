@@ -4,7 +4,7 @@ import { sdkRoot, type Reach } from "./ai/reach";
 import { denialLines } from "./ai/events";
 import type { Backend } from "./backend";
 import { isImage, withFiles } from "./attach";
-import { EMPTY, resolveModel, type Catalog } from "./models";
+import { EMPTY, modelName, nextModel, refuseModel, resolveModel, type Catalog } from "./models";
 import { allowKey, parseConfirms, resultPrompt, takesFiles, type Confirm } from "./confirm";
 import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
@@ -68,10 +68,24 @@ export const TERM_WAIT_MS = 4000;
  * runLimitMs는 실행 카드의 명령을 멈추기까지의 시간이다. termWaitMs는 터미널의 출력을 읽기 전에 기다리는 시간이다.
  * 터미널이 생기면 onChange(방, "terms")를 부른다.
  */
-export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log" | "usage" | "terms") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS, termWaitMs = TERM_WAIT_MS) {
+export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log" | "usage" | "terms" | "models") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS, termWaitMs = TERM_WAIT_MS) {
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
   const queues = new Map<string, Queued[]>();
+  /** 거절돼 다른 모델로 답한 것을 이미 알린 것(AI:거절된 모델들). 같은 것을 턴마다 다시 알리지 않는다. */
+  const told = new Set<string>();
+  /**
+   * 고른 모델이 거절돼 다른 모델로 답했다. 화면의 이름과 실제로 돈 모델이 다르므로 대화에 한 줄로 알린다.
+   * tried는 거절된 모델들, used는 답한 모델이다(null이면 모델을 정하지 않고 그 CLI의 기본으로 돌았다).
+   */
+  async function tellRefused(room: Room, ai: Ai, tried: string[], used: string | null, names: Catalog): Promise<void> {
+    const key = `${ai}:${tried.join(",")}`;
+    if (told.has(key)) return;
+    told.add(key);
+    const body = `${tried.map((id) => modelName(ai, id, names)).join(", ")}: 이 계정으로 쓸 수 없어 ${used ? `${modelName(ai, used, names)} 모델` : "기본 모델"}로 답했습니다.`;
+    await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "app", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] });
+    onChange(room.id, "log");
+  }
   // 사용자의 말 하나에 묻지 않고 돌린 실행 카드의 수.
   const autoRuns = new Map<string, number>();
   // 팀장이 이번 흐름에서 키를 보낸 방과 보내지 못한 터미널 번호. 흐름이 끝나면 출력을 읽어 팀장에게 돌려준다.
@@ -272,11 +286,22 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       live.runId = crypto.randomUUID();
       r = await turn(room, role, first(prompt), null, live, images, model);
     }
-    // 고른 모델을 이 구독으로 쓸 수 없으면, 모델을 정하지 않고(그 CLI의 기본으로) 한 번 더 한다.
-    if (r.fail === "model" && !stopped.has(room.id)) {
+    // 고른 모델을 이 계정으로 쓸 수 없으면, 그 모델을 뺀 목록에서의 추천으로 다시 한다. 더 고를 것이 없을 때만 모델을 정하지 않고(그 CLI의 기본으로) 한다.
+    // 거절은 모델을 부르기 전에 오므로 사용량이 나가지 않는다. 거절된 모델은 기억해 두고(다음에 목록을 읽을 때 빠진다) 목록을 다시 읽게 한다.
+    const tried: string[] = [];
+    let used = model;
+    while (r.fail === "model" && used && !stopped.has(room.id)) {
+      tried.push(used);
+      refuseModel(ai, used);
+      const names = await catalog();
+      used = nextModel(ai, room.levels[role], tried, names);
       live.runId = crypto.randomUUID();
       const keep = resume && !r.lost ? resume : null;
-      r = await turn(room, role, keep ? again(prompt) : first(prompt), keep, live, images, null);
+      r = await turn(room, role, keep ? again(prompt) : first(prompt), keep, live, images, used);
+      if (r.fail !== "model") {
+        onChange(room.id, "models");
+        await tellRefused(room, ai, tried, used, names);
+      }
     }
     const cancelled = stopped.has(room.id);
     // 검토가 판정 한 줄만 쓰면 보이는 글이 비어 검토의 말이 사라진다(가벼운 모델에서 있었다). 판정을 글로 남긴다.

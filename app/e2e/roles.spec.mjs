@@ -67,6 +67,7 @@ test('AI를 끄면 맡던 역할이 남은 AI로 옮겨가고, 마지막 하나�
   expect((await team(p)).ais).toEqual(['claude', 'codex']);
 });
 
+const CLAUDE_MODELS = ['', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5', 'claude-fable-5-1', 'claude-sonnet-5', 'claude-haiku-4-5'];
 const modelOf = (p, role) => p.evaluate(`document.querySelector('#team tr[data-role="${role}"] select[data-model]').value`);
 const modelOptions = (p, role) => p.evaluate(`[...document.querySelectorAll('#team tr[data-role="${role}"] select[data-model] option')].map((o) => o.value + '=' + o.textContent)`);
 const setModel = (p, role, value) => p.evaluate(`(() => { const el = document.querySelector('#team tr[data-role="${role}"] select[data-model]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, '${value}'); el.dispatchEvent(new Event('change', { bubbles: true })); return el.value; })()`);
@@ -81,36 +82,48 @@ test('모델: 처음은 추천이고, 그 AI의 모델 가운데 직접 고를 �
   console.log('코덱스 모델:', codex.join(' | '));
   console.log('클로드 모델:', claude.join(' | '));
   // 첫 줄은 추천이고 그 AI의 주력 모델 이름이 함께 보인다. 가벼운 줄과 가장 비싼 줄은 추천하지 않는다.
-  expect(codex[0]).toMatch(/^=추천: GPT-.*Sol$/);
-  expect(claude[0]).toBe('=추천: Opus');
-  expect(claude.map((o) => o.split('=')[0])).toEqual(['', 'opus', 'fable', 'sonnet', 'haiku']);
-  expect(codex.some((o) => /astra/.test(o))).toBe(true);
+  // 코덱스는 이 계정으로 쓸 수 있는 모델만 나온다. 주력 줄(Sol)을 쓸 수 없는 계정(무료)에서는 쓸 수 있는 것 가운데 첫째가 추천이다.
+  const sol = codex.find((o) => /^gpt-[\d.]+-sol=/.test(o));
+  if (sol) expect(codex[0]).toMatch(/^=추천: GPT-.*Sol$/);
+  else expect(codex[0]).toBe('=추천: ' + codex[1].split('=')[1].split(': ')[0]);
+  expect(codex[0]).not.toMatch(/astra/i);
+  expect(claude[0]).toBe('=추천: Opus 5.5');
+  // 줄마다 최신 판과 바로 앞 판. 모두 정확한 이름이라 판이 고정된다.
+  expect(claude.map((o) => o.split('=')[0])).toEqual(CLAUDE_MODELS);
   // 모델마다 어떤 일에 맞는지 한 줄이 붙는다.
-  expect(claude.slice(1)).toEqual(['opus=Opus: 복잡한 작업과 일상 업무', 'fable=Fable: 최고 난도 작업', 'sonnet=Sonnet: 단순 작업에 효율적', 'haiku=Haiku: 빠른 응답']);
-  expect(codex.find((o) => /^gpt-[\d.]+-sol=/.test(o))).toMatch(/: 코딩과 일상 업무의 주력$/);
-  expect(codex.find((o) => /astra/.test(o))).toMatch(/: 복잡한 전문 작업용 최상위 모델( \(이전 세대\))?$/);
+  expect(claude.slice(1, 5)).toEqual(['claude-opus-5-5=Opus 5.5: 복잡한 작업과 일상 업무', 'claude-fable-5-2=Fable 5.2: 최고 난도 작업', 'claude-sonnet-5-5=Sonnet 5.5: 단순 작업에 효율적', 'claude-haiku-5-5=Haiku 5.5: 빠른 응답']);
+  expect(claude.slice(5)).toEqual(['claude-opus-5=Opus 5: 복잡한 작업과 일상 업무 (이전 세대)', 'claude-fable-5-1=Fable 5.1: 최고 난도 작업 (이전 세대)', 'claude-sonnet-5=Sonnet 5: 단순 작업에 효율적 (이전 세대)', 'claude-haiku-4-5=Haiku 4.5: 빠른 응답 (이전 세대)']);
+  // 코덱스의 줄은 계정에 따라 있거나 없다. 있는 줄만 본다.
+  const note = (line, want) => { const o = codex.find((x) => line.test(x)); if (o) expect(o).toMatch(want); return !!o; };
+  const seen = [
+    note(/^gpt-[\d.]+-sol=/, /: 코딩과 일상 업무의 주력$/),
+    note(/astra/, /: 복잡한 전문 작업용 최상위 모델( \(이전 세대\))?$/),
+    note(/luna/, /: 간단한 작업용, 빠르고 저렴( \(구형\))?$/),
+  ];
+  expect(seen.some(Boolean)).toBe(true);
   // 추론 수준은 공식 앱과 같은 다섯 단계다.
   expect(await p.evaluate(`[...document.querySelectorAll('#team tr[data-role="lead"] select[data-level] option')].map((o) => o.value + '=' + o.textContent)`)).toEqual(['low=낮음', 'medium=중간', 'high=높음', 'xhigh=매우 높음', 'max=최대']);
 
-  // 직접 고르면 저장된다.
-  const astra = codex.map((o) => o.split('=')[0]).find((id) => /astra/.test(id));
+  // 직접 고르면 저장된다. 코덱스는 목록의 마지막 모델을 고른다(추천이 아닌 것. 계정에 따라 목록이 다르다).
+  const astra = codex.at(-1).split('=')[0];
+  expect(astra).not.toBe('');
   await setModel(p, 'build', astra);
-  await setModel(p, 'review', 'fable');
+  await setModel(p, 'review', 'claude-fable-5-2');
   await p.click('#team-save');
   await p.waitForFunction(`!document.querySelector('#team')`);
-  expect((await team(p)).models).toEqual({ lead: null, design: null, build: astra, review: 'fable' });
+  expect((await team(p)).models).toEqual({ lead: null, design: null, build: astra, review: 'claude-fable-5-2' });
   room.astra = astra;
 });
 
 test('모델: 역할을 맡은 AI를 바꾸면 고른 모델은 추천으로 돌아간다', async ({ tauriPage: p }) => {
   await p.click('#roles-edit');
   await p.waitForFunction(`document.querySelectorAll('#team tr[data-role="build"] select[data-model] option').length > 2`, 30000);
-  expect([await modelOf(p, 'build'), await modelOf(p, 'review')]).toEqual([room.astra, 'fable']);
+  expect([await modelOf(p, 'build'), await modelOf(p, 'review')]).toEqual([room.astra, 'claude-fable-5-2']);
   await pick(p, 'build', 'claude');
   expect(await modelOf(p, 'build')).toBe('');
-  expect((await modelOptions(p, 'build')).map((o) => o.split('=')[0])).toEqual(['', 'opus', 'fable', 'sonnet', 'haiku']);
+  expect((await modelOptions(p, 'build')).map((o) => o.split('=')[0])).toEqual(CLAUDE_MODELS);
   // 건드리지 않은 역할의 모델은 그대로다.
-  expect(await modelOf(p, 'review')).toBe('fable');
+  expect(await modelOf(p, 'review')).toBe('claude-fable-5-2');
   await p.click('#team-cancel');
   expect((await team(p)).models.build).toBe(room.astra);
 });
