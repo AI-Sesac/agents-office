@@ -3,13 +3,14 @@ import { test, expect, inv, setText, createRoom, makeFast } from './fixtures.mjs
 // 구체화와 합의안: 흐린 요청은 팀장이 넘기지 않고 번호와 추천을 붙여 묻고, 다 정하면 합의안 카드를 낸다.
 // 실제 AI를 부른다(팀장 네 번, 가벼운 모델과 낮은 추론 수준). 가벼운 모델이 확인을 건너뛰는지를 보는 시험이기도 하다.
 // 카드를 누른 뒤의 흐름(설계, 만들기, 검토)은 talk.test.ts에서 본다.
+// OFFICE_FULL=1이면 가벼운 모델로 내리지 않고 앱의 추천 설정(주력 모델, 팀장 높음)으로 돈다. 사용량이 더 나간다.
 
 /** 말하고, 모든 AI가 끝날 때까지 기다린 뒤, AI의 말을 돌려준다. */
 async function sayAndWait(p, room, text) {
   await setText(p, '#msg', text);
   await p.click('#send');
   await p.waitForSelector('#live');
-  await p.waitForFunction(`!document.querySelector('#live')`, 300000);
+  await p.waitForFunction(`!document.querySelector('#live')`, 900000);
   expect(await p.count('#problem')).toBe(0);
   return (await inv(p, 'message_list', { roomId: room.id })).ok.filter((m) => m.author === 'ai');
 }
@@ -19,11 +20,12 @@ const questions = (body) => body.split('\n').filter((l) => /^\W*추천\W*:/.test
 const plans = async (p, room) => (await inv(p, 'confirm_list', { roomId: room.id })).ok.filter((c) => c.kind === 'plan');
 
 test('흐린 요청은 넘기지 않고 하나씩 묻고, 답하지 않은 질문과 부딪치는 답은 다시 묻고, 다 정하면 합의안 카드를 낸다', async ({ tauriPage: p }) => {
-  test.setTimeout(480000);
+  test.setTimeout(process.env.OFFICE_FULL ? 1800000 : 480000);
   await p.waitForSelector('#my-ais [data-ai="codex"][data-status="ok"]', 30000);
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 60000);
   await createRoom(p, '가계부', ['claude', 'codex']);
-  const room = await makeFast(p, '가계부');
+  const room = process.env.OFFICE_FULL ? (await inv(p, 'room_list')).ok.find((r) => r.topic === '가계부') : await makeFast(p, '가계부');
+  console.log('설정:', JSON.stringify({ roles: room.roles, levels: room.levels, models: room.models ?? null }));
   const turn = async (text) => {
     const said = await sayAndWait(p, room, text);
     console.log(`\n[${text}]\n${said.at(-1).body}`);
