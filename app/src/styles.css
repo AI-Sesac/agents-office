@@ -280,7 +280,8 @@ button.grow { flex: 1; }
 .md blockquote { margin: 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--border); color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
 .md hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--line); }
 .md .contains-task-list { list-style: none; padding-left: 4px; }
-.md .task-list-item input { width: 16px; height: 16px; margin: 0 8px 0 0; padding: 0; border: 0; vertical-align: -2px; }
+.md .check { display: inline-grid; place-items: center; width: 17px; height: 17px; margin-right: 8px; border: 1.5px solid var(--border); border-radius: 4px; vertical-align: -3px; }
+.md .check svg { width: 13px; height: 13px; }
 .md .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .md .footnotes { border-top: 1px solid var(--line); padding-top: 8px; color: var(--muted); }
 .md h3 { margin: 0; font-size: 17px; font-weight: 700; }

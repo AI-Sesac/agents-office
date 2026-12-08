@@ -28,7 +28,10 @@ describe("답의 모양", () => {
   });
   it("목록: 안긴 목록, 할 일, • 글머리", () => {
     expect(md("- 하나\n  - 안\n- 둘")).toBe("<ul>\n<li>하나\n<ul>\n<li>안</li>\n</ul>\n</li>\n<li>둘</li>\n</ul>");
-    expect(md("- [x] 끝\n- [ ] 남음")).toContain('<input type="checkbox" disabled="" checked=""/>');
+    const tasks = md("- [x] 끝\n- [ ] 남음");
+    expect(tasks.match(/role="checkbox" aria-checked="true"/g)?.length).toBe(1);
+    expect(tasks.match(/role="checkbox" aria-checked="false"/g)?.length).toBe(1);
+    expect(tasks.match(/<svg/g)?.length).toBe(1);
     expect(md("• 사과\n• 배")).toBe("<ul>\n<li>사과</li>\n<li>배</li>\n</ul>");
   });
   it("번호 줄 사이에 다른 줄이 끼어도 번호를 잇는다", () => {

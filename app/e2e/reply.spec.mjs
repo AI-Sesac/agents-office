@@ -170,7 +170,8 @@ test('답에 쓴 마크다운(표, 인용, 취소선, 할 일)이 모양대로 �
   expect(await p.count(`#m-${id} td strong`)).toBe(1);
   expect((await p.textContent(`#m-${id} blockquote`)).trim()).toBe('비교했습니다.');
   expect(await p.textContent(`#m-${id} del`)).toBe('예전 값');
-  expect(await p.count(`#m-${id} input[type="checkbox"][disabled]`)).toBe(2);
+  expect(await p.count(`#m-${id} [role="checkbox"]`)).toBe(2);
+  expect(await p.count(`#m-${id} [role="checkbox"][aria-checked="true"] svg`)).toBe(1);
   expect(await p.count(`#m-${id} td code`)).toBe(1);
   expect(await p.evaluate(`[...document.querySelectorAll('#m-${id} tr:first-child td')].map((td) => getComputedStyle(td).textAlign).join(',')`)).toBe('left,center,right');
   // 표의 세로줄 글자는 보이지 않는다.
