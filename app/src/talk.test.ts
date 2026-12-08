@@ -7,6 +7,7 @@ import type { Room } from "./rooms";
 import { checkAll, installCommand, installSteps, loginUrl } from "./status";
 import { CODEX_POLL_MS, MAX_AUTO_RUNS, createTalk, formatBlocked } from "./talk";
 import { TERMINAL_REMINDER } from "./terminal";
+import { INSTRUCTIONS } from "./team";
 
 /** 이어 가는 팀장 대화에 붙는 터미널 안내를 뺀 글. */
 const bare = (prompt: string) => (prompt.startsWith(TERMINAL_REMINDER) ? prompt.slice(TERMINAL_REMINDER.length) : prompt);
@@ -624,11 +625,10 @@ describe("구체화와 합의안", () => {
     expect([card.kind, card.summary, card.detail, card.status]).toEqual(["plan", "이대로 진행할까요?", BRIEF, "pending"]);
   });
 
-  it("합의안을 승인하면 팀장을 거치지 않고 설계가 합의안을 받고, 팀장이 만들기에 넘겨 검토까지 간다. 명령으로 돌리지 않는다", async () => {
+  it("합의안을 승인하면 앱이 설계에게 합의안을, 만들기에게 합의안과 설계를 그대로 건네고 검토까지 간다. 명령으로 돌리지 않는다", async () => {
     const { backend, talk, log } = await setupPlan([
       PLAN,
       "화면 하나, 저장 하나로 갑니다.",
-      '만들기에게 맡기겠습니다.\n<handoff to="build">설계대로 만들어라.</handoff>',
       "만들었습니다.",
       "문제없습니다.\n<verdict>pass</verdict>",
       "다 됐습니다.",
@@ -638,11 +638,12 @@ describe("구체화와 합의안", () => {
     await talk.decide(duo, card, true);
     expect(backend.runs.some((r) => r.cmd === "sh")).toBe(false);
     expect(await backend.listConfirms("r")).toEqual([]);
-    expect((await log()).map((l) => l.split(":")[0])).toEqual(["나", "lead/claude", "design/claude", "lead/claude", "build/codex", "review/claude", "lead/claude"]);
-    const [, design, lead, , review] = backend.runs;
+    expect((await log()).map((l) => l.split(":")[0])).toEqual(["나", "lead/claude", "design/claude", "build/codex", "review/claude", "lead/claude"]);
+    const [, design, build, review] = backend.runs;
     expect(design.prompt.startsWith("너는 이 팀의 설계 담당이다")).toBe(true);
     expect(design.prompt.endsWith(`[팀장의 지시]\n${BRIEF}`)).toBe(true);
-    expect(bare(lead.prompt)).toBe("[사용자가 승인한 합의안의 설계]\n화면 하나, 저장 하나로 갑니다.\n\n사용자에게 다시 묻지 말고, 합의안의 완료 기준과 하지 않을 것을 지시에 담아 만들기에게 넘겨라.");
+    // 만들기는 팀장의 요약이 아니라 합의안과 설계를 그대로 받는다.
+    expect(build.prompt).toContain(`[사용자가 승인한 합의안]\n${BRIEF}\n\n[설계]\n화면 하나, 저장 하나로 갑니다.`);
     // 검토는 합의안에 비추어 본다.
     expect(review.prompt).toContain(`[사용자의 요청]\n${BRIEF}`);
   });
@@ -655,12 +656,12 @@ describe("구체화와 합의안", () => {
     expect(cards.map((c) => c.detail)).toEqual([BRIEF.replace("로그인", "통계")]);
   });
 
-  it("카드 대신 말로 진행하라고 해서 넘어가면 남은 합의안 카드는 닫힌다", async () => {
-    const { backend, talk } = await setupPlan([PLAN, `설계부터 하겠습니다.\n<handoff to="design">${BRIEF}</handoff>`, "정했습니다.", "설계가 끝났습니다."]);
+  it("합의안 카드가 떠 있는 동안 팀장이 넘겨도 넘어가지 않고 카드가 남는다. 합의안은 카드로만 시작한다", async () => {
+    const { backend, talk } = await setupPlan([PLAN, `설계부터 하겠습니다.\n<handoff to="design">${BRIEF}</handoff>`]);
     await talk.say(duo, "가계부 만들자");
     await talk.say(duo, "진행해");
-    expect(await backend.listConfirms("r")).toEqual([]);
-    expect(backend.runs.length).toBe(4);
+    expect(backend.runs.length).toBe(2);
+    expect((await backend.listConfirms("r")).map((c) => c.status)).toEqual(["pending"]);
   });
 
   it("만들기나 1:1 방의 AI가 합의안 모양을 써도 카드가 생기지 않는다", async () => {
@@ -1200,5 +1201,21 @@ describe("쌓인 말과 먼저 보내기", () => {
     await talk.sendNow(room, talk.queue("r")[0].id);
     expect((await log()).filter((l) => l.startsWith("나:"))).toEqual(["나: 하나", "나: 다음"]);
     expect(talk.queue("r")).toEqual([]);
+  });
+});
+
+describe("지시문의 판", () => {
+  it("앱이 바뀌어 이어 가는 대화가 옛 지시문을 받았으면 다음 턴에 새 지시문을 한 번 다시 붙인다", async () => {
+    const backend = memoryBackend(scripted(["네.", "네."]));
+    await backend.createRoom(room);
+    // 판을 적지 않은 옛 대화(이 판 전에 시작한 대화).
+    await backend.setSession("r", "claude", "lead", "old");
+    const talk = createTalk(backend, () => {});
+    await talk.say(room, "안녕");
+    await talk.say(room, "또 안녕");
+    const [a, b] = backend.runs;
+    expect(a.prompt).toContain("[앱의 알림: 지시문이 바뀌었다.");
+    expect(a.prompt).toContain(INSTRUCTIONS.lead);
+    expect(b.prompt).not.toContain(INSTRUCTIONS.lead);
   });
 });

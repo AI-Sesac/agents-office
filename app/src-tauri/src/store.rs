@@ -56,6 +56,7 @@ create table if not exists sessions (
   room_id text not null references rooms(id),
   ai text not null, role text not null,
   session_id text not null,
+  rules text, -- 이 대화가 받은 역할 지시문의 판. 앱이 바뀌어 판이 다르면 지시문을 다시 붙인다
   used integer, capacity integer, -- 마지막으로 잰 대화 크기와 대화창 크기(토큰)
   primary key (room_id, ai, role)
 );
@@ -84,7 +85,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 11;
+const VERSION: i64 = 12;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -152,6 +153,13 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
             if !has {
                 c.execute_batch(&format!("alter table sessions add column {col} integer;")).map_err(err)?;
             }
+        }
+    }
+    if (1..=11).contains(&version) {
+        // 12판: 대화마다 받은 지시문의 판. 옛 대화는 비워 둔다(다음 턴에 지시문을 다시 붙인다).
+        let has: bool = c.prepare("select 1 from pragma_table_info('sessions') where name = 'rules'").map_err(err)?.exists([]).map_err(err)?;
+        if !has {
+            c.execute_batch("alter table sessions add column rules text;").map_err(err)?;
         }
     }
     if version != VERSION {
@@ -420,7 +428,18 @@ pub fn session_get(db: State<Db>, room_id: String, ai: String, role: String) -> 
         .map_err(err)
 }
 
-/// 대화 id를 적는다. `None`이면 지운다(다음 말은 새 대화로 시작한다).
+/// 그 대화가 받은 지시문의 판. 대화가 없거나 판을 적지 않았으면 `None`.
+#[tauri::command]
+pub fn session_rules(db: State<Db>, room_id: String, ai: String, role: String) -> Result<Option<String>, String> {
+    db.0.lock()
+        .unwrap()
+        .query_row("select rules from sessions where room_id = ?1 and ai = ?2 and role = ?3", params![room_id, ai, role], |r| r.get::<_, Option<String>>(0))
+        .optional()
+        .map(Option::flatten)
+        .map_err(err)
+}
+
+/// 대화 id를 적는다. `None`이면 지운다(다음 말은 새 대화로 시작한다). rules는 그 대화가 받은 지시문의 판.
 /// 이어가는 대화의 크기를 적는다. 대화가 없으면 아무 일도 하지 않는다. window를 모르면(제미나이) 비운다.
 #[tauri::command]
 pub fn session_usage_set(db: State<Db>, room_id: String, ai: String, role: String, used: i64, window: Option<i64>) -> Result<(), String> {
@@ -497,15 +516,16 @@ pub fn allow_add(db: State<Db>, room_id: String, program: String) -> Result<(), 
 }
 
 #[tauri::command]
-pub fn session_set(db: State<Db>, room_id: String, ai: String, role: String, session_id: Option<String>) -> Result<(), String> {
+pub fn session_set(db: State<Db>, room_id: String, ai: String, role: String, session_id: Option<String>, rules: Option<String>) -> Result<(), String> {
     let c = db.0.lock().unwrap();
     match session_id {
         Some(id) => c.execute(
-            "insert into sessions(room_id, ai, role, session_id) values (?1, ?2, ?3, ?4)
+            "insert into sessions(room_id, ai, role, session_id, rules) values (?1, ?2, ?3, ?4, ?5)
              on conflict(room_id, ai, role) do update set session_id = excluded.session_id,
                used = case when sessions.session_id = excluded.session_id then sessions.used end,
-               capacity = case when sessions.session_id = excluded.session_id then sessions.capacity end",
-            params![room_id, ai, role, id],
+               capacity = case when sessions.session_id = excluded.session_id then sessions.capacity end,
+               rules = case when excluded.rules is not null then excluded.rules when sessions.session_id = excluded.session_id then sessions.rules end",
+            params![room_id, ai, role, id, rules],
         ),
         None => c.execute("delete from sessions where room_id = ?1 and ai = ?2 and role = ?3", params![room_id, ai, role]),
     }

@@ -577,8 +577,9 @@ fn utf8_fix(folder: String, since_ms: u64) -> Vec<String> {
 
 /// 방 폴더의 파일 목록(경로, 크기, 고친 시각). 만들기 전후를 비교해 검토에게 바뀐 파일을 알린다(state.rs).
 #[tauri::command]
-fn folder_state(folder: String) -> Vec<(String, u64, u64)> {
-    state::folder_state(std::path::Path::new(&folder))
+async fn folder_state(folder: String) -> Vec<(String, u64, u64)> {
+    // 큰 폴더는 오래 걸린다. 화면이 멈추지 않게 따로 돈다.
+    tauri::async_runtime::spawn_blocking(move || state::folder_state(std::path::Path::new(&folder))).await.unwrap_or_default()
 }
 
 /// 붙여넣은 내용(경로가 없는 이미지 등)을 `첨부` 아래에 파일로 만든다.
@@ -785,6 +786,7 @@ pub fn run() {
             store::room_team_set,
             store::session_get,
             store::session_set,
+            store::session_rules,
             store::allow_list,
             store::allow_add,
             store::session_usage_set,

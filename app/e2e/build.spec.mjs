@@ -86,9 +86,9 @@ test('합의안 승인: 설계가 시험 지점과 조각을 정하고, 만들�
   expect(design.role).toBe('design');
   expect(design.body).toMatch(/시험 지점/);
   expect(design.body).toMatch(/조각/);
-  // 설계 뒤에 팀장이 다시 묻지 않고 만들기에게 넘겼고, 검토까지 갔다.
+  // 설계 뒤에 앱이 합의안과 설계를 만들기에게 건넸고, 검토까지 갔다.
   const roles = all.map((m) => m.role);
-  expect(roles[1]).toBe('lead');
+  expect(roles[1]).toBe('build');
   expect(roles).toContain('build');
   expect(roles).toContain('review');
   expect(roles.at(-1)).toBe('lead');

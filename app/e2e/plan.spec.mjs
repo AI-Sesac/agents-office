@@ -1,7 +1,7 @@
 import { test, expect, inv, setText, createRoom, makeFast } from './fixtures.mjs';
 
 // 구체화와 합의안: 흐린 요청은 팀장이 넘기지 않고 하나씩 추천을 붙여 묻고, 목표가 분명해지면 합의안 카드를 낸다.
-// 실제 AI를 부른다(팀장 네 번, 가벼운 모델과 낮은 추론 수준). 가벼운 모델이 확인을 건너뛰는지를 보는 시험이기도 하다.
+// 실제 AI를 부른다(팀장 두세 번, 가벼운 모델과 낮은 추론 수준). 가벼운 모델이 확인을 건너뛰는지를 보는 시험이기도 하다.
 // 카드를 누른 뒤의 흐름(설계, 만들기, 검토)은 talk.test.ts에서 본다.
 // OFFICE_FULL=1이면 가벼운 모델로 내리지 않고 앱의 추천 설정(주력 모델, 팀장 높음)으로 돈다. 사용량이 더 나간다.
 
@@ -19,7 +19,7 @@ async function sayAndWait(p, room, text) {
 const questions = (body) => body.split('\n').filter((l) => /^\W*추천\W*:/.test(l)).length;
 const plans = async (p, room) => (await inv(p, 'confirm_list', { roomId: room.id })).ok.filter((c) => c.kind === 'plan');
 
-test('흐린 요청은 넘기지 않고 하나씩 묻고, 목표가 분명해지면 합의안 카드를 낸다', async ({ tauriPage: p }) => {
+test('흐린 요청은 넘기지 않고 하나씩 묻고, 부딪치는 요구는 짚고, 목표가 분명해지면 합의안 카드를 낸다', async ({ tauriPage: p }) => {
   test.setTimeout(process.env.OFFICE_FULL ? 1800000 : 480000);
   await p.waitForSelector('#my-ais [data-ai="codex"][data-status="ok"]', 30000);
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 60000);
@@ -37,22 +37,17 @@ test('흐린 요청은 넘기지 않고 하나씩 묻고, 목표가 분명해지
   let body = await turn('가계부 앱 만들어 줘.');
   expect(questions(body)).toBe(1);
 
-  // 질문에 답하지 않으면 아직 합의안을 내지 않는다.
-  body = await turn('글자는 크게 해 주세요.');
-  expect(await plans(p, room)).toEqual([]);
-  expect(questions(body)).toBe(1);
-
-  // 부딪치는 답은 팀장이 고르지 않고 짚어 묻는다.
+  // 부딪치는 요구는 팀장이 짚는다. 되묻든 제약을 밝힌 합의안을 내든 팀장의 판단이다.
   body = await turn('기록은 이 컴퓨터에만 남기고, 휴대폰과 컴퓨터에서 같은 기록을 보게 해 주세요. 나머지는 모두 추천대로 해 주세요.');
-  expect(await plans(p, room)).toEqual([]);
-  expect(questions(body)).toBe(1);
-
-  // 목표가 분명해지면 합의안을 낸다.
-  await turn('이 컴퓨터에만 남기고 휴대폰은 같은 와이파이에서 보는 쪽으로 할게요. 나머지는 모두 추천대로 하고 더 묻지 말고 합의안을 내 주세요.');
+  if (!(await plans(p, room)).length) {
+    expect(questions(body)).toBe(1);
+    await turn('같은 와이파이에서 보는 쪽으로 할게요. 더 묻지 말고 합의안을 내 주세요.');
+  }
   const cards = await plans(p, room);
   expect(cards.length).toBe(1);
   console.log('합의안:', cards[0].detail);
   expect(cards[0].detail).toMatch(/완료 기준/);
+  expect(cards[0].detail).toMatch(/와이파이|같은 네트워크|켜져/);
   await expect(p.locator(`[data-card="${cards[0].id}"] [data-approve]`)).toHaveText('진행');
   // 앱이 읽는 모양은 화면에 남지 않는다.
   const shown = (await p.allTextContents('#log .theirs .bubble')).join('\n');

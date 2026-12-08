@@ -43,7 +43,9 @@ export type Backend = {
   findMessage(prefix: string): Promise<Message | null>;
   /** 이어서 대화하기 위한 대화 id. */
   getSession(roomId: string, ai: Ai, role: Role): Promise<string | null>;
-  setSession(roomId: string, ai: Ai, role: Role, sessionId: string | null): Promise<void>;
+  /** rules: 그 대화가 받은 역할 지시문의 판. */
+  setSession(roomId: string, ai: Ai, role: Role, sessionId: string | null, rules?: string): Promise<void>;
+  getRules(roomId: string, ai: Ai, role: Role): Promise<string | null>;
   /** 이어가는 대화의 크기(토큰)와 대화창 크기를 적는다. 대화 id가 바뀌면 뒤쪽이 비운다. */
   setUsage(roomId: string, ai: Ai, role: Role, used: number, window: number | null): Promise<void>;
   listUsage(roomId: string): Promise<SessionUsage[]>;
@@ -152,7 +154,8 @@ export async function tauriBackend(): Promise<Backend> {
     addMessage: (message) => invoke("message_add", { message }),
     findMessage: (prefix) => invoke("message_find", { prefix }),
     getSession: (roomId, ai, role) => invoke("session_get", { roomId, ai, role }),
-    setSession: (roomId, ai, role, sessionId) => invoke("session_set", { roomId, ai, role, sessionId }),
+    setSession: (roomId, ai, role, sessionId, rules) => invoke("session_set", { roomId, ai, role, sessionId, rules: rules ?? null }),
+    getRules: (roomId, ai, role) => invoke("session_rules", { roomId, ai, role }),
     setUsage: (roomId, ai, role, used, window) => invoke("session_usage_set", { roomId, ai, role, used, window }),
     listUsage: (roomId) => invoke("session_usage_list", { roomId }),
     getHandover: (roomId, role) => invoke("handover_get", { roomId, role }),
@@ -228,6 +231,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
   const rooms: Room[] = [];
   const messages: Message[] = [];
   const sessions = new Map<string, string>();
+  const rules = new Map<string, string>();
   const usage = new Map<string, SessionUsage>();
   const handovers = new Map<string, Handover>();
   const codexContexts = new Map<string, { used: number; window: number | null }>();
@@ -321,13 +325,18 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     },
     findMessage: async (prefix) => messages.find((m) => m.id.startsWith(prefix)) ?? null,
     getSession: async (roomId, ai, role) => sessions.get(`${roomId}|${ai}|${role}`) ?? null,
-    setSession: async (roomId, ai, role, id) => {
+    setSession: async (roomId, ai, role, id, stamp) => {
       const key = `${roomId}|${ai}|${role}`;
-      // 대화가 바뀌면 잰 크기는 버린다(뒤쪽과 같다).
-      if (sessions.get(key) !== id) usage.delete(key);
+      // 대화가 바뀌면 잰 크기와 지시문의 판은 버린다(뒤쪽과 같다).
+      if (sessions.get(key) !== id) {
+        usage.delete(key);
+        rules.delete(key);
+      }
+      if (stamp) rules.set(key, stamp);
       if (id) sessions.set(key, id);
       else sessions.delete(key);
     },
+    getRules: async (roomId, ai, role) => (sessions.has(`${roomId}|${ai}|${role}`) ? rules.get(`${roomId}|${ai}|${role}`) ?? null : null),
     setUsage: async (roomId, ai, role, used, window) => {
       if (sessions.has(`${roomId}|${ai}|${role}`)) usage.set(`${roomId}|${ai}|${role}`, { ai, role, used, window });
     },

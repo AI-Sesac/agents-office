@@ -25,6 +25,12 @@ const IDLE: TalkState = { live: null, problem: null };
 /** 일하는 동안 보낸 말. 앞의 일이 끝나면 차례로 보낸다. next는 "먼저 보내기"를 눌러 지금 답이 끝나면 보낼 말이다. */
 export type Queued = { id: string; body: string; attachments: string[]; replyTo: string | null; next?: boolean };
 const join = (parts: string[]) => parts.filter((s) => s.trim()).join("\n\n");
+/** 지시문의 판. 글이 한 자라도 바뀌면 달라진다. */
+export const stamp = (text: string) => {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+};
 
 /** 한 역할이 한 번 답한 것. raw에는 앱이 읽는 넘기기와 판정이 들어 있고, text는 화면에 남은 글이다. */
 type Said = { raw: string; text: string; blocked: string };
@@ -279,12 +285,17 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 사용자와 말하는 쪽(팀장, 1:1의 AI)에게는 방의 터미널 상황을 붙인다.
     if (role === "lead") prompt = (await termNote(backend, room.id).catch(() => "")) + prompt;
     // 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
-    const first = (text: string) => `${solo ? SOLO_INSTRUCTION : INSTRUCTIONS[role]}\n\n---\n\n${past}${text}`;
+    const instruction = solo ? SOLO_INSTRUCTION : INSTRUCTIONS[role];
+    const rules = stamp(instruction);
+    const first = (text: string) => `${instruction}\n\n---\n\n${past}${text}`;
     const resume = await backend.getSession(room.id, ai, role);
+    // 이어 가는 대화가 다른 판의 지시문을 받았으면(앱이 바뀐 뒤) 이번 턴에 새 지시문을 한 번 다시 붙인다.
+    const renew = resume !== null && (await backend.getRules(room.id, ai, role)) !== rules;
     // 모델: 사용자가 이 역할에 직접 고른 것, 없으면 추천.
     const model = resolveModel(ai, room.levels[role], room.models?.[role], await catalog());
     // 이어 가는 팀장 대화에는 터미널 규칙을 짧게 다시 붙인다(지시문은 첫 턴에만 붙는다).
-    const again = (text: string) => (role === "lead" ? TERMINAL_REMINDER + text : text);
+    const again = (text: string) =>
+      (renew ? `[앱의 알림: 지시문이 바뀌었다. 앞의 지시문 대신 아래를 따른다.]\n${instruction}\n\n---\n\n` : "") + (role === "lead" ? TERMINAL_REMINDER + text : text);
     let r = await turn(room, role, resume ? again(prompt) : first(prompt), resume, live, images, model);
     // 이어가려던 대화가 사라졌으면(기록이 지워진 경우) 새 대화로 한 번 더 한다.
     if (resume && r.lost && !stopped.has(room.id)) {
@@ -324,7 +335,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     }
     if (cancelled) throw new Stop(null);
     if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : r.fail === "server" || r.fail === "network" || r.fail === "model" ? r.fail : "failed", ai, r.fail === "server" ? r.code : null);
-    if (r.session) await backend.setSession(room.id, ai, role, r.session);
+    if (r.session) await backend.setSession(room.id, ai, role, r.session, rules);
     if (r.session && r.used !== null) {
       await backend.setUsage(room.id, ai, role, r.used, r.window);
       onChange(room.id, "usage");
@@ -355,6 +366,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   }
 
   /** 열려 있는 합의안 카드를 닫는다. 새 합의안이 오거나 일이 이미 넘어갔으면 옛 카드를 누를 까닭이 없다. */
+  /** 아직 누르지 않은 합의안 카드가 있는지. */
+  async function openPlan(room: Room): Promise<boolean> {
+    return (await backend.listConfirms(room.id)).some((c) => c.kind === "plan" && c.status === "pending");
+  }
+
   async function closePlans(room: Room): Promise<void> {
     for (const c of await backend.listConfirms(room.id)) {
       if (c.kind !== "plan" || (c.status !== "pending" && c.status !== "later")) continue;
@@ -410,20 +426,20 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         let handoff: Handoff | null = handoffs === 0 && start ? start : null;
         if (!handoff) {
           const lead = await ask(room, "lead", toLead, handoffs === 0 ? images : []);
-          // 합의안을 낸 답에서는 넘기지 않는다. 사용자가 카드를 눌러야 넘어간다. 가벼운 모델은 확인을 건너뛰고 일을 시작한다.
-          if (parseConfirms(lead.raw).some((c) => c.kind === "plan")) break;
+          // 합의안 카드가 떠 있으면(이번 답에 냈든 앞서 냈든) 넘기지 않는다. 합의안은 카드로만 시작한다. 가벼운 모델은 확인을 건너뛰고 일을 시작한다.
+          if (await openPlan(room)) break;
           handoff = parseHandoff(lead.raw);
           // 넘긴다고 말만 하고 모양을 빠뜨렸으면 한 번 되묻는다. 모양만 오면 글이 비어 새 말로 남지 않는다.
           if (!handoff && promisedHandoff(lead.raw)) handoff = parseHandoff((await ask(room, "lead", PROMPTS.remind)).raw);
-          if (!handoff || handoffs >= MAX_HANDOFFS) break;
-          // 사용자가 카드 대신 말로 진행하라고 해서 넘어갔으면 남은 합의안 카드는 닫는다.
-          await closePlans(room);
+          if (!handoff || handoffs >= MAX_HANDOFFS || (await openPlan(room))) break;
         }
         if (handoff.to === "build") toLead = await build(room, request, handoff.task, images);
         else {
           await fresh(room, "design");
           const designed = await ask(room, "design", PROMPTS.task(handoff.task), images);
-          toLead = PROMPTS.designed(designed.text, designed.blocked, handoff === start);
+          // 승인된 합의안의 설계는 팀장을 거치지 않고 앱이 합의안과 함께 만들기에게 건넨다. 팀장의 요약에서 빠지는 것이 없게 한다.
+          if (handoff === start && !designed.blocked) toLead = await build(room, request, PROMPTS.approved(start.task, designed.text), images);
+          else toLead = PROMPTS.designed(designed.text, designed.blocked);
         }
       }
     } catch (e) {
