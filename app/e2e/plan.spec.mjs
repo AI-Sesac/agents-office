@@ -67,8 +67,10 @@ test('흐린 요청은 넘기지 않고 하나씩 묻고, 답하지 않은 질�
   console.log('합의안:', cards[0].detail);
   expect(cards[0].detail).toMatch(/완료 기준/);
   expect(cards[0].detail).toMatch(/비밀번호|암호/);
-  // 합의안에 든 암호화 결정은 합의안을 낸 답보다 앞에서 물었어야 한다.
-  if (/암호화|HTTPS/i.test(cards[0].detail)) expect(leads.slice(0, -1).some((b) => /암호화|HTTPS/i.test(b))).toBe(true);
+  // 합의안에 든 암호화 결정은 합의안을 낸 답보다 앞에서 따로 물었어야 한다.
+  // 다른 질문의 추천이나 전제가 아니라, 그것을 묻는 질문 줄(물음표가 있는 줄)에 나와야 한다.
+  const asked = (b) => b.split('\n').some((l) => l.includes('?') && /암호화|HTTPS|통신|주고받/i.test(l));
+  if (/암호화|HTTPS/i.test(cards[0].detail)) expect(leads.slice(0, -1).some(asked)).toBe(true);
   await expect(p.locator(`[data-card="${cards[0].id}"] [data-approve]`)).toHaveText('진행');
   // 앱이 읽는 모양은 화면에 남지 않는다.
   const shown = (await p.allTextContents('#log .theirs .bubble')).join('\n');
