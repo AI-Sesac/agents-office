@@ -840,7 +840,7 @@ function Composer({ backend, room, drafts, busy, since, pull, reply, onReply, on
 }
 
 /** 확인 카드 하나. 무엇을 하는지, 하면 어떻게 되는지, 실행과 나중에. 나중에로 둔 카드는 삭제할 수 있다. (docs/기획서.md 6.5) */
-function Card({ card, busy, onDecide, onDismiss }: { card: Confirm; busy: boolean; onDecide: (approve: boolean, remember?: boolean) => void; onDismiss: () => void }) {
+function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (approve: boolean, remember?: boolean) => void; onDismiss: () => void }) {
   const waiting = card.status === "pending" || card.status === "later";
   // 실행 카드의 프로그램을 이 방에서 계속 허용한다. 무엇이든 돌릴 수 있는 프로그램은 고를 수 없다.
   const key = allowKey(card);
@@ -861,13 +861,14 @@ function Card({ card, busy, onDecide, onDismiss }: { card: Confirm; busy: boolea
       )}
       {waiting ? (
         <div className="row">
-          <button className="primary grow" data-approve disabled={busy} onClick={() => onDecide(true)}>{ACTION[shownKind(card)]}</button>
-          {key && <button data-remember disabled={busy} onClick={() => onDecide(true, true)}>{key} 계속 허용</button>}
-          {card.status === "pending" && <button data-later disabled={busy} onClick={() => onDecide(false)}>나중에</button>}
-          {card.status === "later" && <button data-dismiss disabled={busy} onClick={onDismiss}>삭제</button>}
+          <button className="primary grow" data-approve onClick={() => onDecide(true)}>{ACTION[shownKind(card)]}</button>
+          {key && <button data-remember onClick={() => onDecide(true, true)}>{key} 계속 허용</button>}
+          {card.status === "pending" && <button data-later onClick={() => onDecide(false)}>나중에</button>}
+          {card.status === "later" && <button data-dismiss onClick={onDismiss}>삭제</button>}
         </div>
       ) : (
-        <span className="note">실행 중</span>
+        // 승인한 실행 카드는 작업 줄에서 차례를 기다린다.
+        <span className="note">{card.status === "approved" ? "대기 중" : "실행 중"}</span>
       )}
     </li>
   );
@@ -1958,7 +1959,6 @@ export default function App({ backend }: { backend: Backend }) {
               <Card
                 key={card.id}
                 card={card}
-                busy={!!live}
                 onDecide={async (approve, remember) => {
                   // 내보내기는 어디로 꺼낼지 사용자가 고른다. 고르지 않으면 아무 일도 하지 않는다.
                   const dest = approve && card.kind === "export" ? await backend.pickFolder() : undefined;
@@ -2087,7 +2087,7 @@ export default function App({ backend }: { backend: Backend }) {
               if (q.replyTo) setReply(byId.get(q.replyTo) ?? null);
               setPull((n) => ({ n: n.n + 1, body: q.body, files: q.attachments }));
             }} onDelete={(id) => talk.unqueue(room.id, id)} />}
-            <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!busy} since={busy?.began ?? null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
+            <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!busy} since={busy ? Math.min(...[live, work].filter((x) => x !== null).map((x) => x!.began)) : null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
             </div>
             )}
             {pane !== "talk" && (
