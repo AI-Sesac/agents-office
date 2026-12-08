@@ -272,14 +272,24 @@ button.bare { width: 24px; height: 24px; padding: 0; border: 0; background: none
 button.grow { flex: 1; }
 
 .bubble.md { white-space: normal; display: flex; flex-direction: column; gap: 10px; }
-.md p { white-space: pre-wrap; }
+.md p { white-space: normal; }
+.md li > p + *, .md li > ul, .md li > ol { margin-top: 4px; }
+.md em { font-style: italic; }
+.md del { color: var(--muted); }
+.md blockquote { margin: 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--border); color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
+.md hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--line); }
+.md .contains-task-list { list-style: none; padding-left: 4px; }
+.md .task-list-item input { width: 16px; height: 16px; margin: 0 8px 0 0; padding: 0; border: 0; vertical-align: -2px; }
+.md .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.md .footnotes { border-top: 1px solid var(--line); padding-top: 8px; color: var(--muted); }
 .md h3 { margin: 0; font-size: 17px; font-weight: 700; }
-.md ul, .md ol { list-style: revert; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+.md ul, .md ol { list-style: revert; margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
 .md code { font: 15px ui-monospace, Menlo, Consolas, monospace; background: var(--sel); border-radius: 4px; padding: 1px 5px; }
 .md .table-wrap { overflow-x: auto; max-width: 100%; }
 .md table { border-collapse: collapse; }
 .md th, .md td { padding: 6px 12px; border: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
 .md th { font-weight: 700; background: var(--bg); }
+.md pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
 .md pre { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 15px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .empty { flex: 1; display: grid; place-items: center; }
 .empty button { height: 54px; padding: 0 28px; font-size: 17px; }

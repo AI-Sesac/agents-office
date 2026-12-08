@@ -156,18 +156,21 @@ test('글에 적은 아이디는 그 말과 방으로 가는 버튼이 된다. �
   await expect(p.locator('#topic')).toHaveText('지울 방');
 });
 
-test('답에 쓴 마크다운 표는 표로 보인다', async ({ tauriPage: p }) => {
+test('답에 쓴 마크다운(표, 인용, 취소선, 할 일)이 모양대로 보인다', async ({ tauriPage: p }) => {
   const id = crypto.randomUUID();
-  const body = '비교했습니다.\n\n| 항목 | 클로드 | 코덱스 |\n|:---|:---:|---:|\n| **속도** | 빠름 | `보통` |\n| 비용 | 구독 | 구독 |';
+  const body = '> 비교했습니다.\n\n~~예전 값~~\n\n- [x] 끝\n- [ ] 남음\n\n| 항목 | 클로드 | 코덱스 |\n|:---|:---:|---:|\n| **속도** | 빠름 | `보통` |\n| 비용 | 구독 | 구독 |';
   expect((await inv(p, 'message_add', { message: { id, roomId: room.id, author: 'ai', ai: 'claude', role: 'lead', body, createdAt: new Date().toISOString(), attachments: [] } })).ok).toBeGreaterThan(0);
   await openRoom(p, '지울 방');
   await openRoom(p, '답글 방');
   await p.waitForSelector(`#m-${id} table`);
   expect(await p.allTextContents(`#m-${id} th`)).toEqual(['항목', '클로드', '코덱스']);
   expect(await p.allTextContents(`#m-${id} td`)).toEqual(['속도', '빠름', '보통', '비용', '구독', '구독']);
-  expect(await p.count(`#m-${id} td b`)).toBe(1);
+  expect(await p.count(`#m-${id} td strong`)).toBe(1);
+  expect((await p.textContent(`#m-${id} blockquote`)).trim()).toBe('비교했습니다.');
+  expect(await p.textContent(`#m-${id} del`)).toBe('예전 값');
+  expect(await p.count(`#m-${id} input[type="checkbox"][disabled]`)).toBe(2);
   expect(await p.count(`#m-${id} td code`)).toBe(1);
   expect(await p.evaluate(`[...document.querySelectorAll('#m-${id} tr:first-child td')].map((td) => getComputedStyle(td).textAlign).join(',')`)).toBe('left,center,right');
   // 표의 세로줄 글자는 보이지 않는다.
-  expect(await p.textContent(`#m-${id} .bubble`)).not.toContain('|');
+  expect(await p.textContent(`#m-${id} .bubble`)).not.toMatch(/[|>~]|\[x\]/);
 });
