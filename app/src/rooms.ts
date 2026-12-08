@@ -35,6 +35,8 @@ export type Message = {
   took?: number | null;
   /** AI의 말이면 그 턴에 막힌 도구와 명령, 거부 문구의 원문. 화면에서는 접어 둔다. */
   blocked?: string | null;
+  /** AI의 말이면 답이 끝나기 전에 끊겼는지(서버 오류, 연결 문제 등). 끊기기 전까지 나온 글만 남긴 것이다. */
+  cut?: boolean | null;
 };
 
 /** 주제의 앞뒤 공백을 떼고 줄바꿈과 겹친 공백을 한 칸으로 줄인다. */

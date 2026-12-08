@@ -48,7 +48,7 @@ export const createRoom = async (p, topic, ais) => {
 };
 // 시험에서 구독 사용량을 아끼려고 쓰는 가벼운 모델. 앱은 이 줄을 추천하지 않으므로 직접 골라 준다.
 // 제미나이는 2026-12-01에 Flash가 목록에서 빠져 Hydrogen의 낮음 단계를 쓴다.
-const LIGHT = { claude: 'sonnet', codex: 'gpt-6-luna', gemini: 'gemini-4-hydrogen-low' };
+const LIGHT = { claude: 'claude-sonnet-5-5', codex: 'gpt-6-luna', gemini: 'gemini-4-hydrogen-low' };
 /** 방의 네 역할을 모두 가벼운 모델과 낮은 추론 수준으로 내린다. 앱은 말할 때마다 저장된 값을 다시 읽는다. */
 export const makeFast = async (p, topic) => {
   const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === topic);

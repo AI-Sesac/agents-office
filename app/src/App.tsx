@@ -3,7 +3,7 @@ import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { parseMd, type Inline } from "./md";
 import MANUAL from "./help/manual.md?raw";
 import FAQ from "./help/faq.md?raw";
-import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, type Catalog } from "./models";
+import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, shownModel, type Catalog } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
 import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
@@ -17,11 +17,12 @@ import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, ty
 import { ON_WINDOWS } from "./platform";
 import { createTalk, type Live, type Problem, type Queued } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
-import { SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTheme, savedMode, setMode, type ThemeMode } from "./theme";
-import { clock, doing, filterMap, firstNew, oneLine, span, spotOf } from "./chatview";
+import { SIZES, SIZE_EVENT, SIZE_IDS, SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTheme, saveSize, savedMode, savedSize, setMode, sizeKey, stepSize, type SizeId, type ThemeMode } from "./theme";
+import { MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMax, oneLine, span, spotOf } from "./chatview";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
-const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", failed: "응답을 받지 못했습니다" };
+// server는 AI 쪽 서버의 오류, network는 서버에 닿지 못한 것이다. failed는 까닭을 모를 때다.
+const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", server: "서버 오류", network: "연결 끊김", failed: "응답을 받지 못했습니다" };
 /** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
 const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
 
@@ -70,7 +71,7 @@ function RoleList({ roles, detail, states, extra }: { roles: Roles; detail?: (ro
   );
 }
 
-/** 역할 목록에 보일 모델과 추론 수준. 예: "Opus (높음)". 제미나이는 모델에 추론 수준이 붙어 있어 그것을 따른다. */
+/** 역할 목록에 보일 모델과 추론 수준. 예: "Opus 5.5 (높음)". 제미나이는 모델에 추론 수준이 붙어 있어 그것을 따른다. */
 function roleDetail(room: Room, role: Role, catalog: Catalog): string {
   const ai = room.roles[role];
   const model = resolveModel(ai, room.levels[role], room.models?.[role], catalog);
@@ -426,12 +427,12 @@ function TeamTable({ id, team, setTeam, catalog, can }: { id: string; team: Team
                   <select
                     aria-label={`${ROLE_NAME[role]} 모델`}
                     data-model
-                    value={models[role] ?? ""}
+                    value={shownModel(roles[role], models[role], catalog, levels[role]) ?? ""}
                     onChange={(e) => setTeam({ ...team, models: { ...models, [role]: e.target.value || null } })}
                   >
                     <option value="">{["추천", modelName(roles[role], resolveModel(roles[role], levels[role], null, catalog), catalog)].filter(Boolean).join(": ")}</option>
                     {catalog[roles[role]].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
-                    {models[role] && !catalog[roles[role]].some((m) => m.id === models[role]) && <option value={models[role]!}>{models[role]}</option>}
+                    {shownModel(roles[role], models[role], catalog, levels[role]) && !catalog[roles[role]].some((m) => m.id === shownModel(roles[role], models[role], catalog, levels[role])) && <option value={shownModel(roles[role], models[role], catalog, levels[role])!}>{models[role]}</option>}
                   </select>
                 </td>
               </tr>
@@ -529,10 +530,10 @@ function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
         </label>
         <label className="field">
           <span>모델</span>
-          <select id="solo-model" value={model ?? ""} onChange={(e) => setModel(e.target.value || null)}>
+          <select id="solo-model" value={shownModel(ai, model, catalog, shown) ?? ""} onChange={(e) => setModel(e.target.value || null)}>
             <option value="">{["추천", modelName(ai, resolveModel(ai, shown, null, catalog), catalog)].filter(Boolean).join(": ")}</option>
             {catalog[ai].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
-            {model && !catalog[ai].some((m) => m.id === model) && <option value={model}>{model}</option>}
+            {shownModel(ai, model, catalog, shown) && !catalog[ai].some((m) => m.id === shownModel(ai, model, catalog, shown)) && <option value={shownModel(ai, model, catalog, shown)!}>{model}</option>}
           </select>
         </label>
         {failed && <p id="solo-failed" className="problem" role="alert">저장하지 못했습니다.</p>}
@@ -586,7 +587,7 @@ function Panes({ pane, running, onPane }: { pane: Pane; running: number; onPane:
   );
 }
 
-function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room: Room; busy: boolean; panes: ReactNode; onSave: (topic: string) => Promise<void>; onFolder: () => void; onDelete: () => void }) {
+function Topic({ room, busy, panes, size, onSave, onFolder, onDelete }: { room: Room; busy: boolean; panes: ReactNode; size: ReactNode; onSave: (topic: string) => Promise<void>; onFolder: () => void; onDelete: () => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => setDraft(null), [room.id]);
@@ -601,6 +602,7 @@ function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room: Room; 
         </button>
         <span className="grow" />
         {panes}
+        {size}
         <button id="room-folder" className="small" title={showPath(room.folder)} onClick={onFolder}>폴더</button>
         <button id="room-delete" className="small" disabled={busy} onClick={onDelete}>삭제</button>
       </header>
@@ -624,6 +626,8 @@ function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room: Room; 
       onKeyDown={(e) => e.key === "Escape" && setDraft(null)}
     >
       <input id="topic-input" aria-label="주제" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.target.select()} />
+      {/* 좁을 때 칸과 단추를 두 줄로 나누는 자리. 주제를 보일 때의 두 줄과 높이가 같아야 편집을 오갈 때 대화가 밀리지 않는다. */}
+      <span className="grow" />
       {failed && <span id="topic-failed" className="problem" role="alert">저장하지 못했습니다.</span>}
       <button type="submit" id="topic-save" className="primary" disabled={!name}>저장</button>
       <button type="button" id="topic-cancel" onClick={() => setDraft(null)}>취소</button>
@@ -992,6 +996,84 @@ function ThemeMenu({ at, mode, onPick, onClose }: { at: { x: number; y: number }
   );
 }
 
+/** 글자 크기 단축키의 이름. 단추에 포인터를 올리면 보인다. */
+const SIZE_KEYS = ON_WINDOWS ? "Ctrl +, Ctrl -, Ctrl 0" : "⌘ +, ⌘ -, ⌘ 0";
+
+/**
+ * 글자 크기: 방 머리줄의 단추를 누르면 세 단계가 뜬다. 줄을 누르면 화면 전체의 배율이 바로 바뀌고 이 기기에 남는다.
+ * 창은 그대로 떠 있어 이것저것 눌러 볼 수 있다. 단추를 다시 누르거나, Esc, 바깥 누르기로 닫는다(닫기 단추는 두지 않는다).
+ * 배율이 바뀌면 단추의 자리도 바뀌므로, 창의 크기가 바뀔 때마다 단추 아래로 다시 맞춘다.
+ */
+function SizeButton({ backend }: { backend: Backend }) {
+  const [size, setSize] = useState<SizeId>(savedSize);
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const open = !!at;
+  // 배율이 걸린 뒤에 자리를 다시 맞출 때, 그사이에 닫혔으면 다시 열지 않는다.
+  const shown = useRef(open);
+  shown.current = open;
+  const place = useCallback(() => {
+    const r = btn.current?.getBoundingClientRect();
+    // 단추의 오른쪽 끝에 맞추고, 창 밖으로 나가지 않게 한다.
+    if (r) setAt({ left: Math.max(8, Math.min(r.right - 220, window.innerWidth - 236)), top: r.bottom + 6 });
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setAt(null);
+    // 단추를 다시 누른 것은 단추가 닫는다. 여기서도 닫으면 닫았다가 다시 열린다.
+    const out = (e: Event) => { const t = e.target as Node; if (!box.current?.contains(t) && !btn.current?.contains(t)) close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    window.addEventListener("pointerdown", out, true);
+    window.addEventListener("keydown", key);
+    window.addEventListener("resize", place);
+    return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); window.removeEventListener("resize", place); };
+  }, [open, place]);
+  const pick = (next: SizeId) => {
+    saveSize(next);
+    setSize(next);
+    void backend.setWindowZoom(SIZES[next].scale).then(() => requestAnimationFrame(() => { if (shown.current) place(); }), () => {});
+  };
+  // 단축키로 바뀌면(App이 듣는다) 고른 것의 표시를 맞춘다. 메뉴가 떠 있으면 배율이 걸릴 때 나는 창의 resize로 자리가 다시 맞는다.
+  useEffect(() => {
+    const sync = () => setSize(savedSize());
+    window.addEventListener(SIZE_EVENT, sync);
+    return () => window.removeEventListener(SIZE_EVENT, sync);
+  }, []);
+  return (
+    <>
+      <button type="button" id="size" className="icon size" aria-label="글자 크기" title={`글자 크기 (${SIZE_KEYS})`} aria-haspopup="dialog" aria-expanded={open} data-size={size} ref={btn} onClick={() => (open ? setAt(null) : place())}>가</button>
+      {at && (
+        <div className="menu theme-menu" id="size-menu" role="dialog" aria-label="글자 크기" ref={box} style={at}>
+          <ul role="radiogroup" aria-label="글자 크기">
+            {SIZE_IDS.map((id) => (
+              <li key={id} role="none">
+                <button type="button" role="radio" aria-checked={id === size} data-item={id} onClick={() => pick(id)}>
+                  {SIZES[id].name}{id === size && <Glyph name="check" size={18} />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** 대화 칸의 크기를 한 줄로. 크기가 바뀌었는지 볼 때 쓴다. */
+const boxOf = (el: HTMLElement) => `${el.clientWidth}x${el.clientHeight}`;
+/** 대화 칸의 위쪽 끝(top)에 걸친 첫 말과, 그 말의 머리가 위쪽 끝에서 떨어진 거리. 말은 위에서 아래로 놓이므로 반씩 좁혀 찾는다. */
+function anchorOf(el: HTMLElement, top: number): { el: Element; off: number } | null {
+  const kids = el.children;
+  let lo = 0, hi = kids.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (kids[mid].getBoundingClientRect().bottom > top) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo < kids.length ? { el: kids[lo], off: kids[lo].getBoundingClientRect().top - top } : null;
+}
+
 type MenuItem = { label: string; run: () => void; disabled?: boolean };
 type MenuAt = { x: number; y: number; items: MenuItem[] };
 /** 오른쪽 버튼 메뉴. 밖을 누르거나 Esc를 누르면 닫힌다. */
@@ -1036,6 +1118,24 @@ function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: 
   const [query, setQuery] = useState("");
   const rows = filterMap(users, query);
   const list = useRef<HTMLUListElement>(null);
+  // 눈금의 띠는 대화 칸 안에 머문다. 칸의 높이를 재서 위아래로 32px씩 남긴 만큼만 쓴다. 분할이나 작은 창에서는 눈금을 덜 그린다.
+  const nav = useRef<HTMLElement>(null);
+  const [room, setRoom] = useState(MAP_TICKS * MAP_PITCH);
+  useLayoutEffect(() => {
+    const box = nav.current?.parentElement;
+    if (!box) return;
+    const fit = () => setRoom(Math.max(0, box.clientHeight - 64));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, []);
+  const max = mapMax(room);
+  // 눈금은 지금 위치 둘레의 max개만 그린다. 구간은 지금 위치가 끝에 가까워질 때만 따라 움직인다.
+  const [was, setWas] = useState(0);
+  const from = mapFrom(users.length, spot, was, max);
+  if (from !== was) setWas(from);
+  const ticks = users.slice(from, from + max);
   // 목록이 뜨면 지금 위치가 보이게 한다.
   const show = () => list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
   const go = (id: string) => {
@@ -1043,7 +1143,7 @@ function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: 
     (document.activeElement as HTMLElement | null)?.blur();
   };
   return (
-    <nav className="map" id="map" aria-label="대화 맵" onMouseEnter={show} onFocus={show} onKeyDown={(e) => { if (e.key === "Escape") (document.activeElement as HTMLElement | null)?.blur(); }}>
+    <nav className="map" id="map" ref={nav} aria-label="대화 맵" style={{ "--map-room": `${room}px` } as React.CSSProperties} onMouseEnter={show} onFocus={show} onKeyDown={(e) => { if (e.key === "Escape") (document.activeElement as HTMLElement | null)?.blur(); }}>
       <div className="map-list" id="map-list">
         <label className="map-find">
           <Glyph name="search" size={18} />
@@ -1061,16 +1161,16 @@ function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: 
           ))}
         </ul>
       </div>
-      <div className="ticks" style={{ height: users.length * 24 }}>
-        {users.map((m, i) => (
-          <button key={m.id} type="button" className="tick" data-map={m.id} aria-label={`${i + 1}`} aria-current={i === spot} tabIndex={i === spot ? 0 : -1} onClick={() => go(m.id)} />
+      <div className="ticks" style={{ height: ticks.length * MAP_PITCH }}>
+        {ticks.map((m, k) => (
+          <button key={m.id} type="button" className="tick" data-map={m.id} aria-label={`${from + k + 1}`} aria-current={from + k === spot} tabIndex={from + k === spot ? 0 : -1} onClick={() => go(m.id)} />
         ))}
       </div>
     </nav>
   );
 }
 
-function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked }: { ai: Ai; role?: Role | null; text: string; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean; blocked?: string | null }) {
+function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked, cut }: { ai: Ai; role?: Role | null; text: string; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean; blocked?: string | null; cut?: boolean | null }) {
   return (
     <div className="line theirs" id={id && `m-${id}`} onContextMenu={onMenu}>
       <div className="said">
@@ -1080,6 +1180,8 @@ function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked
           {working && <i className="dot s-working" />}
           {note && <span className="note">{note}</span>}
           {took}
+          {/* 답이 끝나기 전에 끊겼다. 끊기기 전까지 나온 글만 남은 것이다. */}
+          {cut && <span className="cut" data-cut={id}>끊김</span>}
         </div>
         {text && <Md text={text} />}
         {/* 그 턴에 막힌 것의 원문. 말에는 짧게만 쓰게 했으므로 원인을 찾을 때 연다. 확인 카드의 "자세히"와 같은 예외다. */}
@@ -1436,10 +1538,23 @@ export default function App({ backend }: { backend: Backend }) {
   const [allCards, setCards] = useState<Confirm[]>([]);
   const cards = useMemo(() => allCards.filter((c) => c.roomId === currentId), [allCards, currentId]);
   // 각 AI에서 고를 수 있는 모델. 한 번만 묻는다. 대화를 띄울 때의 추천과 역할 화면이 같은 목록을 쓴다.
-  const catalogOnce = useMemo(() => loadCatalog(backend).catch(() => EMPTY), [backend]);
+  // 목록은 앱을 켤 때, 역할을 고르는 창을 열 때, 고른 모델이 거절됐을 때 다시 읽는다. 플랜이 바뀌어도 앱을 다시 켜지 않고 맞춰진다. AI를 부르지 않는다.
   const [catalog, setCatalog] = useState<Catalog>(EMPTY);
-  useEffect(() => { catalogOnce.then(setCatalog); }, [catalogOnce]);
-  const log = useRef<HTMLDivElement>(null);
+  const catalogNow = useRef<Promise<Catalog> | null>(null);
+  const reloadCatalog = useCallback(() => {
+    const p = loadCatalog(backend).catch(() => EMPTY);
+    catalogNow.current = p;
+    // 늦게 온 앞의 답이 새 답을 덮지 않게 한다.
+    void p.then((c) => { if (catalogNow.current === p) setCatalog(c); });
+    return p;
+  }, [backend]);
+  // 대화가 첫 말부터 같은 목록을 쓰도록, 그리기 전에 읽기 시작한다.
+  if (!catalogNow.current) reloadCatalog();
+  useEffect(() => { if (sheet === "room" || sheet === "roles" || sheet === "solo" || sheet === "toteam") void reloadCatalog(); }, [sheet, reloadCatalog]);
+  const log = useRef<HTMLDivElement | null>(null);
+  /** 대화 칸의 크기(마지막으로 자리를 맞춘 때의 것)와 그 크기를 지켜보는 것. */
+  const box = useRef("");
+  const watch = useRef<ResizeObserver | null>(null);
   // 방마다 마지막으로 보던 자리. 오피스에 다녀오거나 방을 바꿨다 돌아와도 그 자리로 간다. end면 맨 아래에 있었다.
   const spots = useRef(new Map<string, { top: number; end: boolean }>());
   // 방마다 입력칸에 쓰다 만 것.
@@ -1460,8 +1575,9 @@ export default function App({ backend }: { backend: Backend }) {
   const entering = useRef(true);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   // 접어 둔 것은 이 기기에 남긴다: 오른쪽의 오피스와 역할 묶음, 왼쪽의 내 AI.
-  const [folded, toggleFold] = useFold("office.info.folded");
   const [aisFolded, toggleAis] = useFold("office.ais.folded");
+  // 오른쪽 칸을 옆으로 접은 것. 접으면 좁은 띠(역할의 그림과 상태 점, 카드의 수)만 남고 대화 칸이 넓어진다.
+  const [railed, toggleRail] = useFold("office.info.rail");
   // 테마: 시스템을 따르거나 색 구성 하나로 고정한다. 창의 제목줄도 그 구성의 밝기에 맞춘다.
   const [mode, setModeState] = useState<ThemeMode>(savedMode);
   useEffect(() => { void backend.setWindowTheme(mode === "system" ? null : THEMES[mode].kind).catch(() => {}); }, [backend, mode]);
@@ -1497,6 +1613,7 @@ export default function App({ backend }: { backend: Backend }) {
       createTalk(backend, (roomId, what) => {
         if (what === "live") return redraw((n) => n + 1);
         if (what === "terms") return void (roomId === current.current && loadTermsFor(roomId));
+        if (what === "models") return void reloadCatalog();
         if (what === "usage") {
           if (roomId === current.current) backend.listUsage(roomId).then((list) => roomId === current.current && setTalkUsage(list));
           return;
@@ -1505,8 +1622,8 @@ export default function App({ backend }: { backend: Backend }) {
         if (roomId !== current.current) return;
         backend.listMessages(roomId).then((list) => roomId === current.current && setMessages(list));
         backend.listConfirms(roomId).then((list) => roomId === current.current && setCards(list));
-      }, () => catalogOnce),
-    [backend, catalogOnce],
+      }, () => catalogNow.current ?? Promise.resolve(EMPTY)),
+    [backend, reloadCatalog],
   );
 
   // 사용량. 아직 읽지 않은 AI는 없고(undefined), 읽지 못하면 null이다. 다시 읽는 동안에는 앞의 값을 그대로 보인다.
@@ -1578,7 +1695,38 @@ export default function App({ backend }: { backend: Backend }) {
   const loadTerms = () => { if (current.current) void loadTermsFor(current.current); };
 
   const room = rooms?.find((r) => r.id === currentId) ?? null;
-  const { live, problem, who } = talk.state(currentId ?? "");
+  const { live, problem, who, code } = talk.state(currentId ?? "");
+  // 글자 크기 단축키: 맥은 Cmd, 윈도우는 Ctrl과 함께 +는 한 단계 크게, -는 한 단계 작게, 0은 보통. 방을 열지 않았어도, 터미널이나 입력칸에 있어도 듣는다.
+  // 터미널이 키를 먼저 가져가지 않게 잡는 단계(capture)에서 듣는다.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const how = sizeKey(e, ON_WINDOWS);
+      if (!how) return;
+      e.preventDefault();
+      const now = savedSize();
+      const next = stepSize(now, how);
+      if (next === now) return;
+      saveSize(next);
+      window.dispatchEvent(new Event(SIZE_EVENT));
+      void backend.setWindowZoom(SIZES[next].scale).catch(() => {});
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [backend]);
+  // Esc로 멈춘다. 멈추기 단추가 보이는 동안에만 듣는다. Esc를 먼저 받을 것이 있으면 그쪽에 맡긴다:
+  // 열려 있는 창과 메뉴와 목록, 답글 취소, 메시지 칸이 아닌 입력칸, 터미널, 대화 맵. 한글을 조합하는 중의 Esc는 조합을 지우는 것이다.
+  // 창과 메뉴는 Esc를 받으면 바로 닫히므로, 닫히기 전에 보도록 잡는 단계(capture)에서 듣는다.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.repeat || e.isComposing || e.keyCode === 229 || !document.getElementById("stop")) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], #others-list, #replying')) return;
+      const at = document.activeElement;
+      if (at instanceof HTMLElement && at.id !== "msg" && (at.closest("#part-term, #map") || at.matches("input, textarea, select, [contenteditable]"))) return;
+      if (current.current) void talk.stop(current.current);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [talk]);
   const meter = room && (
     <TalkMeter usage={talkUsage.find((u) => u.role === "lead" && u.ai === room.roles.lead) ?? null} busy={!!live} onRenew={() => talk.renew(room)} />
   );
@@ -1654,13 +1802,39 @@ export default function App({ backend }: { backend: Backend }) {
   const onScroll = () => {
     const el = log.current;
     if (!el || !currentId || entering.current) return;
+    // 칸의 크기가 바뀌는 사이에 난 스크롤은 사용자가 움직인 것이 아니다. 크기를 지켜보는 쪽이 자리를 맞춘 뒤 다시 부른다.
+    if (boxOf(el) !== box.current) return;
     const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     stick.current = bottom;
     setAtEnd(bottom);
     spots.current.set(currentId, { top: el.scrollTop, end: bottom });
     const top = el.getBoundingClientRect().top;
+    anchor.current = bottom ? null : anchorOf(el, top);
     setSpot(spotOf(users.map((m) => (document.getElementById(`m-${m.id}`)?.getBoundingClientRect().top ?? 0) - top), el.clientHeight));
   };
+  // 창의 크기나 글자 크기가 바뀌거나 오른쪽 칸을 옆으로 접으면 대화 칸의 크기와 글의 높이가 함께 바뀐다. 맨 아래를 보고 있었으면 맨 아래를, 올려 읽는 중이었으면 보던 말을 지킨다.
+  const anchor = useRef<{ el: Element; off: number } | null>(null);
+  const scrolled = useRef(onScroll);
+  scrolled.current = onScroll;
+  const setLog = useCallback((el: HTMLDivElement | null) => {
+    log.current = el;
+    watch.current?.disconnect();
+    watch.current = null;
+    if (!el) return;
+    box.current = boxOf(el);
+    watch.current = new ResizeObserver(() => {
+      if (boxOf(el) === box.current) return;
+      box.current = boxOf(el);
+      // 방에 들어서는 중이면 들어서는 쪽이 자리를 정한다.
+      const at = anchor.current;
+      if (entering.current) { /* 그대로 둔다 */ }
+      else if (stick.current) el.scrollTop = el.scrollHeight;
+      // 위로 올려 읽는 중이면 보던 말이 같은 높이에 오게 한다. 칸의 너비가 바뀌면 줄이 다시 나뉘어 위의 글의 높이가 달라진다.
+      else if (at?.el.isConnected) el.scrollTop += at.el.getBoundingClientRect().top - el.getBoundingClientRect().top - at.off;
+      scrolled.current();
+    });
+    watch.current.observe(el);
+  }, []);
   const toEnd = () => log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
   const msgMenu = (m: Message) => (e: React.MouseEvent) =>
     openMenu(e, [
@@ -1679,6 +1853,9 @@ export default function App({ backend }: { backend: Backend }) {
   useLayoutEffect(() => {
     const el = log.current;
     if (!el || !currentId) return;
+    // 여기서 자리를 맞추므로 칸의 크기도 지금 것으로 적는다(분할을 켜고 끄면 높이가, 글이 늘어 스크롤 막대가 생기면 너비가 바뀐다).
+    // 적지 않으면 크기를 지켜보는 쪽이 알아채기 전(같은 프레임)에 난 스크롤을 버리고, 뒤늦게 맨 아래로 되돌린다.
+    box.current = boxOf(el);
     if (entering.current) {
       // 방의 말이 아직 뜨지 않았다.
       if (messages.length === 0 && !live && !problem) return;
@@ -1723,7 +1900,7 @@ export default function App({ backend }: { backend: Backend }) {
   );
 
   return (
-    <div className="app">
+    <div className="app" data-rail={(railed && !!room) || undefined}>
       <nav className="side">
         <div className="brand">
           <span>Agent Office<small id="version">v{__APP_VERSION__}</small></span>
@@ -1778,19 +1955,19 @@ export default function App({ backend }: { backend: Backend }) {
         )}
         {room && (
           <>
-            <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => askDelete(room.id)} />
+            <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} size={<SizeButton backend={backend} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => askDelete(room.id)} />
             {/* 가운데: 대화, 터미널, 또는 위아래로 나눠 둘 다(위에 대화, 아래에 터미널). */}
             {pane !== "term" && (
             <div className="part part-talk" id="part-talk">
             <div className="logwrap">
-            <div className="log" id="log" ref={log} onScroll={onScroll}>
+            <div className="log" id="log" ref={setLog} onScroll={onScroll}>
               {messages.map((m) => [
                 m.id === fresh && <div key="new" className="new-line" id="new-line"><span>새 메시지</span></div>,
                 m.author === "app" ? (
                   // 앱이 남긴 알림 한 줄. 말풍선이 아니고, 답글이나 복사도 없다.
                   <div key={m.id} className="app-line" id={`m-${m.id}`} data-app-line>{m.body}</div>
                 ) : m.author === "ai" && m.ai ? (
-                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} blocked={m.blocked} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
+                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} blocked={m.blocked} cut={m.cut} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
                 ) : (
                   <div key={m.id} className="line mine" id={`m-${m.id}`} onContextMenu={msgMenu(m)}>
                     <div className="sent">
@@ -1805,7 +1982,10 @@ export default function App({ backend }: { backend: Backend }) {
               {live && <div id="live"><AiSays ai={live.ai} role={room.mode === "solo" ? null : live.role} text={live.text} note={doing(live)} working took={<Elapsed key={live.began} id="elapsed" since={live.began} />} /></div>}
               {problem && (
                 <div className="problem" id="problem" data-problem={problem}>
-                  <span>{PROBLEM_NAME[problem]}</span>
+                  {/* 어느 AI에서 난 문제인지. 팀 방에서는 역할마다 AI가 다르다. */}
+                  {who && <b className="who" id="problem-who" data-ai={who}><i className={"dot " + who} />{AI_NAME[who]}</b>}
+                  {/* 서버 오류면 서버가 낸 상태 코드를 붙인다(예: "서버 오류 (529)"). 원인을 찾아볼 때 쓴다. */}
+                  <span>{PROBLEM_NAME[problem]}{code ? ` (${code})` : ""}</span>
                   {problem === "auth" && <button id="problem-login" className="small" onClick={() => setSheet("ai")}>로그인</button>}
                   <button id="retry" className="small" onClick={() => talk.retry(room)}>다시</button>
                 </div>
@@ -1843,19 +2023,30 @@ export default function App({ backend }: { backend: Backend }) {
         )}
       </main>
 
-      <aside className="info" id="info" data-folded={folded}>
-        {/* 오피스와 역할은 한 묶음이다. 접으면 역할의 그림과 상태 점 한 줄만 남는다. */}
-        {folded && room && states && (
-          <ul className="strip" id="info-strip">
-            {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
-              <li key={role} data-role={role} data-state={states[role]} title={`${ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
-                <RoleIcon role={role} />
-                <i className={"dot s-" + states[role]} />
-              </li>
-            ))}
-          </ul>
+      <aside className="info" id="info" data-rail={(railed && !!room) || undefined} onClick={railed && room ? toggleRail : undefined}>
+        {/* 옆으로 접는 단추: 칸의 맨 위, 작은 오피스 위에 자리를 두고 오른쪽 끝에 둔다. 세 줄의 오른쪽 끝이 아래 줄들(오피스, 바꾸기)의 오른쪽 끝과 맞고, 접어도 같은 자리에 있다. 방 머리줄의 단추들과 높이가 같다. */}
+        {room && (
+          <div className="info-top">
+            <button type="button" id="info-side" className="icon" aria-label={railed ? "옆 칸 펼치기" : "옆 칸 접기"} title={railed ? "펼치기" : "접기"} aria-expanded={!railed} onClick={(e) => { e.stopPropagation(); toggleRail(); }}><Glyph name="bars" size={24} /></button>
+          </div>
         )}
-        {!folded && (
+        {/* 옆으로 접은 띠: 역할의 그림과 상태 점을 세로로, 그 아래에 카드의 수. 어디를 눌러도 펼쳐진다. */}
+        {railed && room && (
+          <>
+            {states && (
+              <ul className="rail" id="info-rail">
+                {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
+                  <li key={role} data-role={role} data-state={states[role]} title={`${ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
+                    <RoleIcon role={role} />
+                    <i className={"dot s-" + states[role]} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {cards.length > 0 && <button type="button" id="rail-cards" className="rail-cards" aria-label={`확인 카드 ${cards.length}`} title="확인 카드">{cards.length}</button>}
+          </>
+        )}
+        {!(railed && room) && (
           <>
         {room && (
           <Suspense fallback={<div className="office mini" />}>
@@ -1892,15 +2083,9 @@ export default function App({ backend }: { backend: Backend }) {
             <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />
           </section>
         )}
+        {cardList}
           </>
         )}
-        {/* 접는 단추는 묶음과 카드 사이의 줄에 둔다. 묶음 전체를 접는다는 것이 자리로 읽힌다. */}
-        {room && (
-          <div className="fold-line">
-            <button type="button" id="info-fold" className="fold" aria-label={folded ? "오피스와 역할 펼치기" : "오피스와 역할 접기"} title={folded ? "펼치기" : "접기"} aria-expanded={!folded} onClick={toggleFold}><Glyph name={folded ? "chevDown" : "chevUp"} size={18} /></button>
-          </div>
-        )}
-        {cardList}
       </aside>
         </>
       )}

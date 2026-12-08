@@ -4,7 +4,7 @@ import { sdkRoot, type Reach } from "./ai/reach";
 import { denialLines } from "./ai/events";
 import type { Backend } from "./backend";
 import { isImage, withFiles } from "./attach";
-import { EMPTY, resolveModel, type Catalog } from "./models";
+import { EMPTY, modelName, nextModel, refuseModel, resolveModel, type Catalog } from "./models";
 import { allowKey, parseConfirms, resultPrompt, takesFiles, type Confirm } from "./confirm";
 import { WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
@@ -14,11 +14,12 @@ import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구, detail은 그 대상. began은 이 역할이 일을 받은 때(밀리초). */
-export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null; detail: string | null; began: number };
-/** 답을 받지 못한 까닭. */
-export type Problem = "auth" | "limit" | "failed";
-/** who는 문제가 난 AI다. 로그인 실패면 그 AI를 다시 로그인하게 한다. */
-export type TalkState = { live: Live | null; problem: Problem | null; who?: Ai | null };
+/** retry: CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이면 몇 번째인지. 글이나 도구가 다시 오면 지운다. */
+export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null; detail: string | null; began: number; retry?: { attempt: number; max: number; network: boolean; code?: number } | null };
+/** 답을 받지 못한 까닭. server: AI 쪽 서버의 오류. network: 서버에 닿지 못했다. failed: 그 밖(까닭을 모른다). */
+export type Problem = "auth" | "limit" | "server" | "network" | "failed";
+/** who는 문제가 난 AI다. 로그인 실패면 그 AI를 다시 로그인하게 한다. code는 서버 오류일 때 서버가 낸 상태 코드다(529 등. 모르면 없다). */
+export type TalkState = { live: Live | null; problem: Problem | null; who?: Ai | null; code?: number | null };
 
 const IDLE: TalkState = { live: null, problem: null };
 /** 일하는 동안 보낸 말. 앞의 일이 끝나면 차례로 보낸다. next는 "먼저 보내기"를 눌러 지금 답이 끝나면 보낼 말이다. */
@@ -30,7 +31,7 @@ type Said = { raw: string; text: string; blocked: string };
 /** "먼저 보내기": 지금 답하는 역할이 끝나면 남은 넘기기를 건너뛴다. */
 class Steer extends Error {}
 class Stop extends Error {
-  constructor(readonly problem: Problem | null, readonly ai: Ai | null = null) {
+  constructor(readonly problem: Problem | null, readonly ai: Ai | null = null, readonly code: number | null = null) {
     super("stop");
   }
 }
@@ -68,10 +69,24 @@ export const TERM_WAIT_MS = 4000;
  * runLimitMs는 실행 카드의 명령을 멈추기까지의 시간이다. termWaitMs는 터미널의 출력을 읽기 전에 기다리는 시간이다.
  * 터미널이 생기면 onChange(방, "terms")를 부른다.
  */
-export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log" | "usage" | "terms") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS, termWaitMs = TERM_WAIT_MS) {
+export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log" | "usage" | "terms" | "models") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS, termWaitMs = TERM_WAIT_MS) {
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
   const queues = new Map<string, Queued[]>();
+  /** 거절돼 다른 모델로 답한 것을 이미 알린 것(AI:거절된 모델들). 같은 것을 턴마다 다시 알리지 않는다. */
+  const told = new Set<string>();
+  /**
+   * 고른 모델이 거절돼 다른 모델로 답했다. 화면의 이름과 실제로 돈 모델이 다르므로 대화에 한 줄로 알린다.
+   * tried는 거절된 모델들, used는 답한 모델이다(null이면 모델을 정하지 않고 그 CLI의 기본으로 돌았다).
+   */
+  async function tellRefused(room: Room, ai: Ai, tried: string[], used: string | null, names: Catalog): Promise<void> {
+    const key = `${ai}:${tried.join(",")}`;
+    if (told.has(key)) return;
+    told.add(key);
+    const body = `${tried.map((id) => modelName(ai, id, names)).join(", ")}: 이 계정으로 쓸 수 없어 ${used ? `${modelName(ai, used, names)} 모델` : "기본 모델"}로 답했습니다.`;
+    await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "app", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] });
+    onChange(room.id, "log");
+  }
   // 사용자의 말 하나에 묻지 않고 돌린 실행 카드의 수.
   const autoRuns = new Map<string, number>();
   // 팀장이 이번 흐름에서 키를 보낸 방과 보내지 못한 터미널 번호. 흐름이 끝나면 출력을 읽어 팀장에게 돌려준다.
@@ -126,7 +141,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const startedIso = new Date().toISOString();
     let partial = "";
     let session: string | null = null;
-    let fail: "auth" | "model" | "other" | null = null;
+    let fail: "auth" | "model" | "server" | "network" | "other" | null = null;
+    let code: number | null = null;
     let limit = false;
     let done: Extract<AiEvent, { kind: "done" }> | null = null;
     let error: string | null = null;
@@ -150,28 +166,31 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     try {
       // 띄우기도 전에 멈췄으면 띄우지 않는다.
       if (stopped.has(room.id)) throw "cancelled";
-      await backend.runCli({ runId: live.runId, cmd: adapter.cmd, args, prompt, cwd: room.folder }, (line) => {
-        for (const e of adapter.parse(line)) {
+      // 해석기가 넘긴 사건 하나를 받는다.
+      const take = (e: AiEvent) => {
           if (e.kind === "session") {
             session = e.id;
             // 없는 대화 id를 줘도 말없이 새 대화로 답하는 AI가 있다. 받은 id가 다르면 바로 끊는다.
             if (resume && e.id !== resume && !lost) { lost = true; void backend.cancel(live.runId); }
           }
-          else if (e.kind === "text") { partial += e.delta; if (!quiet) show({ text: visible(join([...blocks, partial])), tool: null, detail: null }); }
-          else if (e.kind === "message") { blocks.push(e.text); partial = ""; if (!quiet) show({ text: visible(join(blocks)), tool: null, detail: null }); }
+          else if (e.kind === "text") { partial += e.delta; if (!quiet) show({ text: visible(join([...blocks, partial])), tool: null, detail: null, retry: null }); }
+          else if (e.kind === "message") { blocks.push(e.text); partial = ""; if (!quiet) show({ text: visible(join(blocks)), tool: null, detail: null, retry: null }); }
+          else if (e.kind === "retry") show({ retry: { attempt: e.attempt, max: e.max, network: e.network, code: e.code } });
           else if (e.kind === "usage") { if (e.used !== undefined) used = e.used; if (e.window !== undefined) window = e.window; }
           else if (e.kind === "tool") {
             if (e.ref) calls.set(e.ref, { tool: e.name, detail: e.detail });
-            if (!e.denied) show({ tool: e.name, detail: e.detail ?? null });
+            if (!e.denied) show({ tool: e.name, detail: e.detail ?? null, retry: null });
           }
           else if (e.kind === "blocked") {
             const call = e.ref ? calls.get(e.ref) : undefined;
             blocked.push({ tool: e.tool ?? call?.tool, detail: e.detail ?? call?.detail, reason: e.reason });
           }
           else if (e.kind === "limit") limit = true;
-          else if (e.kind === "fail") fail = e.reason;
+          else if (e.kind === "fail") { fail = e.reason; code = e.code ?? null; }
           else if (e.kind === "done") done = e;
-        }
+      };
+      await backend.runCli({ runId: live.runId, cmd: adapter.cmd, args, prompt, cwd: room.folder }, (line) => {
+        for (const e of adapter.parse(line)) take(e);
       });
     } catch (e) {
       error = String(e);
@@ -194,7 +213,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         if (reason) blocked.push({ tool: "Bash", detail: call.command, reason });
       }
     }
-    return { ok, lost, session, fail, limit, used, window, blocked: formatBlocked(blocked), raw: join(ok ? blocks : [...blocks, partial]) || (ok ? ((done as { text?: string } | null)?.text ?? "") : "") };
+    return { ok, lost, session, fail, code, limit, used, window, blocked: formatBlocked(blocked), raw: join(ok ? blocks : [...blocks, partial]) || (ok ? ((done as { text?: string } | null)?.text ?? "") : "") };
   }
 
   /** 팀장(1:1이면 그 AI)의 대화가 정해진 만큼(ROTATE_AT) 찼는지. 대화창 크기를 모르면(제미나이) 차지 않은 것으로 본다. */
@@ -272,24 +291,37 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       live.runId = crypto.randomUUID();
       r = await turn(room, role, first(prompt), null, live, images, model);
     }
-    // 고른 모델을 이 구독으로 쓸 수 없으면, 모델을 정하지 않고(그 CLI의 기본으로) 한 번 더 한다.
-    if (r.fail === "model" && !stopped.has(room.id)) {
+    // 고른 모델을 이 계정으로 쓸 수 없으면, 그 모델을 뺀 목록에서의 추천으로 다시 한다. 더 고를 것이 없을 때만 모델을 정하지 않고(그 CLI의 기본으로) 한다.
+    // 거절은 모델을 부르기 전에 오므로 사용량이 나가지 않는다. 거절된 모델은 기억해 두고(다음에 목록을 읽을 때 빠진다) 목록을 다시 읽게 한다.
+    const tried: string[] = [];
+    let used = model;
+    while (r.fail === "model" && used && !stopped.has(room.id)) {
+      tried.push(used);
+      refuseModel(ai, used);
+      const names = await catalog();
+      used = nextModel(ai, room.levels[role], tried, names);
       live.runId = crypto.randomUUID();
       const keep = resume && !r.lost ? resume : null;
-      r = await turn(room, role, keep ? again(prompt) : first(prompt), keep, live, images, null);
+      r = await turn(room, role, keep ? again(prompt) : first(prompt), keep, live, images, used);
+      if (r.fail !== "model") {
+        onChange(room.id, "models");
+        await tellRefused(room, ai, tried, used, names);
+      }
     }
     const cancelled = stopped.has(room.id);
     // 검토가 판정 한 줄만 쓰면 보이는 글이 비어 검토의 말이 사라진다(가벼운 모델에서 있었다). 판정을 글로 남긴다.
     const bare = visible(r.raw);
     const text = bare || (role === "review" && r.ok && /<verdict>/i.test(r.raw) ? (parseVerdict(r.raw) === "fix" ? "고칠 것이 있습니다." : "고칠 것이 없습니다.") : "");
-    // 멈추면 그때까지 흘러나온 글은 남긴다.
-    if (text && (r.ok || cancelled)) {
+    // 멈추면 그때까지 흘러나온 글은 남긴다. 답이 끊겼을 때도 남기고 끊겼다고 적는다(cut). 긴 답이 통째로 사라지지 않게 한다.
+    // 모델이 거절된 것, 이어가려던 대화가 사라진 것은 답이 시작되기 전의 일이라 남길 글이 없다.
+    const cut = !r.ok && !cancelled;
+    if (text && (r.ok || cancelled || cut)) {
       // 1:1 방의 말에는 역할이 없다.
-      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "ai", ai, role: solo ? null : role, body: text, createdAt: new Date().toISOString(), attachments: [], took: Math.round((Date.now() - live.began) / 1000), blocked: r.blocked || null });
+      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "ai", ai, role: solo ? null : role, body: text, createdAt: new Date().toISOString(), attachments: [], took: Math.round((Date.now() - live.began) / 1000), blocked: r.blocked || null, cut });
       onChange(room.id, "log");
     }
     if (cancelled) throw new Stop(null);
-    if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : "failed", ai);
+    if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : r.fail === "server" || r.fail === "network" ? r.fail : "failed", ai, r.fail === "server" ? r.code : null);
     if (r.session) await backend.setSession(room.id, ai, role, r.session);
     if (r.session && r.used !== null) {
       await backend.setUsage(room.id, ai, role, r.used, r.window);
@@ -334,6 +366,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (states.get(stale.id)?.live) return;
     let problem: Problem | null = null;
     let who: Ai | null = null;
+    let code: number | null = null;
     // 화면이 들고 있는 방은 낡았을 수 있다. 역할과 추론 수준는 저장된 것을 따른다.
     const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
     await syncRules(room);
@@ -366,12 +399,13 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     } catch (e) {
       problem = e instanceof Stop ? e.problem : e instanceof Steer ? null : "failed";
       who = e instanceof Stop ? e.ai : null;
+      code = e instanceof Stop ? e.code : null;
     } finally {
       // 사용자가 멈췄거나 답을 받지 못했으면 쌓인 말을 보내지 않고 둔다. 먼저 보내기로 하나씩 보낼 수 있다.
       const halted = stopped.has(room.id) || problem !== null;
       stopped.delete(room.id);
       steering.delete(room.id);
-      set(room.id, who ? { live: null, problem, who } : { live: null, problem });
+      set(room.id, who ? { live: null, problem, who, ...(code ? { code } : {}) } : { live: null, problem });
       // 계속 허용한 프로그램의 실행 카드는 묻지 않고 돌린다. 결과는 팀장이 받는다(그 흐름이 끝나면 쌓인 말을 보낸다).
       const auto = halted ? null : await allowedCard(room);
       const missed = keysSent.get(room.id);

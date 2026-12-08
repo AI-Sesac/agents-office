@@ -11,7 +11,8 @@ test('"내 AI" 칸에 AI마다 막대, %, 한도 이름, 초기화까지가 보�
     expect(await p.textContent(`${row} .pct`)).toMatch(/^(\d+%|한도 초과)$/);
     expect(await p.count(`${row} .track .fill.${ai}`)).toBe(1);
     const [label, reset] = await p.allTextContents(`${row} .sub span`);
-    expect(label).toMatch(/^(5시간|주간)/);
+    // 한도의 이름은 플랜에 따라 다르다. 코덱스의 무료 플랜은 30일짜리 하나다.
+    expect(label).toMatch(/^(5시간|주간|\d+일|\d+시간)/);
     expect(reset).toMatch(/후 초기화$/);
     // 막대의 길이가 %와 같다.
     const used = Number(await p.getAttribute(row, 'data-used'));
@@ -26,10 +27,10 @@ test('누르면 사용량 창이 뜨고, AI마다 플랜과 모든 한도가 보
   expect(await p.getAttribute('#usage-open', 'aria-expanded')).toBe('true');
   await expect(p.locator('#usage-pop h2')).toHaveText('사용량');
   expect(await p.count('#usage-pop [data-usage]')).toBe(3);
-  // 클로드는 5시간과 주간이 있고, 코덱스는 주간이 있다. 클로드와 코덱스는 플랜을 보인다.
+  // 클로드는 5시간과 주간이 있고, 코덱스는 플랜에 따라 주간(유료)이나 30일(무료)이 있다. 클로드와 코덱스는 플랜을 보인다.
   const windows = (ai) => p.allTextContents(`#usage-pop [data-usage="${ai}"] .wr[data-window] > span:first-child`);
   expect(await windows('claude')).toEqual(expect.arrayContaining(['5시간', '주간']));
-  expect(await windows('codex')).toContain('주간');
+  expect((await windows('codex')).some((w) => /^(주간|\d+일)/.test(w))).toBe(true);
   expect((await windows('gemini')).length).toBeGreaterThan(0);
   for (const ai of ['claude', 'codex']) expect(await p.textContent(`#usage-pop [data-usage="${ai}"] .plan`)).toMatch(/^: \S+/);
   for (const reset of await p.allTextContents('#usage-pop .wr .reset')) expect(reset).toMatch(/후 초기화$/);

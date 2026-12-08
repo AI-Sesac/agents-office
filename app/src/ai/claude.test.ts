@@ -30,6 +30,24 @@ describe("클로드 출력 해석", () => {
     expect(parseClaude(L.authAssistant)).toEqual([{ kind: "fail", reason: "auth" }]);
     expect(parseClaude(L.authResult)).toEqual([{ kind: "done", ok: false, text: "Not logged in · Please run /login" }]);
   });
+  it("서버 오류와 연결 문제를 가리고, 그 안내문은 말로 치지 않는다", () => {
+    // 실제 claude 2.1.337의 출력 줄(2026-12-07). 서버가 529로 답할 때와, 서버에 닿지 못할 때.
+    const retry529 = '{"type":"system","subtype":"api_retry","attempt":3,"max_retries":10,"retry_delay_ms":514,"error_status":529,"error":"overloaded"}';
+    const retryNet = '{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":545,"error_status":null,"error":"unknown"}';
+    const said529 = '{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:18529)."}]},"error":"server_error"}';
+    const saidNet = '{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"}]},"error":"server_error"}';
+    const end529 = '{"type":"result","subtype":"success","is_error":true,"api_error_status":529,"api_error_type":"overloaded_error","result":"API Error: 529 Overloaded."}';
+    // CLI가 스스로 다시 시도하는 동안 몇 번째인지 온다. error_status가 없으면 서버에 닿지 못한 것이다.
+    expect(parseClaude(retry529)).toEqual([{ kind: "retry", attempt: 3, max: 10, network: false, code: 529 }]);
+    expect(parseClaude(retryNet)).toEqual([{ kind: "retry", attempt: 1, max: 10, network: true }]);
+    // 둘 다 "server_error"로 오므로 글로 가린다.
+    // 서버 오류면 서버가 낸 상태 코드도 함께 넘긴다.
+    expect(parseClaude(said529)).toEqual([{ kind: "fail", reason: "server", code: 529 }]);
+    expect(parseClaude(saidNet)).toEqual([{ kind: "fail", reason: "network" }]);
+    // 글을 읽지 못하면 서버 오류로 본다.
+    expect(parseClaude('{"type":"assistant","message":{"content":[]},"error":"server_error"}')).toEqual([{ kind: "fail", reason: "server" }]);
+    expect(parseClaude(end529)).toEqual([{ kind: "done", ok: false, text: "API Error: 529 Overloaded." }]);
+  });
   it("그 밖의 줄과 깨진 줄은 버린다", () => {
     for (const line of [L.status, L.toolStart, L.toolResult, L.thinking, L.thinkingTokens, L.rateAllowed, "", "{깨진 줄", "null"]) {
       expect(parseClaude(line)).toEqual([]);

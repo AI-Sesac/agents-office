@@ -18,7 +18,7 @@ async function say(p, text) {
 }
 let room;
 
-test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 나오지 않는다', async ({ tauriPage: p }) => {
+test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 팀장 하나다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 30000);
   await p.click('#new-room');
   await aiReady(p);
@@ -27,7 +27,8 @@ test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 나오지
   expect(await p.count('.sheet .roles li')).toBe(4);
   await expect(p.locator('#new-mode-solo')).toHaveText('1:1');
   await p.click('#new-mode-solo');
-  expect(await p.count('.sheet .roles li')).toBe(0);
+  // 1:1도 역할을 보인다. 팀장 하나이고 고른 AI가 맡는다(2026-12-02부터).
+  expect(await p.evaluate(`[...document.querySelectorAll('.sheet .roles li')].map((li) => li.dataset.role)`)).toEqual(['lead']);
   expect(await p.count('.sheet [data-solo-ai]')).toBe(3);
   await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
   await setText(p, '#new-topic', TOPIC);
@@ -44,7 +45,7 @@ test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 나오지
   // 1:1 방의 역할은 팀장 하나다.
   expect(await p.evaluate(`[...document.querySelectorAll('#room-solo .roles li')].map((li) => li.dataset.role + ':' + li.querySelector('.role').textContent)`)).toEqual(['lead:팀장']);
   await expect(p.locator('#room-solo .who')).toHaveText('클로드');
-  await expect(p.locator('#room-solo .detail')).toHaveText('Opus (높음)');
+  await expect(p.locator('#room-solo .detail')).toHaveText('Opus 5.5 (높음)');
   await expect(p.locator('#to-team')).toHaveText('팀으로');
   // 뒤쪽은 AI가 둘인 1:1 방을 받지 않는다.
   const bad = { ...room, id: 'bad-solo', topic: '잘못된 1:1', folder: path.join(DATA, 'rooms', 'bad-solo'), ais: ['claude', 'codex'] };
@@ -104,7 +105,7 @@ test('AI 화면에서 추론 수준과 모델을 바꾼다', async ({ tauriPage:
   const now = await find(p);
   expect(Object.values(now.levels)).toEqual(['medium', 'medium', 'medium', 'medium']);
   expect([now.mode, now.ais]).toEqual(['solo', ['claude']]);
-  await expect(p.locator('#room-solo .detail')).toHaveText('Sonnet (중간)');
+  await expect(p.locator('#room-solo .detail')).toHaveText('Sonnet 5.5 (중간)');
   // 같은 AI이므로 이어가던 대화는 그대로다.
   expect((await inv(p, 'session_get', { roomId: room.id, ai: 'claude', role: 'lead' })).ok).toBeTruthy();
 });

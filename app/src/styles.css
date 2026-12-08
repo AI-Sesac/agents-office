@@ -80,12 +80,17 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .head { height: 68px; flex: none; padding: 0 28px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
 .head h1 { font-size: 22px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .head input { height: 46px; max-width: 420px; font-size: 20px; font-weight: 600; }
+form.head .grow { display: none; }
 /* 창이 좁아 대화 칸이 좁으면 방 머리를 두 줄로 나눈다: 주제, 그 아래에 단추들. */
 .chat { container-type: inline-size; }
 @container (max-width: 620px) {
   .head { height: auto; flex-wrap: wrap; padding: 12px 28px; row-gap: 8px; }
   .head h1 { flex: 1; min-width: 0; }
   .head .grow { flex: 0 0 100%; height: 0; }
+  /* 주제를 고치는 동안에도 같은 두 줄, 같은 높이: 위에 칸(주제 줄의 40px), 아래에 저장과 취소(단추 줄의 38px). */
+  form.head .grow { display: block; }
+  form.head input { flex: 1; max-width: none; height: 40px; }
+  form.head button { height: 38px; }
 }
 .logwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* 오른쪽은 대화 맵 자리를 비운다. */
@@ -104,14 +109,24 @@ button.small { height: 38px; padding: 0 14px; font-size: 15px; }
 .info { border-left: 1px solid var(--line); padding: 22px; min-height: 0; overflow-y: auto; }
 .info h2 { font-size: 19px; font-weight: 700; height: 38px; display: flex; align-items: center; }
 .info .row.between { margin-bottom: 12px; }
-/* 오피스와 역할 묶음을 위로 접는 단추. 묶음과 카드 사이의 줄 가운데에 둔다. 접으면 역할의 그림과 상태 점이 한 줄로 남는다. */
+/* 접는 단추가 놓이는 줄(왼쪽 칸의 방 목록과 내 AI 사이). 줄의 가운데에 단추를 둔다. */
 .fold-line { display: flex; align-items: center; gap: 10px; margin: 16px 0; }
 .fold-line::before, .fold-line::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .fold-line .fold { width: 48px; height: 26px; padding: 0; display: grid; place-items: center; border-color: var(--line); border-radius: 13px; color: var(--muted); }
 .fold-line .fold:hover { color: var(--ink); border-color: var(--border); }
-.strip { display: flex; align-items: center; gap: 18px; min-height: 38px; color: var(--muted); }
-.strip li { display: flex; align-items: center; gap: 6px; }
-.info .cards { margin-top: 0; padding-top: 0; border-top: 0; }
+/* 오른쪽 칸을 옆으로 접는다. 좁은 띠만 남고 대화 칸이 그만큼 넓어진다. 단추는 칸의 맨 위, 작은 오피스 위의 줄에 둔다(방 머리줄의 단추들과 같은 높이). */
+/* 접는 단추는 세 줄의 오른쪽 끝을 칸의 안쪽 여백(22px)에 맞춘다. 세 줄(14px)은 단추(38px) 안에서 12px씩 들어가 있어 단추를 그만큼 오른쪽으로 민다.
+   띠는 그 세 줄을 가운데에 두고 양쪽에 같은 여백을 준다: 줄 1 + 여백 22 + 세 줄 14 + 여백 22 = 59. 그래서 단추는 접어도 같은 자리에 있다. */
+.app[data-rail] { grid-template-columns: 300px minmax(0, 1fr) 59px; }
+.info[data-rail] { padding: 22px 10px; overflow: hidden; cursor: pointer; }
+.info-top { height: 38px; margin: -7px -12px 16px 0; display: flex; justify-content: flex-end; }
+.info[data-rail] .info-top { margin-right: 0; }
+.info-top button.icon { width: 38px; height: 38px; color: var(--muted); border-color: transparent; background: transparent; }
+.info-top button.icon:hover { color: var(--ink); }
+.rail { display: flex; flex-direction: column; align-items: center; gap: 22px; margin-top: 12px; color: var(--muted); }
+.rail li { display: flex; flex-direction: column; align-items: center; gap: 8px; height: 40px; }
+button.rail-cards { display: grid; place-items: center; width: 36px; height: 36px; margin: 44px auto 0; padding: 0; border: 0; border-radius: 8px; background: var(--note); font-size: 17px; font-weight: 700; position: relative; }
+button.rail-cards::before { content: ""; position: absolute; left: 6px; right: 6px; top: -22px; height: 1px; background: var(--line); }
 /* 왼쪽: 방 목록과 내 AI 사이의 줄. 칸의 틈(24)이 이미 있어 줄의 위아래 여백은 줄인다. */
 .side .fold-line { margin: -10px 0; flex: none; }
 .side .fold-line .fold { background: var(--side); }
@@ -302,6 +317,8 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .menu button:hover, .menu button:focus-visible { background: var(--sel); }
 .menu button:disabled { background: none; color: var(--muted); }
 /* 테마 고르기: 누르면 바로 바뀌고 창은 떠 있다. 아래의 닫기로 닫는다. */
+/* 글자 크기 단추. 메뉴는 테마 메뉴의 모양을 그대로 쓴다. */
+button.icon.size { width: 38px; height: 38px; font-size: 19px; font-weight: 600; }
 .theme-menu ul { display: flex; flex-direction: column; gap: 2px; }
 .theme-menu button[role="radio"] { display: flex; align-items: center; justify-content: space-between; }
 .theme-menu button[aria-checked="true"] { font-weight: 600; }
@@ -350,7 +367,8 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 
 /* 스크롤 막대. 넘칠 때만 얇은 막대가 항상 보인다. 대화, 입력창, 목록이 같은 모양을 쓴다. */
 .log, .rooms, .info, .sheet, .inbox textarea { scrollbar-gutter: auto; }
-.inbox textarea { overflow-y: auto; }
+/* 글은 칸의 너비에서 줄이 바뀌므로 가로로는 스크롤할 것이 없다. 글자 크기를 바꾸면 너비가 소수점으로 떨어져 가로로 1px쯤 밀리는 것을 막는다. */
+.inbox textarea { overflow-x: hidden; overflow-y: auto; }
 .log::-webkit-scrollbar, .rooms::-webkit-scrollbar, .info::-webkit-scrollbar, .sheet::-webkit-scrollbar, .inbox textarea::-webkit-scrollbar { width: 12px; }
 .log::-webkit-scrollbar-thumb, .rooms::-webkit-scrollbar-thumb, .info::-webkit-scrollbar-thumb, .sheet::-webkit-scrollbar-thumb, .inbox textarea::-webkit-scrollbar-thumb { background: var(--off); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; min-height: 36px; }
 .log::-webkit-scrollbar-thumb:hover, .rooms::-webkit-scrollbar-thumb:hover, .info::-webkit-scrollbar-thumb:hover, .sheet::-webkit-scrollbar-thumb:hover, .inbox textarea::-webkit-scrollbar-thumb:hover { background-color: var(--border); }
@@ -359,6 +377,9 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 
 /* 걸린 시간 */
 .took { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* 끊긴 답의 표시. 문제 줄과 같은 색. */
+.by .cut { color: var(--warn); font-weight: 600; }
+.problem b.who { color: var(--ink); font-weight: 600; }
 .note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* 이름, 역할, 시간은 줄지 않고 하는 일만 줄임표로 준다. 줄면 한 글자씩 세로로 꺾인다. */
 .by { max-width: 100%; }
@@ -386,14 +407,14 @@ button.chip-run .dot.s-working { width: 14px; height: 14px; }
 .others-list b { max-width: 100%; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .others-list .role { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 
-/* 대화 맵 */
+/* 대화 맵. 띠와 목록은 대화 칸 안에 머문다. --map-room은 대화 칸의 높이에서 위아래 32px씩을 뺀 값이다(ChatMap이 잰다). */
 .map { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); max-height: calc(100% - 64px); display: flex; align-items: center; z-index: 2; }
-.ticks { display: flex; flex-direction: column; justify-content: center; max-height: calc(100vh - 360px); }
+.ticks { display: flex; flex-direction: column; justify-content: center; max-height: var(--map-room, calc(100vh - 360px)); }
 button.tick { flex: 0 1 24px; min-height: 0; width: 32px; height: auto; padding: 0; border: 0; border-radius: 0; background: none; position: relative; }
 button.tick::before { content: ""; position: absolute; right: 6px; top: 50%; width: 16px; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--off); }
 button.tick[aria-current="true"]::before { width: 22px; background: var(--ink); }
 button.tick:hover::before { background: var(--border); }
-.map-list { display: none; position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 440px; max-height: min(560px, calc(100vh - 260px)); padding: 8px; margin-right: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); flex-direction: column; gap: 6px; }
+.map-list { display: none; position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 440px; max-height: min(560px, calc(var(--map-room, calc(100vh - 308px)) + 48px)); padding: 8px; margin-right: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); flex-direction: column; gap: 6px; }
 .map:hover .map-list, .map:focus-within .map-list { display: flex; }
 .map-find { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); flex: none; }
 .map-find input { height: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--ink); }

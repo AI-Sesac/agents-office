@@ -45,6 +45,7 @@ create table if not exists messages (
   reply_to text,                 -- 답글이면 가리킨 말의 id
   took integer,                  -- AI의 말이면 답하는 데 걸린 초
   blocked text,                  -- AI의 말이면 그 턴에 막힌 도구와 명령, 거부 문구의 원문(줄마다 하나)
+  cut integer,                   -- AI의 말이면 답이 끝나기 전에 끊겼는지(서버 오류, 연결 문제 등). 끊기기 전까지 나온 글만 남긴 것이다
   unique (room_id, seq)
 );
 create table if not exists attachments (
@@ -83,7 +84,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 10;
+const VERSION: i64 = 11;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -134,6 +135,13 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
         let has: bool = c.prepare("select 1 from pragma_table_info('messages') where name = 'blocked'").map_err(err)?.exists([]).map_err(err)?;
         if !has {
             c.execute_batch("alter table messages add column blocked text;").map_err(err)?;
+        }
+    }
+    if (1..=10).contains(&version) {
+        // 11판: AI의 말이 끝나기 전에 끊겼는지. 그 전의 말은 비워 둔다(끊기지 않은 것으로 읽는다).
+        let has: bool = c.prepare("select 1 from pragma_table_info('messages') where name = 'cut'").map_err(err)?.exists([]).map_err(err)?;
+        if !has {
+            c.execute_batch("alter table messages add column cut integer;").map_err(err)?;
         }
     }
     // 8판: 실행 카드의 "계속 허용"(room_allows). 새 표라 위의 SCHEMA가 만든다.
@@ -206,6 +214,9 @@ pub struct Message {
     /// AI의 말이면 그 턴에 막힌 도구와 명령, 거부 문구의 원문.
     #[serde(default)]
     blocked: Option<String>,
+    /// AI의 말이면 답이 끝나기 전에 끊겼는지.
+    #[serde(default)]
+    cut: bool,
 }
 
 #[tauri::command]
@@ -506,7 +517,7 @@ pub fn session_set(db: State<Db>, room_id: String, ai: String, role: String, ses
 pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, String> {
     let c = db.0.lock().unwrap();
     let mut st = c
-        .prepare("select id, room_id, seq, author, ai, role, body, created_at, reply_to, took, blocked from messages where room_id = ?1 order by seq")
+        .prepare("select id, room_id, seq, author, ai, role, body, created_at, reply_to, took, blocked, cut from messages where room_id = ?1 order by seq")
         .map_err(err)?;
     let mut list: Vec<Message> = st
         .query_map([&room_id], |r| {
@@ -523,6 +534,7 @@ pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, Stri
                 reply_to: r.get(8)?,
                 took: r.get(9)?,
                 blocked: r.get(10)?,
+                cut: r.get::<_, Option<bool>>(11)?.unwrap_or(false),
             })
         })
         .map_err(err)?
@@ -544,7 +556,7 @@ pub fn message_find(db: State<Db>, prefix: String) -> Result<Option<Message>, St
     let c = db.0.lock().unwrap();
     let found: Option<Message> = c
         .query_row(
-            "select id, room_id, seq, author, ai, role, body, created_at, reply_to, took, blocked from messages where id like ?1 || '%' order by rowid limit 1",
+            "select id, room_id, seq, author, ai, role, body, created_at, reply_to, took, blocked, cut from messages where id like ?1 || '%' order by rowid limit 1",
             [&prefix],
             |r| {
                 Ok(Message {
@@ -560,6 +572,7 @@ pub fn message_find(db: State<Db>, prefix: String) -> Result<Option<Message>, St
                     reply_to: r.get(8)?,
                     took: r.get(9)?,
                     blocked: r.get(10)?,
+                    cut: r.get::<_, Option<bool>>(11)?.unwrap_or(false),
                 })
             },
         )
@@ -592,8 +605,8 @@ pub fn message_add(db: State<Db>, message: Message) -> Result<i64, String> {
         .query_row("select coalesce(max(seq), 0) + 1 from messages where room_id = ?1", [&message.room_id], |r| r.get(0))
         .map_err(err)?;
     tx.execute(
-        "insert into messages(id, room_id, seq, author, ai, role, body, created_at, reply_to, took, blocked) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-        params![message.id, message.room_id, seq, message.author, message.ai, message.role, message.body, message.created_at, message.reply_to, message.took, message.blocked],
+        "insert into messages(id, room_id, seq, author, ai, role, body, created_at, reply_to, took, blocked, cut) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![message.id, message.room_id, seq, message.author, message.ai, message.role, message.body, message.created_at, message.reply_to, message.took, message.blocked, message.cut],
     )
     .map_err(err)?;
     for path in &message.attachments {
@@ -747,4 +760,41 @@ pub fn confirm_finish(db: State<Db>, id: String, ok: bool, result: String) -> Re
 
 pub fn room_folder(c: &Connection, room_id: &str) -> Result<String, String> {
     c.query_row("select folder from rooms where id = ?1", [room_id], |r| r.get(0)).optional().map_err(err)?.ok_or_else(|| "no_room".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 10판의 자료(끊김 칸이 없다)를 열면 칸이 더해지고, 그 전의 말은 끊기지 않은 것으로 읽힌다. 옛 판의 앱이 다시 열어도 자료는 그대로다.
+    #[test]
+    fn older_db_gets_the_cut_column() {
+        let path = std::env::temp_dir().join(format!("office-store-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let c = open(&path).unwrap();
+            c.execute_batch(
+                "insert into rooms(id, topic, folder, created_at) values ('r', 't', '/tmp/r', '2026-12-01T00:00:00Z');
+                 alter table messages drop column cut;
+                 insert into messages(id, room_id, seq, author, body, created_at) values ('m1', 'r', 1, 'ai', '앞의 말', '2026-12-01T00:00:00Z');
+                 pragma user_version = 10;",
+            )
+            .unwrap();
+        }
+        let c = open(&path).unwrap();
+        let version: i64 = c.query_row("pragma user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, VERSION);
+        let cut: Option<bool> = c.query_row("select cut from messages where id = 'm1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(cut.unwrap_or(false), false);
+        c.execute("insert into messages(id, room_id, seq, author, body, created_at, cut) values ('m2', 'r', 2, 'ai', '끊긴 말', '2026-12-01T00:00:01Z', ?1)", [true]).unwrap();
+        let cut: Option<bool> = c.query_row("select cut from messages where id = 'm2'", [], |r| r.get(0)).unwrap();
+        assert_eq!(cut, Some(true));
+        drop(c);
+        // 다시 열어도(칸이 이미 있다) 그대로다.
+        let c = open(&path).unwrap();
+        let n: i64 = c.query_row("select count(*) from messages", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 2);
+        drop(c);
+        let _ = std::fs::remove_file(&path);
+    }
 }

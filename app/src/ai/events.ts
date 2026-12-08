@@ -6,9 +6,33 @@ export type AiEvent =
   | { kind: "tool"; name: string; denied?: boolean; detail?: string; ref?: string } // 도구를 썼다. denied면 권한이 없어 막혔다. detail은 그 대상(명령 첫 줄, 파일 이름, 찾는 말). ref는 그 도구 호출의 id
   | { kind: "blocked"; reason: string; tool?: string; detail?: string; ref?: string } // 도구가 막혔다. reason은 거부 문구의 원문. ref로 앞의 도구 호출과 짝짓는다
   | { kind: "limit" } // 한도에 걸렸다
-  | { kind: "fail"; reason: "auth" | "model" | "other" } // model: 지정한 모델이 없거나 이 구독으로는 쓸 수 없다
+  | { kind: "fail"; reason: "auth" | "model" | "server" | "network" | "other"; code?: number } // model: 지정한 모델이 없거나 이 구독으로는 쓸 수 없다. server: AI 쪽 서버의 오류(5xx, 과부하). network: 서버에 닿지 못했다. code는 서버가 낸 상태 코드(529 등)
+  | { kind: "retry"; attempt: number; max: number; network: boolean; code?: number } // CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이다. code는 서버가 낸 상태 코드
   | { kind: "usage"; used?: number; window?: number } // 지금 대화의 크기(토큰)와 대화창 크기. 한 줄에 한쪽만 올 수 있다
   | { kind: "done"; ok: boolean; text?: string };
+
+/**
+ * 실패를 알리는 글에서 까닭을 가린다. 서버에 닿지 못한 것(network)과 서버가 낸 오류(server)를 나누고, 모르면 other다.
+ * 클로드의 글은 실측했다(docs/CLI_FLAGS.md): "API Error: 529 Overloaded…", "API Error: Connection refused … (ECONNREFUSED)".
+ * 코덱스와 제미나이는 서버 오류의 글을 재 보지 못해, 흔한 낱말로 가린다.
+ */
+export function failKind(text: string): "server" | "network" | "other" {
+  if (/ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|connection (refused|reset|closed|error)|could not resolve|dns|network|timed? ?out|error sending request|stream disconnected|fetch failed|offline|unreachable/i.test(text)) return "network";
+  if (/\b5\d\d\b|overloaded|server[ _-]?error|internal error|service unavailable|bad gateway|server-side/i.test(text)) return "server";
+  return "other";
+}
+
+/** 실패를 알리는 글에서 서버가 낸 상태 코드를 읽는다("API Error: 529 Overloaded", "unexpected status 503"). 없으면 undefined. */
+export function failCode(text: string): number | undefined {
+  const m = /\b(5\d\d)\b/.exec(text);
+  return m ? Number(m[1]) : undefined;
+}
+/** 서버 오류면 상태 코드를 붙인 실패 사건. */
+export function failed(text: string): Extract<AiEvent, { kind: "fail" }> {
+  const reason = failKind(text);
+  const code = reason === "server" ? failCode(text) : undefined;
+  return code ? { kind: "fail", reason, code } : { kind: "fail", reason };
+}
 
 /** 도구의 대상을 한 줄로 줄인다. 파일은 경로를 빼고 이름만, 명령은 첫 줄만 남긴다. */
 export function toolDetail(input: Record<string, unknown> | undefined): string | undefined {

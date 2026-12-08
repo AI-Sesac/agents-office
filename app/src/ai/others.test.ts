@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { agyArgs, parseAgy } from "./agy";
 import A from "./agy.lines.json";
 import { WINDOWS_CODEX_NOTE, codexArgs, parseCodex } from "./codex";
+import { failCode, failKind, failed } from "./events";
 import C from "./codex.lines.json";
 
 // 실제 codex 0.169.1, agy 1.5.19의 출력 줄.
@@ -65,7 +66,15 @@ describe("모델 지정", () => {
     // 실제 출력(codex-cli 0.169.1).
     const line = `{"type":"error","message":"The 'no-such-model-x' model is not supported when using Codex with a ChatGPT account."}`;
     expect(parseCodex(line)).toEqual([{ kind: "fail", reason: "model" }, { kind: "done", ok: false }]);
-    expect(parseCodex('{"type":"turn.failed","error":{"message":"stream disconnected"}}')).toEqual([{ kind: "fail", reason: "other" }, { kind: "done", ok: false }]);
+    // 그 밖의 실패는 글로 까닭을 가린다: 서버에 닿지 못한 것, 서버가 낸 오류, 모르는 것.
+    expect(parseCodex('{"type":"turn.failed","error":{"message":"stream disconnected"}}')).toEqual([{ kind: "fail", reason: "network" }, { kind: "done", ok: false }]);
+    expect(parseCodex('{"type":"error","message":"unexpected status 503 Service Unavailable"}')).toEqual([{ kind: "fail", reason: "server", code: 503 }, { kind: "done", ok: false }]);
+    // 상태 코드는 서버 오류일 때만 읽는다. 글에 코드가 없으면 붙이지 않는다.
+    expect([failCode("API Error: 529 Overloaded."), failCode("Overloaded"), failCode("2026-12-07 status 200")]).toEqual([529, undefined, undefined]);
+    expect(failed("Overloaded")).toEqual({ kind: "fail", reason: "server" });
+    expect(failed("connect ETIMEDOUT 10.0.0.5:443")).toEqual({ kind: "fail", reason: "network" });
+    expect(parseCodex('{"type":"turn.failed","error":{"message":"something else"}}')).toEqual([{ kind: "fail", reason: "other" }, { kind: "done", ok: false }]);
+    expect([failKind("API Error: 500 Internal server error."), failKind("Overloaded"), failKind("getaddrinfo ENOTFOUND api"), failKind("request timed out"), failKind("권한이 없습니다"), failKind("")]).toEqual(["server", "server", "network", "network", "other", "other"]);
   });
   it("제미나이: --model로 넘기고, 잘못된 모델이라는 답을 가린다", () => {
     const args = agyArgs({ resume: null, write: true, level: "low", model: "gemini-3.8-flash-low" });

@@ -208,6 +208,17 @@ test('대화 맵: 내 말마다 눈금, 목록에서 찾고 누르면 그 말로
   // 지금 위치가 그 말로 바뀐다.
   await p.waitForFunction(`document.querySelector('#map .tick[aria-current="true"]').dataset.map === '${target.id}'`, 5000);
   await setText(p, '#map-find', '');
+  // 분할로 대화 칸이 낮아지면 눈금을 덜 그려 띠가 대화 칸 안에 머문다. 지금 위치의 눈금은 남는다.
+  const inside = () => p.evaluate(`(() => { const box = document.querySelector('#part-talk .logwrap').getBoundingClientRect(); const t = document.querySelector('#map .ticks').getBoundingClientRect(); return t.top >= box.top && t.bottom <= box.bottom; })()`);
+  expect(await inside()).toBe(true);
+  await panes(p, 'split');
+  await p.waitForFunction(`document.querySelectorAll('#map .tick').length < ${users.length}`);
+  expect(await inside()).toBe(true);
+  expect(await p.count('#map .tick[aria-current="true"]')).toBe(1);
+  // 대화만 보면 다시 전부 그린다.
+  await panes(p, 'talk');
+  await p.waitForFunction(`document.querySelectorAll('#map .tick').length === ${users.length}`);
+  expect(await inside()).toBe(true);
 });
 
 test('답하는 동안 올려 읽으면 새 말이 와도 자리를 지키고, 흐르는 시간이 보인다', async ({ tauriPage: p }) => {

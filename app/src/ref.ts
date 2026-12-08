@@ -35,7 +35,8 @@ export function parseRefs(text: string): Ref[] {
 const SAID_MAX = 2000;
 const ROOM_MAX = 12000;
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
-const said = (m: Message) => cut(m.body.trim() || m.attachments.map(fileName).join(", "), SAID_MAX);
+// 끊긴 답은 AI에게도 끊겼다고 알린다. 끝까지 한 말로 읽지 않게 한다.
+const said = (m: Message) => cut(m.body.trim() || m.attachments.map(fileName).join(", "), SAID_MAX) + (m.cut ? " (여기서 답이 끊겼다)" : "");
 const who = (m: Message) => (m.author === "ai" ? speaker(m) : "사용자");
 
 /** 대화를 글로 옮긴 것. 길 수 있어 최근 것부터 정해진 길이까지만 적는다. */

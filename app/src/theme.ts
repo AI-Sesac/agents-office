@@ -128,6 +128,64 @@ export function termColors(id: ThemeId): Record<string, string> {
   return out;
 }
 
+/**
+ * 글자 크기. 화면 전체의 배율로 바꾼다(브라우저의 확대와 같다). 글자만 키우면 높이를 px로 잡은 단추와 줄에서 잘리기 때문이다.
+ * 고른 것은 이 기기에 남긴다. 배율을 창에 거는 것은 뒤쪽 창구(`setWindowZoom`)가 한다.
+ */
+export const SIZES = {
+  small: { name: "작게", scale: 0.9 },
+  normal: { name: "보통", scale: 1 },
+  large: { name: "크게", scale: 1.1 },
+} as const;
+export type SizeId = keyof typeof SIZES;
+export const SIZE_IDS = Object.keys(SIZES) as SizeId[];
+const SIZE_KEY = "office.size";
+
+/** 남겨 둔 값을 읽는다. 없거나 모르는 값이면 보통이다. */
+export function parseSize(saved: string | null | undefined): SizeId {
+  return saved && Object.hasOwn(SIZES, saved) ? (saved as SizeId) : "normal";
+}
+
+export function savedSize(): SizeId {
+  try {
+    return parseSize(localStorage.getItem(SIZE_KEY));
+  } catch {
+    return "normal";
+  }
+}
+
+export function saveSize(size: SizeId) {
+  try {
+    if (size === "normal") localStorage.removeItem(SIZE_KEY);
+    else localStorage.setItem(SIZE_KEY, size);
+  } catch {
+    // 남기지 못해도 이번 실행에서는 바뀐다.
+  }
+}
+
+/** 글자 크기가 단축키로 바뀌면 창에 나는 사건. 글자 크기 단추가 듣고 고른 것의 표시를 맞춘다. */
+export const SIZE_EVENT = "office-size";
+
+/** 단축키로 옮긴 글자 크기. up은 한 단계 크게, down은 한 단계 작게(끝에서는 그대로), reset은 보통. */
+export function stepSize(now: SizeId, how: "up" | "down" | "reset"): SizeId {
+  if (how === "reset") return "normal";
+  const i = SIZE_IDS.indexOf(now) + (how === "up" ? 1 : -1);
+  return SIZE_IDS[Math.max(0, Math.min(SIZE_IDS.length - 1, i))];
+}
+
+/**
+ * 글자 크기 단축키인지. 브라우저의 확대와 같은 키다: 맥은 Cmd, 윈도우는 Ctrl과 함께 +(=), -, 0.
+ * +는 Shift와 함께 치는 자판이 있어 Shift는 가리지 않는다. Alt나 다른 쪽 보조키가 함께 눌렸으면 아니다.
+ * 글자(key)가 아니라 자리(code)로도 본다. 한글 자판이나 숫자판에서도 같은 자리의 키가 듣는다.
+ */
+export function sizeKey(e: Pick<KeyboardEvent, "code" | "key" | "metaKey" | "ctrlKey" | "altKey">, windows: boolean): "up" | "down" | "reset" | null {
+  if (e.altKey || (windows ? !e.ctrlKey || e.metaKey : !e.metaKey || e.ctrlKey)) return null;
+  if (e.code === "Equal" || e.code === "NumpadAdd" || e.key === "+" || e.key === "=") return "up";
+  if (e.code === "Minus" || e.code === "NumpadSubtract" || e.key === "-") return "down";
+  if (e.code === "Digit0" || e.code === "Numpad0" || e.key === "0") return "reset";
+  return null;
+}
+
 const media = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 export function savedMode(): ThemeMode {

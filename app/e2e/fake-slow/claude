@@ -9,6 +9,11 @@ if [ "$2" = "/usage" ]; then
   printf 'Current session: 10%% used · resets 6pm (Asia/Seoul)\nCurrent week (all models): 5%% used · resets Dec 7 at 3am (Asia/Seoul)\n'
   exit 0
 fi
+# 고를 수 있는 줄을 묻는 것(앱이 모델 목록을 읽을 때)은 바로 답한다. 대화처럼 기다리게 하면 첫 말이 그만큼 늦는다.
+if [ "$2" = "/model" ]; then
+  printf 'Current model: `Opus 5.5` (effort: high)\nUsage: /model <name>. Available: sonnet, opus, haiku, fable, best, default, or a full model ID.\n'
+  exit 0
+fi
 IN=$(cat)
 S=00000000-0000-4000-8000-00000000f00d
 echo "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"$S\"}"
