@@ -70,18 +70,36 @@ test('답하다 서버 오류로 끊기면 다시 시도 중임을 알리고, �
   expect(saved.at(-1).body).not.toContain('API Error');
 });
 
-test('옆 칸을 접어 둔 동안 새 확인 카드가 오면 칸이 펼쳐진다', async ({ tauriPage: p }) => {
+test('1440 창에서 새 카드가 오면 카드 칸이 생기고 띠는 접힌 채로 남는다', async ({ tauriPage: p }) => {
   await openRoom(p, TOPIC);
-  if (!(await p.evaluate(`document.querySelector('#info').hasAttribute('data-rail')`))) await p.click('#info-side');
-  await p.waitForFunction(`document.querySelector('#info').hasAttribute('data-rail')`);
-  // 방을 바꿨다 돌아온 것은 새 카드가 아니다. 접힌 채로 있다.
-  await p.evaluate(`([...document.querySelectorAll('#rooms .room')].find((el) => el.dataset.room !== ${JSON.stringify(room.id)})?.click(), true)`);
-  await openRoom(p, TOPIC);
-  expect(await p.evaluate(`document.querySelector('#info').hasAttribute('data-rail')`)).toBe(true);
+  if (!(await p.evaluate("document.querySelector('#info').hasAttribute('data-rail')"))) await p.click('#info-side');
+  await p.waitForSelector('#info[data-rail]');
+  await p.waitForFunction('innerWidth === 1440');
   await setText(p, '#msg', '카드 줘');
   await p.click('#send');
-  await p.waitForFunction(`!document.querySelector('#info').hasAttribute('data-rail') && [...document.querySelectorAll('#cards .card b')].some((b) => b.textContent === '시험을 돌릴까요?')`, 30000);
-  expect(await p.evaluate(`localStorage.getItem('office.info.rail')`)).toBe('0');
+  await expect(p.locator('#card-col .card b')).toHaveText('시험을 돌릴까요?', { timeout: 30000 });
+  expect(await p.count('#info[data-rail]')).toBe(1);
+  expect(await p.count('#rail-cards')).toBe(0);
+  expect(await p.evaluate("localStorage.getItem('office.info.rail')")).toBe('1');
+  await p.waitForFunction("!document.querySelector('#live')", 30000);
+  // 같은 명령의 다음 요청이 새 카드로 저장되도록 첫 카드를 닫는다.
+  await p.click('#card-col [data-later]');
+  await p.waitForSelector('#card-col [data-dismiss]');
+  await p.click('#card-col [data-dismiss]');
+  await p.waitForFunction("!document.querySelector('#card-col')");
+});
+
+test('1100 창에서 새 카드가 오면 띠가 펼쳐지고 역할 아래에 카드가 보인다', async ({ tauriPage: p }) => {
+  await openRoom(p, TOPIC);
+  expect(await inv(p, 'e2e_window', { action: 'size', width: 1100, height: 900 })).toEqual({ ok: true });
+  await p.waitForFunction('innerWidth === 1100');
+  expect(await p.count('#info[data-rail]')).toBe(1);
+  await setText(p, '#msg', '카드 줘');
+  await p.click('#send');
+  await p.waitForFunction("!document.querySelector('#info').hasAttribute('data-rail') && document.querySelector('#info #cards .card b')?.textContent === '시험을 돌릴까요?'", 30000);
+  expect(await p.evaluate("localStorage.getItem('office.info.rail')")).toBe('0');
+  expect(await inv(p, 'e2e_window', { action: 'size', width: 1440, height: 900 })).toEqual({ ok: true });
+  await p.waitForFunction('innerWidth === 1440');
   // 카드를 치운다.
   for (const c of (await inv(p, 'confirm_list', { roomId: room.id })).ok) await inv(p, 'confirm_decide', { id: c.id, approve: false, at: new Date().toISOString() });
 });

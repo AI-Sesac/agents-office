@@ -1,3 +1,4 @@
+import { cardPlace, colMin } from "./cardcol";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { Doc, Md, WEB } from "./markdown";
@@ -1513,6 +1514,22 @@ function useFold(key: string): [boolean, () => void, (f: boolean) => void] {
   return [folded, toggle, set];
 }
 
+function useWidth(): number {
+  const [width, setWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const read = () => setWidth(window.innerWidth);
+    // 웹뷰 배율 변경은 resize가 오지 않을 수 있어 기준 너비의 미디어 질의도 듣는다.
+    const queries = [colMin(false), colMin(true)].map((n) => window.matchMedia(`(min-width: ${n}px)`));
+    window.addEventListener("resize", read);
+    queries.forEach((q) => q.addEventListener("change", read));
+    return () => {
+      window.removeEventListener("resize", read);
+      queries.forEach((q) => q.removeEventListener("change", read));
+    };
+  }, []);
+  return width;
+}
+
 export default function App({ backend }: { backend: Backend }) {
   const [rooms, setRooms] = useState<Room[] | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -1588,6 +1605,7 @@ export default function App({ backend }: { backend: Backend }) {
   const [aisFolded, toggleAis] = useFold("office.ais.folded");
   // 오른쪽 칸을 옆으로 접은 것. 접으면 좁은 띠(역할의 그림과 상태 점, 카드의 수)만 남고 대화 칸이 넓어진다.
   const [railed, toggleRail, setRailed] = useFold("office.info.rail");
+  const width = useWidth();
   // 테마: 시스템을 따르거나 색 구성 하나로 고정한다. 창의 제목줄도 그 구성의 밝기에 맞춘다.
   const [mode, setModeState] = useState<ThemeMode>(savedMode);
   useEffect(() => { void backend.setWindowTheme(mode === "system" ? null : THEMES[mode].kind).catch(() => {}); }, [backend, mode]);
@@ -1958,15 +1976,17 @@ export default function App({ backend }: { backend: Backend }) {
     setRooms((list) => list!.map((r) => (r.id === room!.id ? { ...r, topic } : r)));
   }
 
-  // 옆 칸을 접어 둔 동안 이 방에 새 확인 카드가 오면 펼친다. 카드는 사용자가 답해야 일이 이어진다. 방을 바꿔 생긴 차이는 새 카드로 치지 않는다.
+  // 좁은 창에서 띠로 접어 둔 동안 이 방에 새 확인 카드가 오면 펼친다. 카드는 사용자가 답해야 일이 이어진다. 방을 바꿔 생긴 차이는 새 카드로 치지 않는다.
   const waitingCards = cards.filter((c) => c.status === "pending").length;
   const lastWaiting = useRef<{ room: string | null; n: number }>({ room: null, n: 0 });
   useEffect(() => {
     const was = lastWaiting.current;
     lastWaiting.current = { room: currentId, n: waitingCards };
-    if (was.room === currentId && waitingCards > was.n && railed) setRailed(false);
+    if (was.room === currentId && waitingCards > was.n && railed && cardPlace(width, true, true) === "rail") setRailed(false);
   }, [currentId, waitingCards]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const place = cardPlace(width, railed && !!room, view === "chat" && !!room && cards.length > 0);
+  // 넓은 창에서는 카드 칸, 좁은 창에서는 역할 아래, 좁은 창의 띠에서는 수만 보인다.
   const cardList = room && cards.length > 0 && (
             <ul className="cards" id="cards">
             {cards.map((card) => (
@@ -1985,7 +2005,7 @@ export default function App({ backend }: { backend: Backend }) {
   );
 
   return (
-    <div className="app" data-rail={(railed && !!room) || undefined}>
+    <div className="app" data-rail={(railed && !!room) || undefined} data-cardcol={place === "col" || undefined}>
       <nav className="side">
         <div className="brand">
           <span>Agent Office<small id="version">v{__APP_VERSION__}</small></span>
@@ -2115,6 +2135,7 @@ export default function App({ backend }: { backend: Backend }) {
         )}
       </main>
 
+      {place === "col" && <aside className="cardcol" id="card-col" aria-label="확인 카드">{cardList}</aside>}
       <aside className="info" id="info" data-rail={(railed && !!room) || undefined} onClick={railed && room ? toggleRail : undefined}>
         {/* 옆으로 접는 단추: 칸의 맨 위, 작은 오피스 위에 자리를 두고 오른쪽 끝에 둔다. 세 줄의 오른쪽 끝이 아래 줄들(오피스, 바꾸기)의 오른쪽 끝과 맞고, 접어도 같은 자리에 있다. 방 머리줄의 단추들과 높이가 같다. */}
         {room && (
@@ -2135,7 +2156,7 @@ export default function App({ backend }: { backend: Backend }) {
                 ))}
               </ul>
             )}
-            {cards.length > 0 && <button type="button" id="rail-cards" className="rail-cards" aria-label={`확인 카드 ${cards.length}`} title="확인 카드">{cards.length}</button>}
+            {place === "rail" && <button type="button" id="rail-cards" className="rail-cards" aria-label={`확인 카드 ${cards.length}`} title="확인 카드">{cards.length}</button>}
           </>
         )}
         {!(railed && room) && (
@@ -2175,7 +2196,7 @@ export default function App({ backend }: { backend: Backend }) {
             <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />
           </section>
         )}
-        {cardList}
+        {place === "info" && cardList}
           </>
         )}
       </aside>

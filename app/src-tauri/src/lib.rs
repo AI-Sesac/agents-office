@@ -736,16 +736,22 @@ fn show_main(app: &AppHandle) {
     }
 }
 
-/// 시험용 빌드에서만: 창 닫기(사용자가 닫은 것과 같은 길), 다시 보이기(Dock 아이콘을 누른 것과 같은 일), 보이는지.
+/// 시험용 빌드에서만: 창 닫기(사용자가 닫은 것과 같은 길), 다시 보이기(Dock 아이콘을 누른 것과 같은 일), 크기 바꾸기, 보이는지.
 #[tauri::command]
-fn e2e_window(app: AppHandle, action: String) -> Result<bool, String> {
+fn e2e_window(app: AppHandle, action: String, width: Option<f64>, height: Option<f64>) -> Result<bool, String> {
     if !cfg!(feature = "e2e") {
         return Err("not_available".into());
     }
+    #[cfg(not(feature = "e2e"))]
+    let _ = (width, height);
     let w = app.get_webview_window("main").ok_or("no_window")?;
     match action.as_str() {
         "close" => w.close().map_err(|e| e.to_string())?,
         "show" => show_main(&app),
+        #[cfg(feature = "e2e")]
+        "size" => w
+            .set_size(tauri::LogicalSize::new(width.ok_or("no_width")?, height.unwrap_or(900.0)))
+            .map_err(|e| e.to_string())?,
         _ => {}
     }
     w.is_visible().map_err(|e| e.to_string())

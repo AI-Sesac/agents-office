@@ -1,7 +1,24 @@
 import { test, expect, inv, createRoom, openRoom } from './fixtures.mjs';
 
-// 오른쪽 칸: 위에 오피스와 역할, 그 아래에 카드. 칸 전체를 옆으로 접는다. AI를 부르지 않는다. 방은 스스로 만들고 지운다.
+// 오른쪽 칸: 오피스와 역할, 창 너비에 따른 확인 카드의 자리. 칸 전체를 옆으로 접는다. AI를 부르지 않는다. 방은 스스로 만들고 지운다.
 const TOPIC = '칸 확인 방';
+const OTHER = '칸 확인 옆 방';
+const size = async (p, width) => {
+  expect(await inv(p, 'e2e_window', { action: 'size', width, height: 900 })).toEqual({ ok: true });
+  await p.waitForFunction('innerWidth === ' + width);
+};
+const cardParent = "document.querySelector('#cards')?.closest('aside')?.id ?? null";
+const waitPlace = (p, id) => p.waitForFunction('(' + cardParent + ') === ' + JSON.stringify(id));
+const colWidths = (p) => p.evaluate("getComputedStyle(document.querySelector('.app')).gridTemplateColumns.split(' ').map((v) => Math.round(parseFloat(v)))");
+const addCard = (p, n) => inv(p, 'confirm_add', { confirm: {
+  id: crypto.randomUUID(), roomId: room.id, kind: 'run', summary: n + '번째 시험을 돌릴까요?',
+  detail: 'echo ' + n, status: 'pending', result: null, createdAt: new Date(Date.now() + n).toISOString(), decidedAt: null,
+} });
+const reread = async (p) => {
+  await openRoom(p, OTHER);
+  await openRoom(p, TOPIC);
+};
+const pickSize = (p, id) => p.evaluate('(document.querySelector(\'#size-menu [data-item="' + id + '"]\').click(), true)');
 const cols = (p) => p.evaluate(`getComputedStyle(document.querySelector('.app')).gridTemplateColumns.split(' ').length`);
 const infoWidth = (p) => p.evaluate(`Math.round(document.querySelector('#info').getBoundingClientRect().width)`);
 const railed = (p) => p.evaluate(`document.querySelector('#info').hasAttribute('data-rail')`);
@@ -14,8 +31,14 @@ test('오른쪽 칸을 옆으로 접으면 좁은 띠만 남고 대화 칸이 �
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 30000);
   railWas = await p.evaluate(`localStorage.getItem('office.info.rail')`);
   // 앞의 실행이 중간에 멈춰 남긴 방이 있으면 치운다.
-  for (const r of (await inv(p, 'room_list')).ok.filter((x) => x.topic === TOPIC)) await inv(p, 'room_delete', { id: r.id });
+  for (const r of (await inv(p, 'room_list')).ok.filter((x) => [TOPIC, OTHER].includes(x.topic))) await inv(p, 'room_delete', { id: r.id });
+  await createRoom(p, OTHER, ['claude']);
   await createRoom(p, TOPIC, ['claude']);
+  await p.click('#size');
+  await p.waitForSelector('#size-menu');
+  await pickSize(p, 'normal');
+  await p.click('#size');
+  await size(p, 1440);
   room = (await inv(p, 'room_list')).ok.find((r) => r.topic === TOPIC);
   // 접어 둔 채로 떴으면 펴고 시작한다.
   if (await railed(p)) await p.click('#info-side');
@@ -42,6 +65,7 @@ test('오른쪽 칸을 옆으로 접으면 좁은 띠만 남고 대화 칸이 �
   expect(await p.evaluate(`localStorage.getItem('office.info.rail')`)).toBe('1');
   // 칸은 그대로 셋이고, 오른쪽 칸이 줄어든 만큼 대화 칸이 넓어진다.
   expect(await cols(p)).toBe(3);
+  expect(await p.count(".app[data-cardcol]")).toBe(0);
   expect(await infoWidth(p)).toBe(59);
   expect((await rect(p, 'main.chat'))[2]).toBe(wide.chat + 340 - 59);
   // 단추는 접어도 같은 자리에 있다. 포인터를 옮기지 않고 다시 편다.
@@ -57,32 +81,128 @@ test('오른쪽 칸을 옆으로 접으면 좁은 띠만 남고 대화 칸이 �
   expect(await p.evaluate(`localStorage.getItem('office.info.rail')`)).toBe('0');
 });
 
-test('카드는 역할 아래에 있고, 접으면 띠에 카드의 수만 남는다', async ({ tauriPage: p }) => {
-  for (const n of [1, 2, 3]) {
-    const c = { id: crypto.randomUUID(), roomId: room.id, kind: 'run', summary: `${n}번째 시험을 돌릴까요?`, detail: `echo ${n}`, status: 'pending', result: null, createdAt: new Date(Date.now() + n).toISOString(), decidedAt: null };
-    expect(await inv(p, 'confirm_add', { confirm: c })).toEqual({ ok: null });
-  }
-  // 다른 방에 다녀와야 카드를 다시 읽는다.
-  await p.evaluate(`([...document.querySelectorAll('#rooms .room')].find((el) => el.dataset.room !== ${JSON.stringify(room.id)})?.click(), true)`);
-  await openRoom(p, TOPIC);
-  if (await railed(p)) await p.click('#info-side');
-  await p.waitForFunction(`document.querySelectorAll('#cards .card').length === 3`);
-  expect(await p.evaluate(`document.querySelector('#cards').closest('aside').id`)).toBe('info');
-  expect(await cols(p)).toBe(3);
-  expect(await p.evaluate(`document.querySelector('#room-roles').getBoundingClientRect().bottom <= document.querySelector('#cards').getBoundingClientRect().top`)).toBe(true);
-  // 카드의 단추는 칸 밖으로 나가지 않는다.
-  expect(await p.evaluate(`[...document.querySelectorAll('#cards .card button')].every((b) => b.getBoundingClientRect().right <= b.closest('.card').getBoundingClientRect().right)`)).toBe(true);
+test('넓은 창에서는 카드 칸이 따로 생기고, 좁은 창에서는 역할 아래에, 좁은 창의 띠에서는 수만 남는다', async ({ tauriPage: p }) => {
+  for (const n of [1, 2, 3]) expect(await addCard(p, n)).toEqual({ ok: null });
+  await reread(p);
+  await waitPlace(p, 'card-col');
+  expect(await p.count('.app[data-cardcol]')).toBe(1);
+  expect(await colWidths(p)).toEqual([300, 460, 340, 340]);
+  const [left, , width] = await rect(p, 'main.chat');
+  expect((await rect(p, '#card-col'))[0]).toBe(left + width);
+  expect(await infoWidth(p)).toBe(340);
+  expect(await p.count('#info #room-roles, #info #office-mini')).toBe(2);
+  expect(await p.getAttribute('#card-col', 'aria-label')).toBe('확인 카드');
+  expect(await p.evaluate("[...document.querySelectorAll('#cards .card button')].every((b) => b.getBoundingClientRect().right <= b.closest('.card').getBoundingClientRect().right)")).toBe(true);
 
   await p.click('#info-side');
-  await p.waitForFunction(`document.querySelector('#info').hasAttribute('data-rail')`);
-  // 접으면 카드는 그리지 않고 그 수만 보인다. 앱이 스스로 펴지 않는다.
-  expect(await p.count('#cards')).toBe(0);
+  await p.waitForSelector('#info[data-rail]');
+  expect(await p.evaluate(cardParent)).toBe('card-col');
+  expect(await colWidths(p)).toEqual([300, 741, 340, 59]);
+  expect(await p.count('#rail-cards')).toBe(0);
+
+  await size(p, 1200);
+  expect(await p.evaluate(cardParent)).toBe('card-col');
+  expect(await colWidths(p)).toEqual([300, 501, 340, 59]);
+
+  await p.click('#info-rail');
+  await waitPlace(p, 'info');
+  expect(await cols(p)).toBe(3);
+  expect(await p.count('#card-col')).toBe(0);
+  expect(await p.evaluate("document.querySelector('#room-roles').getBoundingClientRect().bottom <= document.querySelector('#cards').getBoundingClientRect().top")).toBe(true);
+
+  await p.click('#info-side');
+  await waitPlace(p, 'card-col');
+  await size(p, 1100);
+  await p.waitForSelector('#rail-cards');
+  expect(await p.evaluate(cardParent)).toBeNull();
+  expect(await cols(p)).toBe(3);
   await expect(p.locator('#rail-cards')).toHaveText('3');
-  expect(await p.evaluate(`document.querySelector('#rail-cards').getBoundingClientRect().top > document.querySelector('#info-rail').getBoundingClientRect().bottom`)).toBe(true);
-  // 카드의 수를 누르면 펴지고 카드가 보인다.
+  expect(await p.evaluate("document.querySelector('#rail-cards').getBoundingClientRect().top > document.querySelector('#info-rail').getBoundingClientRect().bottom")).toBe(true);
   await p.click('#rail-cards');
-  await p.waitForFunction(`document.querySelectorAll('#cards .card').length === 3`);
+  await waitPlace(p, 'info');
   expect(await railed(p)).toBe(false);
+
+  await size(p, 1400);
+  await waitPlace(p, 'card-col');
+  expect((await rect(p, 'main.chat'))[2]).toBe(420);
+  expect(await p.evaluate("(() => { const main = document.querySelector('main.chat'); return main.scrollWidth <= main.clientWidth && document.querySelector('#send').getBoundingClientRect().right <= main.getBoundingClientRect().right; })()")).toBe(true);
+
+  await size(p, 1440);
+  await p.click('#size');
+  await p.waitForSelector('#size-menu');
+  await pickSize(p, 'large');
+  await p.waitForFunction('innerWidth < 1400');
+  await waitPlace(p, 'info');
+  await p.click('#size');
+  await p.click('#info-side');
+  await waitPlace(p, 'card-col');
+  await p.click('#info-rail');
+  await waitPlace(p, 'info');
+  await p.click('#size');
+  await p.waitForSelector('#size-menu');
+  await pickSize(p, 'normal');
+  await p.waitForFunction('innerWidth === 1440');
+  await waitPlace(p, 'card-col');
+  await p.click('#size');
+
+  await p.waitForSelector('#office-mini');
+  await p.click('#office-mini');
+  await p.waitForSelector('.office:not(.mini)');
+  expect(await p.count('#card-col, .app[data-cardcol]')).toBe(0);
+  expect((await rect(p, '.office:not(.mini)'))[2]).toBe(1440 - 300);
+  await p.click('#view-chat');
+  await waitPlace(p, 'card-col');
+
+  const sides = [(await rect(p, 'nav.side'))[2], await infoWidth(p)];
+  for (const c of (await inv(p, 'confirm_list', { roomId: room.id })).ok) {
+    expect(await inv(p, 'confirm_decide', { id: c.id, approve: false, at: new Date().toISOString() })).toEqual({ ok: null });
+  }
+  await reread(p);
+  for (const n of [3, 2, 1]) {
+    await p.waitForFunction("document.querySelectorAll('#card-col [data-dismiss]').length === " + n);
+    await p.click('#card-col [data-dismiss]');
+  }
+  await waitPlace(p, null);
+  expect(await p.count('#card-col, .app[data-cardcol]')).toBe(0);
+  expect(await cols(p)).toBe(3);
+  expect([(await rect(p, 'nav.side'))[2], await infoWidth(p)]).toEqual(sides);
+});
+
+test('카드 칸이 사라져 대화 칸이 넓어져도 보던 자리를 지킨다', async ({ tauriPage: p }) => {
+  expect(await addCard(p, 1)).toEqual({ ok: null });
+  for (let n = 1; n <= 40; n++) {
+    const message = {
+      id: crypto.randomUUID(), roomId: room.id, author: 'user', ai: null, role: null,
+      body: n + '번째 말 ' + '창의 너비에 따라 줄이 바뀌는 대화입니다. '.repeat(8),
+      createdAt: new Date(Date.now() + n).toISOString(), attachments: [],
+    };
+    expect((await inv(p, 'message_add', { message })).ok).toBe(n);
+  }
+  await reread(p);
+  await waitPlace(p, 'card-col');
+  await p.waitForFunction("document.querySelectorAll('#log .line').length === 40");
+  const bottom = "(() => { const log = document.querySelector('#log'); return log.scrollHeight - log.scrollTop - log.clientHeight < 80; })()";
+  await p.waitForFunction(bottom);
+  await size(p, 1300);
+  await waitPlace(p, 'info');
+  await p.waitForFunction(bottom);
+
+  await size(p, 1440);
+  await waitPlace(p, 'card-col');
+  const { id, offset } = await p.evaluate(`(() => {
+    const log = document.querySelector('#log');
+    log.scrollTop = (log.scrollHeight - log.clientHeight) / 2;
+    log.dispatchEvent(new Event('scroll'));
+    const top = log.getBoundingClientRect().top;
+    const line = [...log.children].find((el) => el.getBoundingClientRect().bottom > top);
+    return { id: line.id, offset: line.getBoundingClientRect().top - top };
+  })()`);
+  await p.waitForSelector('#to-end');
+  await size(p, 1300);
+  await waitPlace(p, 'info');
+  await p.waitForFunction("Math.abs(document.getElementById(" + JSON.stringify(id) + ").getBoundingClientRect().top - document.querySelector('#log').getBoundingClientRect().top - " + offset + ") <= 2");
+  await size(p, 1440);
+  await waitPlace(p, 'card-col');
 });
 
 test('글자 크기: 고르거나 단축키를 누르면 화면 전체의 배율이 바뀌고 기기에 남는다. 메뉴에는 닫기 단추가 없다', async ({ tauriPage: p }) => {
@@ -149,15 +269,6 @@ test('글자 크기: 고르거나 단축키를 누르면 화면 전체의 배율
   await p.waitForFunction(`!document.querySelector('#size-menu')`);
 });
 
-test('만든 방을 지운다', async ({ tauriPage: p }) => {
-  await openRoom(p, TOPIC);
-  await p.click('#room-delete');
-  await p.click('#delete-confirm');
-  await p.waitForFunction(`![...document.querySelectorAll('#rooms .room b')].some((b) => b.textContent === ${JSON.stringify(TOPIC)})`);
-  // 접힘 상태를 처음 값으로 돌려놓는다.
-  await p.evaluate(`(${JSON.stringify(railWas ?? null)} === null ? localStorage.removeItem('office.info.rail') : localStorage.setItem('office.info.rail', ${JSON.stringify(railWas ?? '0')}), true)`);
-});
-
 test('내 AI를 접으면 AI마다 점과 사용량만 한 줄로 남고, 방 목록이 그만큼 길어진다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#ais-fold');
   if (await p.getAttribute('#my-ais', 'data-folded') === 'true') await p.click('#ais-fold');
@@ -222,4 +333,15 @@ test('분할을 고르면 위에 대화, 아래에 터미널이 함께 보인다
   await p.click('#pane-talk');
   await p.waitForFunction(`!document.querySelector('#part-term')`);
   expect(await box('#part-talk')).toEqual(whole);
+});
+
+test('만든 방 둘을 지운다', async ({ tauriPage: p }) => {
+  for (const topic of [TOPIC, OTHER]) {
+    await openRoom(p, topic);
+    await p.click('#room-delete');
+    await p.click('#delete-confirm');
+    await p.waitForFunction(`![...document.querySelectorAll('#rooms .room b')].some((b) => b.textContent === ${JSON.stringify(topic)})`);
+  }
+  // 접힘 상태를 처음 값으로 돌려놓는다.
+  await p.evaluate(`(${JSON.stringify(railWas ?? null)} === null ? localStorage.removeItem('office.info.rail') : localStorage.setItem('office.info.rail', ${JSON.stringify(railWas ?? '0')}), true)`);
 });
