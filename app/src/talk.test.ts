@@ -656,12 +656,20 @@ describe("구체화와 합의안", () => {
     expect(cards.map((c) => c.detail)).toEqual([BRIEF.replace("로그인", "통계")]);
   });
 
-  it("합의안 카드가 떠 있는 동안 팀장이 넘겨도 넘어가지 않고 카드가 남는다. 합의안은 카드로만 시작한다", async () => {
+  it("합의안 카드가 떠 있으면 설계로는 넘어가지 않고 카드가 남는다. 합의안은 카드로만 시작한다", async () => {
     const { backend, talk } = await setupPlan([PLAN, `설계부터 하겠습니다.\n<handoff to="design">${BRIEF}</handoff>`]);
     await talk.say(duo, "가계부 만들자");
     await talk.say(duo, "진행해");
     expect(backend.runs.length).toBe(2);
     expect((await backend.listConfirms("r")).map((c) => c.status)).toEqual(["pending"]);
+  });
+
+  it("합의안 카드가 떠 있어도 별개의 작은 일은 만들기로 넘어가고, 카드는 그대로 남는다", async () => {
+    const { backend, talk, log } = await setupPlan([PLAN, '맡기겠습니다.\n<handoff to="build">README의 오타를 고친다.</handoff>', "고쳤습니다.", "문제없습니다.\n<verdict>pass</verdict>", "고쳤습니다."]);
+    await talk.say(duo, "가계부 만들자");
+    await talk.say(duo, "그건 그렇고 README 오타 좀 고쳐 줘");
+    expect((await log()).map((l) => l.split(":")[0])).toEqual(["나", "lead/claude", "나", "lead/claude", "build/codex", "review/claude", "lead/claude"]);
+    expect((await backend.listConfirms("r")).map((c) => [c.kind, c.status])).toEqual([["plan", "pending"]]);
   });
 
   it("만들기나 1:1 방의 AI가 합의안 모양을 써도 카드가 생기지 않는다", async () => {

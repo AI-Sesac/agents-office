@@ -426,12 +426,15 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         let handoff: Handoff | null = handoffs === 0 && start ? start : null;
         if (!handoff) {
           const lead = await ask(room, "lead", toLead, handoffs === 0 ? images : []);
-          // 합의안 카드가 떠 있으면(이번 답에 냈든 앞서 냈든) 넘기지 않는다. 합의안은 카드로만 시작한다. 가벼운 모델은 확인을 건너뛰고 일을 시작한다.
-          if (await openPlan(room)) break;
+          // 합의안을 낸 답에서는 넘기지 않는다. 사용자가 카드를 눌러야 넘어간다. 가벼운 모델은 확인을 건너뛰고 일을 시작한다.
+          if (parseConfirms(lead.raw).some((c) => c.kind === "plan")) break;
           handoff = parseHandoff(lead.raw);
           // 넘긴다고 말만 하고 모양을 빠뜨렸으면 한 번 되묻는다. 모양만 오면 글이 비어 새 말로 남지 않는다.
           if (!handoff && promisedHandoff(lead.raw)) handoff = parseHandoff((await ask(room, "lead", PROMPTS.remind)).raw);
-          if (!handoff || handoffs >= MAX_HANDOFFS || (await openPlan(room))) break;
+          if (!handoff || handoffs >= MAX_HANDOFFS) break;
+          // 합의안 카드가 떠 있으면 설계로는 넘기지 않는다. 합의안의 일은 카드로만 시작한다.
+          // 카드와 별개인 작은 일(만들기로 바로 가는 일)은 넘어가고, 카드는 그대로 둔다.
+          if (handoff.to === "design" && (await openPlan(room))) break;
         }
         if (handoff.to === "build") toLead = await build(room, request, handoff.task, images);
         else {
