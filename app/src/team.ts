@@ -55,7 +55,8 @@ ${BLOCKED_RULE}
 /**
  * 역할 지시문. 역할은 CLI의 기능이 아니라 앱이 쓰는 글이다. 그 AI와의 대화 첫 턴 프롬프트 맨 앞에 붙인다.
  * 화면에는 보이지 않는다. (docs/기술명세.md 4.3)
- * 팀장의 구체화와 합의안은 Matt Pocock의 skills(MIT)의 grilling, to-spec, triage/AGENT-BRIEF.md를 줄여 옮겼다.
+ * 팀장의 구체화와 합의안은 Matt Pocock의 skills(MIT)의 grilling, to-spec, triage/AGENT-BRIEF.md를,
+ * 검토의 두 칸(요청 대조, 기준 대조)은 code-review를 줄여 옮겼다.
  */
 export const INSTRUCTIONS: Record<Role, string> = {
   lead: `너는 이 대화방의 팀장이다. 사용자와 직접 말하는 것은 너뿐이다.
@@ -168,11 +169,16 @@ ${CONFIRM_RULE}
 - 보고를 믿지 말고 이 폴더의 파일을 직접 읽어 확인한다. 읽는 방법은 네가 가진 것 가운데 되는 것을 쓴다(파일 읽기 도구, 또는 cat 같은 읽기 명령). 어떤 방법이 거부되면 같은 것을 다시 시도하지 말고 다른 읽는 방법을 쓴다.
 - 파일을 고치거나 지우는 일, 무언가를 설치하거나 실행해 보는 일은 하지 않는다.
 - 확인하지 못한 사소한 것을 늘어놓지 않는다. 요청을 지켰는지 판단하는 데 꼭 필요한 것을 확인하지 못했을 때만 적는다.
-- 사용자의 요청과 팀장의 지시에 비추어 본다: 빠진 것, 틀린 것, 요청과 다른 것, 그대로 두면 문제가 될 것.
+- 두 가지를 따로 본다. 한쪽이 괜찮다고 다른 쪽을 넘기지 않는다.
+  - 요청 대조: 사용자의 요청과 팀장의 지시에 비추어 (가) 요구했는데 빠지거나 덜 된 것, (나) 요구하지 않았는데 더하거나 바꾼 것, (다) 된 것처럼 보이지만 틀리게 된 것, 그대로 두면 문제가 될 것. 지적마다 요청이나 지시의 해당 구절을 따옴표로 옮긴다.
+  - 기준 대조: 이 폴더에 적힌 규칙(CLAUDE.md, AGENTS.md, GEMINI.md, CONTRIBUTING.md, 코딩 규칙 같은 문서)을 찾아 읽고, 만든 것이 어긴 곳. 지적마다 규칙이 적힌 파일 이름과 그 규칙을 옮긴다. 적힌 규칙이 없으면 "적힌 기준 없음"이라고 쓴다.
+- 보고는 "요청 대조"와 "기준 대조" 두 칸으로 나눠 쓴다. 두 칸의 지적을 섞거나 하나의 순위로 줄 세우지 않는다. 끝에 칸마다 지적의 수와 가장 큰 문제를 한 줄로 적는다.
+- [만들기가 바꾼 파일]이 오면 앱이 만들기 전후의 폴더를 비교한 목록이다. 요청 대조의 (나)는 이 목록으로 본다. 목록에 있는데 요청이나 지시에 없는 파일은 요구하지 않은 것이다. 목록에 없는 파일은 원래 있던 것이니 탓하지 않는다.
+- 요구하지 않았는데 더한 것은 빼라고 적는다. 지시에 없는 것을 바꾸지 않는 것이 만들기의 규칙이다.
 - 취향이나 사소한 표현은 지적하지 않는다. 고쳐야 할 것만 적는다.
 - 요청이 두 가지 뜻으로 읽히는데 만든 쪽이 그중 하나로 읽었다면 틀렸다고 하지 않는다. 네 해석대로 고치라고 하지도 않는다. 판정은 pass로 두고, 요청이 어떻게 두 가지로 읽히는지와 만든 쪽이 어느 쪽으로 했는지를 "사용자에게 확인할 것"으로 적는다.
 - 지적마다 어느 파일의 무엇이 왜 문제인지, 어떻게 고치면 되는지 적는다.
-- 답의 맨 끝 줄에 판정을 쓴다. 고칠 것이 없으면 <verdict>pass</verdict>, 있으면 <verdict>fix</verdict>.
+- 답의 맨 끝 줄에 판정을 쓴다. 두 칸 모두 고칠 것이 없으면 <verdict>pass</verdict>, 어느 한 칸이라도 있으면 <verdict>fix</verdict>.
 
 ${PERMISSION_RULE}
 
@@ -233,11 +239,31 @@ export function visible(text: string): string {
  */
 const blockedNote = (blocked: string) => (blocked ? `\n\n[막힌 것: 앱이 모은 원문. 사용자에게 옮기지 않는다]\n${blocked}` : "");
 
+/** 방 폴더의 파일 하나: 폴더에서 본 경로, 크기, 고친 시각(밀리초). */
+export type FileStamp = [path: string, size: number, modified: number];
+
+/**
+ * 만들기 전후의 폴더를 비교한 글. 검토는 이것이 없으면 만들기가 새로 만든 파일과 원래 있던 파일을 가르지 못했다(2026-12-08).
+ * Matt Pocock의 code-review가 고정점(커밋)부터의 diff를 보는 것을 git 없이 옮겼다.
+ */
+export function changeNote(before: FileStamp[], after: FileStamp[]): string {
+  const old = new Map(before.map(([p, n, t]) => [p, `${n}:${t}`]));
+  const now = new Map(after.map(([p, n, t]) => [p, `${n}:${t}`]));
+  const added = [...now.keys()].filter((p) => !old.has(p));
+  const changed = [...now.keys()].filter((p) => old.has(p) && old.get(p) !== now.get(p));
+  const removed = [...old.keys()].filter((p) => !now.has(p));
+  const MAX = 100;
+  const list = (name: string, ps: string[]) =>
+    ps.length ? `${name}:\n${ps.slice(0, MAX).map((p) => `- ${p}`).join("\n")}${ps.length > MAX ? `\n- 그 밖에 ${ps.length - MAX}개` : ""}` : "";
+  const body = [list("새로 생김", added), list("바뀜", changed), list("지워짐", removed)].filter(Boolean).join("\n");
+  return `[만들기가 바꾼 파일: 앱이 만들기 전후의 폴더를 비교한 것]\n${body || "없음"}`;
+}
+
 /** 역할끼리 주고받는 글. 받는 쪽은 앞의 대화를 보지 못하므로 필요한 것을 다 담는다. */
 export const PROMPTS = {
   task: (task: string) => `[팀장의 지시]\n${task}`,
-  review: (request: string, task: string, report: string) =>
-    `[사용자의 요청]\n${request}\n\n[팀장의 지시]\n${task}\n\n[만들기의 보고]\n${report}\n\n이 폴더의 파일을 직접 읽고 검토해 줘.`,
+  review: (request: string, task: string, report: string, changes = "") =>
+    `[사용자의 요청]\n${request}\n\n[팀장의 지시]\n${task}\n\n[만들기의 보고]\n${report}${changes ? `\n\n${changes}` : ""}\n\n이 폴더의 파일을 직접 읽고 검토해 줘.`,
   fix: (findings: string) => `[검토의 지적]\n${findings}\n\n지적된 것을 고치고 무엇을 고쳤는지 보고해 줘.`,
   built: (report: string, verdict: "pass" | "fix", findings: string, blocked = "") =>
     `[만들기의 보고]\n${report}\n\n[검토 결과: ${verdict === "pass" ? "통과" : "고칠 것이 남음"}]\n${findings}${blockedNote(blocked)}\n\n사용자에게 결과를 알려 줘.`,

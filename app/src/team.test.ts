@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, REPORT_RULE, SOLO_INSTRUCTION, parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
+import { BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, REPORT_RULE, SOLO_INSTRUCTION, changeNote, parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
 
 describe("넘기기와 판정 읽기", () => {
   it("팀장의 넘기기를 읽는다", () => {
@@ -54,5 +54,18 @@ describe("권한 규칙", () => {
     for (const role of ["build", "review"] as const) expect(INSTRUCTIONS[role]).toContain(REPORT_RULE);
     for (const text of [SOLO_INSTRUCTION, INSTRUCTIONS.lead, INSTRUCTIONS.design]) expect(text).not.toContain(REPORT_RULE);
     expect(PERMISSION_RULE).not.toContain("그대로 적는다");
+  });
+});
+
+describe("만들기가 바꾼 파일", () => {
+  it("새로 생긴 것, 바뀐 것, 지워진 것을 나눈다. 바뀐 것이 없으면 없음이다", () => {
+    expect(changeNote([["a", 1, 1], ["b", 1, 1]], [["a", 1, 2], ["c", 1, 1]])).toBe("[만들기가 바꾼 파일: 앱이 만들기 전후의 폴더를 비교한 것]\n새로 생김:\n- c\n바뀜:\n- a\n지워짐:\n- b");
+    expect(changeNote([["a", 1, 1]], [["a", 1, 1]])).toBe("[만들기가 바꾼 파일: 앱이 만들기 전후의 폴더를 비교한 것]\n없음");
+  });
+  it("아주 많으면 앞의 100개만 적고 나머지는 수로 적는다", () => {
+    const many = Array.from({ length: 103 }, (_, i): [string, number, number] => [`f${i}`, 1, 1]);
+    const note = changeNote([], many);
+    expect(note.split("\n").filter((l) => l.startsWith("- f")).length).toBe(100);
+    expect(note.endsWith("- 그 밖에 3개")).toBe(true);
   });
 });

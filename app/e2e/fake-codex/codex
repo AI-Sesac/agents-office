@@ -1,0 +1,25 @@
+#!/bin/bash
+# 시험용 가짜 codex(e2e/review.spec.mjs). 만들기를 맡으면 검토가 잡아야 할 문제를 일부러 남긴다.
+# - 처음: hello.txt의 끝에 폴더 규칙의 "끝" 줄을 빠뜨리고(기준 대조), 시키지 않은 notes.txt를 만든다(요청 대조).
+# - 고칠 때(이어가기): 둘 다 고친다.
+# 대화가 아닌 것(로그인 상태, 모델 목록)은 진짜 codex에 넘긴다.
+if [ "$1" != "exec" ]; then
+  self=$(cd "$(dirname "$0")" && pwd)
+  real=$(PATH=$(echo "$PATH" | tr ':' '\n' | grep -vx "$self" | paste -sd: -) command -v codex)
+  exec "$real" "$@"
+fi
+cat > /dev/null
+if [ "$2" = "resume" ]; then
+  id=$3
+  printf '안녕\n끝\n' > hello.txt
+  rm -f notes.txt
+  text="hello.txt 끝에 '끝' 줄을 넣고 notes.txt를 지웠습니다."
+else
+  id=fake-codex-thread
+  printf '안녕\n' > hello.txt
+  printf '메모\n끝\n' > notes.txt
+  text="hello.txt를 만들었습니다."
+fi
+printf '{"type":"thread.started","thread_id":"%s"}\n' "$id"
+printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$text"
+printf '{"type":"turn.completed"}\n'

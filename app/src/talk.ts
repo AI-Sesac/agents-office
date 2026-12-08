@@ -11,7 +11,7 @@ import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
 import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
-import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parseHandoff, parseVerdict, promisedHandoff, visible, type Handoff } from "./team";
+import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, parseHandoff, parseVerdict, promisedHandoff, visible, type Handoff } from "./team";
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구, detail은 그 대상. began은 이 역할이 일을 받은 때(밀리초). */
 /** retry: CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이면 몇 번째인지. 글이나 도구가 다시 오면 지운다. */
@@ -366,9 +366,15 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   /** 만들기에게 시키고, 검토가 통과시킬 때까지(정해진 횟수 안에서) 고치게 한다. 팀장에게 돌려줄 글을 만든다. */
   async function build(room: Room, request: string, task: string, images: string[]): Promise<string> {
     await fresh(room, "build", "review");
+    // 만들기 전의 폴더. 고친 뒤의 검토도 이것과 비교한다(고정점).
+    const before = await backend.folderState(room.folder);
+    const changes = async () => {
+      const after = before && (await backend.folderState(room.folder));
+      return before && after ? changeNote(before, after) : "";
+    };
     let report = await ask(room, "build", PROMPTS.task(task), images);
     for (let fixes = 0; ; fixes++) {
-      const review = await ask(room, "review", PROMPTS.review(request, task, report.text), images);
+      const review = await ask(room, "review", PROMPTS.review(request, task, report.text, await changes()), images);
       const verdict = parseVerdict(review.raw);
       if (verdict === "pass" || fixes >= MAX_FIXES) return PROMPTS.built(report.text, verdict, review.text, [report.blocked, review.blocked].filter(Boolean).join("\n\n"));
       report = await ask(room, "build", PROMPTS.fix(review.text));

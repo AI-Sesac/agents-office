@@ -2,6 +2,7 @@ import type { Confirm } from "./confirm";
 import type { Ai, Level, Role, Team } from "./roles";
 import type { Message, Room } from "./rooms";
 import type { Skill } from "./skills";
+import type { FileStamp } from "./team";
 
 /** keepStdin이면 입력을 닫지 않고 두었다가 cliInput으로 한 줄을 넣는다(로그인 명령에 인증 코드를 넘길 때). */
 /** 이어가는 대화 하나의 크기. used와 window는 토큰 수이고, 모르면 null이다. */
@@ -91,6 +92,8 @@ export type Backend = {
   attachBytes(folder: string, name: string, bytes: Uint8Array): Promise<string>;
   /** sinceMs 뒤에 바뀐 방 폴더의 글 파일을 BOM 없는 UTF-8로 맞춘다(윈도우만. 다른 곳에서는 아무것도 하지 않는다). 바꾼 파일을 돌려준다. */
   fixText(folder: string, sinceMs: number): Promise<string[]>;
+  /** 방 폴더의 파일 목록(경로, 크기, 고친 시각). 만들기 전후를 비교해 검토에게 알린다. 읽지 못하면 null. */
+  folderState(folder: string): Promise<FileStamp[] | null>;
   /** 창 위로 파일을 끌고 들어오고, 나가고, 놓는 것을 알린다. 돌려주는 함수를 부르면 그만 듣는다. */
   onDrag(cb: (e: { type: "enter" | "leave" } | { type: "drop"; paths: string[] }) => void): () => void;
   /**
@@ -181,6 +184,7 @@ export async function tauriBackend(): Promise<Backend> {
     attachFile: (folder, source) => invoke("attach_copy", { folder, source }),
     attachBytes: (folder, name, bytes) => invoke("attach_save", { folder, name, bytes: Array.from(bytes) }),
     fixText: (folder, sinceMs) => invoke<string[]>("utf8_fix", { folder, sinceMs }).catch(() => []),
+    folderState: (folder) => invoke<FileStamp[]>("folder_state", { folder }).catch(() => null),
     onDrag: (cb) => {
       const offs = [
         listen("tauri://drag-enter", () => cb({ type: "enter" })),
@@ -375,6 +379,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     attachFile: async (_folder, source) => `첨부/${source.split("/").pop()}`,
     attachBytes: async (_folder, name) => `첨부/${name}`,
     fixText: async (folder, sinceMs) => { fixed.push({ folder, sinceMs }); return []; },
+    folderState: async () => null,
     onDrag: () => () => {},
     runCli: async (run, onLine) => {
       runs.push(run);

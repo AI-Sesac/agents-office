@@ -439,6 +439,27 @@ describe("넘기기와 교차 검토", () => {
     expect(backend.fixed.map((f) => f.folder)).toEqual(["/b/방"]);
   });
 
+  it("검토는 만들기 전후의 폴더를 비교한 목록을 받는다. 고친 뒤에도 만들기 전과 비교한다", async () => {
+    const { backend, talk } = await setupDuo([HANDOFF, "만들었습니다.", "notes.txt는 시키지 않았습니다.\n<verdict>fix</verdict>", "지웠습니다.", "문제없습니다.\n<verdict>pass</verdict>", "다 됐어요."]);
+    // 만들기 전, 처음 만든 뒤, 고친 뒤.
+    const states: [string, number, number][][] = [
+      [["old.txt", 1, 1], ["keep.txt", 1, 1]],
+      [["old.txt", 2, 9], ["keep.txt", 1, 1], ["hello.txt", 1, 9], ["notes.txt", 1, 9]],
+      [["old.txt", 2, 9], ["keep.txt", 1, 1], ["hello.txt", 1, 9]],
+    ];
+    backend.folderState = async () => states.shift() ?? null;
+    await talk.say(duo, "인사 파일 만들어 줘");
+    const reviews = backend.runs.filter((r) => r.prompt.includes("이 폴더의 파일을 직접 읽고 검토해 줘."));
+    expect(reviews[0].prompt).toContain("[만들기가 바꾼 파일: 앱이 만들기 전후의 폴더를 비교한 것]\n새로 생김:\n- hello.txt\n- notes.txt\n바뀜:\n- old.txt\n\n이 폴더의");
+    expect(reviews[1].prompt).toContain("새로 생김:\n- hello.txt\n바뀜:\n- old.txt\n\n이 폴더의");
+  });
+
+  it("폴더를 읽지 못하면 바꾼 파일 목록을 붙이지 않는다", async () => {
+    const { backend, talk } = await setupDuo([HANDOFF, "만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>", "다 됐어요."]);
+    await talk.say(duo, "인사 파일 만들어 줘");
+    expect(backend.runs[2].prompt).not.toContain("[만들기가 바꾼 파일: 앱이");
+  });
+
   it("검토가 고치라고 하면 만들기가 고치고, 한 번 더 검토한다", async () => {
     const { backend, talk, log } = await setupDuo([
       HANDOFF,

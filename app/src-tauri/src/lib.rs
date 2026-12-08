@@ -1,5 +1,6 @@
 mod plat;
 mod rules;
+mod state;
 mod store;
 mod term;
 mod text;
@@ -574,6 +575,12 @@ fn utf8_fix(folder: String, since_ms: u64) -> Vec<String> {
     text::fix_folder(std::path::Path::new(&folder), since_ms)
 }
 
+/// 방 폴더의 파일 목록(경로, 크기, 고친 시각). 만들기 전후를 비교해 검토에게 바뀐 파일을 알린다(state.rs).
+#[tauri::command]
+fn folder_state(folder: String) -> Vec<(String, u64, u64)> {
+    state::folder_state(std::path::Path::new(&folder))
+}
+
 /// 붙여넣은 내용(경로가 없는 이미지 등)을 `첨부` 아래에 파일로 만든다.
 #[tauri::command]
 fn attach_save(folder: String, name: String, bytes: Vec<u8>) -> Result<String, String> {
@@ -760,6 +767,7 @@ pub fn run() {
             attach_copy,
             attach_save,
             utf8_fix,
+            folder_state,
             quit,
             e2e_window,
             base_folder,
