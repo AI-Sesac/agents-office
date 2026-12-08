@@ -94,6 +94,28 @@ test('말을 오른쪽 버튼으로 누르면 아이디를 복사할 수 있다'
   await p.click('#reply-cancel');
 });
 
+test('메뉴의 복사는 그 말에서 끌어 고른 글이 있으면 그것만, 없으면 말 전체를 넣는다', async ({ tauriPage: p }) => {
+  // 오른쪽 버튼을 누르는 순간(mousedown)의 선택을 본다.
+  const press = (sel) => p.evaluate(`(document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 })), true)`);
+  expect(await p.evaluate(`(() => { const w = document.createTreeWalker(document.getElementById('m-${FIRST}'), NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode()) && !n.data.includes('커피')); const i = n.data.indexOf('커피'); const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 2); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return s.toString(); })()`)).toBe('커피');
+  await press(`#m-${FIRST}`);
+  await rightClick(p, `#m-${FIRST}`);
+  await pick(p, '복사');
+  expect(pasted()).toBe('커피');
+  // 다른 말에서 고른 글은 이 말의 복사에 쓰지 않는다.
+  await p.evaluate(`(() => { const other = document.querySelectorAll('#log .line')[1]; const r = document.createRange(); r.selectNodeContents(other); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()`);
+  await press(`#m-${FIRST}`);
+  await rightClick(p, `#m-${FIRST}`);
+  await pick(p, '복사');
+  expect(pasted()).toBe('**메뉴판**은 세 가지로 정리했습니다.\n1. 커피\n2. 차\n3. 빵');
+  // 고른 것이 없으면 말 전체.
+  await p.evaluate(`(getSelection().removeAllRanges(), true)`);
+  await press(`#m-${FIRST}`);
+  await rightClick(p, `#m-${FIRST}`);
+  await pick(p, '복사');
+  expect(pasted()).toBe('**메뉴판**은 세 가지로 정리했습니다.\n1. 커피\n2. 차\n3. 빵');
+});
+
 test('방을 오른쪽 버튼으로 누르면 방의 아이디를 복사할 수 있다', async ({ tauriPage: p }) => {
   await rightClick(p, `#rooms [data-room="${room.id}"]`);
   await p.waitForSelector('#menu');

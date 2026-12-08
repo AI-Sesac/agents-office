@@ -1899,12 +1899,27 @@ export default function App({ backend }: { backend: Backend }) {
     watch.current.observe(el);
   }, []);
   const toEnd = () => log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
-  const msgMenu = (m: Message) => (e: React.MouseEvent) =>
+  // 오른쪽 버튼을 누르는 순간의 선택. 맥은 선택 없이 오른쪽 버튼을 누르면 그 자리의 단어를 골라 버리므로 메뉴가 뜬 뒤에는 읽지 않는다.
+  const picked = useRef<{ text: string; node: Node } | null>(null);
+  useEffect(() => {
+    const keep = (e: MouseEvent) => {
+      if (e.button !== 2 && !e.ctrlKey) return;
+      const s = window.getSelection();
+      picked.current = s && !s.isCollapsed && s.rangeCount ? { text: s.toString(), node: s.getRangeAt(0).commonAncestorContainer } : null;
+    };
+    document.addEventListener("mousedown", keep, true);
+    return () => document.removeEventListener("mousedown", keep, true);
+  }, []);
+  // 복사: 그 말 안에서 끌어 고른 글이 있으면 그것만, 없으면 말 전체.
+  const msgMenu = (m: Message) => (e: React.MouseEvent) => {
+    const p = picked.current;
+    const part = p && (e.currentTarget as HTMLElement).contains(p.node) ? p.text : "";
     openMenu(e, [
       { label: "답글", run: () => setReply(m) },
-      { label: "복사", run: () => void backend.copyText(m.body) },
+      { label: "복사", run: () => void backend.copyText(part || m.body) },
       { label: "메시지 아이디 복사", run: () => void backend.copyText(msgRef(m.id)) },
     ]);
+  };
   // 방을 바꾸거나 오피스, 터미널에서 돌아오면 자리를 다시 맞춘다.
   useLayoutEffect(() => { entering.current = true; }, [entryKey]);
   // 대화 화면에 떠 있는 방의 말은 본 것으로 친다.
