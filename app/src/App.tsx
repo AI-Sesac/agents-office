@@ -884,7 +884,7 @@ function Md({ text }: { text: string }) {
         : b.kind === "h" ? <h3 key={i}>{inline(b.text)}</h3>
         : b.kind === "p" ? <p key={i}>{b.lines.map((l, n) => [n > 0 && "\n", ...inline(l)])}</p>
         : b.kind === "ul" ? <ul key={i}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ul>
-        : <ol key={i}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ol>,
+        : <ol key={i} start={b.start}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ol>,
       )}
     </div>
   );
@@ -912,7 +912,7 @@ function Help({ onClose }: { onClose: () => void }) {
             : b.kind === "h" ? (b.level === 1 ? <h3 key={i}>{inline(b.text)}</h3> : <h4 key={i}>{inline(b.text)}</h4>)
             : b.kind === "p" ? <p key={i}>{b.lines.map((l, n) => [n > 0 && " ", ...inline(l)])}</p>
             : b.kind === "ul" ? <ul key={i}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ul>
-            : <ol key={i}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ol>,
+            : <ol key={i} start={b.start}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ol>,
           )}
         </div>
         <div className="actions">

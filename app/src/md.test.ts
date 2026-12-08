@@ -17,6 +17,10 @@ describe("답의 모양 다듬기", () => {
     expect((blocks[3] as { items: unknown[] }).items.length).toBe(2);
     expect(blocks[4]).toEqual({ kind: "pre", text: "<b>**그대로**</b>" });
   });
+  it("번호 줄 사이에 다른 줄이 끼어 목록이 나뉘어도 AI가 쓴 번호를 잇는다", () => {
+    const blocks = parseMd("1. 쓰는 곳: 어디서 쓰나요?\n추천: 이 컴퓨터\n\n2. 항목: 무엇을 적나요?\n추천: 날짜, 금액");
+    expect(blocks.map((b) => (b.kind === "ol" ? `ol${b.start}` : b.kind))).toEqual(["ol1", "p", "ol2", "p"]);
+  });
   it("쓰는 중이라 닫히지 않은 코드 덩어리도 코드로 본다", () => {
     expect(parseMd("예:\n```\nls -la")).toEqual([{ kind: "p", lines: [[{ text: "예:" }]] }, { kind: "pre", text: "ls -la" }]);
   });

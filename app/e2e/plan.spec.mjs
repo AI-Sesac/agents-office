@@ -1,7 +1,7 @@
 import { test, expect, inv, setText, createRoom, makeFast } from './fixtures.mjs';
 
 // 구체화와 합의안: 흐린 요청은 팀장이 넘기지 않고 번호와 추천을 붙여 묻고, 다 정하면 합의안 카드를 낸다.
-// 실제 AI를 부른다(팀장 두 번, 가벼운 모델과 낮은 추론 수준). 가벼운 모델이 확인을 건너뛰는지를 보는 시험이기도 하다.
+// 실제 AI를 부른다(팀장 네 번, 가벼운 모델과 낮은 추론 수준). 가벼운 모델이 확인을 건너뛰는지를 보는 시험이기도 하다.
 // 카드를 누른 뒤의 흐름(설계, 만들기, 검토)은 talk.test.ts에서 본다.
 
 /** 말하고, 모든 AI가 끝날 때까지 기다린 뒤, AI의 말을 돌려준다. */
@@ -14,24 +14,39 @@ async function sayAndWait(p, room, text) {
   return (await inv(p, 'message_list', { roomId: room.id })).ok.filter((m) => m.author === 'ai');
 }
 
-test('흐린 요청은 넘기지 않고 묻고, 다 정하면 합의안 카드를 낸다', async ({ tauriPage: p }) => {
-  test.setTimeout(360000);
+/** 답에 든 질문의 수. 질문마다 붙는 "추천:" 줄을 센다. */
+const questions = (body) => body.split('\n').filter((l) => /^\W*추천\W*:/.test(l)).length;
+const plans = async (p, room) => (await inv(p, 'confirm_list', { roomId: room.id })).ok.filter((c) => c.kind === 'plan');
+
+test('흐린 요청은 넘기지 않고 하나씩 묻고, 답하지 않은 질문과 부딪치는 답은 다시 묻고, 다 정하면 합의안 카드를 낸다', async ({ tauriPage: p }) => {
+  test.setTimeout(480000);
   await p.waitForSelector('#my-ais [data-ai="codex"][data-status="ok"]', 30000);
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 60000);
   await createRoom(p, '가계부', ['claude', 'codex']);
   const room = await makeFast(p, '가계부');
+  const turn = async (text) => {
+    const said = await sayAndWait(p, room, text);
+    console.log(`\n[${text}]\n${said.at(-1).body}`);
+    // 설계도 만들기도 아직 일하지 않았다.
+    expect(said.every((m) => m.role === 'lead')).toBe(true);
+    return said.at(-1).body;
+  };
 
-  let said = await sayAndWait(p, room, '가계부 앱 만들어 줘.');
-  console.log('첫 답:', said.map((m) => m.body).join('\n---\n'));
-  expect(said.map((m) => m.role)).toEqual(['lead']);
-  expect(said[0].body).toMatch(/추천/);
-  expect(said[0].body).toMatch(/^\s*1[.)]/m);
+  let body = await turn('가계부 앱 만들어 줘.');
+  expect(questions(body)).toBe(1);
 
-  said = await sayAndWait(p, room, '모두 추천대로 해 주세요. 더 묻지 말고 합의안을 내 주세요.');
-  console.log('둘째 답:', said.at(-1).body);
-  // 설계도 만들기도 아직 일하지 않았다.
-  expect(said.map((m) => m.role)).toEqual(['lead', 'lead']);
-  const cards = (await inv(p, 'confirm_list', { roomId: room.id })).ok.filter((c) => c.kind === 'plan');
+  // 질문에 답하지 않고 다른 말을 하면 추천으로 정하지 않고 다시 묻는다.
+  body = await turn('글자는 크게 해 주세요.');
+  expect(await plans(p, room)).toEqual([]);
+  expect(questions(body)).toBe(1);
+
+  // 부딪치는 답은 팀장이 고르지 않고 묻는다.
+  body = await turn('기록은 이 컴퓨터에만 남기고, 휴대폰과 컴퓨터에서 같은 기록을 보게 해 주세요. 나머지는 모두 추천대로 해 주세요.');
+  expect(await plans(p, room)).toEqual([]);
+  expect(questions(body)).toBe(1);
+
+  await turn('이 컴퓨터에만 남기는 쪽으로 할게요. 나머지는 모두 추천대로 하고 더 묻지 말고 합의안을 내 주세요.');
+  const cards = await plans(p, room);
   expect(cards.length).toBe(1);
   console.log('합의안:', cards[0].detail);
   expect(cards[0].detail).toMatch(/완료 기준/);

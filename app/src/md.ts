@@ -6,7 +6,9 @@ export type Inline = { text: string; bold?: boolean; code?: boolean };
 export type Block =
   | { kind: "p"; lines: Inline[][] }
   | { kind: "h"; text: Inline[]; level: number }
-  | { kind: "ul" | "ol"; items: Inline[][] }
+  | { kind: "ul"; items: Inline[][] }
+  /** start: AI가 쓴 첫 번호. 번호 줄 사이에 다른 줄이 끼면 목록이 나뉘는데, 나뉜 뒤에도 1부터 다시 세지 않게 한다. */
+  | { kind: "ol"; items: Inline[][]; start: number }
   | { kind: "pre"; text: string };
 
 export function parseInline(s: string): Inline[] {
@@ -54,7 +56,7 @@ export function parseMd(text: string): Block[] {
       const kind = li[1] ? "ul" : "ol";
       const prev = blocks.at(-1);
       if (prev && prev.kind === kind) prev.items.push(parseInline(li[3]));
-      else blocks.push({ kind, items: [parseInline(li[3])] });
+      else blocks.push(kind === "ul" ? { kind, items: [parseInline(li[3])] } : { kind, items: [parseInline(li[3])], start: Number(li[2]) });
     } else if (/^\s{2,}\S/.test(line) && (blocks.at(-1)?.kind === "ul" || blocks.at(-1)?.kind === "ol") && !para.length) {
       // 목록 항목이 다음 줄로 이어진 것.
       const items = (blocks.at(-1) as { items: Inline[][] }).items;
