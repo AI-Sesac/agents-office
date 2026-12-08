@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SIZES, SIZE_IDS, THEMES, THEME_IDS, cssVars, parseMode, parseSize, resolveTheme, termColors } from "./theme";
+import { SIZES, SIZE_IDS, THEMES, THEME_IDS, cssVars, parseMode, parseSize, resolveTheme, sizeKey, stepSize, termColors } from "./theme";
 
 /** 두 색의 대비(WCAG). */
 function contrast(a: string, b: string): number {
@@ -81,5 +81,24 @@ describe("글자 크기", () => {
     expect(new Set(scales).size).toBe(scales.length);
     // 뒤쪽이 받는 범위(0.5~2) 안에 있다.
     expect(scales.every((x) => x >= 0.5 && x <= 2)).toBe(true);
+  });
+
+  it("단축키로 한 단계씩 옮기고, 끝에서는 그대로다", () => {
+    expect([stepSize("small", "up"), stepSize("normal", "up"), stepSize("large", "up")]).toEqual(["normal", "large", "large"]);
+    expect([stepSize("large", "down"), stepSize("normal", "down"), stepSize("small", "down")]).toEqual(["normal", "small", "small"]);
+    expect(SIZE_IDS.map((id) => stepSize(id, "reset"))).toEqual(["normal", "normal", "normal"]);
+  });
+
+  it("단축키는 맥은 Cmd, 윈도우는 Ctrl과 함께 +, -, 0이다", () => {
+    const key = (code: string, key: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "altKey", boolean>> = {}) => ({ code, key, metaKey: false, ctrlKey: false, altKey: false, ...mods });
+    // 맥: Cmd와 함께.
+    expect([sizeKey(key("Equal", "=", { metaKey: true }), false), sizeKey(key("Minus", "-", { metaKey: true }), false), sizeKey(key("Digit0", "0", { metaKey: true }), false)]).toEqual(["up", "down", "reset"]);
+    // +는 Shift와 함께 치므로 글자가 +여도, 숫자판이어도 듣는다. 한글 자판에서도 같은 자리의 키가 듣는다.
+    expect([sizeKey(key("Equal", "+", { metaKey: true }), false), sizeKey(key("NumpadAdd", "+", { metaKey: true }), false), sizeKey(key("NumpadSubtract", "-", { metaKey: true }), false), sizeKey(key("Equal", "Process", { metaKey: true }), false)]).toEqual(["up", "up", "down", "up"]);
+    // 윈도우: Ctrl과 함께. 맥에서 Ctrl, 윈도우에서 윈도우 키는 아니다.
+    expect([sizeKey(key("Equal", "=", { ctrlKey: true }), true), sizeKey(key("Minus", "-", { ctrlKey: true }), true), sizeKey(key("Digit0", "0", { ctrlKey: true }), true)]).toEqual(["up", "down", "reset"]);
+    expect([sizeKey(key("Equal", "=", { ctrlKey: true }), false), sizeKey(key("Equal", "=", { metaKey: true }), true)]).toEqual([null, null]);
+    // 보조키 없이 친 글자, Alt가 함께 눌린 것, 다른 키는 아니다.
+    expect([sizeKey(key("Equal", "="), false), sizeKey(key("Minus", "-"), true), sizeKey(key("Digit0", "0", { metaKey: true, altKey: true }), false), sizeKey(key("KeyA", "a", { metaKey: true }), false), sizeKey(key("Digit1", "1", { ctrlKey: true }), true)]).toEqual([null, null, null, null, null]);
   });
 });

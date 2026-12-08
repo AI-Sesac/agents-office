@@ -17,7 +17,7 @@ import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, ty
 import { ON_WINDOWS } from "./platform";
 import { createTalk, type Live, type Problem, type Queued } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
-import { SIZES, SIZE_IDS, SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTheme, saveSize, savedMode, savedSize, setMode, type SizeId, type ThemeMode } from "./theme";
+import { SIZES, SIZE_EVENT, SIZE_IDS, SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTheme, saveSize, savedMode, savedSize, setMode, sizeKey, stepSize, type SizeId, type ThemeMode } from "./theme";
 import { MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMax, oneLine, span, spotOf } from "./chatview";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
@@ -996,6 +996,9 @@ function ThemeMenu({ at, mode, onPick, onClose }: { at: { x: number; y: number }
   );
 }
 
+/** 글자 크기 단축키의 이름. 단추에 포인터를 올리면 보인다. */
+const SIZE_KEYS = ON_WINDOWS ? "Ctrl +, Ctrl -, Ctrl 0" : "⌘ +, ⌘ -, ⌘ 0";
+
 /**
  * 글자 크기: 방 머리줄의 단추를 누르면 세 단계가 뜬다. 줄을 누르면 화면 전체의 배율이 바로 바뀌고 이 기기에 남는다.
  * 창은 그대로 떠 있어 이것저것 눌러 볼 수 있다. 단추를 다시 누르거나, Esc, 바깥 누르기로 닫는다(닫기 단추는 두지 않는다).
@@ -1031,9 +1034,15 @@ function SizeButton({ backend }: { backend: Backend }) {
     setSize(next);
     void backend.setWindowZoom(SIZES[next].scale).then(() => requestAnimationFrame(() => { if (shown.current) place(); }), () => {});
   };
+  // 단축키로 바뀌면(App이 듣는다) 고른 것의 표시를 맞춘다. 메뉴가 떠 있으면 배율이 걸릴 때 나는 창의 resize로 자리가 다시 맞는다.
+  useEffect(() => {
+    const sync = () => setSize(savedSize());
+    window.addEventListener(SIZE_EVENT, sync);
+    return () => window.removeEventListener(SIZE_EVENT, sync);
+  }, []);
   return (
     <>
-      <button type="button" id="size" className="icon size" aria-label="글자 크기" title="글자 크기" aria-haspopup="dialog" aria-expanded={open} data-size={size} ref={btn} onClick={() => (open ? setAt(null) : place())}>가</button>
+      <button type="button" id="size" className="icon size" aria-label="글자 크기" title={`글자 크기 (${SIZE_KEYS})`} aria-haspopup="dialog" aria-expanded={open} data-size={size} ref={btn} onClick={() => (open ? setAt(null) : place())}>가</button>
       {at && (
         <div className="menu theme-menu" id="size-menu" role="dialog" aria-label="글자 크기" ref={box} style={at}>
           <ul role="radiogroup" aria-label="글자 크기">
@@ -1683,6 +1692,23 @@ export default function App({ backend }: { backend: Backend }) {
 
   const room = rooms?.find((r) => r.id === currentId) ?? null;
   const { live, problem, who, code } = talk.state(currentId ?? "");
+  // 글자 크기 단축키: 맥은 Cmd, 윈도우는 Ctrl과 함께 +는 한 단계 크게, -는 한 단계 작게, 0은 보통. 방을 열지 않았어도, 터미널이나 입력칸에 있어도 듣는다.
+  // 터미널이 키를 먼저 가져가지 않게 잡는 단계(capture)에서 듣는다.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const how = sizeKey(e, ON_WINDOWS);
+      if (!how) return;
+      e.preventDefault();
+      const now = savedSize();
+      const next = stepSize(now, how);
+      if (next === now) return;
+      saveSize(next);
+      window.dispatchEvent(new Event(SIZE_EVENT));
+      void backend.setWindowZoom(SIZES[next].scale).catch(() => {});
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [backend]);
   // Esc로 멈춘다. 멈추기 단추가 보이는 동안에만 듣는다. Esc를 먼저 받을 것이 있으면 그쪽에 맡긴다:
   // 열려 있는 창과 메뉴와 목록, 답글 취소, 메시지 칸이 아닌 입력칸, 터미널, 대화 맵. 한글을 조합하는 중의 Esc는 조합을 지우는 것이다.
   // 창과 메뉴는 Esc를 받으면 바로 닫히므로, 닫히기 전에 보도록 잡는 단계(capture)에서 듣는다.

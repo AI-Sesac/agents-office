@@ -163,6 +163,29 @@ export function saveSize(size: SizeId) {
   }
 }
 
+/** 글자 크기가 단축키로 바뀌면 창에 나는 사건. 글자 크기 단추가 듣고 고른 것의 표시를 맞춘다. */
+export const SIZE_EVENT = "office-size";
+
+/** 단축키로 옮긴 글자 크기. up은 한 단계 크게, down은 한 단계 작게(끝에서는 그대로), reset은 보통. */
+export function stepSize(now: SizeId, how: "up" | "down" | "reset"): SizeId {
+  if (how === "reset") return "normal";
+  const i = SIZE_IDS.indexOf(now) + (how === "up" ? 1 : -1);
+  return SIZE_IDS[Math.max(0, Math.min(SIZE_IDS.length - 1, i))];
+}
+
+/**
+ * 글자 크기 단축키인지. 브라우저의 확대와 같은 키다: 맥은 Cmd, 윈도우는 Ctrl과 함께 +(=), -, 0.
+ * +는 Shift와 함께 치는 자판이 있어 Shift는 가리지 않는다. Alt나 다른 쪽 보조키가 함께 눌렸으면 아니다.
+ * 글자(key)가 아니라 자리(code)로도 본다. 한글 자판이나 숫자판에서도 같은 자리의 키가 듣는다.
+ */
+export function sizeKey(e: Pick<KeyboardEvent, "code" | "key" | "metaKey" | "ctrlKey" | "altKey">, windows: boolean): "up" | "down" | "reset" | null {
+  if (e.altKey || (windows ? !e.ctrlKey || e.metaKey : !e.metaKey || e.ctrlKey)) return null;
+  if (e.code === "Equal" || e.code === "NumpadAdd" || e.key === "+" || e.key === "=") return "up";
+  if (e.code === "Minus" || e.code === "NumpadSubtract" || e.key === "-") return "down";
+  if (e.code === "Digit0" || e.code === "Numpad0" || e.key === "0") return "reset";
+  return null;
+}
+
 const media = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 export function savedMode(): ThemeMode {

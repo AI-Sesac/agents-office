@@ -85,7 +85,7 @@ test('카드는 역할 아래에 있고, 접으면 띠에 카드의 수만 남�
   expect(await railed(p)).toBe(false);
 });
 
-test('글자 크기: 고르면 화면 전체의 배율이 바뀌고 기기에 남는다. 메뉴에는 닫기 단추가 없다', async ({ tauriPage: p }) => {
+test('글자 크기: 고르거나 단축키를 누르면 화면 전체의 배율이 바뀌고 기기에 남는다. 메뉴에는 닫기 단추가 없다', async ({ tauriPage: p }) => {
   await openRoom(p, TOPIC);
   const pickSize = (id) => p.evaluate(`(document.querySelector('#size-menu [data-item="${id}"]').click(), true)`);
   const esc = () => p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
@@ -114,6 +114,31 @@ test('글자 크기: 고르면 화면 전체의 배율이 바뀌고 기기에 �
   await new Promise((r) => setTimeout(r, 500));
   expect(await p.count('#size-menu')).toBe(0);
   expect(await saved()).toBe('small');
+  // 단축키: Cmd와 함께 +는 한 단계 크게, -는 한 단계 작게, 0은 보통. 메뉴를 열지 않아도 되고, 단추의 표시도 따라 바뀐다.
+  const press = (code, key, meta = true) => p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${key}', metaKey: ${meta}, bubbles: true, cancelable: true })), true)`);
+  const shown = () => p.getAttribute('#size', 'data-size');
+  expect(await p.getAttribute('#size', 'title')).toBe('글자 크기 (⌘ +, ⌘ -, ⌘ 0)');
+  await press('Equal', '=');
+  await p.waitForFunction(`window.innerWidth === ${normal}`, 10000);
+  expect([await saved(), await shown()]).toEqual([null, 'normal']);
+  await press('Equal', '+');
+  await p.waitForFunction(`window.innerWidth < ${normal} - 40`, 10000);
+  expect([await saved(), await shown()]).toEqual(['large', 'large']);
+  // 가장 큰 단계에서 더 키우면 그대로다.
+  await press('Equal', '=');
+  await new Promise((r) => setTimeout(r, 300));
+  expect([await saved(), await shown()]).toEqual(['large', 'large']);
+  await press('Digit0', '0');
+  await p.waitForFunction(`window.innerWidth === ${normal}`, 10000);
+  expect([await saved(), await shown()]).toEqual([null, 'normal']);
+  // Cmd 없이 친 글자는 단축키가 아니다.
+  await press('Minus', '-', false);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(await shown()).toBe('normal');
+  await press('Minus', '-');
+  await p.waitForFunction(`window.innerWidth > ${normal} + 40`, 10000);
+  expect([await saved(), await shown()]).toEqual(['small', 'small']);
+  expect(await p.count('#size-menu')).toBe(0);
   // 보통으로 돌려놓는다. 보통은 따로 남기지 않는다. 단추를 다시 누르면 닫힌다.
   await p.click('#size');
   await p.waitForSelector('#size-menu');
