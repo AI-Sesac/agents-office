@@ -98,9 +98,9 @@ export function resolveTheme(mode: ThemeMode, systemDark: boolean): ThemeId {
 }
 
 /** 상태의 색은 밝은 바탕과 어두운 바탕에 한 벌씩 둔다. */
-const STATE: Record<Kind, { ok: string; warn: string; run: string; wait: string }> = {
-  light: { ok: "#1f7a4d", warn: "#8a5300", run: "#1f9d57", wait: "#e0a11b" },
-  dark: { ok: "#4cc38a", warn: "#e3a64c", run: "#3ecf7c", wait: "#e9b53d" },
+const STATE: Record<Kind, { ok: string; warn: string; run: string; wait: string; error: string }> = {
+  light: { ok: "#1f7a4d", warn: "#8a5300", run: "#1f9d57", wait: "#e0a11b", error: "#b91c1c" },
+  dark: { ok: "#4cc38a", warn: "#e3a64c", run: "#3ecf7c", wait: "#e9b53d", error: "#fca5a5" },
 };
 
 /** 색 구성 하나가 styles.css에 넘기는 변수. */
@@ -110,7 +110,7 @@ export function cssVars(id: ThemeId): Record<string, string> {
   const office = t.office ?? (t.kind === "dark" ? [t.sel, t.side] : [t.bg, t.sel]);
   return {
     "--bg": t.bg, "--side": t.side, "--sel": t.sel, "--ink": t.ink, "--muted": t.muted, "--line": t.line, "--border": t.border, "--off": t.off,
-    "--ok": s.ok, "--warn": s.warn, "--run": s.run, "--wait": s.wait,
+    "--ok": s.ok, "--warn": s.warn, "--run": s.run, "--wait": s.wait, "--error": s.error,
     "--note": t.note ?? `color-mix(in srgb, ${s.wait} 20%, ${t.bg})`,
     "--office-in": office[0], "--office-out": office[1],
   };

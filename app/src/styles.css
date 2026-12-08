@@ -198,8 +198,7 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 .by .role { gap: 6px; }
 .note { color: var(--muted); }
 .problem { display: flex; align-items: center; gap: 12px; color: var(--warn); font-size: 15px; }
-#new-folder-error { color: #b91c1c; }
-:root[data-theme="dark"] #new-folder-error { color: #fca5a5; }
+#new-folder-error { color: var(--error); }
 
 .sheet.wide { width: 1040px; }
 /* 새 방(팀): 창을 넓게 써서 왼쪽에 방의 정보, 오른쪽에 역할을 둔다. 창이 좁으면 위아래로 쌓는다. */

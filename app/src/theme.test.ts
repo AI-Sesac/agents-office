@@ -37,6 +37,9 @@ describe("테마", () => {
     expect(contrast(t.muted, t.bg)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(t.muted, t.side)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(t.border, t.bg)).toBeGreaterThanOrEqual(3);
+    const error = cssVars(id)["--error"];
+    expect(error).toBe(t.kind === "light" ? "#b91c1c" : "#fca5a5");
+    expect(contrast(error, t.bg)).toBeGreaterThanOrEqual(4.5);
     // 밝은 구성은 밝은 바탕, 어두운 구성은 어두운 바탕이다.
     expect(contrast(t.bg, "#000000") > contrast(t.bg, "#ffffff")).toBe(t.kind === "light");
   });
@@ -53,7 +56,7 @@ describe("테마", () => {
 
   it("색 구성마다 같은 변수를 모두 넘긴다", () => {
     const keys = Object.keys(cssVars("light"));
-    expect(keys).toHaveLength(15);
+    expect(keys).toHaveLength(16);
     for (const id of THEME_IDS) expect(Object.keys(cssVars(id))).toEqual(keys);
     // 기본 둘은 손으로 고른 값을 그대로 쓴다.
     expect(cssVars("light")["--note"]).toBe("#fcefd2");

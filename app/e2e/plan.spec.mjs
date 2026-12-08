@@ -15,10 +15,25 @@ async function sayAndWait(p, room, text) {
   return (await inv(p, 'message_list', { roomId: room.id })).ok.filter((m) => m.author === 'ai');
 }
 
-// 질문과 추천이 모두 물음표로 끝날 수 있고, 질문에 물음표가 없을 수도 있다.
-const questions = (body) => (body.match(/[?？]/g) ?? []).length;
-const MULTI_Q = /^\s*(?:\d+[.)]|[-*])\s.*[?？]\s*$/m;
-const LABEL = /^[\s*>-]*(?:\*{0,2})?(?:제목|추천)\s*(?:\*{0,2})?[:：]/m;
+const MULTI_Q = /^[ \t]*(?:>[ \t]*)*(?:\*{1,2})?(?:\d+[.)]|[-*+])\*{0,2}[ \t]+[^\r\n]*[?？]/m;
+const LABEL = /^[ \t]*(?:>[ \t]*)*(?:(?:#{1,6}|[-*+]|\d+[.)])[ \t]+)?[*_]{0,3}(?:제목|추천)[ \t]*[*_]{0,3}[:：]/m;
+const REQUEST = /주시면|(?:나요|가요|까요|습니까|인지요|주[ \t]*세요|주십시오|주시겠어요|부탁드립니다|바랍니다)[*_]*(?:[.!。！]|[ \t]*\r?$)/m;
+const RECOMMENDATION = /추천|권(?:해|하|장)|좋(?:겠|을)/;
+const CONFIRMATION = /(?:(?:우선|먼저|이대로|그대로|이렇게|그렇게|(?:로|부터)[ \t]).*(?:까요|될까요)|어떠(?:세요|신가요)|어떨까요|어떤가요|괜찮(?:으세요|으신가요|을까요|나요))[*_]*[ \t]*[?？]$/;
+const QUESTION_WORD = /(?:어느|어떤|무슨)[ \t]|언제(?!든)|어디(?!서?든)|얼마(?!든)|몇[ \t]*(?:명|개|번|달|년)|무엇|누구|어떻게|뭘|뭐(?!든)/;
+
+function expectClarification(body) {
+  expect(body).not.toMatch(MULTI_Q);
+  expect(body).not.toMatch(LABEL);
+  const questions = body.match(/[^.!?。！？\r\n]*[?？]/g) ?? [];
+  expect(questions.length).toBeLessThanOrEqual(2);
+  if (questions.length === 0) expect(body).toMatch(REQUEST);
+  if (questions.length === 2) {
+    // shortcut: 추천과 확인을 표현으로 판별한다. 실제 답에서 오탐이 생기면 표본을 추가한다.
+    const followUp = questions[1];
+    expect(!QUESTION_WORD.test(followUp) && (RECOMMENDATION.test(followUp) || CONFIRMATION.test(followUp)), body).toBe(true);
+  }
+}
 const plans = async (p, room) => (await inv(p, 'confirm_list', { roomId: room.id })).ok.filter((c) => c.kind === 'plan');
 
 test('흐린 요청은 넘기지 않고 하나씩 묻고, 부딪치는 요구는 짚고, 목표가 분명해지면 합의안 카드를 낸다', async ({ tauriPage: p }) => {
@@ -37,17 +52,13 @@ test('흐린 요청은 넘기지 않고 하나씩 묻고, 부딪치는 요구는
   };
 
   let body = await turn('가계부 앱 만들어 줘.');
-  expect(questions(body)).toBeLessThanOrEqual(2);
-  expect(body).not.toMatch(MULTI_Q);
-  expect(body).not.toMatch(LABEL);
+  expectClarification(body);
   expect(await p.count('#next-tab')).toBe(1);
 
   // 부딪치는 요구는 팀장이 짚는다. 되묻든 제약을 밝힌 합의안을 내든 팀장의 판단이다.
   body = await turn('기록은 이 컴퓨터에만 남기고, 휴대폰과 컴퓨터에서 같은 기록을 보게 해 주세요. 나머지는 모두 추천대로 해 주세요.');
   if (!(await plans(p, room)).length) {
-    expect(questions(body)).toBeLessThanOrEqual(2);
-    expect(body).not.toMatch(MULTI_Q);
-    expect(body).not.toMatch(LABEL);
+    expectClarification(body);
     await turn('같은 와이파이에서 보는 쪽으로 할게요. 더 묻지 말고 합의안을 내 주세요.');
   }
   const cards = await plans(p, room);
