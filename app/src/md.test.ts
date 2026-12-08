@@ -31,4 +31,23 @@ describe("답의 모양 다듬기", () => {
   it("제목의 단계를 읽는다", () => {
     expect(parseMd("# 큰 제목\n## 작은 제목").map((b) => (b.kind === "h" ? b.level : 0))).toEqual([1, 2]);
   });
+  it("표를 머리, 정렬, 행으로 나눈다", () => {
+    const md = "앞 문단\n| 이름 | 값 | 비고 |\n|:---|---:|:-:|\n| **사과** | `a|b` | 빨강 \\| 초록 |\n| 배 | 2 |\n뒤 문단";
+    const b = parseMd(md);
+    expect(b.map((x) => x.kind)).toEqual(["p", "table", "p"]);
+    const t = b[1] as Extract<(typeof b)[number], { kind: "table" }>;
+    expect(t.head).toEqual([[{ text: "이름" }], [{ text: "값" }], [{ text: "비고" }]]);
+    expect(t.align).toEqual(["left", "right", "center"]);
+    // 코드 안의 세로줄과 \| 는 칸을 나누지 않는다. 모자란 칸은 비워 머리에 맞춘다.
+    expect(t.rows).toEqual([
+      [[{ text: "사과", bold: true }], [{ text: "a|b", code: true }], [{ text: "빨강 | 초록" }]],
+      [[{ text: "배" }], [{ text: "2" }], []],
+    ]);
+  });
+  it("양 끝 세로줄이 없는 표도 읽고, 구분 줄이 없으면 글자 그대로 둔다", () => {
+    expect(parseMd("a | b\n--- | ---\n1 | 2")[0]).toMatchObject({ kind: "table", rows: [[[{ text: "1" }], [{ text: "2" }]]] });
+    expect(parseMd("a | b\n1 | 2").map((x) => x.kind)).toEqual(["p"]);
+    // 칸 수가 머리와 다른 구분 줄은 표가 아니다.
+    expect(parseMd("| a | b |\n|---|\n| 1 | 2 |").map((x) => x.kind)).toEqual(["p"]);
+  });
 });

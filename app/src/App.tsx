@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
-import { parseMd, type Inline } from "./md";
+import { parseMd, type Block, type Inline } from "./md";
 import MANUAL from "./help/manual.md?raw";
 import FAQ from "./help/faq.md?raw";
 import { EMPTY, changedAis, levelOf, loadCatalog, modelName, resolveModel, shownModel, type Catalog } from "./models";
@@ -875,6 +875,15 @@ function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (approve
 }
 
 const inline = (parts: Inline[]) => parts.map((p, i) => (p.code ? <code key={i}>{p.text}</code> : p.bold ? <b key={i}>{p.text}</b> : p.text));
+/** 마크다운 표. 넓으면 표만 옆으로 밀어 본다. */
+const mdTable = (b: Extract<Block, { kind: "table" }>, key: number) => (
+  <div key={key} className="table-wrap">
+    <table>
+      <thead><tr>{b.head.map((c, n) => <th key={n} style={{ textAlign: b.align[n] ?? undefined }}>{inline(c)}</th>)}</tr></thead>
+      <tbody>{b.rows.map((r, k) => <tr key={k}>{r.map((c, n) => <td key={n} style={{ textAlign: b.align[n] ?? undefined }}>{inline(c)}</td>)}</tr>)}</tbody>
+    </table>
+  </div>
+);
 
 /** AI의 답. 굵게, 코드, 목록 같은 모양을 살려 보여 준다. */
 function Md({ text }: { text: string }) {
@@ -882,6 +891,7 @@ function Md({ text }: { text: string }) {
     <div className="bubble md">
       {parseMd(text).map((b, i) =>
         b.kind === "pre" ? <pre key={i}>{b.text}</pre>
+        : b.kind === "table" ? mdTable(b, i)
         : b.kind === "h" ? <h3 key={i}>{inline(b.text)}</h3>
         : b.kind === "p" ? <p key={i}>{b.lines.map((l, n) => [n > 0 && "\n", ...inline(l)])}</p>
         : b.kind === "ul" ? <ul key={i}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ul>
@@ -910,6 +920,7 @@ function Help({ onClose }: { onClose: () => void }) {
         <div className="help-body md" id="help-body" data-tab={tab} ref={body}>
           {parseMd(tab === "manual" ? MANUAL : FAQ).map((b, i) =>
             b.kind === "pre" ? <pre key={i}>{b.text}</pre>
+            : b.kind === "table" ? mdTable(b, i)
             : b.kind === "h" ? (b.level === 1 ? <h3 key={i}>{inline(b.text)}</h3> : <h4 key={i}>{inline(b.text)}</h4>)
             : b.kind === "p" ? <p key={i}>{b.lines.map((l, n) => [n > 0 && " ", ...inline(l)])}</p>
             : b.kind === "ul" ? <ul key={i}>{b.items.map((it, n) => <li key={n}>{inline(it)}</li>)}</ul>
