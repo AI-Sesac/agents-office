@@ -738,7 +738,8 @@ pub fn confirm_decide(db: State<Db>, id: String, approve: bool, at: String) -> R
         .lock()
         .unwrap()
         .execute(
-            "update confirms set status = ?2, decided_at = ?3 where id = ?1 and status in ('pending', 'later')",
+            // 승인했지만 아직 돌지 않은 실행 카드(작업 줄에서 기다리다 버려진 것)는 나중에로 돌릴 수 있다.
+            "update confirms set status = ?2, decided_at = ?3 where id = ?1 and (status in ('pending', 'later') or (status = 'approved' and ?2 = 'later'))",
             params![id, if approve { "approved" } else { "later" }, at],
         )
         .map_err(err)?;

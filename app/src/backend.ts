@@ -356,7 +356,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     listConfirms: async (roomId) => confirms.filter((c) => c.roomId === roomId && !["done", "failed", "dismissed"].includes(c.status)).map((c) => ({ ...c })),
     decideConfirm: async (id, approve) => {
       const c = card(id);
-      if (c.status !== "pending" && c.status !== "later") throw "not_pending";
+      if (c.status !== "pending" && c.status !== "later" && !(c.status === "approved" && !approve)) throw "not_pending";
       c.status = approve ? "approved" : "later";
       c.decidedAt = new Date().toISOString();
     },

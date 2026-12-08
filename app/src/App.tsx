@@ -1274,7 +1274,7 @@ function JobList({ items, onDelete }: { items: Waiting[]; onDelete: (id: string)
       {items.map((j, i) => (
         <li key={j.id} data-job={j.id} data-to={j.to}>
           <span className="n">{i + 1}</span>
-          <span className="role">{ROLE_NAME[j.to]}</span>
+          <span className="role">{j.label}</span>
           <span className="text">{j.task.replace(/\s+/g, " ").trim()}</span>
           <button type="button" className="icon bare-icon" data-unjob={j.id} aria-label="삭제" title="삭제" onClick={() => onDelete(j.id)}>
             <Glyph name="trash" size={20} />
@@ -2079,7 +2079,7 @@ export default function App({ backend }: { backend: Backend }) {
             </div>
             </div>
             {dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
-            {talk.jobs(room.id).length > 0 && <JobList items={talk.jobs(room.id)} onDelete={(id) => talk.unjob(room.id, id)} />}
+            {talk.jobs(room.id).length > 0 && <JobList items={talk.jobs(room.id)} onDelete={(id) => void talk.unjob(room.id, id)} />}
             {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { stick.current = true; void talk.sendNow(room, id); }} onEdit={(id) => {
               const q = talk.queue(room.id).find((x) => x.id === id);
               if (!q) return;

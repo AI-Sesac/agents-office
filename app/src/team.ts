@@ -103,7 +103,7 @@ export const INSTRUCTIONS: Record<Role, string> = {
 작업이 도는 동안
 - 넘긴 일은 뒤에서 돈다. 그동안에도 사용자와 말한다. 결과는 머리말이 붙은 글로 나중에 온다.
 - 일이 돌거나 기다리는 동안에는 글 앞에 [뒤에서 도는 작업]이 붙는다. 사용자의 말이 그 일을 바꾸는 것이면 진행을 보고 끝까지 둘지, 멈추고 고칠지 판단해 네 추천과 함께 사용자에게 묻는다.
-- 끝까지 두고 고칠 것은 넘겨 두면 앞의 작업 뒤에 돈다. 멈추는 것은 아래 모양으로 사용자의 확인을 받는다. 승인되면 앱이 멈추고 [확인 카드 결과]가 온다. 그다음 고칠 일을 넘긴다.
+- 끝까지 두고 고칠 것은 넘겨 두면 앞의 작업 뒤에 돈다. 멈추는 것은 아래 모양으로 사용자의 확인을 받는다. 승인되면 앱이 멈추고, 멈추기 전까지 바뀐 파일과 함께 [확인 카드 결과]가 온다. 그것을 보고 고칠 일을 넘긴다.
 
 <confirm kind="halt" summary="지금 작업을 멈추고 고칠까요?">
 멈추는 까닭과 지금까지 된 것
@@ -252,7 +252,7 @@ export type FileStamp = [path: string, size: number, modified: number];
  * 만들기 전후의 폴더를 비교한 글. 검토는 이것이 없으면 만들기가 새로 만든 파일과 원래 있던 파일을 가르지 못했다(2026-12-08).
  * Matt Pocock의 code-review가 고정점(커밋)부터의 diff를 보는 것을 git 없이 옮겼다.
  */
-export function changeNote(before: FileStamp[], after: FileStamp[]): string {
+export function changeNote(before: FileStamp[], after: FileStamp[], title = "만들기가 바꾼 파일: 앱이 만들기 전후의 폴더를 비교한 것"): string {
   const old = new Map(before.map(([p, n, t]) => [p, `${n}:${t}`]));
   const now = new Map(after.map(([p, n, t]) => [p, `${n}:${t}`]));
   const added = [...now.keys()].filter((p) => !old.has(p));
@@ -262,7 +262,7 @@ export function changeNote(before: FileStamp[], after: FileStamp[]): string {
   const list = (name: string, ps: string[]) =>
     ps.length ? `${name}:\n${ps.slice(0, MAX).map((p) => `- ${p}`).join("\n")}${ps.length > MAX ? `\n- 그 밖에 ${ps.length - MAX}개` : ""}` : "";
   const body = [list("새로 생김", added), list("바뀜", changed), list("지워짐", removed)].filter(Boolean).join("\n");
-  return `[만들기가 바꾼 파일: 앱이 만들기 전후의 폴더를 비교한 것]\n${body || "없음"}`;
+  return `[${title}]\n${body || "없음"}`;
 }
 
 /** 역할끼리 주고받는 글. 받는 쪽은 앞의 대화를 보지 못하므로 필요한 것을 다 담는다. */

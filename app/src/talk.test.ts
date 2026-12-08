@@ -1238,6 +1238,7 @@ describe("팀장과 작업", () => {
     const gate = new Promise<void>((r) => (open = r));
     let held = false;
     const backend = memoryBackend(async (run, out, c) => {
+      if (run.cmd === "sh") return out(`돌렸다: ${run.args[1]}`);
       if (run.cmd === "codex" && !held) { held = true; await gate; }
       return cli(run, out, c);
     });
@@ -1246,6 +1247,7 @@ describe("팀장과 작업", () => {
     const log = async () => (await backend.listMessages("r")).map((m) => (m.author === "user" ? `나: ${m.body}` : `${m.role}/${m.ai}: ${m.body}`));
     return { backend, talk, log, open: () => open() };
   }
+  const install = { id: "c-install", roomId: "r", kind: "install" as const, summary: "도구를 설치할까요?", detail: "npm install", createdAt: "2026-12-09T00:00:00Z" };
 
   it("팀장이 넘기면 작업은 뒤에서 돌고, 그동안에도 팀장과 말한다. 작업의 결과는 팀장에게 간다", async () => {
     const { talk, log, open } = await setup(['맡기겠습니다.\n<handoff to="build">hello.txt를 만든다.</handoff>', "답입니다.", "만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>", "다 됐습니다."]);
@@ -1293,8 +1295,12 @@ describe("팀장과 작업", () => {
       "(멈춘 작업의 글)",
       "파란 단추를 만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>", "다 됐습니다.",
     ]);
+    // 작업을 시작할 때의 폴더와, 멈추기 전까지 만들기가 바꾼 폴더.
+    let made = false;
+    backend.folderState = async () => (made ? [["a.txt", 1, 1], ["단추.txt", 1, 9]] : [["a.txt", 1, 1]]);
     const first = talk.say(duo, "빨간 단추 만들어 줘");
     await until(() => talk.state("r").work?.role === "build");
+    made = true;
     const second = talk.say(duo, "아니 파란색으로 바꿔 줘");
     await until(async () => (await backend.listConfirms("r")).length === 1);
     // 팀장은 도는 작업의 진행을 받았다.
@@ -1312,7 +1318,49 @@ describe("팀장과 작업", () => {
     const roles = (await log()).map((l) => l.split(":")[0]);
     expect(roles).toEqual(["나", "lead/claude", "나", "lead/claude", "lead/claude", "build/codex", "build/codex", "review/claude", "lead/claude"]);
     expect((await log()).filter((l) => l.startsWith("build/")).at(-1)).toBe("build/codex: 파란 단추를 만들었습니다.");
-    expect(backend.runs.some((r) => r.prompt.includes("[확인 카드 결과: 사용자가 승인했고 실행됐다]\n물음: 지금 작업을 멈추고 고칠까요?") && r.prompt.includes("작업을 멈췄다."))).toBe(true);
+    const told = backend.runs.find((r) => r.prompt.includes("[확인 카드 결과: 사용자가 승인했고 실행됐다]\n물음: 지금 작업을 멈추고 고칠까요?"))!;
+    expect(told.prompt).toContain("작업을 멈췄다. 바뀐 파일은 그대로 있다.\n[멈추기 전까지 바뀐 파일: 앱이 작업 전후의 폴더를 비교한 것]\n새로 생김:\n- 단추.txt");
+  });
+
+  it("실행 카드는 작업이 도는 중에도 누를 수 있고, 작업 줄에서 앞의 작업 뒤에 돈다. 결과는 팀장에게 간다", async () => {
+    const { backend, talk, log, open } = await setup([
+      '맡기겠습니다.\n<handoff to="build">a.txt를 만든다.</handoff>',
+      "a를 만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>", "a가 됐습니다.", "설치했습니다.",
+    ]);
+    const first = talk.say(duo, "a 만들어 줘");
+    await until(() => talk.state("r").work?.role === "build");
+    await backend.addConfirm(install);
+    const [card] = await backend.listConfirms("r");
+    const decided = talk.decide(duo, card, true);
+    await until(() => talk.jobs("r").length === 1);
+    expect(talk.jobs("r").map((j) => [j.to, j.label, j.task])).toEqual([["run", "설치", "도구를 설치할까요?"]]);
+    // 만들기가 도는 동안에는 같은 폴더에서 명령을 돌리지 않는다.
+    expect(backend.runs.some((r) => r.cmd === "sh")).toBe(false);
+    open();
+    await Promise.all([first, decided]);
+    const order = backend.runs.map((r) => r.cmd);
+    expect(order.lastIndexOf("codex")).toBeLessThan(order.indexOf("sh"));
+    expect(backend.runs.find((r) => r.cmd === "sh")!.args).toEqual(["-lc", "npm install"]);
+    expect(backend.runs.some((r) => r.prompt.includes("[확인 카드 결과: 사용자가 승인했고 실행됐다]\n물음: 도구를 설치할까요?") && r.prompt.includes("돌렸다: npm install"))).toBe(true);
+    expect((await log()).at(-1)).toBe("lead/claude: 설치했습니다.");
+    expect(await backend.listConfirms("r")).toEqual([]);
+  });
+
+  it("기다리는 실행 카드를 지우면 돌지 않고 카드는 나중에로 돌아간다", async () => {
+    const { backend, talk, open } = await setup([
+      '맡기겠습니다.\n<handoff to="build">a.txt를 만든다.</handoff>',
+      "a를 만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>", "a가 됐습니다.",
+    ]);
+    const first = talk.say(duo, "a 만들어 줘");
+    await until(() => talk.state("r").work?.role === "build");
+    await backend.addConfirm(install);
+    const decided = talk.decide(duo, (await backend.listConfirms("r"))[0], true);
+    await until(() => talk.jobs("r").length === 1);
+    await talk.unjob("r", talk.jobs("r")[0].id);
+    expect((await backend.listConfirms("r")).map((c) => c.status)).toEqual(["later"]);
+    open();
+    await Promise.all([first, decided]);
+    expect(backend.runs.some((r) => r.cmd === "sh")).toBe(false);
   });
 
   it("도는 작업이 없으면 멈추기 카드는 생기지 않는다", async () => {
@@ -1332,7 +1380,7 @@ describe("팀장과 작업", () => {
     const second = talk.say(duo, "b도 만들어 줘");
     await until(() => talk.jobs("r").length === 1);
     expect(talk.jobs("r").map((j) => [j.to, j.task])).toEqual([["build", "b.txt를 만든다."]]);
-    talk.unjob("r", talk.jobs("r")[0].id);
+    await talk.unjob("r", talk.jobs("r")[0].id);
     expect(talk.jobs("r")).toEqual([]);
     open();
     await Promise.all([first, second]);
