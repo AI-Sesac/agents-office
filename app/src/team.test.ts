@@ -63,6 +63,13 @@ describe("권한 규칙", () => {
   it("팀장은 넘길 때 자기 권한을 까닭으로 말하지 않는다", () => {
     expect(INSTRUCTIONS.lead).toContain("맡기는 까닭으로 네 권한이나 네가 할 수 없다는 것을 말하지 않는다");
   });
+  it("팀장 구체화는 제목/추천 틀을 드러내지 않고 자연스럽게 묻게 한다", () => {
+    expect(INSTRUCTIONS.lead).not.toContain("제목: 질문");
+    expect(INSTRUCTIONS.lead).not.toContain("추천: 네 추천");
+    expect(INSTRUCTIONS.lead).toContain('"제목:", "추천:" 같은 라벨이나 번호를 붙이지 않는다');
+    expect(SOLO_INSTRUCTION).toContain("<next>");
+    expect(SOLO_INSTRUCTION).toContain("next 같은 형식");
+  });
   it("만들기와 검토는 막힌 것을 보고할 때 거부 문구의 원문을 옮기지 않는다", () => {
     for (const role of ["build", "review"] as const) expect(INSTRUCTIONS[role]).toContain(REPORT_RULE);
     for (const text of [SOLO_INSTRUCTION, INSTRUCTIONS.lead, INSTRUCTIONS.design]) expect(text).not.toContain(REPORT_RULE);

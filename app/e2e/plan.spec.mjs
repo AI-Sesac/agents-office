@@ -15,8 +15,9 @@ async function sayAndWait(p, room, text) {
   return (await inv(p, 'message_list', { roomId: room.id })).ok.filter((m) => m.author === 'ai');
 }
 
-/** 답에 든 질문의 수. 질문마다 붙는 "추천:" 줄을 센다. */
-const questions = (body) => body.split('\n').filter((l) => /^\W*추천\W*:/.test(l)).length;
+/** 답에 든 질문의 수. 자연스러운 문장으로 하나씩 묻고, "제목:"/"추천:" 라벨은 쓰지 않는다. */
+const questions = (body) => (body.match(/\?/g) ?? []).length;
+const LABEL = /^\s*(?:\*{0,2})?(?:제목|추천)\s*(?:\*{0,2})?[:：]/m;
 const plans = async (p, room) => (await inv(p, 'confirm_list', { roomId: room.id })).ok.filter((c) => c.kind === 'plan');
 
 test('흐린 요청은 넘기지 않고 하나씩 묻고, 부딪치는 요구는 짚고, 목표가 분명해지면 합의안 카드를 낸다', async ({ tauriPage: p }) => {
@@ -36,11 +37,14 @@ test('흐린 요청은 넘기지 않고 하나씩 묻고, 부딪치는 요구는
 
   let body = await turn('가계부 앱 만들어 줘.');
   expect(questions(body)).toBe(1);
+  expect(body).not.toMatch(LABEL);
+  expect(await p.count('#next-tab')).toBe(1);
 
   // 부딪치는 요구는 팀장이 짚는다. 되묻든 제약을 밝힌 합의안을 내든 팀장의 판단이다.
   body = await turn('기록은 이 컴퓨터에만 남기고, 휴대폰과 컴퓨터에서 같은 기록을 보게 해 주세요. 나머지는 모두 추천대로 해 주세요.');
   if (!(await plans(p, room)).length) {
     expect(questions(body)).toBe(1);
+    expect(body).not.toMatch(LABEL);
     await turn('같은 와이파이에서 보는 쪽으로 할게요. 더 묻지 말고 합의안을 내 주세요.');
   }
   const cards = await plans(p, room);
@@ -51,5 +55,5 @@ test('흐린 요청은 넘기지 않고 하나씩 묻고, 부딪치는 요구는
   await expect(p.locator(`[data-card="${cards[0].id}"] [data-approve]`)).toHaveText('진행');
   // 앱이 읽는 모양은 화면에 남지 않는다.
   const shown = (await p.allTextContents('#log .theirs .bubble')).join('\n');
-  expect(shown).not.toMatch(/<\/?(confirm|handoff)/);
+  expect(shown).not.toMatch(/<\/?(confirm|handoff|next)/);
 });
