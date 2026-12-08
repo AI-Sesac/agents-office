@@ -61,9 +61,12 @@ export function defaultFolderName(topic: string): string {
   return hasHangul(name) ? "room" : name;
 }
 
-/** 화면에 보일 폴더 경로. 홈 폴더는 ~로 줄인다. 방이 어디에 생기는지 사용자가 알 수 있게 경로를 그대로 보인다. */
+/** 화면에 보일 폴더 경로. 홈 폴더는 ~로 줄이되 공용 폴더(Public, Shared)는 그대로 보인다. 방이 어디에 생기는지 사용자가 알 수 있게 경로를 그대로 보인다. */
 export function showPath(path: string): string {
-  return path.replace(/[\\/]+$/, "").replace(/^\/Users\/[^/]+(?=\/|$)/, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+(?=\\|$)/, "~");
+  return path
+    .replace(/[\\/]+$/, "")
+    .replace(/^\/Users\/(?!Shared(?:\/|$))[^/]+(?=\/|$)/, "~")
+    .replace(/^[A-Za-z]:\\Users\\(?![Pp][Uu][Bb][Ll][Ii][Cc](?:\\|$))[^\\]+(?=\\|$)/, "~");
 }
 
 /** 경로의 마지막 이름. */

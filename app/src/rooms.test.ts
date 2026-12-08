@@ -22,6 +22,7 @@ describe("주제와 폴더", () => {
   it("폴더 경로는 홈 폴더를 ~로 줄여 보인다", () => {
     expect(showPath("/Users/me/Documents/agent_office/가게 홈페이지")).toBe("~/Documents/agent_office/가게 홈페이지");
     expect(showPath("/Users/me/")).toBe("~");
+    expect(showPath("/Users/Shared/agent_office/room")).toBe("/Users/Shared/agent_office/room");
     expect(showPath("/Volumes/외장/작업")).toBe("/Volumes/외장/작업");
     expect(showPath("")).toBe("");
   });
@@ -77,8 +78,9 @@ describe("가짜 뒤쪽", () => {
 });
 
 describe("윈도우 경로", () => {
-  it("홈 폴더를 ~로 줄이고, 마지막 이름을 읽고, 새 방 폴더를 \\로 잇는다", () => {
+  it("홈 폴더를 ~로 줄이고, 공용 폴더는 그대로 보이며, 새 방 폴더를 \\로 잇는다", () => {
     expect(showPath("C:\\Users\\me\\Documents\\agent_office\\가게")).toBe("~\\Documents\\agent_office\\가게");
+    expect(showPath("C:\\Users\\Public\\Documents\\agent_office\\room")).toBe("C:\\Users\\Public\\Documents\\agent_office\\room");
     expect(leaf("C:\\Users\\me\\Documents\\agent_office\\가게\\")).toBe("가게");
     expect(uniqueFolder("C:\\Users\\me\\Documents\\agent_office", "가게", [])).toBe("C:\\Users\\me\\Documents\\agent_office\\가게");
     expect(fileName("C:\\a\\b\\사진.png")).toBe("사진.png");
