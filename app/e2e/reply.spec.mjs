@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { test, expect, inv, setText, createRoom, openRoom } from './fixtures.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test, expect, inv, setText, createRoom, openRoom, DATA } from './fixtures.mjs';
 
 // 답글과 복사: 앞의 말 하나를 가리켜 답하고, 답글의 인용을 누르면 그 말로 간다. 말마다 복사 버튼이 있다. AI의 답은 기다리지 않는다(말을 남기고 바로 멈춘다).
 const FIRST = '00000000-0000-4000-8000-000000000001';
@@ -173,4 +175,22 @@ test('답에 쓴 마크다운(표, 인용, 취소선, 할 일)이 모양대로 �
   expect(await p.evaluate(`[...document.querySelectorAll('#m-${id} tr:first-child td')].map((td) => getComputedStyle(td).textAlign).join(',')`)).toBe('left,center,right');
   // 표의 세로줄 글자는 보이지 않는다.
   expect(await p.textContent(`#m-${id} .bubble`)).not.toMatch(/[|>~]|\[x\]/);
+});
+
+test('답의 웹 링크를 누르면 브라우저로 열고, 앱 창은 그대로다. 파일 링크는 글자만 남는다', async ({ tauriPage: p }) => {
+  const id = crypto.randomUUID();
+  const url = 'https://example.com/docs?a=1&b=2';
+  const body = `[문서](${url})를 참고하세요. [메모](file:///tmp/note.txt)도 있습니다.`;
+  expect((await inv(p, 'message_add', { message: { id, roomId: room.id, author: 'ai', ai: 'claude', role: 'lead', body, createdAt: new Date().toISOString(), attachments: [] } })).ok).toBeGreaterThan(0);
+  await openRoom(p, '지울 방');
+  await openRoom(p, '답글 방');
+  await p.waitForSelector(`#m-${id} a[data-web]`);
+  expect(await p.count(`#m-${id} a`)).toBe(1);
+  expect(await p.textContent(`#m-${id} .bubble`)).toBe('문서를 참고하세요. 메모도 있습니다.');
+  const log = path.join(DATA, 'opened.txt');
+  fs.rmSync(log, { force: true });
+  await p.evaluate(`(document.querySelector('#m-${id} a[data-web]').click(), true)`);
+  await expect.poll(() => fs.existsSync(log) && fs.readFileSync(log, 'utf8')).toBe(`${url}\n`);
+  await expect(p.locator('#topic')).toHaveText('답글 방');
+  expect(await p.evaluate('location.href')).not.toContain('example.com');
 });

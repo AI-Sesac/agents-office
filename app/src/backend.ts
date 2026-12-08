@@ -107,6 +107,8 @@ export type Backend = {
   cliInput(runId: string, text: string): Promise<void>;
   /** 로그인 주소를 브라우저로 연다. Google 로그인 주소만 연다. */
   openLoginUrl(url: string): Promise<void>;
+  /** 답에 적힌 웹 링크(http, https)를 기본 브라우저로 연다. */
+  openWebUrl(url: string): Promise<void>;
   /** AI 하나가 이 방(폴더)에서 읽는 사용자 스킬. 입력창의 `/` 목록에 쓴다. */
   listSkills(ai: Ai, folder: string): Promise<Skill[]>;
   cancel(runId: string): Promise<boolean>;
@@ -206,6 +208,7 @@ export async function tauriBackend(): Promise<Backend> {
     },
     cliInput: (runId, text) => invoke("cli_input", { runId, text }),
     openLoginUrl: (url) => invoke("open_login_url", { url }),
+    openWebUrl: (url) => invoke("open_web_url", { url }),
     listSkills: (ai, folder) => invoke("list_skills", { ai, folder }),
     cancel: (runId) => invoke("cancel", { runId }),
     openTerm: (roomId, cwd, command, cols = 100, rows = 30) => invoke("term_open", { roomId, cwd, command, cols, rows }),
@@ -412,6 +415,10 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     listSkills: async () => [],
     openLoginUrl: async (url) => {
       if (!url.startsWith("https://accounts.google.com/")) throw "bad_url";
+      opened.push(url);
+    },
+    openWebUrl: async (url) => {
+      if (!/^https?:\/\/\S+$/i.test(url)) throw "bad_url";
       opened.push(url);
     },
     cancel: async (runId) => {

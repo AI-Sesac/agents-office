@@ -219,6 +219,27 @@ fn open_login_url(url: String) -> Result<(), String> {
     plat::open(&url)
 }
 
+/// 답에 적힌 웹 링크인지. http, https만 받고 빈칸이나 제어 문자가 든 것은 받지 않는다.
+fn web_url_ok(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://")) && url.len() > 8 && url.len() <= 4096 && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// 답에 적힌 웹 링크를 기본 브라우저로 연다. 시험용 빌드를 시험 자료 폴더로 띄웠으면 열지 않고 opened.txt에 적는다.
+#[tauri::command]
+fn open_web_url(url: String) -> Result<(), String> {
+    if !web_url_ok(&url) {
+        return Err("bad_url".into());
+    }
+    #[cfg(feature = "e2e")]
+    if let Ok(d) = std::env::var("OFFICE_DATA_DIR") {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&d).join("opened.txt")).map_err(|e| e.to_string())?;
+        return writeln!(f, "{url}").map_err(|e| e.to_string());
+    }
+    plat::open(&url)
+}
+
 #[derive(serde::Serialize, PartialEq, Debug)]
 struct Skill {
     name: String,
@@ -780,6 +801,7 @@ pub fn run() {
             run_cli,
             cli_input,
             open_login_url,
+            open_web_url,
             list_skills,
             cancel,
             which,
@@ -877,6 +899,15 @@ pub fn run() {
 
 #[cfg(test)]
 mod codex_trace_tests {
+    #[test]
+    fn web_url_ok_takes_only_web_links() {
+        assert!(super::web_url_ok("https://example.com/a?b=1&c=2"));
+        assert!(super::web_url_ok("HTTP://example.com"));
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "https://", "https://a b", "https://a\nb", "mailto:a@b.c", "/Users/x", "https:/x"] {
+            assert!(!super::web_url_ok(bad), "{bad}");
+        }
+    }
+
     #[test]
     fn rule_dir_uses_forward_slashes() {
         assert_eq!(super::rule_dir(r"C:\Users\x\.claude"), "C:/Users/x/.claude");

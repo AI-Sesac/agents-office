@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
-import { Doc, Md } from "./markdown";
+import { Doc, Md, WEB } from "./markdown";
 import MANUAL from "./help/manual.md?raw";
 import FAQ from "./help/faq.md?raw";
 import { EMPTY, changedAis, levelOf, loadCatalog, modelName, resolveModel, shownModel, type Catalog } from "./models";
@@ -1876,6 +1876,18 @@ export default function App({ backend }: { backend: Backend }) {
     watch.current.observe(el);
   }, []);
   const toEnd = () => log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
+  // 답의 웹 링크는 브라우저로 연다. 앱 창은 어떤 링크로도 다른 페이지로 넘어가지 않는다.
+  useEffect(() => {
+    const openLink = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      if (!a) return;
+      e.preventDefault();
+      const href = a.getAttribute("href") ?? "";
+      if (WEB.test(href)) void backend.openWebUrl(href).catch(() => {});
+    };
+    document.addEventListener("click", openLink);
+    return () => document.removeEventListener("click", openLink);
+  }, [backend]);
   // 오른쪽 버튼을 누르는 순간의 선택. 맥은 선택 없이 오른쪽 버튼을 누르면 그 자리의 단어를 골라 버리므로 메뉴가 뜬 뒤에는 읽지 않는다.
   const picked = useRef<{ text: string; node: Node } | null>(null);
   useEffect(() => {

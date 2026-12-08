@@ -1,14 +1,16 @@
 /**
  * 마크다운을 화면에 그린다(GFM: 표, 취소선, 할 일 목록, 각주까지). 날 HTML은 그리지 않고 글자로 둔다.
- * 링크는 글자만 남긴다(주소와 경로는 보이지 않고, 눌러도 앱 창이 다른 곳으로 가지 않는다). 그림은 대체 글만 남긴다.
+ * 웹 링크(http, https)만 누를 수 있게 그리고(앱이 브라우저로 연다, App의 openLink), 나머지 링크는 글자만 남긴다. 그림은 대체 글만 남긴다.
  */
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
+export const WEB = /^https?:\/\/\S+$/i;
+
 const BASE: Components = {
   // 각주에서 본문으로 돌아가는 링크(↩)는 글자로 남기면 뜻이 없어 뺀다.
-  a: ({ children, ...p }) => ("data-footnote-backref" in p ? null : <>{children}</>),
+  a: ({ children, href, ...p }) => ("data-footnote-backref" in p ? null : href && WEB.test(href) ? <a href={href} data-web>{children}</a> : <>{children}</>),
   img: ({ alt }) => <>{alt}</>,
   table: ({ children }) => <div className="table-wrap"><table>{children}</table></div>,
 };

@@ -12,8 +12,9 @@ describe("답의 모양", () => {
     // 짝이 없는 별표는 그대로 둔다.
     expect(md("2 * 3 ** 끝")).toBe("<p>2 * 3 ** 끝</p>");
   });
-  it("링크는 글자만, 그림은 대체 글만 남긴다", () => {
-    expect(md("[note.txt](file:///Users/x/note.txt) 참고, https://example.com")).toBe("<p>note.txt 참고, https://example.com</p>");
+  it("웹 링크만 누를 수 있고, 나머지 링크는 글자만, 그림은 대체 글만 남긴다", () => {
+    expect(md("[note.txt](file:///Users/x/note.txt) 참고, [문서](https://example.com/a?b=1&c=2), www.example.com")).toBe('<p>note.txt 참고, <a href="https://example.com/a?b=1&amp;c=2" data-web="true">문서</a>, <a href="http://www.example.com" data-web="true">www.example.com</a></p>');
+    expect(md("[x](javascript:alert(1)) [y](./a.md)")).toBe("<p>x y</p>");
     expect(md("![구조도](./a.png)")).toBe("<p>구조도</p>");
   });
   it("날 HTML은 그리지 않는다", () => {

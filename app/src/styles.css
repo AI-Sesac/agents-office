@@ -275,6 +275,7 @@ button.grow { flex: 1; }
 .md p { white-space: normal; }
 .md li > p + *, .md li > ul, .md li > ol { margin-top: 4px; }
 .md em { font-style: italic; }
+.md a { color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .md del { color: var(--muted); }
 .md blockquote { margin: 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--border); color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
 .md hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--line); }
