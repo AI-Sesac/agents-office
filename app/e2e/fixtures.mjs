@@ -1,9 +1,28 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createTauriTest } from '@srsholmes/tauri-playwright';
+import { createTauriTest, TauriPage } from '@srsholmes/tauri-playwright';
 
 // 실제 앱 모드에서는 devUrl을 주지 않는다(주면 앱 창을 개발 서버 주소로 옮긴다).
 export const { test, expect } = createTauriTest({ devUrl: undefined, mcpSocket: '/tmp/tauri-playwright.sock' });
+
+// 플러그인은 명령 하나를 30초에서 자른다(tauri-plugin-playwright 0.4.1 server.rs의 "timeout (30s)").
+// 그보다 긴 기다림은 25초씩 나눠 이어 기다린다. 전에는 300000을 줘도 30초에 실패했다(2026-12-08, flow.spec의 팀 흐름이 31초 걸렸다).
+const CHUNK = 25000;
+for (const name of ['waitForFunction', 'waitForSelector']) {
+  const one = TauriPage.prototype[name];
+  TauriPage.prototype[name] = async function (what, timeout = 5000) {
+    if (timeout <= CHUNK) return one.call(this, what, timeout);
+    const end = Date.now() + timeout;
+    for (;;) {
+      const left = end - Date.now();
+      try {
+        return await one.call(this, what, Math.min(CHUNK, Math.max(left, 1)));
+      } catch (e) {
+        if (!/timeout/.test(String(e)) || Date.now() >= end) throw e;
+      }
+    }
+  };
+}
 
 /** 시험용 자료 폴더. run.sh가 앱에 OFFICE_DATA_DIR로 넘긴다. */
 export const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '.data');
