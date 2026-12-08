@@ -27,6 +27,12 @@ struct Line {
     line: String,
 }
 
+/// 시험 창의 자리를 적어 두는 파일(app/e2e/.window). 시험용 빌드를 시험 자료 폴더로 띄웠을 때만 쓴다.
+#[cfg(feature = "e2e")]
+fn e2e_window_file() -> Option<std::path::PathBuf> {
+    std::env::var("OFFICE_DATA_DIR").ok().map(|d| std::path::Path::new(&d).with_file_name(".window"))
+}
+
 /// 앱이 자료를 두는 폴더. 시험용 빌드에서는 OFFICE_DATA_DIR로 바꿔 실제 자료와 섞이지 않게 한다.
 fn data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     #[cfg(feature = "e2e")]
@@ -732,9 +738,19 @@ pub fn run() {
     let builder = tauri::Builder::default().manage(Runs::default()).manage(Inputs::default()).plugin(tauri_plugin_dialog::init());
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_playwright::init()).plugin(tauri_plugin_mcp_bridge::init());
+    // 시험 중에는 사용자가 쓰던 창의 포커스를 뺏지 않는다.
+    #[cfg(all(feature = "e2e", target_os = "macos"))]
+    let builder = builder.activate_ignoring_other_apps(e2e_window_file().is_none());
     builder
         // 맥: 창을 닫아도 앱은 남아 하던 일을 계속한다. 끄는 것은 Cmd+Q다. 윈도우는 닫으면 끈다(작업 중이면 묻는다).
         .on_window_event(|window, event| {
+            // 시험 창은 사용자가 옮겨 둔 자리를 기억한다. 다음 시험도 그 자리에 뜬다.
+            #[cfg(feature = "e2e")]
+            // 화면마다 배율이 달라도 같은 자리에 오도록 논리 좌표로 적는다.
+            if let (tauri::WindowEvent::Moved(at), Some(f), Ok(k)) = (event, e2e_window_file(), window.scale_factor()) {
+                let at = at.to_logical::<f64>(k);
+                let _ = std::fs::write(f, format!("{} {}", at.x, at.y));
+            }
             #[cfg(target_os = "macos")]
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -749,6 +765,15 @@ pub fn run() {
             let conn = store::open(&data_dir(app.handle())?.join("office.db"))?;
             app.manage(store::Db(Mutex::new(conn)));
             app.manage(term::Terms::default());
+            // 시험 창은 숨긴 채 만들어(tauri.e2e.conf.json) 기억한 자리로 옮긴 뒤 보인다.
+            #[cfg(feature = "e2e")]
+            if let Some(w) = app.get_webview_window("main") {
+                let at = e2e_window_file().and_then(|f| std::fs::read_to_string(f).ok());
+                if let Some((x, y)) = at.as_deref().and_then(|s| s.trim().split_once(' ')).and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?))) {
+                    let _ = w.set_position(tauri::LogicalPosition::new(x, y));
+                }
+                let _ = w.show();
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
