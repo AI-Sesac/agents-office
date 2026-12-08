@@ -231,10 +231,14 @@ export function promisedHandoff(text: string): boolean {
   return /(만들기|설계)\s*(담당)?\s*(에게|한테|쪽에|쪽으로)[^\n]{0,60}?(맡기|맡길|맡겨|넘기|넘길|넘겨|전달|부탁)/.test(text);
 }
 
-/** 다음 말 추천. 마지막 것을 한 줄로. 없으면 null. */
+/**
+ * 다음 말 추천. 마지막 <next>를 한 줄로. 없으면 질문 아래의 마지막 "추천:" 줄을 쓴다(가벼운 모델이 <next>를 빠뜨린다). 둘 다 없으면 null.
+ */
 export function parseNext(text: string): string | null {
-  const last = [...text.matchAll(/<next>([\s\S]*?)<\/next>/gi)].at(-1)?.[1].replace(/\s+/g, " ").trim();
-  return last || null;
+  const next = [...text.matchAll(/<next>([\s\S]*?)<\/next>/gi)].at(-1)?.[1].replace(/\s+/g, " ").trim();
+  if (next) return next;
+  const rec = [...visible(text).matchAll(/^[\s*>-]*추천\s*\**\s*[:：]\s*\**\s*(.+?)\s*\**\s*$/gm)].at(-1)?.[1];
+  return rec || null;
 }
 
 /** 검토의 판정. 마지막 판정을 따른다. 판정이 없으면 고칠 것이 없다고 본다. */

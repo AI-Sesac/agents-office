@@ -31,6 +31,11 @@ describe("넘기기와 판정 읽기", () => {
     expect(parseNext("답\n<next>먼저\n것</next>\n<next>  A로   해 주세요 </next>")).toBe("A로 해 주세요");
     expect(parseNext("답만 있다")).toBeNull();
     expect(parseNext("<next> </next>")).toBeNull();
+    // <next>가 없으면 질문 아래의 추천 줄을 쓴다.
+    expect(parseNext("제목: 어디에서 쓸까요?\n추천: 웹앱으로 만들기\n어떤 기기에서 쓸까요?")).toBe("웹앱으로 만들기");
+    expect(parseNext("**추천:** 웹앱으로 만들기")).toBe("웹앱으로 만들기");
+    expect(parseNext("추천: 웹앱\n<next>웹앱으로 해 주세요</next>")).toBe("웹앱으로 해 주세요");
+    expect(parseNext("추천하는 것은 없습니다.")).toBeNull();
   });
 });
 
