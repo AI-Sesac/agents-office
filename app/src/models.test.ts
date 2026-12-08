@@ -83,6 +83,12 @@ describe("모델 목록 읽기", () => {
     expect(readRefused(raw, "gemini", "")).toEqual([]);
     // 플랜이나 계정의 목록이 바뀌면 잊는다. 새로 거절된 것부터 다시 적고, 다른 AI의 기록은 그대로다.
     expect(readRefused(raw, "claude", "Max")).toEqual([]);
+    // 마지막 거절에서 하루가 지나면 잊는다. 서버가 잠깐 거절한 것이 오래 남지 않게.
+    const now = Date.now();
+    expect(readRefused(raw, "claude", "Pro", now + 23 * 3600e3)).toEqual(["claude-fable-5-2", "claude-fable-5-1"]);
+    expect(readRefused(raw, "claude", "Pro", now + 25 * 3600e3)).toEqual([]);
+    // 시각이 없는 옛 기록도 잊는다.
+    expect(readRefused(JSON.stringify({ claude: { stamp: "Pro", ids: ["x"] } }), "claude", "Pro")).toEqual([]);
     expect(readRefused(raw, "codex", "gpt-6.2-sol,gpt-6-luna")).toEqual([]);
     raw = addRefused(raw, "claude", "Max", "claude-opus-5");
     expect(readRefused(raw, "claude", "Max")).toEqual(["claude-opus-5"]);

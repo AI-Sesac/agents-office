@@ -85,6 +85,7 @@ export function parseClaude(line: string): AiEvent[] {
       return [];
     case "stream_event": {
       const d = j.event?.delta;
+      if (j.event?.type === "message_start") return [{ kind: "alive" }];
       return j.event?.type === "content_block_delta" && d?.type === "text_delta" && d.text ? [{ kind: "text", delta: d.text }] : [];
     }
     case "assistant": {

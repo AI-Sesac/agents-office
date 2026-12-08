@@ -125,7 +125,7 @@ form.head .grow { display: none; }
 .info-top button.icon:hover { color: var(--ink); }
 .rail { display: flex; flex-direction: column; align-items: center; gap: 22px; margin-top: 12px; color: var(--muted); }
 .rail li { display: flex; flex-direction: column; align-items: center; gap: 8px; height: 40px; }
-button.rail-cards { display: grid; place-items: center; width: 36px; height: 36px; margin: 44px auto 0; padding: 0; border: 0; border-radius: 8px; background: var(--note); font-size: 17px; font-weight: 700; position: relative; }
+button.rail-cards { display: grid; place-items: center; width: 36px; height: 36px; margin: 44px auto 0; padding: 0; border: 0; background: none; color: var(--ink); font-size: 17px; font-weight: 700; position: relative; }
 button.rail-cards::before { content: ""; position: absolute; left: 6px; right: 6px; top: -22px; height: 1px; background: var(--line); }
 /* 왼쪽: 방 목록과 내 AI 사이의 줄. 칸의 틈(24)이 이미 있어 줄의 위아래 여백은 줄인다. */
 .side .fold-line { margin: -10px 0; flex: none; }

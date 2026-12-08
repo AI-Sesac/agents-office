@@ -64,20 +64,23 @@ export function without(list: ModelOption[], refused: string[]): ModelOption[] {
   return ok.length > 0 ? ok : list;
 }
 
+/** 거절된 모델을 기억하는 시간. 서버가 잠깐 거절한 것이 오래 남지 않게 한다. */
+export const REFUSED_FOR_MS = 24 * 60 * 60 * 1000;
 /**
- * 거절된 모델의 기록(JSON)에서 그 AI의 것을 읽는다. 표(stamp)가 바뀌었으면 잊는다: 플랜이나 계정의 목록이 바뀌면 다시 될 수 있다.
- * 표는 클로드는 플랜, 코덱스와 제미나이는 CLI가 준 계정의 목록이다.
+ * 거절된 모델의 기록(JSON)에서 그 AI의 것을 읽는다. 표(stamp)가 바뀌었거나, 마지막 거절에서 하루가 지났으면 잊는다:
+ * 플랜이나 계정의 목록이 바뀌면, 또는 서버가 잠깐 거절한 것이면 다시 될 수 있다. 표는 클로드는 플랜, 코덱스와 제미나이는 CLI가 준 계정의 목록이다.
  */
-export function readRefused(raw: string | null | undefined, ai: Ai, stamp: string): string[] {
+export function readRefused(raw: string | null | undefined, ai: Ai, stamp: string, now = Date.now()): string[] {
   try {
     const j = JSON.parse(raw ?? "")?.[ai];
+    if (typeof j?.at !== "number" || now - j.at > REFUSED_FOR_MS) return [];
     return j?.stamp === stamp && Array.isArray(j.ids) ? j.ids.filter((x: unknown): x is string => typeof x === "string") : [];
   } catch {
     return [];
   }
 }
 /** 거절된 모델 하나를 더한 기록(JSON). 다른 AI의 기록은 그대로 둔다. */
-export function addRefused(raw: string | null | undefined, ai: Ai, stamp: string, id: string): string {
+export function addRefused(raw: string | null | undefined, ai: Ai, stamp: string, id: string, now = Date.now()): string {
   let all: Record<string, unknown> = {};
   try {
     const j = JSON.parse(raw ?? "");
@@ -85,7 +88,7 @@ export function addRefused(raw: string | null | undefined, ai: Ai, stamp: string
   } catch {
     // 깨진 기록은 버린다.
   }
-  return JSON.stringify({ ...all, [ai]: { stamp, ids: [...new Set([...readRefused(raw, ai, stamp), id])] } });
+  return JSON.stringify({ ...all, [ai]: { stamp, at: now, ids: [...new Set([...readRefused(raw, ai, stamp, now), id])] } });
 }
 const REFUSED_KEY = "office.models.refused";
 /** 목록을 읽을 때 본 AI마다의 표. 거절된 모델을 이 표와 함께 적는다. */
@@ -107,7 +110,7 @@ export function refuseModel(ai: Ai, id: string) {
 }
 
 /**
- * 고른 모델이 거절됐을 때 대신 쓸 모델: 거절된 것(tried)을 뺀 목록에서의 추천. 더 고를 것이 없으면 null(모델을 정하지 않고 그 CLI의 기본으로).
+ * 고른 모델이 거절됐을 때 대신 쓸 모델: 거절된 것(tried)을 뺀 목록에서의 추천. 더 고를 것이 없으면 null(거기서 멈춘다).
  * CLI의 기본에 바로 맡기지 않는 까닭: 클로드의 기본은 사용자 설정의 모델이라 가장 비싼 줄일 수 있고, 화면에 어느 모델로 답했는지 적을 수 없다.
  */
 export function nextModel(ai: Ai, level: Level, tried: string[], catalog: Catalog): string | null {

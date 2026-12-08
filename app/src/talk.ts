@@ -17,7 +17,7 @@ import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parse
 /** retry: CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이면 몇 번째인지. 글이나 도구가 다시 오면 지운다. */
 export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null; detail: string | null; began: number; retry?: { attempt: number; max: number; network: boolean; code?: number } | null };
 /** 답을 받지 못한 까닭. server: AI 쪽 서버의 오류. network: 서버에 닿지 못했다. failed: 그 밖(까닭을 모른다). */
-export type Problem = "auth" | "limit" | "server" | "network" | "failed";
+export type Problem = "auth" | "limit" | "server" | "network" | "model" | "failed";
 /** who는 문제가 난 AI다. 로그인 실패면 그 AI를 다시 로그인하게 한다. code는 서버 오류일 때 서버가 낸 상태 코드다(529 등. 모르면 없다). */
 export type TalkState = { live: Live | null; problem: Problem | null; who?: Ai | null; code?: number | null };
 
@@ -79,11 +79,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
    * 고른 모델이 거절돼 다른 모델로 답했다. 화면의 이름과 실제로 돈 모델이 다르므로 대화에 한 줄로 알린다.
    * tried는 거절된 모델들, used는 답한 모델이다(null이면 모델을 정하지 않고 그 CLI의 기본으로 돌았다).
    */
-  async function tellRefused(room: Room, ai: Ai, tried: string[], used: string | null, names: Catalog): Promise<void> {
+  async function tellRefused(room: Room, ai: Ai, tried: string[], used: string, names: Catalog): Promise<void> {
     const key = `${ai}:${tried.join(",")}`;
     if (told.has(key)) return;
     told.add(key);
-    const body = `${tried.map((id) => modelName(ai, id, names)).join(", ")}: 이 계정으로 쓸 수 없어 ${used ? `${modelName(ai, used, names)} 모델` : "기본 모델"}로 답했습니다.`;
+    const body = `${tried.map((id) => modelName(ai, id, names)).join(", ")}: 이 계정으로 쓸 수 없어 ${modelName(ai, used, names)} 모델로 답했습니다.`;
     await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "app", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] });
     onChange(room.id, "log");
   }
@@ -176,6 +176,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
           else if (e.kind === "text") { partial += e.delta; if (!quiet) show({ text: visible(join([...blocks, partial])), tool: null, detail: null, retry: null }); }
           else if (e.kind === "message") { blocks.push(e.text); partial = ""; if (!quiet) show({ text: visible(join(blocks)), tool: null, detail: null, retry: null }); }
           else if (e.kind === "retry") show({ retry: { attempt: e.attempt, max: e.max, network: e.network, code: e.code } });
+          else if (e.kind === "alive") { if (live.retry) show({ retry: null }); }
           else if (e.kind === "usage") { if (e.used !== undefined) used = e.used; if (e.window !== undefined) window = e.window; }
           else if (e.kind === "tool") {
             if (e.ref) calls.set(e.ref, { tool: e.name, detail: e.detail });
@@ -291,7 +292,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       live.runId = crypto.randomUUID();
       r = await turn(room, role, first(prompt), null, live, images, model);
     }
-    // 고른 모델을 이 계정으로 쓸 수 없으면, 그 모델을 뺀 목록에서의 추천으로 다시 한다. 더 고를 것이 없을 때만 모델을 정하지 않고(그 CLI의 기본으로) 한다.
+    // 고른 모델을 이 계정으로 쓸 수 없으면, 그 모델을 뺀 목록에서의 추천으로 다시 한다. 더 고를 것이 없으면 멈추고 모델 거절로 알린다.
+    // 모델을 정하지 않고 CLI의 기본에 맡기지 않는다. 기본이 가장 비싼 줄일 수 있다(대표님 결정, 2026-11-29).
     // 거절은 모델을 부르기 전에 오므로 사용량이 나가지 않는다. 거절된 모델은 기억해 두고(다음에 목록을 읽을 때 빠진다) 목록을 다시 읽게 한다.
     const tried: string[] = [];
     let used = model;
@@ -300,13 +302,13 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       refuseModel(ai, used);
       const names = await catalog();
       used = nextModel(ai, room.levels[role], tried, names);
+      if (!used) break;
       live.runId = crypto.randomUUID();
       const keep = resume && !r.lost ? resume : null;
       r = await turn(room, role, keep ? again(prompt) : first(prompt), keep, live, images, used);
-      if (r.fail !== "model") {
-        onChange(room.id, "models");
-        await tellRefused(room, ai, tried, used, names);
-      }
+      if (r.fail !== "model") onChange(room.id, "models");
+      // 다른 모델로 실제로 답했을 때만 알린다. 서버 오류나 한도로 끝났으면 그 문제만 보인다.
+      if (r.ok) await tellRefused(room, ai, tried, used, names);
     }
     const cancelled = stopped.has(room.id);
     // 검토가 판정 한 줄만 쓰면 보이는 글이 비어 검토의 말이 사라진다(가벼운 모델에서 있었다). 판정을 글로 남긴다.
@@ -321,7 +323,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       onChange(room.id, "log");
     }
     if (cancelled) throw new Stop(null);
-    if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : r.fail === "server" || r.fail === "network" ? r.fail : "failed", ai, r.fail === "server" ? r.code : null);
+    if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : r.fail === "server" || r.fail === "network" || r.fail === "model" ? r.fail : "failed", ai, r.fail === "server" ? r.code : null);
     if (r.session) await backend.setSession(room.id, ai, role, r.session);
     if (r.session && r.used !== null) {
       await backend.setUsage(room.id, ai, role, r.used, r.window);

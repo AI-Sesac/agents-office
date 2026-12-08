@@ -16,6 +16,8 @@ test('고른 모델이 거절되면 다음 모델로 답하고, 어느 모델로
   // 새 방 창을 열 때 모델 목록을 다시 읽는다. 지운 기록이 반영된다.
   await createRoom(p, TOPIC, ['claude']);
   room = (await inv(p, 'room_list')).ok.find((r) => r.topic === TOPIC);
+  // 앞의 시험이 옆 칸을 접어 두었으면 편다.
+  if (await p.evaluate(`document.querySelector('#info').hasAttribute('data-rail')`)) await p.click('#info-side');
   await expect(p.locator('#room-roles li[data-role="lead"] .detail')).toHaveText('Opus 5.5 (높음)');
   await setText(p, '#msg', '안녕');
   await p.click('#send');
@@ -66,6 +68,22 @@ test('답하다 서버 오류로 끊기면 다시 시도 중임을 알리고, �
   const saved = (await inv(p, 'message_list', { roomId: room.id })).ok;
   expect(saved.filter((m) => m.author === 'ai').map((m) => m.cut)).toEqual([false, false, true]);
   expect(saved.at(-1).body).not.toContain('API Error');
+});
+
+test('옆 칸을 접어 둔 동안 새 확인 카드가 오면 칸이 펼쳐진다', async ({ tauriPage: p }) => {
+  await openRoom(p, TOPIC);
+  if (!(await p.evaluate(`document.querySelector('#info').hasAttribute('data-rail')`))) await p.click('#info-side');
+  await p.waitForFunction(`document.querySelector('#info').hasAttribute('data-rail')`);
+  // 방을 바꿨다 돌아온 것은 새 카드가 아니다. 접힌 채로 있다.
+  await p.evaluate(`([...document.querySelectorAll('#rooms .room')].find((el) => el.dataset.room !== ${JSON.stringify(room.id)})?.click(), true)`);
+  await openRoom(p, TOPIC);
+  expect(await p.evaluate(`document.querySelector('#info').hasAttribute('data-rail')`)).toBe(true);
+  await setText(p, '#msg', '카드 줘');
+  await p.click('#send');
+  await p.waitForFunction(`!document.querySelector('#info').hasAttribute('data-rail') && [...document.querySelectorAll('#cards .card b')].some((b) => b.textContent === '시험을 돌릴까요?')`, 30000);
+  expect(await p.evaluate(`localStorage.getItem('office.info.rail')`)).toBe('0');
+  // 카드를 치운다.
+  for (const c of (await inv(p, 'confirm_list', { roomId: room.id })).ok) await inv(p, 'confirm_decide', { id: c.id, approve: false, at: new Date().toISOString() });
 });
 
 test('만든 방을 지우고 기록을 돌려놓는다', async ({ tauriPage: p }) => {

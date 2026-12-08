@@ -180,7 +180,7 @@ describe("대화", () => {
     expect((await bodies())[1]).toBe("app:Opus 5.5, Opus 5: 이 계정으로 쓸 수 없어 Sonnet 5.5 모델로 답했습니다.");
   });
 
-  it("더 고를 모델이 없을 때만 모델을 정하지 않고 한 번 더 한다", async () => {
+  it("더 고를 모델이 없으면 모델 거절로 멈춘다. CLI의 기본(가장 비싼 줄일 수 있다)에 맡기지 않는다", async () => {
     let n = 0;
     const backend = memoryBackend(async (_run, out) => {
       if (n++ === 0) { out(JSON.stringify({ type: "error", message: "The 'gpt-x' model is not supported when using Codex with a ChatGPT account." })); throw "exit:1:"; }
@@ -192,8 +192,41 @@ describe("대화", () => {
     await backend.createRoom({ ...room, ais: ["codex"], roles: { lead: "codex", design: "codex", build: "codex", review: "codex" }, models: { lead: "gpt-x" } });
     const talk = createTalk(backend, () => {});
     await talk.say({ ...room, ais: ["codex"], roles: { lead: "codex", design: "codex", build: "codex", review: "codex" }, models: { lead: "gpt-x" } }, "하나");
-    expect(backend.runs.map((r) => (r.args.includes("-m") ? r.args[r.args.indexOf("-m") + 1] : null))).toEqual(["gpt-x", null]);
-    expect((await backend.listMessages("r")).filter((m) => m.author === "app").map((m) => m.body)).toEqual(["gpt-x: 이 계정으로 쓸 수 없어 기본 모델로 답했습니다."]);
+    expect(backend.runs.map((r) => (r.args.includes("-m") ? r.args[r.args.indexOf("-m") + 1] : null))).toEqual(["gpt-x"]);
+    expect((await backend.listMessages("r")).filter((m) => m.author === "app")).toEqual([]);
+    expect(talk.state("r").problem).toBe("model");
+  });
+
+  it("다른 모델로 다시 보냈는데 서버 오류로 끝나면, 그 모델로 답했다고 알리지 않는다", async () => {
+    let n = 0;
+    const { backend, talk, bodies } = await setup(async (_run, out) => {
+      if (n++ === 0) return noModel(out);
+      out(L.init);
+      out('{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"API Error: 529 Overloaded. This is a server-side issue."}]},"error":"server_error"}');
+      out('{"type":"result","subtype":"success","is_error":true,"api_error_status":529,"result":"API Error: 529 Overloaded."}');
+      throw "exit:1:";
+    });
+    await talk.say(room, "하나");
+    expect(backend.runs.map((r) => modelOf(r.args))).toEqual(["claude-opus-5-5", "claude-opus-5"]);
+    expect((await bodies()).filter((b) => b.startsWith("app:"))).toEqual([]);
+    expect(talk.state("r")).toMatchObject({ problem: "server", code: 529 });
+  });
+
+  it("다시 시도가 받아들여져 답이 시작되면, 글이 오기 전이라도 다시 시도 중 표시를 지운다", async () => {
+    const seen: (string | null)[] = [];
+    const backend = memoryBackend(async (run, out, c) => {
+      out(L.init);
+      out('{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":529,"error":"overloaded"}');
+      out('{"type":"stream_event","event":{"type":"message_start","message":{}}}');
+      await good(run, out, c);
+    });
+    await backend.createRoom(room);
+    const talk = createTalk(backend, (id) => { const l = talk.state(id).live; if (l) seen.push(l.retry ? "retry" : l.text ? "text" : null); });
+    await talk.say(room, "하나");
+    const i = seen.indexOf("retry");
+    expect(i).toBeGreaterThanOrEqual(0);
+    // 다시 시도 다음의 첫 바뀜은 글이 아니라 표시를 지운 것이다.
+    expect(seen[i + 1]).toBeNull();
   });
 
   it("역할에 직접 고른 모델이 추천보다 앞선다", async () => {

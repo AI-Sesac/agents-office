@@ -1,6 +1,7 @@
 #!/bin/bash
 # 시험용 가짜 claude (e2e/cut.spec.mjs). 두 가지를 흉내 낸다. 출력의 모양은 실제 claude 2.1.337에서 잰 것이다(docs/CLI_FLAGS.md 13번).
 # - 모델 거절: Opus 5.5(claude-opus-5-5)로 부르면 "이 계정으로 쓸 수 없다"로 끝낸다. 다른 모델로 부르면 "네"로 답한다.
+# - 확인 카드: 말에 "카드 줘"가 있으면(지시문에도 "카드"가 있다) 실행 카드 하나를 내며 답한다(접어 둔 옆 칸이 펼쳐지는지 본다).
 # - 서버 오류: 말에 "끊겨"가 있으면 글을 조금 흘리다가 서버 오류(529)로 두 번 다시 시도한 뒤 끝낸다.
 if [ "$1 $2" = "auth status" ]; then
   printf '{\n  "loggedIn": true,\n  "authMethod": "claude.ai",\n  "subscriptionType": "max"\n}\n'
@@ -27,6 +28,13 @@ if [ "$MODEL" = "claude-opus-5-5" ]; then
 LINES
   exit 1
 fi
+case "$IN" in *"카드 줘"*)
+  cat <<'LINES'
+{"type":"assistant","message":{"content":[{"type":"text","text":"시험을 돌려 볼게요.\n<confirm kind=\"run\" summary=\"시험을 돌릴까요?\">echo 1</confirm>"}]},"session_id":"00000000-0000-4000-8000-0000000c0de0"}
+{"type":"result","subtype":"success","is_error":false,"result":"시험을 돌려 볼게요.","session_id":"00000000-0000-4000-8000-0000000c0de0"}
+LINES
+  exit 0 ;;
+esac
 case "$IN" in *끊겨*)
   for t in "화면 구성을 정리하겠습니다. " "1. 첫 화면: 가게 이름과 영업시간. " "2. 메뉴: 종류별로 묶고"; do
     echo "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"$t\"}}}"

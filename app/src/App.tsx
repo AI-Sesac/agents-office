@@ -22,7 +22,7 @@ import { MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMa
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
 // server는 AI 쪽 서버의 오류, network는 서버에 닿지 못한 것이다. failed는 까닭을 모를 때다.
-const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", server: "서버 오류", network: "연결 끊김", failed: "응답을 받지 못했습니다" };
+const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", server: "서버 오류", network: "연결 끊김", model: "쓸 수 있는 모델 없음", failed: "응답을 받지 못했습니다" };
 /** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
 const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
 
@@ -1500,10 +1500,11 @@ function LoginCode({ backend, ai, onOpen, onSubmit, onCancel }: { backend: Backe
 }
 
 /** 접힘 상태 하나. 누를 때만 바뀌고, 이 기기에 남는다. */
-function useFold(key: string): [boolean, () => void] {
+function useFold(key: string): [boolean, () => void, (f: boolean) => void] {
   const [folded, setFolded] = useState(() => { try { return localStorage.getItem(key) === "1"; } catch { return false; } });
-  const toggle = () => setFolded((f) => { try { localStorage.setItem(key, f ? "0" : "1"); } catch { /* 남기지 못해도 이번 실행에서는 바뀐다. */ } return !f; });
-  return [folded, toggle];
+  const set = (f: boolean) => { try { localStorage.setItem(key, f ? "1" : "0"); } catch { /* 남기지 못해도 이번 실행에서는 바뀐다. */ } setFolded(f); };
+  const toggle = () => set(!folded);
+  return [folded, toggle, set];
 }
 
 export default function App({ backend }: { backend: Backend }) {
@@ -1577,7 +1578,7 @@ export default function App({ backend }: { backend: Backend }) {
   // 접어 둔 것은 이 기기에 남긴다: 오른쪽의 오피스와 역할 묶음, 왼쪽의 내 AI.
   const [aisFolded, toggleAis] = useFold("office.ais.folded");
   // 오른쪽 칸을 옆으로 접은 것. 접으면 좁은 띠(역할의 그림과 상태 점, 카드의 수)만 남고 대화 칸이 넓어진다.
-  const [railed, toggleRail] = useFold("office.info.rail");
+  const [railed, toggleRail, setRailed] = useFold("office.info.rail");
   // 테마: 시스템을 따르거나 색 구성 하나로 고정한다. 창의 제목줄도 그 구성의 밝기에 맞춘다.
   const [mode, setModeState] = useState<ThemeMode>(savedMode);
   useEffect(() => { void backend.setWindowTheme(mode === "system" ? null : THEMES[mode].kind).catch(() => {}); }, [backend, mode]);
@@ -1696,12 +1697,14 @@ export default function App({ backend }: { backend: Backend }) {
 
   const room = rooms?.find((r) => r.id === currentId) ?? null;
   const { live, problem, who, code } = talk.state(currentId ?? "");
-  // 글자 크기 단축키: 맥은 Cmd, 윈도우는 Ctrl과 함께 +는 한 단계 크게, -는 한 단계 작게, 0은 보통. 방을 열지 않았어도, 터미널이나 입력칸에 있어도 듣는다.
-  // 터미널이 키를 먼저 가져가지 않게 잡는 단계(capture)에서 듣는다.
+  // 글자 크기 단축키: 맥은 Cmd, 윈도우는 Ctrl과 함께 +는 한 단계 크게, -는 한 단계 작게, 0은 보통. 방을 열지 않았어도, 입력칸에 있어도 듣는다.
+  // 터미널이 키를 먼저 가져가지 않게 잡는 단계(capture)에서 듣는다. 다만 윈도우의 Ctrl 조합은 터미널에서도 뜻이 있어(Ctrl+-는 되돌리기),
+  // 터미널에 있는 동안에는 터미널에 맡긴다. 맥의 Cmd 조합은 터미널로 가지 않으므로 그대로 듣는다.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const how = sizeKey(e, ON_WINDOWS);
       if (!how) return;
+      if (ON_WINDOWS && (e.target as Element | null)?.closest?.(".xterm")) return;
       e.preventDefault();
       const now = savedSize();
       const next = stepSize(now, how);
@@ -1880,6 +1883,15 @@ export default function App({ backend }: { backend: Backend }) {
     await backend.setTopic(room!.id, topic);
     setRooms((list) => list!.map((r) => (r.id === room!.id ? { ...r, topic } : r)));
   }
+
+  // 옆 칸을 접어 둔 동안 이 방에 새 확인 카드가 오면 펼친다. 카드는 사용자가 답해야 일이 이어진다. 방을 바꿔 생긴 차이는 새 카드로 치지 않는다.
+  const waitingCards = cards.filter((c) => c.status === "pending").length;
+  const lastWaiting = useRef<{ room: string | null; n: number }>({ room: null, n: 0 });
+  useEffect(() => {
+    const was = lastWaiting.current;
+    lastWaiting.current = { room: currentId, n: waitingCards };
+    if (was.room === currentId && waitingCards > was.n && railed) setRailed(false);
+  }, [currentId, waitingCards]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cardList = room && cards.length > 0 && (
             <ul className="cards" id="cards">
