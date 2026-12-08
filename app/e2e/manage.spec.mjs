@@ -74,3 +74,28 @@ test('같은 주제로 방을 다시 만들면 남아 있던 폴더를 그대로
   // 대화는 새로 시작한다.
   expect(await p.count('#log .bubble')).toBe(0);
 });
+
+test('방 목록의 오른쪽 버튼 메뉴로 다른 방을 지우면, 보던 방에 그대로 있는다', async ({ tauriPage: p }) => {
+  const keep = (await inv(p, 'room_list')).ok.find((r) => r.topic === '남길 방');
+  const menu = async () => {
+    await p.evaluate(`(document.querySelector('#rooms [data-room="${keep.id}"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 300 })), true)`);
+    await p.waitForSelector('#menu');
+    expect(await p.allTextContents('#menu button')).toEqual(['방 아이디 복사', '삭제']);
+    await p.evaluate(`([...document.querySelectorAll('#menu button')].find((b) => b.textContent === '삭제').click(), true)`);
+    // 방 머리의 삭제와 같은 창이 누른 방의 이름으로 뜬다.
+    await expect(p.locator('#delete-title')).toHaveText('남길 방');
+    await expect(p.locator('#delete-effect')).toHaveText('대화는 삭제되고, 폴더와 파일은 유지됩니다.');
+  };
+  await menu();
+  await p.click('#delete-cancel');
+  await p.waitForFunction(`!document.querySelector('#delete-title')`);
+  expect(await topics(p)).toContain('남길 방');
+  await menu();
+  await p.click('#delete-confirm');
+  await p.waitForFunction(`!document.querySelector('#delete-title')`);
+  expect(await topics(p)).not.toContain('남길 방');
+  expect((await inv(p, 'room_list')).ok.some((r) => r.id === keep.id)).toBe(false);
+  // 보던 방은 그대로다.
+  await expect(p.locator('#topic')).toHaveText('지울 방');
+  expect(fs.existsSync(keep.folder)).toBe(true);
+});

@@ -992,7 +992,7 @@ function ThemeMenu({ at, mode, onPick, onClose }: { at: { x: number; y: number }
   );
 }
 
-type MenuItem = { label: string; run: () => void };
+type MenuItem = { label: string; run: () => void; disabled?: boolean };
 type MenuAt = { x: number; y: number; items: MenuItem[] };
 /** 오른쪽 버튼 메뉴. 밖을 누르거나 Esc를 누르면 닫힌다. */
 function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
@@ -1012,7 +1012,7 @@ function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
     <ul className="menu" id="menu" role="menu" ref={box} style={{ left, top }}>
       {menu.items.map((item) => (
         <li key={item.label} role="none">
-          <button type="button" role="menuitem" onClick={() => { onClose(); item.run(); }}>{item.label}</button>
+          <button type="button" role="menuitem" disabled={item.disabled} onClick={() => { onClose(); item.run(); }}>{item.label}</button>
         </li>
       ))}
     </ul>
@@ -1480,6 +1480,10 @@ export default function App({ backend }: { backend: Backend }) {
   };
   const pickTheme = useCallback((m: ThemeMode) => { setMode(m); setModeState(m); }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
+  // 삭제를 물을 방. 방 머리의 삭제는 지금 방을, 방 목록의 오른쪽 버튼 메뉴는 누른 방을 가리킨다.
+  const [doomedId, setDoomedId] = useState<string | null>(null);
+  const doomed = rooms?.find((r) => r.id === doomedId) ?? null;
+  const askDelete = (id: string) => { setDoomedId(id); setSheet("delete"); };
   const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }); };
   // 글에서 가리킨 다른 방의 말. 아이디(앞 여덟 글자)로 찾아 둔다. 없으면 null.
   const [found, setFound] = useState<Record<string, Message | null>>({});
@@ -1732,7 +1736,7 @@ export default function App({ backend }: { backend: Backend }) {
         <ul className="rooms" id="rooms">
           {rooms?.map((r) => (
             <li key={r.id}>
-              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "방 아이디 복사", run: () => void backend.copyText(roomRef(r.id)) }])}>
+              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "방 아이디 복사", run: () => void backend.copyText(roomRef(r.id)) }, { label: "삭제", disabled: !!talk.state(r.id).live, run: () => askDelete(r.id) }])}>
                 <b>{r.topic}</b>
                 {talk.state(r.id).live && <i className="dot s-working busy" data-busy={talk.state(r.id).live!.ai} />}
                 {r.last && <small>{r.last.replace(/\*\*|`/g, "")}</small>}
@@ -1774,7 +1778,7 @@ export default function App({ backend }: { backend: Backend }) {
         )}
         {room && (
           <>
-            <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => setSheet("delete")} />
+            <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => askDelete(room.id)} />
             {/* 가운데: 대화, 터미널, 또는 위아래로 나눠 둘 다(위에 대화, 아래에 터미널). */}
             {pane !== "term" && (
             <div className="part part-talk" id="part-talk">
@@ -1956,15 +1960,16 @@ export default function App({ backend }: { backend: Backend }) {
           }}
         />
       )}
-      {sheet === "delete" && room && (
+      {sheet === "delete" && doomed && (
         <DeleteRoom
-          room={room}
+          room={doomed}
           onClose={() => setSheet(null)}
           onDelete={async () => {
-            await backend.deleteRoom(room.id);
+            await backend.deleteRoom(doomed.id);
             const left = await backend.listRooms();
             setRooms(left);
-            setCurrentId(left[0]?.id ?? null);
+            // 보던 방을 지웠으면 남은 방 가운데 맨 위의 것을 연다. 다른 방을 지웠으면 보던 방에 그대로 있는다.
+            if (doomed.id === currentId) setCurrentId(left[0]?.id ?? null);
             setSheet(null);
           }}
         />

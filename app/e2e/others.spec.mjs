@@ -30,6 +30,17 @@ test('다른 방이 일하는 동안 칩에 그 수가 보이고, 목록에서 �
   await say(p, '둘');
   await openRoom(p, C);
   await expect(p.locator('#others')).toHaveText('다른 방 2개 실행 중');
+  // 일하는 방은 오른쪽 버튼 메뉴에서도 삭제할 수 없다. 방 머리의 삭제와 같다.
+  const del = async (topic) => {
+    await p.evaluate(`([...document.querySelectorAll('#rooms .room')].find((el) => el.querySelector('b').textContent === ${JSON.stringify(topic)}).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 300 })), true)`);
+    await p.waitForSelector('#menu');
+    const off = await p.evaluate(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === '삭제').disabled`);
+    await p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
+    await p.waitForFunction(`!document.querySelector('#menu')`);
+    return off;
+  };
+  expect(await del(B)).toBe(true);
+  expect(await del(C)).toBe(false);
   await p.click('#others');
   await p.waitForSelector('#others-list');
   expect(await p.getAttribute('#others', 'aria-expanded')).toBe('true');

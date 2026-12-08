@@ -97,7 +97,7 @@ test('말을 오른쪽 버튼으로 누르면 아이디를 복사할 수 있다'
 test('방을 오른쪽 버튼으로 누르면 방의 아이디를 복사할 수 있다', async ({ tauriPage: p }) => {
   await rightClick(p, `#rooms [data-room="${room.id}"]`);
   await p.waitForSelector('#menu');
-  expect(await p.allTextContents('#menu button')).toEqual(['방 아이디 복사']);
+  expect(await p.allTextContents('#menu button')).toEqual(['방 아이디 복사', '삭제']);
   await pick(p, '방 아이디 복사');
   expect(pasted()).toBe(`#방:${room.id.slice(0, 8)}`);
   // 누르지 않고 닫을 수 있다.
