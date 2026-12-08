@@ -94,21 +94,29 @@ test('먼저 보내기: 누른 말이 먼저 가고, 팀 방이면 남은 넘기
   expect(log[1]).toBe('lead: 맡길게요.');
 });
 
-test('팀 방: 작업이 도는 동안 보낸 말은 쌓이지 않고 팀장이 바로 받는다. 팀장과 작업이 함께 보인다', async ({ tauriPage: p }) => {
+test('팀 방: 작업이 도는 동안 보낸 말은 쌓이지 않고 팀장이 바로 받는다. 팀장과 작업이 함께 보이고, 기다리는 작업도 보인다', async ({ tauriPage: p }) => {
   test.setTimeout(240000);
   await createRoom(p, WORK, ['claude']);
   await send(p, '넘겨줘');
   // 팀장이 넘기면 작업이 뒤에서 돈다.
   await p.waitForFunction(`(document.querySelector('#live')?.textContent ?? '').includes('만들기')`, 60000);
-  await send(p, '그동안 질문');
-  // 쌓이지 않고 팀장에게 바로 간다. 일하는 중 자리에는 작업과 팀장이 함께 있다.
+  // 작업이 도는 동안 보낸 말은 쌓이지 않고 팀장에게 바로 간다. 일하는 중 자리에는 작업과 팀장이 함께 있다.
+  await send(p, '넘겨줘');
   await p.waitForFunction(`document.querySelectorAll('#live .by').length === 2`, 15000);
   expect(await p.count('#queue [data-queued]')).toBe(0);
-  expect((await said(p, WORK)).filter((l) => l.startsWith('나:'))).toEqual(['나: 넘겨줘', '나: 그동안 질문']);
-  // 작업(만들기, 검토, 고친 뒤 다시)이 끝나면 결과가 팀장에게 간다.
-  await settled(p, WORK, 9);
+  // 팀장이 또 넘기면 앞의 작업이 끝날 때까지 기다리는 작업으로 보인다. 지우면 돌지 않는다.
+  await p.waitForSelector('#jobs li[data-to="build"]', 40000);
+  expect(await p.textContent('#jobs li .role')).toBe('만들기');
+  expect(await p.textContent('#jobs li .text')).toBe('hello.txt를 만들어라.');
+  expect(await p.getAttribute('#jobs li [data-unjob]', 'aria-label')).toBe('삭제');
+  await p.click('#jobs li [data-unjob]');
+  await p.waitForFunction(`!document.getElementById('jobs')`, 5000);
+  // 앞의 작업(만들기, 검토)이 끝나면 결과가 팀장에게 간다.
+  await settled(p, WORK, 7);
   await p.waitForFunction(`!document.getElementById('live')`, 120000);
   const log = await said(p, WORK);
-  expect(log.filter((l) => l.startsWith('build:')).length).toBeGreaterThan(0);
+  expect(log.filter((l) => l.startsWith('나:'))).toEqual(['나: 넘겨줘', '나: 넘겨줘']);
+  // 지운 작업은 돌지 않았다: 만들기는 첫 작업의 한 번뿐이다.
+  expect(log.filter((l) => l.startsWith('build:')).length).toBe(1);
   expect(log.at(-1)).toBe('lead: 네');
 });

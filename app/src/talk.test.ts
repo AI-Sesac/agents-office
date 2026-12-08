@@ -1321,6 +1321,25 @@ describe("팀장과 작업", () => {
     expect(await backend.listConfirms("r")).toEqual([]);
   });
 
+  it("기다리는 작업이 보이고, 지우면 돌지 않는다", async () => {
+    const { backend, talk, log, open } = await setup([
+      '맡기겠습니다.\n<handoff to="build">a.txt를 만든다.</handoff>',
+      '이것도 맡기겠습니다.\n<handoff to="build">b.txt를 만든다.</handoff>',
+      "a를 만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>", "a가 됐습니다.",
+    ]);
+    const first = talk.say(duo, "a 만들어 줘");
+    await until(() => talk.state("r").work?.role === "build");
+    const second = talk.say(duo, "b도 만들어 줘");
+    await until(() => talk.jobs("r").length === 1);
+    expect(talk.jobs("r").map((j) => [j.to, j.task])).toEqual([["build", "b.txt를 만든다."]]);
+    talk.unjob("r", talk.jobs("r")[0].id);
+    expect(talk.jobs("r")).toEqual([]);
+    open();
+    await Promise.all([first, second]);
+    expect((await log()).filter((l) => l.startsWith("build/"))).toEqual(["build/codex: a를 만들었습니다."]);
+    expect(backend.runs.filter((r) => r.cmd === "codex").length).toBe(1);
+  });
+
   it("멈추면 작업도 멈추고, 쌓인 작업과 결과는 버린다", async () => {
     const { talk, log, open } = await setup(['맡기겠습니다.\n<handoff to="build">a.txt를 만든다.</handoff>']);
     const first = talk.say(duo, "만들어 줘");

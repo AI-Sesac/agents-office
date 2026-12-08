@@ -29,7 +29,9 @@ const IDLE: TalkState = { live: null, work: null, problem: null };
 /** 그 역할이 도는 자리. 팀장은 live, 나머지는 작업(work)이다. */
 const slot = (role: Role) => (role === "lead" ? "live" : "work");
 /** 팀장이 넘긴 일 하나. 방마다 차례로 돈다. depth는 사용자의 말 하나에서 지금까지 넘긴 횟수, approved는 승인된 합의안이다. */
-type Job = { handoff: Handoff; request: string; images: string[]; depth: number; approved: boolean };
+type Job = { id: string; handoff: Handoff; request: string; images: string[]; depth: number; approved: boolean };
+/** 화면에 보이는 기다리는 작업. to는 맡을 역할, task는 맡긴 일이다. */
+export type Waiting = { id: string; to: Handoff["to"]; task: string };
 /** 팀장에게 갈 결과(작업의 결과, 실행 카드의 결과). 팀장이 쉬면 바로, 답하는 중이면 끝난 뒤에 간다. */
 type Inbox = { first: string; request: string; images: string[]; depth: number };
 /** 일하는 동안 보낸 말. 앞의 일이 끝나면 차례로 보낸다. next는 "먼저 보내기"를 눌러 지금 답이 끝나면 보낼 말이다. */
@@ -524,9 +526,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   const placeholder = (room: Room, role: Role): Live => ({ runId: crypto.randomUUID(), ai: room.roles[role], role, text: "", tool: null, detail: null, began: Date.now() });
 
   /** 작업을 쌓고 돌린다. */
-  function enqueue(room: Room, job: Job): void {
-    jobs.set(room.id, [...(jobs.get(room.id) ?? []), job]);
+  function enqueue(room: Room, job: Omit<Job, "id">): void {
+    jobs.set(room.id, [...(jobs.get(room.id) ?? []), { ...job, id: crypto.randomUUID() }]);
     failedJob.delete(room.id);
+    onChange(room.id, "live");
     void pump(room);
   }
 
@@ -724,6 +727,13 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     state: (roomId: string): TalkState => states.get(roomId) ?? IDLE,
     /** 사용자의 말을 보낸다. 일하는 중이면 쌓인다. 곧바로 보낸 경우는 그 일이(실패, 멈춤 포함) 끝나면 돌아온다. replyTo는 답글이 가리키는 말의 id다. */
     say,
+    /** 그 방에서 차례를 기다리는 작업(지금 도는 것은 빼고). */
+    jobs: (roomId: string): Waiting[] => (jobs.get(roomId) ?? []).map((j) => ({ id: j.id, to: j.handoff.to, task: j.handoff.task })),
+    /** 기다리는 작업을 지운다. 팀장은 다음에 받는 [뒤에서 도는 작업]에서 안다. */
+    unjob(roomId: string, id: string): void {
+      jobs.set(roomId, (jobs.get(roomId) ?? []).filter((j) => j.id !== id));
+      onChange(roomId, "live");
+    },
     /** 그 방에 쌓인 말. */
     queue: (roomId: string): Queued[] => queues.get(roomId) ?? [],
     /** 쌓인 말을 지운다. */

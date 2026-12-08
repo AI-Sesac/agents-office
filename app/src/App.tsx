@@ -15,7 +15,7 @@ import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState }
 import { matchSkills, putSkill, slashQuery, type Skill } from "./skills";
 import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, type AiStatus, type Statuses } from "./status";
 import { ON_WINDOWS } from "./platform";
-import { createTalk, type Live, type Problem, type Queued } from "./talk";
+import { createTalk, type Live, type Problem, type Queued, type Waiting } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
 import { SIZES, SIZE_EVENT, SIZE_IDS, SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTheme, saveSize, savedMode, savedSize, setMode, sizeKey, stepSize, type SizeId, type ThemeMode } from "./theme";
 import { MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMax, oneLine, span, spotOf } from "./chatview";
@@ -1267,6 +1267,24 @@ function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]
  * 일하는 동안 보낸 말. 입력칸 위에 차례로 쌓이고, 앞의 일이 끝나면 하나씩 보내진다.
  * 먼저 보내기, 수정(연필: 쌓인 데서 빼서 입력칸으로 돌려놓는다), 삭제(휴지통).
  */
+/** 차례를 기다리는 작업. 맡을 역할과 맡긴 일의 첫 줄. */
+function JobList({ items, onDelete }: { items: Waiting[]; onDelete: (id: string) => void }) {
+  return (
+    <ol className="queue jobs" id="jobs">
+      {items.map((j, i) => (
+        <li key={j.id} data-job={j.id} data-to={j.to}>
+          <span className="n">{i + 1}</span>
+          <span className="role">{ROLE_NAME[j.to]}</span>
+          <span className="text">{j.task.replace(/\s+/g, " ").trim()}</span>
+          <button type="button" className="icon bare-icon" data-unjob={j.id} aria-label="삭제" title="삭제" onClick={() => onDelete(j.id)}>
+            <Glyph name="trash" size={20} />
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function QueueList({ items, onNow, onEdit, onDelete }: { items: Queued[]; onNow: (id: string) => void; onEdit: (id: string) => void; onDelete: (id: string) => void }) {
   return (
     <ol className="queue" id="queue">
@@ -2061,6 +2079,7 @@ export default function App({ backend }: { backend: Backend }) {
             </div>
             </div>
             {dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
+            {talk.jobs(room.id).length > 0 && <JobList items={talk.jobs(room.id)} onDelete={(id) => talk.unjob(room.id, id)} />}
             {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { stick.current = true; void talk.sendNow(room, id); }} onEdit={(id) => {
               const q = talk.queue(room.id).find((x) => x.id === id);
               if (!q) return;
