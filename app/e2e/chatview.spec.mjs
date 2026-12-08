@@ -196,8 +196,9 @@ test('대화 맵: 내 말마다 눈금, 목록에서 찾고 누르면 그 말로
   expect(await p.count('#map .tick[aria-current="true"]')).toBe(1);
   // 목록은 평소에 숨어 있다.
   expect(await p.evaluate(`getComputedStyle(document.getElementById('map-list')).display`)).toBe('none');
-  await p.evaluate(`(document.querySelector('#map .tick[aria-current="true"]').focus(), true)`);
-  await p.waitForFunction(`getComputedStyle(document.getElementById('map-list')).display === 'flex'`);
+  // 눈금에 포커스가 가면 목록이 열린다. 시험 창은 포커스를 뺏지 않아 :focus-within이 듣지 않으므로, 규칙을 확인하고 목록을 열어 둔다.
+  expect(await p.evaluate(`[...document.styleSheets].flatMap((s) => [...s.cssRules]).some((r) => r.selectorText?.includes('.map:focus-within .map-list') && r.style.display === 'flex')`)).toBe(true);
+  await p.evaluate(`(document.getElementById('map-list').style.display = 'flex', true)`);
   expect(await p.count('#map-list [data-map-row]')).toBe(users.length);
   await setText(p, '#map-find', '10번째');
   await p.waitForFunction(`document.querySelectorAll('#map-list [data-map-row]').length === 1`);
@@ -208,6 +209,7 @@ test('대화 맵: 내 말마다 눈금, 목록에서 찾고 누르면 그 말로
   // 지금 위치가 그 말로 바뀐다.
   await p.waitForFunction(`document.querySelector('#map .tick[aria-current="true"]').dataset.map === '${target.id}'`, 5000);
   await setText(p, '#map-find', '');
+  await p.evaluate(`(document.getElementById('map-list').style.display = '', true)`);
   // 분할로 대화 칸이 낮아지면 눈금을 덜 그려 띠가 대화 칸 안에 머문다. 지금 위치의 눈금은 남는다.
   const inside = () => p.evaluate(`(() => { const box = document.querySelector('#part-talk .logwrap').getBoundingClientRect(); const t = document.querySelector('#map .ticks').getBoundingClientRect(); return t.top >= box.top && t.bottom <= box.bottom; })()`);
   expect(await inside()).toBe(true);
