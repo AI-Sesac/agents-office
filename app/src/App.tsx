@@ -3,7 +3,7 @@ import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { parseMd, type Inline } from "./md";
 import MANUAL from "./help/manual.md?raw";
 import FAQ from "./help/faq.md?raw";
-import { EMPTY, levelOf, loadCatalog, modelName, resolveModel, shownModel, type Catalog } from "./models";
+import { EMPTY, changedAis, levelOf, loadCatalog, modelName, resolveModel, shownModel, type Catalog } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
 import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm } from "./confirm";
 import { Glyph, RoleIcon } from "./icons";
@@ -1539,14 +1539,17 @@ export default function App({ backend }: { backend: Backend }) {
   const [allCards, setCards] = useState<Confirm[]>([]);
   const cards = useMemo(() => allCards.filter((c) => c.roomId === currentId), [allCards, currentId]);
   // 각 AI에서 고를 수 있는 모델. 한 번만 묻는다. 대화를 띄울 때의 추천과 역할 화면이 같은 목록을 쓴다.
-  // 목록은 앱을 켤 때, 역할을 고르는 창을 열 때, 고른 모델이 거절됐을 때 다시 읽는다. 플랜이 바뀌어도 앱을 다시 켜지 않고 맞춰진다. AI를 부르지 않는다.
+  // 목록은 앱을 켤 때, 역할을 고르는 창을 열 때, 고른 모델이 거절됐을 때 다시 읽는다. 로그인하거나 다시 찾을 때, 다른 곳에 다녀와 앱으로 돌아왔을 때도
+  // 다시 읽는다(아래 accountsChanged). 플랜이 바뀌어도 앱을 다시 켜지 않고 맞춰진다. AI를 부르지 않는다.
   const [catalog, setCatalog] = useState<Catalog>(EMPTY);
   const catalogNow = useRef<Promise<Catalog> | null>(null);
+  /** 마지막으로 화면에 반영한 목록. 다시 읽은 목록과 견주어 계정이 바뀐 AI를 안다. */
+  const catalogShown = useRef<Catalog>(EMPTY);
   const reloadCatalog = useCallback(() => {
     const p = loadCatalog(backend).catch(() => EMPTY);
     catalogNow.current = p;
     // 늦게 온 앞의 답이 새 답을 덮지 않게 한다.
-    void p.then((c) => { if (catalogNow.current === p) setCatalog(c); });
+    void p.then((c) => { if (catalogNow.current === p) { catalogShown.current = c; setCatalog(c); } });
     return p;
   }, [backend]);
   // 대화가 첫 말부터 같은 목록을 쓰도록, 그리기 전에 읽기 시작한다.
@@ -1651,11 +1654,46 @@ export default function App({ backend }: { backend: Backend }) {
     }
   }, [backend]);
 
+  /** 마지막으로 로그인 상태를 확인한 때. 앱으로 돌아올 때마다 확인하지 않도록 간격을 둔다. */
+  const checkedAt = useRef(0);
   const find = useCallback(() => {
     const run = ++findRun.current;
+    checkedAt.current = Date.now();
     setStatuses({});
     return checkAll(backend, (ai, status) => run === findRun.current && setStatuses((prev) => ({ ...prev, [ai]: status })));
   }, [backend]);
+  // 계정이 바뀌었을 수 있을 때(로그인, 다시 찾기, 앱으로 돌아옴) 모델 목록을 다시 읽는다. 유료에서 무료로 바꿔 로그인하면 고를 수 있는 모델과 한도가 달라진다.
+  // 사용량은 all이면 연결된 AI 모두, 아니면 목록이나 연결 상태가 달라진 AI만 다시 읽는다. AI를 부르지 않는다.
+  const accountsChanged = useCallback(async (found: Partial<Statuses>, before: Partial<Statuses>, all: boolean) => {
+    const was = catalogShown.current;
+    const now = await reloadCatalog();
+    const moved = changedAis(was, now);
+    refreshUsage(AIS.filter((ai) => found[ai] === "ok" && (all || moved.includes(ai) || before[ai] !== "ok")));
+  }, [reloadCatalog, refreshUsage]);
+  /** 다시 찾기와 로그인 뒤. 상태를 처음부터 다시 확인하고 계정에 딸린 것을 다시 읽는다. */
+  const findAgain = useCallback(async () => {
+    const found = await find();
+    void accountsChanged(found, found, true);
+    return found;
+  }, [find, accountsChanged]);
+  // 다른 곳(터미널, 공식 앱, 브라우저)에서 로그인하거나 계정을 바꾸고 돌아오면 맞춘다. 화면을 비우지 않고 조용히 확인한다. 15초 안에 다시 확인하지 않는다.
+  const checkedNow = useRef(checked);
+  checkedNow.current = checked;
+  useEffect(() => {
+    const back = () => {
+      if (Date.now() - checkedAt.current < 15000) return;
+      checkedAt.current = Date.now();
+      const run = ++findRun.current;
+      const before = checkedNow.current;
+      void checkAll(backend).then((found) => {
+        if (run !== findRun.current) return;
+        setStatuses(found);
+        void accountsChanged(found, before, false);
+      });
+    };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, [backend, accountsChanged]);
 
   // 방 목록을 읽지 못하면 가운데에 알리고 다시 읽을 단추를 둔다.
   const [loadFailed, setLoadFailed] = useState(false);
@@ -2172,7 +2210,7 @@ export default function App({ backend }: { backend: Backend }) {
         />
       )}
       {sheet === "help" && <Help onClose={() => setSheet(null)} />}
-      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={find} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => setSheet(null)} />}
+      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => setSheet(null)} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
       {themeAt && <ThemeMenu at={themeAt} mode={mode} onPick={pickTheme} onClose={closeTheme} />}
     </div>

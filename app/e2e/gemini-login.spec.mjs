@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, setText, DATA } from './fixtures.mjs';
+import { test, expect, setText, openRoom, DATA } from './fixtures.mjs';
 
 // 제미나이 로그인: 로그인 주소를 내고 인증 코드를 입력으로 받는 가짜 agy(e2e/fake/agy)로 띄운다(e2e/all.sh).
 // 실제 앱에서는 주소를 브라우저로 열지만, 시험용 빌드는 열지 않는다. AI를 부르지 않는다.
 const MARK = path.join(DATA, 'fake-agy-login');
+const PLAN = path.join(DATA, 'fake-agy-plan');
 const gemini = (where, status) => `${where} [data-ai="gemini"][data-status="${status}"]`;
 async function openCode(p) {
   await p.click('#ai-setup [data-login="gemini"]');
@@ -14,6 +15,7 @@ const closed = (p) => p.waitForFunction(`!document.querySelector('#login-code')`
 
 test('로그인을 누르면 인증 코드 창이 뜨고, 코드는 가려서 받는다', async ({ tauriPage: p }) => {
   fs.rmSync(MARK, { force: true });
+  fs.rmSync(PLAN, { force: true });
   await p.waitForSelector(gemini('#my-ais', 'login'), 30000);
   await p.click('#ai-manage');
   await expect(p.locator('#ai-setup [data-login="gemini"]')).toHaveText('로그인');
@@ -65,4 +67,35 @@ test('다시 로그인을 누르면 같은 인증 코드 창이 뜨고, 취소�
   await closed(p);
   await p.waitForSelector(gemini('#ai-setup', 'ok'), 30000);
   await p.click('#ai-close');
+});
+
+// 유료에서 무료로 바꿔 로그인하면 고를 수 있는 모델이 달라진다. 역할 창을 열지 않아도(열면 어차피 다시 읽는다) 역할 목록의 모델이 바로 맞춰져야 한다.
+// flow.spec이 만든 "제미나이 방"의 팀장은 Hydrogen(낮음)을 골라 두었다. 무료 계정의 목록(가짜 agy)에는 Flash만 있다.
+const leadModel = `(document.querySelector('#room-roles [data-role="lead"] .detail')?.textContent ?? '')`;
+test('앱에서 다른 플랜으로 다시 로그인하면 모델 목록이 바로 바뀐다', async ({ tauriPage: p }) => {
+  await openRoom(p, '제미나이 방');
+  await p.waitForFunction(`${leadModel}.includes('Hydrogen')`, 30000);
+  fs.writeFileSync(PLAN, 'free');
+  await p.click('#ai-manage');
+  await p.click('#ai-setup [data-relogin="gemini"]');
+  await p.waitForSelector('#login-code');
+  await setText(p, '#login-code-input', 'good-code');
+  await p.click('#login-code-ok');
+  await closed(p);
+  await p.waitForSelector(gemini('#ai-setup', 'ok'), 30000);
+  await p.click('#ai-close');
+  await p.waitForFunction(`${leadModel}.includes('Flash')`, 30000);
+  expect(await p.evaluate(leadModel)).toBe('Gemini 3.8 Flash (낮음)');
+});
+
+test('다른 곳에서 로그인하고 앱으로 돌아오면 모델 목록이 바뀐다', async ({ tauriPage: p }) => {
+  test.setTimeout(90000);
+  // 터미널이나 공식 앱에서 유료 계정으로 로그인한 것처럼 표시를 바꾼다. 앱은 모른다.
+  fs.writeFileSync(MARK, 'pro');
+  // 앱으로 돌아올 때 확인하는 간격(15초)이 지나야 다시 읽는다.
+  await new Promise((r) => setTimeout(r, 16000));
+  expect(await p.evaluate(leadModel)).toContain('Flash');
+  await p.evaluate(`(window.dispatchEvent(new Event('focus')), true)`);
+  await p.waitForFunction(`${leadModel}.includes('Hydrogen')`, 30000);
+  fs.rmSync(PLAN, { force: true });
 });

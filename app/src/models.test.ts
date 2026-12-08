@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY, addRefused, levelOf, modelName, nextModel, parseAgyModels, parseClaudeLines, parseCodexModels, pinModel, readRefused, recommend, resolveModel, shownModel, usableClaude, usableCodex, without, type Catalog } from "./models";
+import { EMPTY, addRefused, changedAis, levelOf, modelName, nextModel, parseAgyModels, parseClaudeLines, parseCodexModels, pinModel, readRefused, recommend, resolveModel, shownModel, usableClaude, usableCodex, without, type Catalog } from "./models";
 
 // 실제 출력에서 필요한 칸만 남긴 것(codex-cli 0.169.1의 `debug models --bundled`, agy 1.5.19의 `models`).
 const CODEX = JSON.stringify({ models: [
@@ -217,5 +217,17 @@ describe("모델 추천", () => {
     expect(modelName("claude", "claude-opus-5", catalog)).toBe("Opus 5");
     expect(modelName("gemini", "gemini-4-hydrogen-high", catalog)).toBe("Gemini 4 Hydrogen (High)");
     expect(modelName("codex", "모르는-모델", catalog)).toBe("모르는-모델");
+  });
+});
+
+describe("changedAis", () => {
+  const m = (id: string) => ({ id, name: id });
+  it("목록이 달라진 AI만 고른다(유료에서 무료로 바꿔 로그인하면 목록이 줄어든다)", () => {
+    const paid: Catalog = { ...EMPTY, codex: [m("gpt-6.2-sol"), m("gpt-6-luna")], gemini: [m("gemini-4-hydrogen-high"), m("gemini-4-hydrogen-low")] };
+    const free: Catalog = { ...paid, gemini: [m("gemini-3.8-flash-low")] };
+    expect(changedAis(paid, free)).toEqual(["gemini"]);
+    expect(changedAis(paid, { ...paid })).toEqual([]);
+    // 로그인 전(빈 목록)에서 로그인 뒤로.
+    expect(changedAis(EMPTY, paid)).toEqual(["codex", "gemini"]);
   });
 });

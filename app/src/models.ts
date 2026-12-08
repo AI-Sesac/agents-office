@@ -246,6 +246,12 @@ export function modelName(ai: Ai, saved: string | null, catalog: Catalog): strin
   return (id && catalog[ai].find((m) => m.id === id)?.name) || id || "";
 }
 
+/** 목록이 달라진 AI. 계정이나 플랜이 바뀌었다는 표시로 쓴다(그 AI의 사용량을 다시 읽는다). */
+export function changedAis(before: Catalog, after: Catalog): Ai[] {
+  const ids = (c: Catalog, ai: Ai) => c[ai].map((m) => m.id).join(",");
+  return (Object.keys(after) as Ai[]).filter((ai) => ids(before, ai) !== ids(after, ai));
+}
+
 /** 각 CLI에 모델 목록을 묻는다. AI를 부르지 않는다. 실패하면 그 AI의 목록은 비어 있고, 모델을 지정하지 않게 된다. */
 export async function loadCatalog(backend: Backend): Promise<Catalog> {
   const ask = async (cmd: string, args: string[]) => {
