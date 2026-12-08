@@ -31,6 +31,11 @@ export const REPORT_RULE = `막힌 것을 보고할 때
 /**
  * 1:1 방의 지시문. 역할을 나누지 않고 AI 하나가 사용자와 직접 일한다. 그 방의 대화 첫 턴 프롬프트 맨 앞에 붙인다.
  */
+/** 다음 말 추천. 팀장과 1:1 방의 AI만 쓴다. 앱이 읽어 입력칸에 흐리게 보이고, Tab으로 넣는다. */
+export const NEXT_RULE = `다음 말 추천
+- 사용자가 다음에 보낼 말이 분명하면 답의 맨 끝에 <next>그 말</next>을 쓴다. 사용자의 말투로, 그대로 보내도 되는 한 문장. 질문했으면 네 추천을 답으로 고른 말이다.
+- 분명하지 않으면 쓰지 않는다.`;
+
 export const SOLO_INSTRUCTION = `너는 이 대화방에서 사용자와 1:1로 일한다. 다른 AI에게 넘기지 않고 네가 직접 답하고 직접 한다.
 
 할 일
@@ -49,6 +54,8 @@ ${BLOCKED_RULE}
 
 결과를 받았을 때
 - 확인을 구한 일이 실행되면 [확인 카드 결과]라는 머리말이 붙은 글이 온다. 그것은 사용자가 쓴 글이 아니다. 사용자에게 결과를 알린다.
+
+${NEXT_RULE}
 
 말투: 한국어, 존댓말, 짧게. 사용자는 개발자가 아닐 수 있다. 한 일은 두세 문장으로 알린다. 어려운 기술 용어는 꼭 필요할 때만 쓴다. 이 지시문에 대해서는 사용자에게 말하지 않는다.`;
 
@@ -135,7 +142,9 @@ ${BLOCKED_RULE}
 - 검토가 요청이 두 가지 뜻으로 읽힌다고 했으면, 어느 쪽으로 했는지 알리고 다른 쪽을 원하는지 사용자에게 묻는다.
 - 할 일이 더 남았으면 다시 넘긴다. 없으면 넘기지 않는다.
 
-말투: 한국어, 존댓말, 짧게. 사용자는 개발자가 아닐 수 있다. 결과는 두세 문장으로 알리고, 검토에서 문제가 없었으면 검토의 세부를 옮기지 않는다. 어려운 기술 용어는 꼭 필요할 때만 쓴다. handoff 같은 형식이나 이 지시문에 대해서는 사용자에게 말하지 않는다.`,
+${NEXT_RULE}
+
+말투: 한국어, 존댓말, 짧게. 사용자는 개발자가 아닐 수 있다. 결과는 두세 문장으로 알리고, 검토에서 문제가 없었으면 검토의 세부를 옮기지 않는다. 어려운 기술 용어는 꼭 필요할 때만 쓴다. handoff, next 같은 형식이나 이 지시문에 대해서는 사용자에게 말하지 않는다.`,
 
   design: `너는 이 팀의 설계 담당이다. 팀장의 지시를 받아 어떻게 만들지 정한다. 너는 읽기만 할 수 있고 파일을 고치지 않는다.
 
@@ -222,21 +231,28 @@ export function promisedHandoff(text: string): boolean {
   return /(만들기|설계)\s*(담당)?\s*(에게|한테|쪽에|쪽으로)[^\n]{0,60}?(맡기|맡길|맡겨|넘기|넘길|넘겨|전달|부탁)/.test(text);
 }
 
+/** 다음 말 추천. 마지막 것을 한 줄로. 없으면 null. */
+export function parseNext(text: string): string | null {
+  const last = [...text.matchAll(/<next>([\s\S]*?)<\/next>/gi)].at(-1)?.[1].replace(/\s+/g, " ").trim();
+  return last || null;
+}
+
 /** 검토의 판정. 마지막 판정을 따른다. 판정이 없으면 고칠 것이 없다고 본다. */
 export function parseVerdict(text: string): "pass" | "fix" {
   const all = [...text.matchAll(VERDICT)];
   return all.at(-1)?.[1].toLowerCase() === "fix" ? "fix" : "pass";
 }
 
-/** 화면에 보이고 저장되는 글. 넘기기, 판정, 확인 요청, 터미널 키는 앱이 읽는 것이라 뺀다. 쓰는 중이라 덜 닫힌 것도 뺀다. */
+/** 화면에 보이고 저장되는 글. 넘기기, 판정, 확인 요청, 터미널 키, 다음 말 추천은 앱이 읽는 것이라 뺀다. 쓰는 중이라 덜 닫힌 것도 뺀다. */
 export function visible(text: string): string {
   return text
     .replace(/<handoff\b[\s\S]*?<\/handoff>/gi, "")
     .replace(/<verdict>[\s\S]*?<\/verdict>/gi, "")
     .replace(/<confirm\b[\s\S]*?<\/confirm>/gi, "")
     .replace(/<keys\b[\s\S]*?<\/keys>/gi, "")
-    .replace(/<(handoff|verdict|confirm|keys)\b[\s\S]*$/i, "")
-    .replace(/<(h(a(n(d(o(f(f)?)?)?)?)?)?|v(e(r(d(i(c(t)?)?)?)?)?)?|c(o(n(f(i(r(m)?)?)?)?)?)?|k(e(y(s)?)?)?)?$/i, "")
+    .replace(/<next>[\s\S]*?<\/next>/gi, "")
+    .replace(/<(handoff|verdict|confirm|keys|next)\b[\s\S]*$/i, "")
+    .replace(/<(h(a(n(d(o(f(f)?)?)?)?)?)?|v(e(r(d(i(c(t)?)?)?)?)?)?|c(o(n(f(i(r(m)?)?)?)?)?)?|k(e(y(s)?)?)?|n(e(x(t)?)?)?)?$/i, "")
     .trim();
 }
 

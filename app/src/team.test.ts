@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, REPORT_RULE, SOLO_INSTRUCTION, changeNote, parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
+import { BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, REPORT_RULE, SOLO_INSTRUCTION, changeNote, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible } from "./team";
 
 describe("넘기기와 판정 읽기", () => {
   it("팀장의 넘기기를 읽는다", () => {
@@ -23,6 +23,14 @@ describe("넘기기와 판정 읽기", () => {
     expect(visible('맡길게요.\n<handoff to="bui')).toBe("맡길게요.");
     expect(visible("맡길게요.\n<han")).toBe("맡길게요.");
     expect(visible("a < b 이고 <b>굵게</b>")).toBe("a < b 이고 <b>굵게</b>");
+    expect(visible("어느 쪽으로 할까요?\n<next>A로 해 주세요</next>")).toBe("어느 쪽으로 할까요?");
+    expect(visible("어느 쪽으로 할까요?\n<nex")).toBe("어느 쪽으로 할까요?");
+  });
+
+  it("다음 말 추천은 마지막 것을 한 줄로 읽고, 없으면 null이다", () => {
+    expect(parseNext("답\n<next>먼저\n것</next>\n<next>  A로   해 주세요 </next>")).toBe("A로 해 주세요");
+    expect(parseNext("답만 있다")).toBeNull();
+    expect(parseNext("<next> </next>")).toBeNull();
   });
 });
 

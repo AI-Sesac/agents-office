@@ -367,6 +367,15 @@ describe("1:1 방", () => {
     expect(bare(backend.runs[1].prompt)).toBe("고마워");
   });
 
+  it("AI가 추천한 다음 말은 화면에 보이지 않고 따로 남는다. 말을 보내면 지워진다", async () => {
+    const { backend, talk } = await setupSolo(scripted(["A와 B 중 무엇으로 할까요?\n<next>A로 해 주세요</next>", "네."]));
+    await talk.say(solo, "정해 줘");
+    expect((await backend.listMessages("s")).at(-1)!.body).toBe("A와 B 중 무엇으로 할까요?");
+    expect(talk.next("s")).toBe("A로 해 주세요");
+    await talk.say(solo, "B로 해 주세요");
+    expect(talk.next("s")).toBeNull();
+  });
+
   it("팀으로 키우면 팀장이 새 대화로 시작하고, 앞의 대화를 글로 건네받는다", async () => {
     const { backend, talk } = await setupSolo(scripted(["메뉴는 커피와 차입니다.", "네, 이어서 하겠습니다."]));
     await talk.say(solo, "메뉴 정해 줘");

@@ -658,7 +658,7 @@ const NO_DRAFT: Draft = { text: "", files: [] };
  * 입력창. 상자 하나에 붙인 파일, 글, + 버튼, 보내기 버튼이 있다. (docs/기획서.md 7.1)
  * 파일을 넣는 길은 넷이다: + 버튼, 끌어다 놓기, @로 방 폴더의 파일 고르기, 붙여넣기.
  */
-function Composer({ backend, room, drafts, busy, since, pull, reply, onReply, onSend, onStop }: { backend: Backend; room: Room; drafts: Map<string, Draft>; busy: boolean; since: number | null; pull: { n: number; body: string; files: string[] }; reply: Message | null; onReply: (m: Message | null) => void; onSend: (body: string, files: string[], replyTo: string | null) => void; onStop: () => void }) {
+function Composer({ backend, room, drafts, busy, since, suggest, pull, reply, onReply, onSend, onStop }: { backend: Backend; room: Room; drafts: Map<string, Draft>; busy: boolean; since: number | null; suggest: string | null; pull: { n: number; body: string; files: string[] }; reply: Message | null; onReply: (m: Message | null) => void; onSend: (body: string, files: string[], replyTo: string | null) => void; onStop: () => void }) {
   // 쓰던 것은 방마다 drafts에 남는다. 입력칸이 화면에서 빠졌다가(터미널, 오피스, 다른 방) 돌아오면 거기서 받는다.
   const [{ text, files }, setDraft] = useState(() => drafts.get(room.id) ?? NO_DRAFT);
   const change = (f: (d: Draft) => Partial<Draft>) => {
@@ -680,8 +680,12 @@ function Composer({ backend, room, drafts, busy, since, pull, reply, onReply, on
     const el = input.current;
     if (!el) return;
     el.style.height = "auto";
+    // 비어 있으면 흐리게 보이는 추천의 줄 수에 맞춘다. 자리 글은 scrollHeight에 들지 않아 잠시 넣어 잰다.
+    const ghost = !text && suggest;
+    if (ghost) el.value = suggest;
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-  }, [text]);
+    if (ghost) el.value = "";
+  }, [text, suggest]);
   // 쌓인 말을 고치려고 돌려놓으면 그 글과 파일을 받는다. 쓰던 글이 있으면 그 뒤에 붙인다.
   // 입력칸이 다시 만들어질 때는 이미 받은 것이므로 또 받지 않는다.
   const pulled = useRef(pull.n);
@@ -794,7 +798,7 @@ function Composer({ backend, room, drafts, busy, since, pull, reply, onReply, on
           id="msg"
           ref={input}
           aria-label="메시지"
-          placeholder="메시지"
+          placeholder={suggest ?? "메시지"}
           rows={1}
           value={text}
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setActive(0); }}
@@ -806,6 +810,8 @@ function Composer({ backend, room, drafts, busy, since, pull, reply, onReply, on
               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return setActive((active + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length); }
               if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return choose(choices[active % choices.length]); }
             }
+            // 비어 있을 때 Tab은 추천한 다음 말을 넣는다.
+            if (e.key === "Tab" && !e.shiftKey && !text && suggest) { e.preventDefault(); setText(suggest); setCaret(suggest.length); return; }
             if (e.key === "Escape" && reply) { e.preventDefault(); return onReply(null); }
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
           }}
@@ -814,6 +820,7 @@ function Composer({ backend, room, drafts, busy, since, pull, reply, onReply, on
           <button type="button" id="attach" className="icon" aria-label="파일 넣기" onClick={async () => attach(await backend.pickFiles())}>
             <Glyph name="plus" />
           </button>
+          {!text && suggest && <kbd className="tab-hint" id="next-tab">Tab</kbd>}
           <div className="row">
             {/* 일하는 동안: 도는 표시, "작업 중", 흐른 시간. 대화를 위로 올려 읽는 중이어도 여기서 보인다. */}
             {busy && since !== null && (
@@ -2094,7 +2101,7 @@ export default function App({ backend }: { backend: Backend }) {
               if (q.replyTo) setReply(byId.get(q.replyTo) ?? null);
               setPull((n) => ({ n: n.n + 1, body: q.body, files: q.attachments }));
             }} onDelete={(id) => talk.unqueue(room.id, id)} />}
-            <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!busy} since={busy ? Math.min(...[live, work].filter((x) => x !== null).map((x) => x!.began)) : null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
+            <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!busy} suggest={talk.next(room.id)} since={busy ? Math.min(...[live, work].filter((x) => x !== null).map((x) => x!.began)) : null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
             </div>
             )}
             {pane !== "talk" && (

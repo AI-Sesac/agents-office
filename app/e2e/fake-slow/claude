@@ -20,6 +20,8 @@ echo "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"$S\"}"
 sleep "${FAKE_SLOW:-8}"
 # 사용자가 "넘겨줘"라고 하면 팀장처럼 만들기에게 넘긴다(e2e/queue.spec.mjs의 먼저 보내기).
 TEXT='네'
+# "추천해줘"면 질문하고 다음 말을 추천한다(e2e/shot-next.spec.mjs).
+case "$IN" in *추천해줘*) TEXT='A와 B 중 무엇으로 할까요? A는 빠르고 B는 오래 갑니다.\n<next>A로 해 주세요</next>' ;; esac
 case "$IN" in *넘겨줘*) TEXT='맡길게요.\n<handoff to=\"build\">\nhello.txt를 만들어라.\n</handoff>' ;; esac
 echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"$TEXT\"}]},\"session_id\":\"$S\"}"
 echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"$TEXT\",\"session_id\":\"$S\"}"

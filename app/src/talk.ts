@@ -11,7 +11,7 @@ import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
 import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
-import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, parseHandoff, parseVerdict, promisedHandoff, visible, type FileStamp, type Handoff } from "./team";
+import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp, type Handoff } from "./team";
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구, detail은 그 대상. began은 이 역할이 일을 받은 때(밀리초). */
 /** retry: CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이면 몇 번째인지. 글이나 도구가 다시 오면 지운다. */
@@ -111,6 +111,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   const autoRuns = new Map<string, number>();
   // 팀장이 이번 흐름에서 키를 보낸 방과 보내지 못한 터미널 번호. 흐름이 끝나면 출력을 읽어 팀장에게 돌려준다.
   const keysSent = new Map<string, number[]>();
+  /** 팀장(1:1이면 그 AI)이 추천한 다음 말. 새 답이 오면 바뀌고, 사용자가 말을 보내면 지운다. */
+  const nexts = new Map<string, string>();
   // 사용자의 말 하나에 키 결과를 돌려준 횟수.
   const keyRounds = new Map<string, number>();
   // 셸로 닿는 범위의 재료(홈, 사용자 캐시, SDK 폴더). 한 번만 묻는다. 맥이 아니면(사용자 캐시가 없으면) 범위를 넓히지 않는다.
@@ -384,6 +386,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 멈추면 그때까지 흘러나온 글은 남긴다. 답이 끊겼을 때도 남기고 끊겼다고 적는다(cut). 긴 답이 통째로 사라지지 않게 한다.
     // 모델이 거절된 것, 이어가려던 대화가 사라진 것은 답이 시작되기 전의 일이라 남길 글이 없다.
     const cut = !r.ok && !cancelled;
+    if (r.ok && (solo || role === "lead")) {
+      const next = parseNext(r.raw);
+      if (next) nexts.set(room.id, next);
+      else nexts.delete(room.id);
+    }
     if (text && (r.ok || cancelled || cut)) {
       // 1:1 방의 말에는 역할이 없다.
       await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "ai", ai, role: solo ? null : role, body: text, createdAt: new Date().toISOString(), attachments: [], took: Math.round((Date.now() - live.began) / 1000), blocked: r.blocked || null, cut });
@@ -617,6 +624,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
 
   /** 사용자의 말과 붙인 파일을 남기고 AI들의 답을 받는다. 일하는 중이면 쌓아 두고, 앞의 일이 끝나면 보낸다. */
   async function say(room: Room, body: string, attachments: string[] = [], replyTo: string | null = null): Promise<void> {
+    nexts.delete(room.id);
     if (states.get(room.id)?.live) {
       queues.set(room.id, [...(queues.get(room.id) ?? []), { id: crypto.randomUUID(), body, attachments, replyTo }]);
       onChange(room.id, "live");
@@ -759,6 +767,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       onChange(roomId, "live");
       await later(roomId, gone);
     },
+    /** 팀장(1:1이면 그 AI)이 추천한 다음 말. */
+    next: (roomId: string): string | null => nexts.get(roomId) ?? null,
     /** 그 방에 쌓인 말. */
     queue: (roomId: string): Queued[] => queues.get(roomId) ?? [],
     /** 쌓인 말을 지운다. */
