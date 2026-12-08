@@ -1734,7 +1734,10 @@ export default function App({ backend }: { backend: Backend }) {
   const loadTerms = () => { if (current.current) void loadTermsFor(current.current); };
 
   const room = rooms?.find((r) => r.id === currentId) ?? null;
-  const { live, problem, who, code } = talk.state(currentId ?? "");
+  const { live, work, problem, who, code } = talk.state(currentId ?? "");
+  // 팀장이 답하는 중이거나 작업이 도는 중. 멈추기와 일하는 중 표시는 둘을 함께 본다.
+  const busy = live ?? work;
+  const busyOf = (id: string) => talk.state(id).live ?? talk.state(id).work;
   // 글자 크기 단축키: 맥은 Cmd, 윈도우는 Ctrl과 함께 +는 한 단계 크게, -는 한 단계 작게, 0은 보통. 방을 열지 않았어도, 입력칸에 있어도 듣는다.
   // 터미널이 키를 먼저 가져가지 않게 잡는 단계(capture)에서 듣는다. 다만 윈도우의 Ctrl 조합은 터미널에서도 뜻이 있어(Ctrl+-는 되돌리기),
   // 터미널에 있는 동안에는 터미널에 맡긴다. 맥의 Cmd 조합은 터미널로 가지 않으므로 그대로 듣는다.
@@ -1779,13 +1782,13 @@ export default function App({ backend }: { backend: Backend }) {
     fresh.forEach((ai) => askedUsage.current.add(ai));
     refreshUsage(fresh);
   }, [okAis, refreshUsage]);
-  const working = !!rooms?.some((r) => talk.state(r.id).live);
+  const working = !!rooms?.some((r) => busyOf(r.id));
   // 다른 방에서 돌고 있는 일과, 방금 끝난 다른 방의 일(6초 동안 보인다).
-  const running = (rooms ?? []).filter((r) => r.id !== currentId && talk.state(r.id).live).map((r) => ({ room: r, live: talk.state(r.id).live! }));
+  const running = (rooms ?? []).filter((r) => r.id !== currentId && busyOf(r.id)).map((r) => ({ room: r, live: busyOf(r.id)! }));
   const [done, setDone] = useState<{ room: Room; text: string } | null>(null);
   const liveRooms = useRef(new Set<string>());
   useEffect(() => {
-    const now = new Set((rooms ?? []).filter((r) => talk.state(r.id).live).map((r) => r.id));
+    const now = new Set((rooms ?? []).filter((r) => busyOf(r.id)).map((r) => r.id));
     for (const id of liveRooms.current) {
       const r = rooms?.find((x) => x.id === id);
       if (now.has(id) || id === currentId || !r) continue;
@@ -1815,7 +1818,7 @@ export default function App({ backend }: { backend: Backend }) {
   useEffect(() => { if (problem === "auth" && who) setAuthBad((list) => (list.includes(who) ? list : [...list, who])); }, [problem, who]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   // 지금 방의 역할마다의 상태: 진행 중, 완료, 대기, 슬립, 꺼짐.
-  const states = room ? statesOf(room, usable(statuses), live, spokeAfterUser(messages)) : null;
+  const states = room ? statesOf(room, usable(statuses), [work, live], spokeAfterUser(messages)) : null;
   const refMsg = (key: string) => messages.find((m) => m.id.startsWith(key)) ?? found[key] ?? null;
   useEffect(() => {
     const keys = messages.flatMap((m) => (m.author === "user" ? parseRefs(m.body) : [])).filter((r) => r.kind === "msg" && !(r.key in found) && !messages.some((m) => m.id.startsWith(r.key))).map((r) => r.key);
@@ -1915,7 +1918,7 @@ export default function App({ backend }: { backend: Backend }) {
     if (pending.current && jump(pending.current)) return void (pending.current = null);
     // 분할을 켜고 끄면 대화 칸의 높이가 바뀐다. 맨 아래를 보고 있었으면 맨 아래를 지킨다.
     if (stick.current) el.scrollTop = el.scrollHeight;
-  }, [messages, live?.text, !!live, live?.detail, problem, entryKey, pane]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [messages, live?.text, !!live, live?.detail, work?.text, !!work, work?.detail, problem, entryKey, pane]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveTopic(topic: string) {
     await backend.setTopic(room!.id, topic);
@@ -1963,9 +1966,9 @@ export default function App({ backend }: { backend: Backend }) {
         <ul className="rooms" id="rooms">
           {rooms?.map((r) => (
             <li key={r.id}>
-              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "방 아이디 복사", run: () => void backend.copyText(roomRef(r.id)) }, { label: "삭제", disabled: !!talk.state(r.id).live, run: () => askDelete(r.id) }])}>
+              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "방 아이디 복사", run: () => void backend.copyText(roomRef(r.id)) }, { label: "삭제", disabled: !!busyOf(r.id), run: () => askDelete(r.id) }])}>
                 <b>{r.topic}</b>
-                {talk.state(r.id).live && <i className="dot s-working busy" data-busy={talk.state(r.id).live!.ai} />}
+                {busyOf(r.id) && <i className="dot s-working busy" data-busy={busyOf(r.id)!.ai} />}
                 {r.last && <small>{r.last.replace(/\*\*|`/g, "")}</small>}
               </button>
             </li>
@@ -2029,7 +2032,13 @@ export default function App({ backend }: { backend: Backend }) {
                   </div>
                 ),
               ])}
-              {live && <div id="live"><AiSays ai={live.ai} role={room.mode === "solo" ? null : live.role} text={live.text} note={doing(live)} working took={<Elapsed key={live.began} id="elapsed" since={live.began} />} /></div>}
+              {busy && (
+                <div id="live">
+                  {[work, live].filter((l): l is Live => !!l).map((l, i, all) => (
+                    <AiSays key={l.runId} ai={l.ai} role={room.mode === "solo" ? null : l.role} text={l.text} note={doing(l)} working took={<Elapsed key={l.began} id={i === all.length - 1 ? "elapsed" : undefined} since={l.began} />} />
+                  ))}
+                </div>
+              )}
               {problem && (
                 <div className="problem" id="problem" data-problem={problem}>
                   {/* 어느 AI에서 난 문제인지. 팀 방에서는 역할마다 AI가 다르다. */}
@@ -2059,7 +2068,7 @@ export default function App({ backend }: { backend: Backend }) {
               if (q.replyTo) setReply(byId.get(q.replyTo) ?? null);
               setPull((n) => ({ n: n.n + 1, body: q.body, files: q.attachments }));
             }} onDelete={(id) => talk.unqueue(room.id, id)} />}
-            <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!live} since={live?.began ?? null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
+            <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!busy} since={busy?.began ?? null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
             </div>
             )}
             {pane !== "talk" && (

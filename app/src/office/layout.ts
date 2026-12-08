@@ -24,9 +24,11 @@ export type Seat = { role: Role; ai: Ai; state: SeatState; x: number };
 export const SEAT_GAP = 1.4;
 
 /** 역할마다의 상태. usable은 지금 쓸 수 있는 AI, working은 지금 답하고 있는 역할, spoke는 마지막 사용자의 말 뒤에 답을 남긴 역할이다. */
-export function statesOf(room: Room, usable: Ai[], working: { role: Role } | null, spoke: Role[]): Record<Role, SeatState> {
+export function statesOf(room: Room, usable: Ai[], working: { role: Role } | null | ({ role: Role } | null)[], spoke: Role[]): Record<Role, SeatState> {
+  // 팀장과 작업이 함께 돌 수 있어 일하는 역할은 여럿일 수 있다.
+  const now = [working].flat().filter((w): w is { role: Role } => !!w);
   const state = (role: Role): SeatState =>
-    !usable.includes(room.roles[role]) ? "off" : working?.role === role ? "working" : spoke.includes(role) ? "done" : working ? "waiting" : "sleep";
+    !usable.includes(room.roles[role]) ? "off" : now.some((w) => w.role === role) ? "working" : spoke.includes(role) ? "done" : now.length ? "waiting" : "sleep";
   return Object.fromEntries(ROLES.map((role) => [role, state(role)])) as Record<Role, SeatState>;
 }
 

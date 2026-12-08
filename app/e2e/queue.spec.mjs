@@ -4,6 +4,7 @@ import { test, expect, inv, setText, aiReady, createRoom, openRoom } from './fix
 const RUN = Date.now() % 100000;
 const SOLO = `쌓기 방 ${RUN}`;
 const TEAM = `바로 방 ${RUN}`;
+const WORK = `작업 방 ${RUN}`;
 const said = async (p, topic) => {
   const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === topic);
   return (await inv(p, 'message_list', { roomId: room.id })).ok.map((m) => (m.author === 'user' ? `나: ${m.body}` : `${m.role ?? 'ai'}: ${m.body}`));
@@ -91,4 +92,23 @@ test('먼저 보내기: 누른 말이 먼저 가고, 팀 방이면 남은 넘기
   expect(log.filter((l) => l.startsWith('나:'))).toEqual(['나: 넘겨줘', '나: 바꿔', '나: 첫째']);
   expect(log.some((l) => l.startsWith('build:'))).toBe(false);
   expect(log[1]).toBe('lead: 맡길게요.');
+});
+
+test('팀 방: 작업이 도는 동안 보낸 말은 쌓이지 않고 팀장이 바로 받는다. 팀장과 작업이 함께 보인다', async ({ tauriPage: p }) => {
+  test.setTimeout(240000);
+  await createRoom(p, WORK, ['claude']);
+  await send(p, '넘겨줘');
+  // 팀장이 넘기면 작업이 뒤에서 돈다.
+  await p.waitForFunction(`(document.querySelector('#live')?.textContent ?? '').includes('만들기')`, 60000);
+  await send(p, '그동안 질문');
+  // 쌓이지 않고 팀장에게 바로 간다. 일하는 중 자리에는 작업과 팀장이 함께 있다.
+  await p.waitForFunction(`document.querySelectorAll('#live .by').length === 2`, 15000);
+  expect(await p.count('#queue [data-queued]')).toBe(0);
+  expect((await said(p, WORK)).filter((l) => l.startsWith('나:'))).toEqual(['나: 넘겨줘', '나: 그동안 질문']);
+  // 작업(만들기, 검토, 고친 뒤 다시)이 끝나면 결과가 팀장에게 간다.
+  await settled(p, WORK, 9);
+  await p.waitForFunction(`!document.getElementById('live')`, 120000);
+  const log = await said(p, WORK);
+  expect(log.filter((l) => l.startsWith('build:')).length).toBeGreaterThan(0);
+  expect(log.at(-1)).toBe('lead: 네');
 });

@@ -32,7 +32,7 @@ describe("대화", () => {
     expect(await bodies()).toEqual(["user:세어 줘", "ai:파랑\n1 2 3 4 5"]);
     expect(seen).toContain("파");
     expect(seen).toContain("파랑\n1 2 3");
-    expect(talk.state("r")).toEqual({ live: null, problem: null });
+    expect(talk.state("r")).toEqual({ live: null, work: null, problem: null });
     const m = (await backend.listMessages("r"))[1];
     expect([m.ai, m.role]).toEqual(["claude", "lead"]);
   });
@@ -124,7 +124,7 @@ describe("대화", () => {
     const said = (await backend.listMessages("r")).filter((m) => m.author === "ai");
     expect(said.map((m) => [m.body.includes("API Error"), m.cut, m.body.length > 0])).toEqual([[false, true, true]]);
     // 서버가 낸 상태 코드도 함께 알린다.
-    expect(talk.state("r")).toMatchObject({ live: null, problem: "server", who: "claude", code: 529 });
+    expect(talk.state("r")).toMatchObject({ live: null, work: null, problem: "server", who: "claude", code: 529 });
     // AI에게 건네는 대화에도 끊겼다고 적는다.
     expect(transcript(await backend.listMessages("r"))).toContain("(여기서 답이 끊겼다)");
     // 끊긴 대화의 id는 저장하지 않는다.
@@ -259,7 +259,7 @@ describe("대화", () => {
   it("로그인 실패로 끝나면 어느 AI인지 알린다", async () => {
     const { talk } = await setup(async (_run, out) => { out(L.authAssistant); out(L.authResult); throw "exit:1:"; });
     await talk.say(room, "안녕");
-    expect(talk.state("r")).toEqual({ live: null, problem: "auth", who: "claude" });
+    expect(talk.state("r")).toEqual({ live: null, work: null, problem: "auth", who: "claude" });
   });
 
   it("실패한 뒤 다시 하면 말을 또 남기지 않는다", async () => {
@@ -285,7 +285,7 @@ describe("대화", () => {
     await talk.stop("r");
     await saying;
     expect(await bodies()).toEqual(["user:하나", "ai:파"]);
-    expect(talk.state("r")).toEqual({ live: null, problem: null });
+    expect(talk.state("r")).toEqual({ live: null, work: null, problem: null });
     expect(await backend.getSession("r", "claude", "lead")).toBeNull();
   });
 
@@ -297,7 +297,7 @@ describe("대화", () => {
     await Promise.all([saying, stopping]);
     expect(backend.runs.length).toBe(0);
     expect(await bodies()).toEqual(["user:하나"]);
-    expect(talk.state("r")).toEqual({ live: null, problem: null });
+    expect(talk.state("r")).toEqual({ live: null, work: null, problem: null });
   });
 
   it("답하는 중에는 같은 방에서 또 띄우지 않는다", async () => {
@@ -539,7 +539,7 @@ describe("넘기기와 교차 검토", () => {
     await talk.say(duo, "이거 오래 걸려?");
     expect(await log()).toEqual(["나: 이거 오래 걸려?", "lead/claude: 만들기에게 맡기면 금방 됩니다. 원하시면 말씀해 주세요."]);
     expect(backend.runs.length).toBe(2);
-    expect(talk.state("r")).toEqual({ live: null, problem: null });
+    expect(talk.state("r")).toEqual({ live: null, work: null, problem: null });
   });
 
   it("넘긴다는 말이 없으면 되묻지 않는다", async () => {
@@ -566,7 +566,7 @@ describe("넘기기와 교차 검토", () => {
       expect(backend.runs[i].args).not.toContain("--resume");
       expect(backend.runs[i].prompt.startsWith("너는 이 팀의 설계 담당이다")).toBe(true);
     }
-    expect(talk.state("r")).toEqual({ live: null, problem: null });
+    expect(talk.state("r")).toEqual({ live: null, work: null, problem: null });
   });
 
   it("AI가 하나뿐이어도 역할마다 대화를 따로 열어 같은 흐름이 끝난다", async () => {
@@ -854,7 +854,7 @@ describe("확인 카드", () => {
     const report = backend.runs.at(-1)!.prompt;
     expect(report).toContain("[확인 카드 결과: 사용자가 승인했지만 실행에 실패했다]");
     expect(report).toContain("Launching lib/main.dart on macOS…\n[0분이 지나 멈췄다]");
-    expect(talk.state("r")).toEqual({ live: null, problem: null });
+    expect(talk.state("r")).toEqual({ live: null, work: null, problem: null });
   });
 });
 
@@ -926,7 +926,7 @@ describe("대화의 크기와 새 대화", () => {
     expect(await backend.getSession("r", "claude", "lead")).toBeNull();
     expect(await backend.listUsage("r")).toEqual([]);
     expect((await backend.getHandover("r", "lead"))?.note).toBe("노트");
-    expect(talk.state("r")).toEqual({ live: null, problem: null });
+    expect(talk.state("r")).toEqual({ live: null, work: null, problem: null });
     await talk.say(room, "둘");
     expect(backend.runs.at(-1)!.args).not.toContain("--resume");
   });
@@ -1225,5 +1225,112 @@ describe("지시문의 판", () => {
     expect(a.prompt).toContain("[앱의 알림: 지시문이 바뀌었다.");
     expect(a.prompt).toContain(INSTRUCTIONS.lead);
     expect(b.prompt).not.toContain(INSTRUCTIONS.lead);
+  });
+});
+
+describe("팀장과 작업", () => {
+  const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
+  const until = async (ok: () => boolean | Promise<boolean>) => { for (let i = 0; i < 400 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 5)); };
+  /** 만들기(codex)의 첫 실행만 열 때까지 붙잡는다. */
+  async function setup(replies: string[]) {
+    const cli = scripted(replies);
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    let held = false;
+    const backend = memoryBackend(async (run, out, c) => {
+      if (run.cmd === "codex" && !held) { held = true; await gate; }
+      return cli(run, out, c);
+    });
+    await backend.createRoom(duo);
+    const talk = createTalk(backend, () => {});
+    const log = async () => (await backend.listMessages("r")).map((m) => (m.author === "user" ? `나: ${m.body}` : `${m.role}/${m.ai}: ${m.body}`));
+    return { backend, talk, log, open: () => open() };
+  }
+
+  it("팀장이 넘기면 작업은 뒤에서 돌고, 그동안에도 팀장과 말한다. 작업의 결과는 팀장에게 간다", async () => {
+    const { talk, log, open } = await setup(['맡기겠습니다.\n<handoff to="build">hello.txt를 만든다.</handoff>', "답입니다.", "만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>", "다 됐습니다."]);
+    const first = talk.say(duo, "만들어 줘");
+    await until(() => talk.state("r").work?.role === "build");
+    expect(talk.state("r").live).toBeNull();
+    // 작업이 도는 동안 보낸 말은 쌓이지 않고 팀장이 바로 답한다.
+    const second = talk.say(duo, "그동안 질문 하나");
+    await until(async () => (await log()).includes("lead/claude: 답입니다."));
+    expect(talk.queue("r")).toEqual([]);
+    expect(talk.state("r").work?.role).toBe("build");
+    open();
+    await Promise.all([first, second]);
+    expect(await log()).toEqual(["나: 만들어 줘", "lead/claude: 맡기겠습니다.", "나: 그동안 질문 하나", "lead/claude: 답입니다.", "build/codex: 만들었습니다.", "review/claude: 문제없습니다.", "lead/claude: 다 됐습니다."]);
+    expect(talk.state("r")).toEqual({ live: null, work: null, problem: null });
+  });
+
+  it("작업이 도는 동안 넘긴 일은 쌓였다가 앞의 작업이 끝나면 돈다", async () => {
+    const { backend, talk, log, open } = await setup([
+      '맡기겠습니다.\n<handoff to="build">a.txt를 만든다.</handoff>',
+      '이것도 맡기겠습니다.\n<handoff to="build">b.txt를 만든다.</handoff>',
+      "a를 만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>",
+      "b를 만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>",
+      "a가 됐습니다.", "b도 됐습니다.",
+    ]);
+    const first = talk.say(duo, "a 만들어 줘");
+    await until(() => talk.state("r").work?.role === "build");
+    const second = talk.say(duo, "b도 만들어 줘");
+    await until(async () => (await log()).length === 4);
+    // 같은 폴더를 고치므로 만들기는 하나씩 돈다.
+    expect(backend.runs.filter((r) => r.cmd === "codex").length).toBe(1);
+    open();
+    await Promise.all([first, second]);
+    const builds = (await log()).filter((l) => l.startsWith("build/"));
+    expect(builds).toEqual(["build/codex: a를 만들었습니다.", "build/codex: b를 만들었습니다."]);
+    expect((await log()).at(-1)).toMatch(/^lead\/claude: /);
+  });
+
+  it("작업 중에 바꾸라고 하면 팀장은 진행을 받아 보고 멈추기를 묻고, 승인하면 작업을 멈춘 뒤 고칠 일을 넘긴다", async () => {
+    const HALT = '진행을 보니 멈추고 고치는 편이 낫습니다.\n<confirm kind="halt" summary="지금 작업을 멈추고 고칠까요?">\n파란색으로 바뀌었다. 아직 만드는 중이다.\n</confirm>';
+    const { backend, talk, log, open } = await setup([
+      '맡기겠습니다.\n<handoff to="build">빨간 단추를 만든다.</handoff>',
+      HALT,
+      '고칠 일을 맡기겠습니다.\n<handoff to="build">파란 단추를 만든다.</handoff>',
+      "(멈춘 작업의 글)",
+      "파란 단추를 만들었습니다.", "문제없습니다.\n<verdict>pass</verdict>", "다 됐습니다.",
+    ]);
+    const first = talk.say(duo, "빨간 단추 만들어 줘");
+    await until(() => talk.state("r").work?.role === "build");
+    const second = talk.say(duo, "아니 파란색으로 바꿔 줘");
+    await until(async () => (await backend.listConfirms("r")).length === 1);
+    // 팀장은 도는 작업의 진행을 받았다.
+    const asked = backend.runs.filter((r) => r.cmd === "claude")[1].prompt;
+    expect(asked).toContain("[뒤에서 도는 작업: 앱이 알린다]");
+    expect(asked).toContain("만들기(코덱스)가 일하는 중");
+    expect(asked).toContain("맡긴 일: 빨간 단추를 만든다.");
+    const [card] = await backend.listConfirms("r");
+    expect([card.kind, card.status]).toEqual(["halt", "pending"]);
+    // 팀장이 일하지 않아도, 작업이 도는 중에도 누를 수 있다.
+    const decided = talk.decide(duo, card, true);
+    await until(async () => (await log()).some((l) => l.startsWith("lead/claude: 고칠 일을")));
+    open();
+    await Promise.all([first, second, decided]);
+    const roles = (await log()).map((l) => l.split(":")[0]);
+    expect(roles).toEqual(["나", "lead/claude", "나", "lead/claude", "lead/claude", "build/codex", "build/codex", "review/claude", "lead/claude"]);
+    expect((await log()).filter((l) => l.startsWith("build/")).at(-1)).toBe("build/codex: 파란 단추를 만들었습니다.");
+    expect(backend.runs.some((r) => r.prompt.includes("[확인 카드 결과: 사용자가 승인했고 실행됐다]\n물음: 지금 작업을 멈추고 고칠까요?") && r.prompt.includes("작업을 멈췄다."))).toBe(true);
+  });
+
+  it("도는 작업이 없으면 멈추기 카드는 생기지 않는다", async () => {
+    const { backend, talk } = await setup(['<confirm kind="halt" summary="멈출까요?">까닭</confirm>']);
+    await talk.say(duo, "멈춰");
+    expect(await backend.listConfirms("r")).toEqual([]);
+  });
+
+  it("멈추면 작업도 멈추고, 쌓인 작업과 결과는 버린다", async () => {
+    const { talk, log, open } = await setup(['맡기겠습니다.\n<handoff to="build">a.txt를 만든다.</handoff>']);
+    const first = talk.say(duo, "만들어 줘");
+    await until(() => talk.state("r").work?.role === "build");
+    void talk.stop("r");
+    // 가짜 CLI는 멈추기를 듣지 않으므로 붙잡은 것을 풀어 끝나게 한다.
+    open();
+    await first;
+    expect(talk.state("r")).toEqual({ live: null, work: null, problem: null });
+    // 멈추기 전까지 나온 만들기의 글은 남고, 검토와 팀장은 띄우지 않는다.
+    expect((await log()).map((l) => l.split(":")[0])).toEqual(["나", "lead/claude", "build/codex"]);
   });
 });

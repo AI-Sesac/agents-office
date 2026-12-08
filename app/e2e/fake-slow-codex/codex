@@ -1,0 +1,21 @@
+#!/bin/bash
+# 시험용 가짜 codex(e2e/change.spec.mjs). 만들기의 첫 작업은 오래 걸려(멈추기를 시험한다), 그 뒤의 작업은 바로 끝난다.
+# 작업마다 지시를 받은 그대로 단추.txt에 적는다(파란, 빨간 같은 말이 지시에 있으면 그것을).
+# 대화가 아닌 것(로그인 상태, 모델 목록)은 진짜 codex에 넘긴다.
+if [ "$1" != "exec" ]; then
+  self=$(cd "$(dirname "$0")" && pwd)
+  real=$(PATH=$(echo "$PATH" | tr ':' '\n' | grep -vx "$self" | paste -sd: -) command -v codex)
+  exec "$real" "$@"
+fi
+IN=$(cat)
+id=fake-slow-codex-$$
+printf '{"type":"thread.started","thread_id":"%s"}\n' "$id"
+if [ ! -f .slow-done ]; then
+  touch .slow-done
+  sleep "${FAKE_CODEX_SLOW:-90}"
+fi
+case "$IN" in *파란*) color=파란 ;; *) color=빨간 ;; esac
+printf '%s 단추\n' "$color" > 단추.txt
+text="단추.txt에 ${color} 단추를 적었습니다."
+printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$text"
+printf '{"type":"turn.completed"}\n'
