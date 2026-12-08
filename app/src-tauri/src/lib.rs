@@ -47,61 +47,15 @@ fn data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(dir)
 }
 
-/// 한글(자모 포함)이 들어 있는지. 방의 폴더 경로에는 한글을 쓰지 않는다(rooms.ts의 hasHangul과 같은 범위).
-fn has_hangul(s: &str) -> bool {
-    s.chars().any(|c| {
-        matches!(
-            c as u32,
-            0x1100..=0x11FF | 0x3130..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7AF | 0xD7B0..=0xD7FF
-        )
-    })
-}
-
-fn join_parts(base: &str, parts: &[&str], windows: bool) -> String {
-    let sep = if windows { '\\' } else { '/' };
-    let mut out = base.trim_end_matches(['/', '\\']).to_string();
-    for part in parts {
-        out.push(sep);
-        out.push_str(part);
-    }
-    out
-}
-
-/// 방의 기본 위치. 문서 폴더 아래 `agent_office`를 우선 쓰되,
-/// 한글 사용자 이름이나 OneDrive 한글 문서 폴더처럼 경로에 한글이 들어가면 한글이 없는 자리로 옮긴다.
-/// 순서: 문서 폴더/agent_office -> 홈 폴더/agent_office -> 공용 문서(윈도우 C:\Users\Public\Documents\agent_office, 맥 /Users/Shared/agent_office).
-fn pick_base_folder(doc: Option<&str>, home: Option<&str>, public: Option<&str>, windows: bool) -> String {
-    if let Some(d) = doc.filter(|s| !s.is_empty()) {
-        let p = join_parts(d, &["agent_office"], windows);
-        if !has_hangul(&p) {
-            return p;
-        }
-    }
-    if let Some(h) = home.filter(|s| !s.is_empty()) {
-        let p = join_parts(h, &["agent_office"], windows);
-        if !has_hangul(&p) {
-            return p;
-        }
-    }
-    if windows {
-        let pub_dir = public.filter(|s| !s.is_empty() && !has_hangul(s)).unwrap_or(r"C:\Users\Public");
-        join_parts(pub_dir, &["Documents", "agent_office"], true)
-    } else {
-        "/Users/Shared/agent_office".to_string()
-    }
-}
-
-/// 방의 폴더를 만드는 자리: 문서 폴더 아래 `agent_office`(한글 경로면 홈 또는 공용 문서로 대체). 시험용 빌드에서는 자료 폴더 아래로 옮긴다.
+/// 방의 기본 위치는 문서 폴더 아래 `agent_office`다. 시험용 자료 경로가 지정되면 그 아래 `rooms`를 쓴다.
 #[tauri::command]
 fn base_folder(app: AppHandle) -> Result<String, String> {
-    if cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok() {
-        return Ok(data_dir(&app)?.join("rooms").display().to_string());
-    }
-    let doc = app.path().document_dir().ok().map(|p| p.display().to_string());
-    let home_path = plat::home();
-    let home = if home_path.as_os_str().is_empty() { None } else { Some(home_path.display().to_string()) };
-    let public = std::env::var("PUBLIC").ok();
-    Ok(pick_base_folder(doc.as_deref(), home.as_deref(), public.as_deref(), cfg!(windows)))
+    let dir = if cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok() {
+        data_dir(&app)?.join("rooms")
+    } else {
+        app.path().document_dir().map_err(|e| e.to_string())?.join("agent_office")
+    };
+    Ok(dir.display().to_string())
 }
 
 /// 돌고 있는 CLI를 파일에 적어 둔다. 앱이 강제로 죽으면 다음 실행 때 이 목록으로 남은 것을 치운다.
@@ -967,34 +921,5 @@ mod codex_trace_tests {
         let input = "const r = await tools.exec_command({cmd:\"echo x > ~/Documents/a \\\"q\\\"\", max_output_tokens:1000});\nawait tools.exec_command({ cmd: 'ls -la' });";
         assert_eq!(super::js_cmds(input), vec!["echo x > ~/Documents/a \"q\"".to_string(), "ls -la".to_string()]);
         assert!(super::js_cmds("text('no commands')").is_empty());
-    }
-
-    #[test]
-    fn pick_base_folder_avoids_hangul_paths() {
-        // 일반 영문 경로는 문서 폴더 아래를 그대로 쓴다.
-        assert_eq!(
-            super::pick_base_folder(Some(r"C:\Users\me\Documents"), Some(r"C:\Users\me"), Some(r"C:\Users\Public"), true),
-            r"C:\Users\me\Documents\agent_office"
-        );
-        // OneDrive 한글 문서 폴더는 영문 홈 폴더 아래로 옮긴다.
-        assert_eq!(
-            super::pick_base_folder(Some(r"C:\Users\me\OneDrive\문서"), Some(r"C:\Users\me"), Some(r"C:\Users\Public"), true),
-            r"C:\Users\me\agent_office"
-        );
-        // 한글 사용자 이름은 공용 문서 아래로 옮긴다.
-        assert_eq!(
-            super::pick_base_folder(Some(r"C:\Users\홍길동\Documents"), Some(r"C:\Users\홍길동"), Some(r"C:\Users\Public"), true),
-            r"C:\Users\Public\Documents\agent_office"
-        );
-        // 다른 드라이브의 PUBLIC과 NFD 풀어쓴 한글도 처리한다.
-        assert_eq!(
-            super::pick_base_folder(Some("D:\\Users\\\u{1112}\u{1169}\u{11BC}\\OneDrive\\문서"), Some("D:\\Users\\\u{1112}\u{1169}\u{11BC}"), Some(r"D:\Users\Public"), true),
-            r"D:\Users\Public\Documents\agent_office"
-        );
-        // 문서와 홈을 찾지 못해도 공용 문서로 내려간다.
-        assert_eq!(super::pick_base_folder(None, None, None, true), r"C:\Users\Public\Documents\agent_office");
-        // 맥: 영문이면 문서 아래, 한글 사용자 이름이면 /Users/Shared 아래.
-        assert_eq!(super::pick_base_folder(Some("/Users/me/Documents"), Some("/Users/me"), None, false), "/Users/me/Documents/agent_office");
-        assert_eq!(super::pick_base_folder(Some("/Users/홍길동/Documents"), Some("/Users/홍길동"), None, false), "/Users/Shared/agent_office");
     }
 }
