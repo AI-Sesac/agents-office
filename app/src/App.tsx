@@ -1245,15 +1245,18 @@ function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]
  * 일하는 동안 보낸 말. 입력칸 위에 차례로 쌓이고, 앞의 일이 끝나면 하나씩 보내진다.
  * 먼저 보내기, 수정(연필: 쌓인 데서 빼서 입력칸으로 돌려놓는다), 삭제(휴지통).
  */
-/** 차례를 기다리는 작업. 맡을 역할과 맡긴 일의 첫 줄. */
+/** 차례를 기다리는 작업. 맡을 역할과 맡긴 일의 첫 줄. 누르면 맡긴 일 전체를 펼친다. */
 function JobList({ items, onDelete }: { items: Waiting[]; onDelete: (id: string) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
   return (
     <ol className="queue jobs" id="jobs">
       {items.map((j, i) => (
         <li key={j.id} data-job={j.id} data-to={j.to}>
           <span className="n">{i + 1}</span>
           <span className="role">{j.label}</span>
-          <span className="text">{j.task.replace(/\s+/g, " ").trim()}</span>
+          <button type="button" className="text" aria-expanded={open === j.id} onClick={() => setOpen(open === j.id ? null : j.id)}>
+            {open === j.id ? j.task.trim() : j.task.replace(/\s+/g, " ").trim()}
+          </button>
           <button type="button" className="icon bare-icon" data-unjob={j.id} aria-label="삭제" title="삭제" onClick={() => onDelete(j.id)}>
             <Glyph name="trash" size={20} />
           </button>

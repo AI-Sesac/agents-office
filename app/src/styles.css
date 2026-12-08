@@ -491,6 +491,9 @@ button#usage-refresh[aria-busy="true"] svg { animation: spin .8s linear infinite
 /* 기다리는 작업. 쌓인 말 위에 함께 있으면 사이를 띄운다. */
 .queue .role { color: var(--muted); flex: none; }
 .jobs + .queue { margin-top: 16px; }
+.jobs button.text { height: auto; padding: 0; border: 0; background: none; font-weight: inherit; text-align: left; cursor: pointer; }
+.jobs button.text[aria-expanded="true"] { white-space: pre-wrap; text-overflow: clip; overflow: auto; max-height: 40vh; line-height: 1.5; }
+.jobs li:has(button.text[aria-expanded="true"]) { align-items: flex-start; }
 /* 일하는 중 표시: 입력칸 아래 줄, 멈추기 왼쪽 */
 .working { display: inline-flex; align-items: center; gap: 8px; margin-right: 8px; font-size: 15px; color: var(--muted); white-space: nowrap; }
 .working .dot.s-working, .by .dot.s-working { width: 14px; height: 14px; flex: none; }

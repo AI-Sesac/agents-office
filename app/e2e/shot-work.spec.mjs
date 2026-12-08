@@ -33,6 +33,10 @@ test('팀장과 작업이 함께 도는 화면', async ({ tauriPage: p }) => {
   await send(p, '그리고 이것도 봐 주세요');
   await settle();
   await p.screenshot({ path: 'e2e/shot-work.png' });
+  // 기다리는 작업을 누르면 맡긴 일 전체가 펼쳐진다.
+  await p.click('#jobs li:first-child .text');
+  await settle();
+  await p.screenshot({ path: 'e2e/shot-work-open.png' });
   await p.click('#stop');
   await p.waitForFunction(`!document.querySelector('#live')`, 60000);
 });

@@ -108,6 +108,8 @@ test('팀 방: 작업이 도는 동안 보낸 말은 쌓이지 않고 팀장이 
   await p.waitForSelector('#jobs li[data-to="build"]', 40000);
   expect(await p.textContent('#jobs li .role')).toBe('만들기');
   expect(await p.textContent('#jobs li .text')).toBe('hello.txt를 만들어라.');
+  await p.click('#jobs li .text');
+  expect(await p.getAttribute('#jobs li .text', 'aria-expanded')).toBe('true');
   expect(await p.getAttribute('#jobs li [data-unjob]', 'aria-label')).toBe('삭제');
   await p.click('#jobs li [data-unjob]');
   await p.waitForFunction(`!document.getElementById('jobs')`, 5000);
