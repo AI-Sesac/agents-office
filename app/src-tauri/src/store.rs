@@ -622,7 +622,7 @@ pub fn message_add(db: State<Db>, message: Message) -> Result<i64, String> {
 pub struct Confirm {
     pub id: String,
     pub room_id: String,
-    /// delete | export | install | uninstall | publish | pay | run | start
+    /// delete | export | install | uninstall | publish | pay | run | start | plan
     pub kind: String,
     /// 카드의 제목. AI가 쓴 한 줄.
     pub summary: String,
@@ -639,7 +639,7 @@ pub struct Confirm {
     pub decided_at: Option<String>,
 }
 
-const KINDS: [&str; 8] = ["delete", "export", "install", "uninstall", "publish", "pay", "run", "start"];
+const KINDS: [&str; 9] = ["delete", "export", "install", "uninstall", "publish", "pay", "run", "start", "plan"];
 
 fn confirm_row(r: &rusqlite::Row) -> rusqlite::Result<Confirm> {
     Ok(Confirm {

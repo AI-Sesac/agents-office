@@ -1,7 +1,7 @@
 /**
  * 확인 카드. 되돌리기 어려운 일은 AI가 하지 못하고, 사용자가 승인하면 앱이 실행한다. (docs/기획서.md 6.5, docs/기술명세.md 4.6)
  */
-export type ConfirmKind = "delete" | "export" | "install" | "uninstall" | "publish" | "pay" | "run" | "start";
+export type ConfirmKind = "delete" | "export" | "install" | "uninstall" | "publish" | "pay" | "run" | "start" | "plan";
 export type ConfirmStatus = "pending" | "later" | "approved" | "running" | "done" | "failed" | "dismissed";
 
 export type Confirm = {
@@ -10,7 +10,7 @@ export type Confirm = {
   kind: ConfirmKind;
   /** 카드의 제목. AI가 쓴 한 줄의 물음. */
   summary: string;
-  /** delete, export는 방의 폴더에서 본 파일 경로(줄마다 하나). 나머지는 승인 뒤 방의 폴더에서 실행할 명령. */
+  /** delete, export는 방의 폴더에서 본 파일 경로(줄마다 하나). plan은 팀장이 사용자와 합의한 내용(설계에게 그대로 간다). 나머지는 승인 뒤 방의 폴더에서 실행할 명령. */
   detail: string;
   status: ConfirmStatus;
   result: string | null;
@@ -18,9 +18,9 @@ export type Confirm = {
   decidedAt: string | null;
 };
 
-export const KINDS: ConfirmKind[] = ["delete", "export", "install", "uninstall", "publish", "pay", "run", "start"];
+export const KINDS: ConfirmKind[] = ["delete", "export", "install", "uninstall", "publish", "pay", "run", "start", "plan"];
 /** 실행 버튼의 이름. */
-export const ACTION: Record<ConfirmKind, string> = { delete: "삭제", export: "내보내기", install: "설치", uninstall: "제거", publish: "올리기", pay: "결제", run: "실행", start: "실행" };
+export const ACTION: Record<ConfirmKind, string> = { delete: "삭제", export: "내보내기", install: "설치", uninstall: "제거", publish: "올리기", pay: "결제", run: "실행", start: "실행", plan: "진행" };
 /** 하면 어떻게 되는지 한 줄. */
 export const EFFECT: Record<ConfirmKind, string> = {
   delete: "휴지통으로 이동합니다.",
@@ -31,6 +31,7 @@ export const EFFECT: Record<ConfirmKind, string> = {
   pay: "과금이 됩니다.",
   run: "제한 없이 이 컴퓨터에서 실행됩니다.",
   start: "제한 없이 터미널에서 계속 실행됩니다.",
+  plan: "설계, 만들기, 검토를 이어서 진행합니다.",
 };
 /**
  * 카드에 보일 종류. 설치로 온 것이라도 명령이 제거이면 제거로 보인다.

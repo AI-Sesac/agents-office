@@ -11,7 +11,7 @@ import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
 import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
-import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parseHandoff, parseVerdict, promisedHandoff, visible } from "./team";
+import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, parseHandoff, parseVerdict, promisedHandoff, visible, type Handoff } from "./team";
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구, detail은 그 대상. began은 이 역할이 일을 받은 때(밀리초). */
 /** retry: CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이면 몇 번째인지. 글이나 도구가 다시 오면 지운다. */
@@ -330,7 +330,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       onChange(room.id, "usage");
     }
     // 되돌리기 어려운 일은 AI가 하지 못한다. 확인을 구하면 카드로 만들어 사용자에게 묻는다.
+    // 합의안 카드는 팀 방의 팀장만 낸다. 새 합의안이 오면 옛 합의안은 닫는다.
     for (const c of parseConfirms(r.raw)) {
+      if (c.kind === "plan" && (solo || role !== "lead")) continue;
+      if (c.kind === "plan") await closePlans(room);
       await backend.addConfirm({ ...c, id: crypto.randomUUID(), roomId: room.id, createdAt: new Date().toISOString() });
       onChange(room.id, "log");
     }
@@ -351,6 +354,15 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     for (const role of roles) await backend.setSession(room.id, room.roles[role], role, null);
   }
 
+  /** 열려 있는 합의안 카드를 닫는다. 새 합의안이 오거나 일이 이미 넘어갔으면 옛 카드를 누를 까닭이 없다. */
+  async function closePlans(room: Room): Promise<void> {
+    for (const c of await backend.listConfirms(room.id)) {
+      if (c.kind !== "plan" || (c.status !== "pending" && c.status !== "later")) continue;
+      if (c.status === "pending") await backend.decideConfirm(c.id, false);
+      await backend.dismissConfirm(c.id);
+    }
+  }
+
   /** 만들기에게 시키고, 검토가 통과시킬 때까지(정해진 횟수 안에서) 고치게 한다. 팀장에게 돌려줄 글을 만든다. */
   async function build(room: Room, request: string, task: string, images: string[]): Promise<string> {
     await fresh(room, "build", "review");
@@ -363,8 +375,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     }
   }
 
-  /** 사용자의 말 하나(또는 확인 카드의 결과)에 대한 처음부터 끝까지. first를 주면 팀장에게는 그 글이 먼저 간다. */
-  async function chain(stale: Room, body: string, attachments: string[], first?: string, replyTo?: string | null): Promise<void> {
+  /**
+   * 사용자의 말 하나(또는 확인 카드의 결과)에 대한 처음부터 끝까지. first를 주면 팀장에게는 그 글이 먼저 간다.
+   * start를 주면 팀장을 거치지 않고 그 넘기기로 시작한다(승인된 합의안).
+   */
+  async function chain(stale: Room, body: string, attachments: string[], first?: string, replyTo?: string | null, start?: Handoff): Promise<void> {
     if (states.get(stale.id)?.live) return;
     let problem: Problem | null = null;
     let who: Ai | null = null;
@@ -386,16 +401,23 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         return;
       }
       for (let handoffs = 0; ; handoffs++) {
-        const lead = await ask(room, "lead", toLead, handoffs === 0 ? images : []);
-        let handoff = parseHandoff(lead.raw);
-        // 넘긴다고 말만 하고 모양을 빠뜨렸으면 한 번 되묻는다. 모양만 오면 글이 비어 새 말로 남지 않는다.
-        if (!handoff && promisedHandoff(lead.raw)) handoff = parseHandoff((await ask(room, "lead", PROMPTS.remind)).raw);
-        if (!handoff || handoffs >= MAX_HANDOFFS) break;
+        let handoff: Handoff | null = handoffs === 0 && start ? start : null;
+        if (!handoff) {
+          const lead = await ask(room, "lead", toLead, handoffs === 0 ? images : []);
+          // 합의안을 낸 답에서는 넘기지 않는다. 사용자가 카드를 눌러야 넘어간다. 가벼운 모델은 확인을 건너뛰고 일을 시작한다.
+          if (parseConfirms(lead.raw).some((c) => c.kind === "plan")) break;
+          handoff = parseHandoff(lead.raw);
+          // 넘긴다고 말만 하고 모양을 빠뜨렸으면 한 번 되묻는다. 모양만 오면 글이 비어 새 말로 남지 않는다.
+          if (!handoff && promisedHandoff(lead.raw)) handoff = parseHandoff((await ask(room, "lead", PROMPTS.remind)).raw);
+          if (!handoff || handoffs >= MAX_HANDOFFS) break;
+          // 사용자가 카드 대신 말로 진행하라고 해서 넘어갔으면 남은 합의안 카드는 닫는다.
+          await closePlans(room);
+        }
         if (handoff.to === "build") toLead = await build(room, request, handoff.task, images);
         else {
           await fresh(room, "design");
           const designed = await ask(room, "design", PROMPTS.task(handoff.task), images);
-          toLead = PROMPTS.designed(designed.text, designed.blocked);
+          toLead = PROMPTS.designed(designed.text, designed.blocked, handoff === start);
         }
       }
     } catch (e) {
@@ -473,6 +495,14 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     await backend.decideConfirm(card.id, approve);
     onChange(room.id, "log");
     if (!approve) return;
+    // 합의안: 실행할 것이 없다. 합의한 내용을 그대로 설계에게 넘기고, 검토는 그것에 비추어 본다.
+    if (card.kind === "plan") {
+      await backend.runConfirm(card.id);
+      await backend.finishConfirm(card.id, true, "");
+      onChange(room.id, "log");
+      await chain(room, card.detail, [], undefined, null, { to: "design", task: card.detail });
+      return;
+    }
     let ok = true;
     let result = "";
     try {
