@@ -214,6 +214,10 @@ fn uuid() -> String {
     format!("{t:x}-{}", SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
 }
 
+pub fn running_count(terms: &Terms) -> usize {
+    terms.0.lock().unwrap().values().filter(|t| t.info.running).count()
+}
+
 /// 방의 터미널을 모두 끝내고 지운다. 방을 지울 때와 앱이 끝날 때 쓴다.
 pub fn close_where(terms: &Terms, keep: impl Fn(&TermInfo) -> bool) {
     let gone: Vec<Term> = {
@@ -287,6 +291,28 @@ mod tests {
         assert_eq!(decode(&mut p, &han[2..]), "한");
         assert_eq!(decode(&mut p, b"a\xffb"), "a\u{FFFD}b");
         assert!(p.is_empty());
+    }
+
+    #[test]
+    fn running_count_excludes_finished_terminals() {
+        let terms = Terms::default();
+        assert_eq!(running_count(&terms), 0);
+        let pair = native_pty_system().openpty(PtySize::default()).unwrap();
+        let mut child = pair.slave.spawn_command(command(Some("exit 0"))).unwrap();
+        drop(pair.slave);
+        let term = Term {
+            info: TermInfo { id: "term-test".into(), room_id: "room-test".into(), n: 1, command: None, running: true, code: None },
+            writer: pair.master.take_writer().unwrap(),
+            master: pair.master,
+            killer: child.clone_killer(),
+            out: String::new(),
+            end: 0,
+        };
+        terms.0.lock().unwrap().insert(term.info.id.clone(), term);
+        assert_eq!(running_count(&terms), 1);
+        child.wait().unwrap();
+        terms.0.lock().unwrap().get_mut("term-test").unwrap().info.running = false;
+        assert_eq!(running_count(&terms), 0);
     }
 
     /// 그 운영체제의 터미널(맥 PTY, 윈도우 ConPTY)로 명령을 띄우고, 넣은 키를 받아 낸 출력을 읽는다.

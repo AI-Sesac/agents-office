@@ -84,9 +84,10 @@ for c in claude codex agy; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 238건
+npm test                              # 단위 시험 292건
+npm run test:scripts                  # 배포 스크립트 시험 6건(가짜 키로 업데이트 서명과 latest.json)
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
-npm run e2e                           # 실제 앱 창을 띄워 162건, 8~9분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
+npm run e2e                           # 실제 앱 창을 띄워 176건(시험 파일 38개), 8~9분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
 cd ..
 
 tools/op-openpencil/install.sh        # 화면 시안용 OpenPencil 래퍼 설치 (맥 전용, 한 번만)
@@ -118,6 +119,10 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 - 실제 앱 시험은 클로드, 코덱스, 제미나이(`agy`)가 모두 깔려 있고 로그인돼 있어야 통과한다. `bundled.spec.mjs`는 세 공식 데스크톱 앱(Claude, ChatGPT, Gemini)도 깔려 있어야 한다.
 - `solo.spec`의 "팀으로 키우면 역할이 생기고, 팀장이 앞의 대화를 이어받는다"는 AI가 쓴 인계 노트에 첫 말("초록")이 적혀야 통과한다. 노트가 그것을 빠뜨리면 실패한다(2026-12-07에 한 번 그랬고, 다시 돌리니 통과했다). 앱의 문제가 아니다.
 - 실제 앱 시험은 화면의 접힘 상태, 글자 크기, 거절된 모델의 기록(`localStorage`)을 쓰고 끝에 처음 값으로 돌려놓는다. 중간에 끊으면 바뀐 채로 남을 수 있다(개발 모드의 앱과 같은 저장소를 쓴다).
+- 앱 안의 업데이트(`docs/배포.md` "앱 안의 업데이트"): 시험용 빌드와 개발 모드는 업데이트를 확인하지 않는다. 시험용 빌드에 `OFFICE_UPDATE_URL`을 주면 그 주소만 보고, 받고 서명을 검증하는 데까지만 하고 설치하지 않는다(실행 파일이 바뀌지 않는다). `OFFICE_UPDATE_URL`은 `--features e2e` 빌드에서만 듣는다. 배포 빌드에 이 이름이 들어가면 `release-macos.sh`가 실패한다.
+- `update.spec.mjs`는 `127.0.0.1:8765`에 서버를 띄운다. 그 포트를 쓰는 다른 것이 떠 있으면 실패한다.
+- 업데이트 서명 키(`~/.tauri/agent-office-updater.key`)와 그 비밀번호(키체인 `agent-office-updater`)는 맥 미니에만 있다. 오멘과 맥북에어에는 두지 않는다. 키와 비밀번호를 저장소, 로그, 릴리스 글에 넣지 않는다. 키를 잃으면 깔린 앱이 다시는 앱 안에서 올라가지 못한다.
+- 오멘에서 빌드한 윈도우 설치 파일은 맥 미니로 가져온 뒤 `node scripts/update.mjs sign windows`로 서명해야 `npm run publish`가 통과한다.
 - `npm run e2e`가 도는 동안 다른 곳에서 클로드를 `--permission-prompts none`으로 띄우면(예: `npm run measure`) 멈추기 시험이 실패한다. 함께 돌리지 않는다.
 - `npm run measure`는 교차 검토의 효과를 재는 실험이다(`docs/교차검토_측정.md`). 실제 AI를 수십 번 부르고, 가계부 앱(`MEASURE_ONLY=ledger`)은 구성 넷을 함께 돌려 한 회차에 7분쯤 걸린다. 채점 도구를 고치면 떠 둔 결과물을 AI 없이 다시 채점할 수 있다(`measure/ledger/regrade.measure.ts`). 무료 제미나이는 검토 한 번에 주간 한도의 5%를 쓴다. 만들기를 맡은 코덱스가 만든 것을 시험하려고 크롬을 띄우려다 죽는 일이 있었다(충돌 기록이 남는다. 쓰던 크롬은 영향이 없다).
 - 실제 포인터로 끌어다 놓기: `app/e2e/drag.sh`. `npm run e2e` 다음에, 돌리기 전에 알리고 돌린다. 앱은 `CLAUDE_CONFIG_DIR`의 로그인을 쓰고, 아이콘으로 띄우면 `~/.claude`의 로그인을 쓴다. 원래 기기의 `~/.claude` 로그인은 살아 있다(2026-12-02 확인. 전에는 만료돼 있어 "로그인 필요"가 떴다).

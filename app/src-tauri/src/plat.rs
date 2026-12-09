@@ -4,6 +4,26 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[cfg(target_os = "macos")]
+pub fn read_only_volume(path: &Path) -> bool {
+    use std::{ffi::CString, mem::MaybeUninit, os::unix::ffi::OsStrExt};
+
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut stats = MaybeUninit::<libc::statfs>::uninit();
+    // statfs는 성공한 경우에만 구조체를 초기화한다.
+    unsafe {
+        libc::statfs(path.as_ptr(), stats.as_mut_ptr()) == 0
+            && stats.assume_init().f_flags & libc::MNT_RDONLY as u32 != 0
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn read_only_volume(_path: &Path) -> bool {
+    false
+}
+
 /// 사용자의 홈 폴더. 윈도우에는 보통 `HOME`이 없어 `USERPROFILE`을 본다.
 pub fn home() -> PathBuf {
     std::env::var_os("HOME").filter(|h| !h.is_empty()).or_else(|| if cfg!(windows) { std::env::var_os("USERPROFILE") } else { None }).map(PathBuf::from).unwrap_or_default()
@@ -342,6 +362,11 @@ pub fn trash(file: &Path, free_name: impl Fn(&Path, &str) -> String) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temp_volume_is_writable() {
+        assert!(!read_only_volume(&std::env::temp_dir()));
+    }
 
     #[test]
     fn desktop_claude_copy_only_while_app_installed() {

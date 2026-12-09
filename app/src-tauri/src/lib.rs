@@ -4,6 +4,7 @@ mod state;
 mod store;
 mod term;
 mod text;
+mod update;
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -728,7 +729,7 @@ fn quit(app: AppHandle) {
 }
 
 /// 창을 다시 보이고 앞으로 가져온다. 맥에서 창을 닫으면 숨기만 하므로, Dock 아이콘을 누르면 이것으로 돌아온다.
-fn show_main(app: &AppHandle) {
+pub(crate) fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
@@ -757,12 +758,31 @@ fn e2e_window(app: AppHandle, action: String, width: Option<f64>, height: Option
     w.is_visible().map_err(|e| e.to_string())
 }
 
+/// 상태와 사용량을 읽는 실행은 AI의 작업이 아니다.
+pub(crate) fn working(app: &AppHandle) -> bool {
+    app.state::<Runs>().0.lock().unwrap().keys().any(|k| !k.starts_with("status-") && !k.starts_with("usage-"))
+}
+
+/// 앱 종료와 업데이트 때 돌던 CLI와 방의 터미널을 모두 끝낸다.
+pub(crate) fn stop_children(app: &AppHandle) {
+    for (_, pid) in app.state::<Runs>().0.lock().unwrap().drain() {
+        plat::kill_group(pid);
+    }
+    if let Some(terms) = app.try_state::<term::Terms>() {
+        term::close_where(&terms, |_| false);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     plat::fix_path();
     plat::add_bundled_path();
     scrub_env();
-    let builder = tauri::Builder::default().manage(Runs::default()).manage(Inputs::default()).plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default()
+        .manage(Runs::default())
+        .manage(Inputs::default())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_playwright::init()).plugin(tauri_plugin_mcp_bridge::init());
     // 시험 중에는 사용자가 쓰던 창의 포커스를 뺏지 않는다.
@@ -792,6 +812,7 @@ pub fn run() {
             let conn = store::open(&data_dir(app.handle())?.join("office.db"))?;
             app.manage(store::Db(Mutex::new(conn)));
             app.manage(term::Terms::default());
+            app.manage(update::Pending::default());
             // 시험 창은 숨긴 채 만들어(tauri.e2e.conf.json) 기억한 자리로 옮긴 뒤 보인다.
             #[cfg(feature = "e2e")]
             if let Some(w) = app.get_webview_window("main") {
@@ -861,7 +882,10 @@ pub fn run() {
             term::term_write,
             term::term_resize,
             term::term_close,
-            term::term_close_room
+            term::term_close_room,
+            update::update_check,
+            update::update_blockers,
+            update::update_install
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -873,9 +897,7 @@ pub fn run() {
             }
             // 사용자가 끄려는데(Cmd+Q, 윈도우의 창 닫기) AI가 돌고 있으면 묻는다. app.exit()로 끄는 것(code가 있다)은 묻지 않는다.
             if let RunEvent::ExitRequested { code: None, api, .. } = &event {
-                // 상태와 사용량을 읽는 실행은 AI의 작업이 아니다.
-                let working = app.state::<Runs>().0.lock().unwrap().keys().any(|k| !k.starts_with("status-") && !k.starts_with("usage-"));
-                if working {
+                if working(app) {
                     api.prevent_exit();
                     show_main(app);
                     let h = app.clone();
@@ -892,13 +914,7 @@ pub fn run() {
             }
             // 앱이 끝날 때 돌던 CLI를 남기지 않는다.
             if let RunEvent::Exit = event {
-                for (_, pid) in app.state::<Runs>().0.lock().unwrap().drain() {
-                    plat::kill_group(pid);
-                }
-                // 방의 터미널(셸, 계속 실행 중인 명령)도 함께 끝낸다.
-                if let Some(terms) = app.try_state::<term::Terms>() {
-                    term::close_where(&terms, |_| false);
-                }
+                stop_children(app);
             }
         });
 }

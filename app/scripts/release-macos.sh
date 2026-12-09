@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 배포용 맥 앱을 만든다: universal 빌드, Developer ID 서명, 공증, 스테이플, 검증. (docs/배포.md)
+# 배포용 맥 앱을 만든다: universal 빌드, Developer ID 서명, 공증, 스테이플, 검증, 업데이트 묶음 서명. (docs/배포.md)
 # 사용: npm run release:macos
 #   APPLE_SIGNING_IDENTITY  서명 인증서의 SHA-1. 없으면 키체인의 Developer ID Application을 찾는다.
 #   NOTARY_PROFILE          notarytool 자격 증명 프로파일 이름(기본 tinyfarm). 없거나 쓸 수 없으면 공증을 건너뛴다.
@@ -35,7 +35,7 @@ if codesign -d --requirements - "$APP" 2>&1 | grep -q cdhash; then echo "실패:
 echo "OK: 인증서 기반 식별 조건이다"
 [[ $(lipo -archs "$BIN") == *x86_64*arm64* || $(lipo -archs "$BIN") == *arm64*x86_64* ]] || { echo "실패: universal이 아니다: $(lipo -archs "$BIN")"; exit 1; }
 echo "OK: universal ($(lipo -archs "$BIN"))"
-if strings "$BIN" | grep -q "tauri-playwright"; then echo "실패: 시험용 통로가 들어 있다"; exit 1; fi
+if strings "$BIN" | grep -E "tauri-playwright|OFFICE_UPDATE_URL" > /dev/null; then echo "실패: 시험용 통로가 들어 있다"; exit 1; fi
 echo "OK: 시험용 통로가 없다"
 
 # 4. 공증. dmg를 내면 안의 앱도 함께 공증된다. 표는 dmg와 앱 양쪽에 붙인다.
@@ -54,8 +54,21 @@ xcrun stapler staple "$DMG"
 xcrun stapler staple "$APP"
 spctl --assess --type execute --verbose=2 "$APP"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
-# 받는 주소가 판마다 바뀌지 않게 판이 없는 이름으로도 둔다. 릴리스에는 이 파일을 올린다.
+# 릴리스에는 판이 없는 이름의 DMG와 업데이트 묶음을 올린다.
 mkdir -p src-tauri/target/release-files
 cp "$DMG" src-tauri/target/release-files/Agent-Office-mac.dmg
+UPD=src-tauri/target/release-files/Agent-Office-mac.app.tar.gz
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf "$UPD" -C "$OUT/macos" "${APP:t}"
+(
+  T=$(mktemp -d)
+  trap 'rm -rf -- "$T"' EXIT
+  tar -xzf "$UPD" -C "$T"
+  [[ "$(ls -A "$T")" == "Agent Office.app" && -d "$T/Agent Office.app" ]] || { echo "실패: 묶음의 맨 위가 앱 하나가 아니다"; exit 1; }
+  codesign --verify --deep --strict "$T/Agent Office.app"
+  xcrun stapler validate "$T/Agent Office.app"
+  spctl --assess --type execute --verbose=2 "$T/Agent Office.app"
+)
+node scripts/update.mjs sign mac
 echo "완료: $DMG"
 echo "올릴 파일: src-tauri/target/release-files/Agent-Office-mac.dmg"
+echo "올릴 파일: $UPD"

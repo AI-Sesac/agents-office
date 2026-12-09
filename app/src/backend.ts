@@ -13,6 +13,9 @@ export type TermInfo = { id: string; roomId: string; n: number; command: string 
 /** 터미널의 출력 한 조각(end는 지금까지 흘린 글자 수), 또는 끝남. */
 export type TermEvent = { id: string; data: string; end: number } | { id: string; exit: true };
 export type Run = { runId: string; cmd: string; args: string[]; prompt: string; cwd?: string; keepStdin?: boolean };
+export type UpdateOffer = { version: string; manualOnly: boolean };
+export type UpdateBlockers = { working: boolean; terms: number };
+export type UpdateProgress = { got: number; total: number | null } | { installing: true };
 
 /** 뒤쪽 창구. 화면과 로직은 이것만 쓴다. 시험과 브라우저에서는 가짜로 바꿔 끼운다. */
 export type Backend = {
@@ -109,6 +112,9 @@ export type Backend = {
   openLoginUrl(url: string): Promise<void>;
   /** 답에 적힌 웹 링크(http, https)를 기본 브라우저로 연다. */
   openWebUrl(url: string): Promise<void>;
+  checkUpdate(): Promise<UpdateOffer | null>;
+  updateBlockers(): Promise<UpdateBlockers>;
+  installUpdate(onProgress: (p: UpdateProgress) => void): Promise<void>;
   /** AI 하나가 이 방(폴더)에서 읽는 사용자 스킬. 입력창의 `/` 목록에 쓴다. */
   listSkills(ai: Ai, folder: string): Promise<Skill[]>;
   cancel(runId: string): Promise<boolean>;
@@ -209,6 +215,16 @@ export async function tauriBackend(): Promise<Backend> {
     cliInput: (runId, text) => invoke("cli_input", { runId, text }),
     openLoginUrl: (url) => invoke("open_login_url", { url }),
     openWebUrl: (url) => invoke("open_web_url", { url }),
+    checkUpdate: () => invoke("update_check"),
+    updateBlockers: () => invoke("update_blockers"),
+    installUpdate: async (onProgress) => {
+      const unlisten = await listen<UpdateProgress>("update-progress", ({ payload }) => onProgress(payload));
+      try {
+        await invoke("update_install");
+      } finally {
+        unlisten();
+      }
+    },
     listSkills: (ai, folder) => invoke("list_skills", { ai, folder }),
     cancel: (runId) => invoke("cancel", { runId }),
     openTerm: (roomId, cwd, command, cols = 100, rows = 30) => invoke("term_open", { roomId, cwd, command, cols, rows }),
@@ -228,7 +244,19 @@ export async function tauriBackend(): Promise<Backend> {
 /** input은 keepStdin으로 띄운 실행에 cliInput으로 넣은 글이다. */
 export type FakeCli = (run: Run, onLine: (line: string) => void, cancelled: Promise<void>, input?: Promise<string>) => Promise<void>;
 
-export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: Run[]; opened: string[]; fixed: { folder: string; sinceMs: number }[]; codexContexts: Map<string, { used: number; window: number | null }>; codexCallLog: Map<string, { command: string; output: string }[]>; terms: (TermInfo & { out: string; written: string[] })[] } {
+type MemoryBackend = Backend & {
+  runs: Run[];
+  opened: string[];
+  fixed: { folder: string; sinceMs: number }[];
+  codexContexts: Map<string, { used: number; window: number | null }>;
+  codexCallLog: Map<string, { command: string; output: string }[]>;
+  terms: (TermInfo & { out: string; written: string[] })[];
+  update: UpdateOffer | null;
+  blockers: UpdateBlockers | null;
+  installResult: Backend["installUpdate"];
+};
+
+export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
   const inputs = new Map<string, (text: string) => void>();
   const opened: string[] = [];
   const rooms: Room[] = [];
@@ -263,7 +291,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
     if (!r) throw new Error("no_room");
     return r;
   };
-  return {
+  const backend: MemoryBackend = {
     runs,
     terms,
     codexContexts,
@@ -421,6 +449,12 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       if (!/^https?:\/\/\S+$/i.test(url)) throw "bad_url";
       opened.push(url);
     },
+    update: null,
+    blockers: null,
+    installResult: async (onProgress) => onProgress({ installing: true }),
+    checkUpdate: async () => backend.update,
+    updateBlockers: async () => backend.blockers ?? { working: false, terms: terms.filter((t) => t.running).length },
+    installUpdate: (onProgress) => backend.installResult(onProgress),
     cancel: async (runId) => {
       const stop = stops.get(runId);
       stop?.();
@@ -446,6 +480,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): Backend & { runs: 
       return () => termTaps.delete(fn);
     },
   };
+  return backend;
 }
 
 export const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;

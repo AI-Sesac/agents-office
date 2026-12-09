@@ -1,5 +1,5 @@
 import { cardPlace, colMin } from "./cardcol";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { Doc, Md, WEB } from "./markdown";
 import MANUAL from "./help/manual.md?raw";
@@ -7,7 +7,7 @@ import FAQ from "./help/faq.md?raw";
 import { EMPTY, changedAis, levelOf, loadCatalog, modelName, resolveModel, shownModel, type Catalog } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
 import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm } from "./confirm";
-import { Glyph, RoleIcon } from "./icons";
+import { Glyph, RoleIcon, type GlyphName } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
 import { cleanTopic, defaultFolderName, hasHangul, showPath, uniqueFolder, type Message, type Room } from "./rooms";
 import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
@@ -18,6 +18,7 @@ import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, ty
 import { ON_WINDOWS } from "./platform";
 import { createTalk, type Live, type Problem, type Queued, type Waiting } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
+import { askCopy, createUpdater, DOWNLOAD_URL, line, type UpdateState } from "./update";
 import { SIZES, SIZE_EVENT, SIZE_IDS, SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTheme, saveSize, savedMode, savedSize, setMode, sizeKey, stepSize, type SizeId, type ThemeMode } from "./theme";
 import { MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMax, oneLine, span, spotOf } from "./chatview";
 
@@ -543,6 +544,74 @@ function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; s
           <button type="submit" id="solo-save" className="primary" disabled={busy}>저장</button>
         </div>
       </form>
+    </Veil>
+  );
+}
+
+const UPDATE_GLYPH: Partial<Record<UpdateState["kind"], { name: GlyphName; tone: "ink" | "muted" | "ok" | "warn"; spin?: boolean }>> = {
+  available: { name: "upgrade", tone: "ink" },
+  "install-failed": { name: "alert", tone: "warn" },
+  "check-failed": { name: "alert", tone: "warn" },
+  checking: { name: "refresh", tone: "muted", spin: true },
+  installing: { name: "refresh", tone: "muted", spin: true },
+  downloading: { name: "download", tone: "ink" },
+  latest: { name: "check", tone: "ok" },
+};
+const BUTTON_GLYPH = { "update-run": "download", "update-retry": "refresh", "update-manual": "external" } as const;
+
+function UpdateLine({ state, working, updater, backend, isWorking }: {
+  state: UpdateState; working: boolean; updater: ReturnType<typeof createUpdater>; backend: Backend; isWorking: () => boolean;
+}) {
+  const view = line(state, working);
+  if (!view) return null;
+  const { text, buttons, percent } = view;
+  const kind = state.kind === "ask" ? state.ready.kind : state.kind;
+  const glyph = UPDATE_GLYPH[kind];
+  const available = kind === "available";
+  const actions = {
+    "update-run": () => void updater.run(isWorking),
+    "update-retry": () => state.kind === "check-failed" ? void updater.check(true) : void updater.run(isWorking),
+    "update-manual": () => void backend.openWebUrl(ON_WINDOWS ? DOWNLOAD_URL.windows : DOWNLOAD_URL.mac).catch(() => {}),
+  };
+  return (
+    <div id="update-line" className={available ? "update-line available" : "update-line"}>
+      {glyph && <Glyph name={glyph.name} size={18} className={glyph.spin ? `${glyph.tone} spin` : glyph.tone} />}
+      <span role="status">{text}</span>
+      {buttons && <div className="row">
+        {buttons.map(({ id, label, disabled, title }) => (
+          <button key={id} id={id} className={available ? "small primary with-icon" : "small with-icon"} type="button" disabled={disabled} title={title} onClick={actions[id]}>
+            <Glyph name={BUTTON_GLYPH[id]} size={16} />{label}
+          </button>
+        ))}
+      </div>}
+      {percent != null && (
+        <span id="update-progress" className="track" role="progressbar" aria-label="받는 중" aria-valuenow={percent}>
+          <span className="fill" style={{ width: `${percent}%` }} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+function UpdateAsk({ state, working, onConfirm, onClose }: {
+  state: Extract<UpdateState, { kind: "ask" }>; working: boolean; onConfirm: () => void; onClose: () => void;
+}) {
+  const copy = askCopy(state);
+  return (
+    <Veil onClose={onClose}>
+      <div id="update-ask" className="sheet narrow" role="alertdialog" aria-modal="true" aria-labelledby="update-ask-title" aria-describedby="update-ask-effect" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+        <h2 id="update-ask-title" className="row"><Glyph name="upgrade" size={22} />{copy.title}</h2>
+        <div className="row update-ask-warning">
+          <Glyph name="terminal" size={18} />
+          <p id="update-ask-effect">{copy.detail}</p>
+        </div>
+        <div className="actions">
+          <button id="update-ask-cancel" type="button" autoFocus onClick={onClose}>{copy.cancel}</button>
+          <button id="update-ask-ok" type="button" className="primary with-icon" disabled={working} title={working ? "AI 작업 중" : undefined} onClick={onConfirm}>
+            <Glyph name="download" size={16} />{copy.confirm}
+          </button>
+        </div>
+      </div>
     </Veil>
   );
 }
@@ -1806,7 +1875,24 @@ export default function App({ backend }: { backend: Backend }) {
     fresh.forEach((ai) => askedUsage.current.add(ai));
     refreshUsage(fresh);
   }, [okAis, refreshUsage]);
-  const working = !!rooms?.some((r) => busyOf(r.id));
+  const isWorking = () => !!rooms?.some((r) => busyOf(r.id));
+  const working = isWorking();
+  const updater = useMemo(() => createUpdater(backend), [backend]);
+  const update = useSyncExternalStore(updater.subscribe, updater.state);
+  useEffect(() => {
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const check = () => void updater.check(false);
+    const first = setTimeout(() => {
+      check();
+      interval = setInterval(check, 6 * 60 * 60 * 1000);
+    }, 3000);
+    return () => { clearTimeout(first); clearInterval(interval); };
+  }, [updater]);
+  useEffect(() => {
+    if (update.kind !== "latest") return;
+    const timer = setTimeout(() => updater.expire(update), 4000);
+    return () => clearTimeout(timer);
+  }, [update, updater]);
   // 다른 방에서 돌고 있는 일과, 방금 끝난 다른 방의 일(6초 동안 보인다).
   const running = (rooms ?? []).filter((r) => r.id !== currentId && busyOf(r.id)).map((r) => ({ room: r, live: busyOf(r.id)! }));
   const [done, setDone] = useState<{ room: Room; text: string } | null>(null);
@@ -2008,12 +2094,15 @@ export default function App({ backend }: { backend: Backend }) {
     <div className="app" data-rail={(railed && !!room) || undefined} data-cardcol={place === "col" || undefined}>
       <nav className="side">
         <div className="brand">
-          <span>Agent Office<small id="version">v{__APP_VERSION__}</small></span>
+          <span>Agent Office<button id="version" className="ver" type="button" aria-label="업데이트 확인" title="업데이트 확인"
+            disabled={(update.kind === "checking" && update.manual) || update.kind === "ask" || update.kind === "downloading" || update.kind === "installing"}
+            onClick={() => void updater.check(true)}>v{__APP_VERSION__}<Glyph name="refresh" size={14} /></button></span>
           <span className="row tools">
             <button type="button" id="theme" className="icon" aria-label="테마" title="테마" aria-haspopup="dialog" aria-expanded={!!themeAt} data-mode={mode} data-kind={kind} onClick={themeMenu}><Glyph name={kind === "dark" ? "moon" : "sun"} size={22} /></button>
             <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
           </span>
         </div>
+        <UpdateLine state={update} working={working} updater={updater} backend={backend} isWorking={isWorking} />
         <button id="new-room" className="wide" onClick={() => setSheet("room")}>새 방</button>
         <ul className="rooms" id="rooms">
           {rooms?.map((r) => (
@@ -2274,6 +2363,7 @@ export default function App({ backend }: { backend: Backend }) {
       )}
       {sheet === "help" && <Help onClose={() => setSheet(null)} />}
       {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => setSheet(null)} />}
+      {update.kind === "ask" && <UpdateAsk state={update} working={working} onConfirm={() => void updater.confirm(isWorking())} onClose={updater.cancel} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
       {themeAt && <ThemeMenu at={themeAt} mode={mode} onPick={pickTheme} onClose={closeTheme} />}
     </div>
