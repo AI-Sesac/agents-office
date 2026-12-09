@@ -162,7 +162,7 @@ export function Tour({ first, onExit }: { first: boolean; onExit: (done: boolean
         {index > 0 && <div className="tour-count">{index}/{last}</div>}
         <h2 id="tour-title">{step.title}</h2>
         <p id="tour-description">{step.body}</p>
-        {layout?.clip && <p className="tour-direct">눌러 보세요.</p>}
+        {layout?.clip && <p className="tour-direct">누르면 새 방을 만듭니다.</p>}
         <div className="tour-actions">
           <button type="button" onClick={() => onExit(false)}>{index === 0 ? "나중에" : "건너뛰기"}</button>
           {index > 1 && <button type="button" onClick={() => move(-1)}>뒤로</button>}

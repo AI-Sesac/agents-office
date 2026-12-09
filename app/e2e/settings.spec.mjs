@@ -125,7 +125,9 @@ test('글자 크기는 다섯 단계로 적용되고 버튼 자리와 미리보�
       await resize(p, width, 668);
       await zoom(p, width, 100);
       await open(p);
+      const { left, top } = await rect('#settings-theme-title');
       await p.click('#settings-tab-size');
+      expect(await rect('#settings-size-title')).toMatchObject({ left, top });
       await check(width, 100);
       await expect(p.locator('#size-preview')).toHaveText('Agent Office 가나다 123');
       expect(await disabled(p, '#size-reset')).toBe(true);

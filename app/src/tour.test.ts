@@ -60,6 +60,11 @@ it("가이드 제목과 본문에 금지 문구나 문장부호를 쓰지 않는
   }
 });
 
+it("새 방을 직접 여는 안내를 합니다체로 표시한다", () => {
+  const tour = readFileSync(new URL("./Tour.tsx", import.meta.url), "utf8");
+  expect(tour).toContain('className="tour-direct">누르면 새 방을 만듭니다.</p>');
+});
+
 it("단계의 id 선택자가 App.tsx에 있다", () => {
   const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
   for (const { selectors } of TOUR_STEPS) {

@@ -86,6 +86,9 @@ test('단축키 표에 운영체제에 맞는 키가 표시된다', async ({ tau
   expect(await p.count('#help-body tr')).toBe(14);
   expect(await p.textContent('#help-body tr:first-child th')).toBe('설정 열기/닫기');
   expect((await p.allTextContents('#help-body kbd')).slice(0, 2)).toEqual([mod, ',']);
+  const keyLefts = await p.evaluate("[...document.querySelectorAll('.help-keys td')].map(cell => cell.getBoundingClientRect().left)");
+  expect(keyLefts).toHaveLength(14);
+  expect(new Set(keyLefts).size).toBe(1);
   expect(await p.textContent('.help-key-or')).toBe('또는');
   await p.click('#help-close');
 });
@@ -104,7 +107,7 @@ test('결과 없음과 Esc 검색어 지우기, 닫기 조작', async ({ tauriPa
   await closed(p);
 });
 
-test('다섯 배율에서 본문과 시작 가이드 버튼이 창 안에 들어온다', async ({ tauriPage: p }) => {
+test('다섯 배율에서 본문은 가로로 넘치지 않고 왼쪽 조작부의 포커스 테두리가 보인다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
   const resize = (width, height) => inv(p, 'e2e_window', { action: 'size', width, height });
@@ -118,12 +121,29 @@ test('다섯 배율에서 본문과 시작 가이드 버튼이 창 안에 들어
       await p.waitForFunction(`Math.abs(innerWidth - 64000 / ${percent}) < 2`);
       for (const tab of tabs) {
         await p.click('#help-tab-' + tab);
-        expect(await p.evaluate(`(() => {
-          const sheet = document.querySelector('#help-sheet').getBoundingClientRect();
-          const tour = document.querySelector('#help-tour').getBoundingClientRect();
+        const { height, width, scrollWidth } = await p.evaluate(`(() => {
           const body = document.querySelector('#help-body');
-          return tour.bottom <= sheet.bottom && tour.top >= sheet.top && body.clientHeight > 0 && body.scrollWidth <= body.clientWidth + 1;
-        })()`)).toBe(true);
+          return { height: body.clientHeight, width: body.clientWidth, scrollWidth: body.scrollWidth };
+        })()`);
+        expect(height, `${percent}% ${tab} 본문`).toBeGreaterThan(0);
+        expect(scrollWidth, `${percent}% ${tab} 본문`).toBeLessThanOrEqual(width);
+        for (const selector of ['#help-search', '#help-tab-' + tab, '#help-tour']) {
+          expect(await p.evaluate(`(() => {
+            const control = document.querySelector('${selector}');
+            control.scrollIntoView({ block: 'nearest' });
+            // :focus-visible의 outline 2px과 offset 2px.
+            const ring = 4;
+            const box = control.getBoundingClientRect();
+            const containers = ['#help-sheet', '.help-tabs'];
+            if (control.matches('.help-tab-list button')) containers.push('.help-tab-list');
+            return containers.map((container) => {
+              const clip = document.querySelector(container);
+              const bounds = clip.getBoundingClientRect();
+              return { container, left: box.left - bounds.left, right: bounds.left + clip.clientWidth - box.right,
+                top: box.top - bounds.top, bottom: bounds.top + clip.clientHeight - box.bottom };
+            }).filter(({ left, right, top, bottom }) => Math.min(left, right, top, bottom) < ring);
+          })()`), `${percent}% ${selector}`).toEqual([]);
+        }
       }
     }
     await p.click('#help-close');

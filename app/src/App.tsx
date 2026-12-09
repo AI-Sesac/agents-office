@@ -67,7 +67,7 @@ function RoleList({ roles, detail, states, extra }: { roles: Roles; detail?: (ro
             {ROLE_NAME[role]}
           </span>
           <Who ai={roles[role]} />
-          {states && <i className={"dot s-" + states[role]} title={STATE_NAME[states[role]]} />}
+          {states && <i className={"dot s-" + states[role]} role="img" aria-label={STATE_NAME[states[role]]} title={STATE_NAME[states[role]]} />}
           {detail && <small className="detail">{detail(role)}</small>}
           {extra?.(role)}
         </li>
@@ -1240,6 +1240,7 @@ function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled,
 }) {
   const [tab, setTab] = useState<keyof typeof SETTINGS_TABS>("theme");
   const [size, setSize] = useState(savedSize);
+  const [sizeAtOpen, setSizeAtOpen] = useState(size);
   const [auto, setAuto] = useState(savedAuto);
   useEffect(() => {
     const sync = (event: Event) => setSize((event as CustomEvent<SizeId>).detail);
@@ -1253,14 +1254,17 @@ function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled,
           <div className="settings-tabs" role="group" aria-labelledby="settings-title">
             <h2 id="settings-title">설정</h2>
             {(Object.keys(SETTINGS_TABS) as (keyof typeof SETTINGS_TABS)[]).map((id) => (
-              <button type="button" key={id} data-tab={id} id={`settings-tab-${id}`} aria-pressed={tab === id} onClick={() => setTab(id)}>{SETTINGS_TABS[id]}</button>
+              <button type="button" key={id} data-tab={id} id={`settings-tab-${id}`} aria-pressed={tab === id} onClick={() => {
+                if (id === "size" && tab !== id) setSizeAtOpen(size);
+                setTab(id);
+              }}>{SETTINGS_TABS[id]}</button>
             ))}
           </div>
-          <div id="settings-body" data-tab={tab} key={tab} style={tab === "size" ? { "--settings-scale": sizeScale(size) } as CSSProperties : undefined} role="region" aria-labelledby={`settings-tab-${tab}`}>
+          <div id="settings-body" data-tab={tab} key={tab} style={tab === "size" ? { "--settings-scale": sizeScale(size), "--settings-scale0": sizeScale(sizeAtOpen) } as CSSProperties : undefined} role="region" aria-labelledby={`settings-tab-${tab}`}>
             {tab === "theme" && (
               <section>
                 <h3 id="settings-theme-title">테마</h3>
-                <p className="settings-desc">앱 전체의 색 구성을 바꿉니다.</p>
+                <p className="settings-desc">화면 전체의 색 구성을 바꿉니다.</p>
                 <ul id="settings-theme" role="radiogroup" aria-labelledby="settings-theme-title">
                   {SETTINGS_THEME_MODES.map((m) => {
                     const icon = SETTINGS_THEME_ICONS[m];
@@ -1603,7 +1607,7 @@ function MyAis({ statuses, usage, open, onOpen }: { statuses: Partial<Statuses>;
           <span key={ai} className="ai-row" data-ai={ai} data-status={status ?? ""} data-used={top?.used}>
             <span className="row1">
               <Who ai={ai} off={status !== "ok"} />
-              {top ? <span className={"pct " + level(top.used)}>{pct(top.used)}</span> : <span className={"status " + (status ?? "")}>{text}</span>}
+              {top ? <span className={"pct " + level(top.used)}>{pct(top.used)}</span> : <span className={"status " + (text === "확인 중" ? "" : status ?? "")}>{text}</span>}
             </span>
             {top && <Bar ai={ai} used={top.used} />}
             {top && <span className="sub"><span>{top.label}</span><span>{untilReset(top.resetsAt)}</span></span>}
@@ -2535,7 +2539,7 @@ export default function App({ backend }: { backend: Backend }) {
                 {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
                   <li key={role} data-role={role} data-state={states[role]} title={`${ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
                     <RoleIcon role={role} />
-                    <i className={"dot s-" + states[role]} />
+                    <i className={"dot s-" + states[role]} role="img" aria-label={STATE_NAME[states[role]]} />
                   </li>
                 ))}
               </ul>
@@ -2564,7 +2568,7 @@ export default function App({ backend }: { backend: Backend }) {
               <li data-role="lead" data-state={states?.lead}>
                 <span className="role"><RoleIcon role="lead" />{ROLE_NAME.lead}</span>
                 <Who ai={room.roles.lead} />
-                {states && <i className={"dot s-" + states.lead} title={STATE_NAME[states.lead]} />}
+                {states && <i className={"dot s-" + states.lead} role="img" aria-label={STATE_NAME[states.lead]} title={STATE_NAME[states.lead]} />}
                 <small className="detail">{roleDetail(room, "lead", catalog)}</small>
                 {meter}
               </li>

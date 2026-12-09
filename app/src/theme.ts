@@ -14,6 +14,8 @@ export type Palette = {
   office?: [string, string];
   /** 확인 카드의 바탕. 없으면 바탕색에 대기의 색을 섞는다. */
   note?: string;
+  /** 연결됨 글자색. 없으면 밝기에 맞춘 상태색을 쓴다. */
+  ok?: string;
   /** 검정, 빨강, 초록, 노랑, 파랑, 자주, 청록, 흰색과 그 밝은 쪽 여덟. 바탕에서 읽히게 고른 값이다. */
   ansi: Ansi;
 };
@@ -27,38 +29,38 @@ export const THEMES = {
   },
   "solarized-light": {
     name: "Solarized Light", kind: "light",
-    bg: "#fdf6e3", side: "#eee8d5", sel: "#e2dbc4", ink: "#073642", muted: "#4f646b", line: "#ddd6c1", border: "#7b8c8e", off: "#c3c7b9",
+    bg: "#fdf6e3", side: "#eee8d5", sel: "#e2dbc4", ink: "#073642", muted: "#4f646b", line: "#ddd6c1", border: "#748587", off: "#c3c7b9", ok: "#1b7248",
     ansi: ["#073642", "#dc322f", "#667a00", "#946f00", "#1f78b8", "#d33682", "#1f8a82", "#586e75", "#657b83", "#cb4b16", "#667a00", "#946f00", "#1f78b8", "#6c71c4", "#1f8a82", "#073642"],
   },
   "catppuccin-latte": {
     name: "Catppuccin Latte", kind: "light",
-    bg: "#eff1f5", side: "#e6e9ef", sel: "#ccd0da", ink: "#3c3f58", muted: "#565970", line: "#dce0e8", border: "#84879a", off: "#bcc0cc",
+    bg: "#eff1f5", side: "#e6e9ef", sel: "#ccd0da", ink: "#3c3f58", muted: "#53566d", line: "#dce0e8", border: "#818497", off: "#bcc0cc", ok: "#1b7248",
     ansi: ["#4c4f69", "#d20f39", "#2f7d1f", "#a8650a", "#1e66f5", "#c73fa6", "#11787e", "#5c5f77", "#6c6f85", "#d20f39", "#2f7d1f", "#a8650a", "#1e66f5", "#8839ef", "#11787e", "#4c4f69"],
   },
   dark: {
     name: "다크", kind: "dark",
-    bg: "#17191c", side: "#1f2226", sel: "#2e333a", ink: "#e9ebee", muted: "#a2aab4", line: "#31363d", border: "#5f6771", off: "#555c65",
+    bg: "#17191c", side: "#1f2226", sel: "#2e333a", ink: "#e9ebee", muted: "#a2aab4", line: "#31363d", border: "#666e78", off: "#555c65",
     office: ["#353941", "#1d2024"], note: "#3a3122",
     ansi: ["#31363d", "#f47067", "#4cc38a", "#e3a64c", "#6ea8fe", "#b392f0", "#39c5cf", "#a2aab4", "#6b7480", "#ff938a", "#6bdc9f", "#f2c26b", "#91bfff", "#cbb2ff", "#56d4dd", "#e9ebee"],
   },
   "one-dark": {
     name: "One Dark", kind: "dark",
-    bg: "#282c34", side: "#21252b", sel: "#3a3f4b", ink: "#d7dae0", muted: "#9da5b4", line: "#3b4048", border: "#747b89", off: "#4b5263",
+    bg: "#282c34", side: "#21252b", sel: "#3a3f4b", ink: "#d7dae0", muted: "#a5adbc", line: "#3b4048", border: "#747b89", off: "#4b5263",
     ansi: ["#3f4451", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#abb2bf", "#7f848e", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#d7dae0"],
   },
   dracula: {
     name: "Dracula", kind: "dark",
-    bg: "#282a36", side: "#21222c", sel: "#44475a", ink: "#f8f8f2", muted: "#a9adc4", line: "#3a3d4d", border: "#6272a4", off: "#4d5066",
+    bg: "#282a36", side: "#21222c", sel: "#44475a", ink: "#f8f8f2", muted: "#b5b9d0", line: "#3a3d4d", border: "#6272a4", off: "#4d5066",
     ansi: ["#21222c", "#ff5555", "#50fa7b", "#f1fa8c", "#bd93f9", "#ff79c6", "#8be9fd", "#f8f8f2", "#7a88b8", "#ff6e6e", "#69ff94", "#ffffa5", "#d6acff", "#ff92df", "#a4ffff", "#ffffff"],
   },
   nord: {
     name: "Nord", kind: "dark",
-    bg: "#2e3440", side: "#292e39", sel: "#434c5e", ink: "#eceff4", muted: "#aeb7c7", line: "#3b4252", border: "#7885a2", off: "#4c566a",
+    bg: "#2e3440", side: "#292e39", sel: "#434c5e", ink: "#eceff4", muted: "#b6bfcf", line: "#3b4252", border: "#7885a2", off: "#4c566a",
     ansi: ["#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0", "#7b88a1", "#d08770", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4"],
   },
   monokai: {
     name: "Monokai", kind: "dark",
-    bg: "#272822", side: "#1e1f1c", sel: "#49483e", ink: "#f8f8f2", muted: "#aaa998", line: "#3b3c35", border: "#75715e", off: "#55564b",
+    bg: "#272822", side: "#1e1f1c", sel: "#49483e", ink: "#f8f8f2", muted: "#bab9a7", line: "#3b3c35", border: "#75715e", off: "#55564b",
     ansi: ["#333428", "#f92672", "#a6e22e", "#e6db74", "#66d9ef", "#ae81ff", "#a1efe4", "#f8f8f2", "#8f8b76", "#f92672", "#a6e22e", "#fd971f", "#66d9ef", "#ae81ff", "#a1efe4", "#f9f8f5"],
   },
   "tokyo-night": {
@@ -68,7 +70,7 @@ export const THEMES = {
   },
   "solarized-dark": {
     name: "Solarized Dark", kind: "dark",
-    bg: "#002b36", side: "#073642", sel: "#0f4a59", ink: "#eee8d5", muted: "#93a1a1", line: "#0a4050", border: "#6f888f", off: "#2f5762",
+    bg: "#002b36", side: "#073642", sel: "#0f4a59", ink: "#eee8d5", muted: "#a7b6b6", line: "#0a4050", border: "#6f888f", off: "#2f5762",
     ansi: ["#073642", "#e5534f", "#9fb300", "#c99a00", "#3d9ce0", "#e0569a", "#35b5ab", "#eee8d5", "#7c9198", "#e06b3a", "#9fb300", "#c99a00", "#3d9ce0", "#8f93dd", "#35b5ab", "#fdf6e3"],
   },
   "catppuccin-mocha": {
@@ -99,7 +101,7 @@ export function resolveTheme(mode: ThemeMode, systemDark: boolean): ThemeId {
 
 /** 상태의 색은 밝은 바탕과 어두운 바탕에 한 벌씩 둔다. */
 const STATE: Record<Kind, { ok: string; warn: string; run: string; wait: string; error: string }> = {
-  light: { ok: "#1f7a4d", warn: "#8a5300", run: "#1f9d57", wait: "#e0a11b", error: "#b91c1c" },
+  light: { ok: "#1f7a4d", warn: "#8a5300", run: "#1f9d57", wait: "#b7791f", error: "#b91c1c" },
   dark: { ok: "#4cc38a", warn: "#e3a64c", run: "#3ecf7c", wait: "#e9b53d", error: "#fca5a5" },
 };
 
@@ -110,7 +112,7 @@ export function cssVars(id: ThemeId): Record<string, string> {
   const office = t.office ?? (t.kind === "dark" ? [t.sel, t.side] : [t.bg, t.sel]);
   return {
     "--bg": t.bg, "--side": t.side, "--sel": t.sel, "--ink": t.ink, "--muted": t.muted, "--line": t.line, "--border": t.border, "--off": t.off,
-    "--ok": s.ok, "--warn": s.warn, "--run": s.run, "--wait": s.wait, "--error": s.error,
+    "--idle": t.border, "--ok": t.ok ?? s.ok, "--warn": s.warn, "--run": s.run, "--wait": s.wait, "--error": s.error,
     "--note": t.note ?? `color-mix(in srgb, ${s.wait} 20%, ${t.bg})`,
     "--office-in": office[0], "--office-out": office[1],
     "--tour-scrim": t.kind === "dark" ? "rgb(0 0 0 / 60%)" : "rgb(0 0 0 / 45%)",
