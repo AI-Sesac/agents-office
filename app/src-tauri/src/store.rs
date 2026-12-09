@@ -72,6 +72,10 @@ create table if not exists room_allows ( -- 실행 카드에서 계속 허용한
   program text not null,
   primary key (room_id, program)
 );
+create table if not exists settings (
+  key text primary key,
+  value text not null
+);
 create table if not exists confirms (
   id text primary key,
   room_id text not null references rooms(id),
@@ -85,7 +89,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 12;
+const VERSION: i64 = 13;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -162,6 +166,7 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
             c.execute_batch("alter table sessions add column rules text;").map_err(err)?;
         }
     }
+    // 13판: 앱 전체 설정(settings). 위에서 표를 만든다.
     if version != VERSION {
         c.execute_batch(&format!("pragma user_version = {VERSION};")).map_err(err)?;
     }
@@ -496,6 +501,61 @@ pub fn handover_set(db: State<Db>, room_id: String, role: String, note: String, 
     .map_err(err)
 }
 
+pub fn setting_get(c: &Connection, key: &str) -> Result<Option<String>, String> {
+    c.query_row("select value from settings where key = ?1", [key], |r| r.get(0)).optional().map_err(err)
+}
+
+pub fn setting_set(c: &Connection, key: &str, value: Option<&str>) -> Result<(), String> {
+    match value {
+        Some(value) => c.execute(
+            "insert into settings(key, value) values (?1, ?2) on conflict(key) do update set value = excluded.value",
+            params![key, value],
+        ),
+        None => c.execute("delete from settings where key = ?1", [key]),
+    }.map(|_| ()).map_err(err)
+}
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Allow {
+    room_id: String,
+    topic: String,
+    program: String,
+}
+
+fn all_allows(c: &Connection) -> Result<Vec<Allow>, String> {
+    let mut q = c.prepare(
+        "select r.id, r.topic, a.program from room_allows a join rooms r on r.id = a.room_id
+         order by r.created_at desc, r.rowid desc, a.program",
+    ).map_err(err)?;
+    q.query_map([], |r| Ok(Allow { room_id: r.get(0)?, topic: r.get(1)?, program: r.get(2)? }))
+        .map_err(err)?.collect::<Result<Vec<_>, _>>().map_err(err)
+}
+
+#[tauri::command]
+pub fn allow_list_all(db: State<Db>) -> Result<Vec<Allow>, String> {
+    all_allows(&db.0.lock().unwrap())
+}
+
+fn remove_allow(c: &Connection, room_id: &str, program: &str) -> Result<(), String> {
+    c.execute("delete from room_allows where room_id = ?1 and program = ?2", params![room_id, program])
+        .map(|_| ()).map_err(err)
+}
+
+#[tauri::command]
+pub fn allow_remove(db: State<Db>, room_id: String, program: String) -> Result<(), String> {
+    remove_allow(&db.0.lock().unwrap(), &room_id, &program)
+}
+
+fn clear_allows(c: &Connection) -> Result<(), String> {
+    c.execute("delete from room_allows", []).map(|_| ()).map_err(err)
+}
+
+#[tauri::command]
+pub fn allow_clear(db: State<Db>) -> Result<(), String> {
+    clear_allows(&db.0.lock().unwrap())
+}
+
 /// 그 방에서 "계속 허용"한 명령(프로그램 이름).
 #[tauri::command]
 pub fn allow_list(db: State<Db>, room_id: String) -> Result<Vec<String>, String> {
@@ -786,6 +846,40 @@ pub fn room_folder(c: &Connection, room_id: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_migrate_and_allows_can_be_revoked() {
+        let path = std::env::temp_dir().join(format!("office-settings-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let c = open(&path).unwrap();
+            c.execute_batch(
+                "drop table settings;
+                 insert into rooms(id, topic, folder, created_at) values
+                   ('older', '앞 방', '/tmp/older', '2026-12-01'), ('newer', '뒤 방', '/tmp/newer', '2026-12-02');
+                 insert into room_allows values ('older', 'git'), ('newer', 'npm'), ('newer', 'git');
+                 pragma user_version = 12;",
+            ).unwrap();
+        }
+        let c = open(&path).unwrap();
+        assert_eq!(c.query_row("pragma user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 13);
+        assert_eq!(setting_get(&c, "base_folder").unwrap(), None);
+        setting_set(&c, "base_folder", Some("/tmp/first")).unwrap();
+        setting_set(&c, "base_folder", Some("/tmp/next")).unwrap();
+        assert_eq!(setting_get(&c, "base_folder").unwrap().as_deref(), Some("/tmp/next"));
+        setting_set(&c, "base_folder", None).unwrap();
+        assert_eq!(setting_get(&c, "base_folder").unwrap(), None);
+        let rows = all_allows(&c).unwrap();
+        assert_eq!(rows.iter().map(|r| (r.room_id.as_str(), r.topic.as_str(), r.program.as_str())).collect::<Vec<_>>(),
+            vec![("newer", "뒤 방", "git"), ("newer", "뒤 방", "npm"), ("older", "앞 방", "git")]);
+        remove_allow(&c, "newer", "git").unwrap();
+        remove_allow(&c, "newer", "git").unwrap();
+        assert_eq!(all_allows(&c).unwrap(), rows[1..]);
+        clear_allows(&c).unwrap();
+        assert!(all_allows(&c).unwrap().is_empty());
+        drop(c);
+        std::fs::remove_file(&path).unwrap();
+    }
 
     /// 10판의 자료(끊김 칸이 없다)를 열면 칸이 더해지고, 그 전의 말은 끊기지 않은 것으로 읽힌다. 옛 판의 앱이 다시 열어도 자료는 그대로다.
     #[test]

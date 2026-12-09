@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { test, expect, DATA, createRoom, inv } from './fixtures.mjs';
+import { test, expect, DATA, createRoom, inv, keep } from './fixtures.mjs';
 
 const origin = 'http://127.0.0.1:8765';
 const artifact = '/Agent-Office-mac.app.tar.gz';
@@ -114,11 +114,14 @@ test('업데이트를 취소하면 실행 중인 터미널을 유지한다', asy
     expect(before.ok.map((t) => t.running)).toEqual([true]);
     // 방을 만든 뒤에 시작되는 모델 목록 조회가 끝나기를 기다린다.
     await expect.poll(() => inv(p, 'update_blockers')).toEqual({ ok: { terms: 1, working: false } });
-    await p.click('#update-run');
+    await p.click('#settings');
+    await p.click('#settings-tab-update');
+    await p.click('#settings-update-run');
     await expect(p.locator('#update-ask #update-ask-effect')).toHaveText('실행 중인 터미널 1개가 종료됩니다.');
     await p.click('#update-ask-cancel');
     await p.waitForFunction("!document.querySelector('#update-ask')");
-    await p.waitForSelector('#update-run');
+    await p.waitForSelector('#settings-update-run');
+    await p.click('#settings-close');
     expect(await inv(p, 'term_list', { roomId: room.id })).toEqual(before);
     expect(downloads).toBe(1);
     await p.click('#term-close');
@@ -127,5 +130,44 @@ test('업데이트를 취소하면 실행 중인 터미널을 유지한다', asy
     await inv(p, 'term_close_room', { roomId: room.id });
     expect(await inv(p, 'room_delete', { id: room.id })).toEqual({ ok: null });
     fs.rmdirSync(room.folder);
+  }
+});
+
+test('설정에서 자동 확인 방식을 저장하고 안 함에서도 직접 확인할 수 있다', async ({ tauriPage: p }) => {
+  const restore = await keep(p, 'office.update.auto');
+  const before = await p.evaluate("document.querySelector('#version').textContent");
+  const select = (value) => p.evaluate(`(() => {
+    const el = document.querySelector('#settings-update-auto');
+    el.value = '${value}';
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  const key = () => p.evaluate("localStorage.getItem('office.update.auto')");
+  const open = async () => {
+    await p.click('#settings');
+    await p.click('#settings-tab-update');
+  };
+  try {
+    await open();
+    await expect(p.locator('#settings-version')).toHaveText(before);
+    await select('start');
+    expect(await key()).toBe('start');
+    await select('off');
+    expect(await key()).toBe('off');
+    await p.click('#settings-close');
+    await open();
+    expect(await p.inputValue('#settings-update-auto')).toBe('off');
+    version = '0.0.1';
+    await p.click('#settings-update-check');
+    await p.waitForFunction(`document.querySelector('#settings-update-line [role="status"]')?.textContent === '최신 버전입니다.'`);
+    await p.click('#settings-close');
+    await p.click('#version');
+    await waitStatus(p, '최신 버전입니다.');
+    await open();
+    await select('always');
+    expect(await key()).toBeNull();
+  } finally {
+    if (await p.count('#settings-sheet')) await p.click('#settings-close');
+    await restore();
   }
 });

@@ -3,7 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { inTauri, memoryBackend, tauriBackend, type Backend } from "./backend";
 import "./styles.css";
-import { SIZES, savedSize, startTheme } from "./theme";
+import { savedSize, sizeScale, startTheme } from "./theme";
 
 // 그리기 전에 테마를 정한다. 밝은 화면이 잠깐 보였다가 바뀌지 않게.
 startTheme();
@@ -37,7 +37,7 @@ try {
 }
 if (backend) {
   // 남겨 둔 글자 크기를 건다. 걸지 못해도 원래 크기로 뜬다.
-  await backend.setWindowZoom(SIZES[savedSize()].scale).catch(() => {});
+  await backend.setWindowZoom(sizeScale(savedSize())).catch(() => {});
   root.render(
     <React.StrictMode>
       <Guard>

@@ -17,6 +17,8 @@ export type UpdateOffer = { version: string; manualOnly: boolean };
 export type UpdateBlockers = { working: boolean; terms: number };
 export type UpdateProgress = { got: number; total: number | null } | { installing: true };
 
+export type AllowedProgram = { roomId: string; topic: string; program: string };
+
 /** 뒤쪽 창구. 화면과 로직은 이것만 쓴다. 시험과 브라우저에서는 가짜로 바꿔 끼운다. */
 export type Backend = {
   listRooms(): Promise<Room[]>;
@@ -66,6 +68,9 @@ export type Backend = {
   /** 그 방에서 실행 카드를 "계속 허용"한 프로그램. */
   listAllows(roomId: string): Promise<string[]>;
   addAllow(roomId: string, program: string): Promise<void>;
+  listAllAllows(): Promise<AllowedProgram[]>;
+  removeAllow(roomId: string, program: string): Promise<void>;
+  clearAllows(): Promise<void>;
   /** 사용자의 결정. approve가 아니면 나중에로 둔다. */
   decideConfirm(id: string, approve: boolean): Promise<void>;
   /** 나중에로 둔 카드를 삭제한다(실행하지 않고 목록에서 뺀다). 나중에가 아니면 `not_later`를 던진다. */
@@ -78,6 +83,8 @@ export type Backend = {
   finishConfirm(id: string, ok: boolean, result: string): Promise<void>;
   /** 방의 폴더를 만드는 자리. */
   baseFolder(): Promise<string>;
+  baseFolderDefault(): Promise<string>;
+  setBaseFolder(path: string | null): Promise<string>;
   which(cmd: string): Promise<string | null>;
   /** AI가 셸로 닿는 범위를 정하는 데 쓰는 경로. 홈 폴더와 맥의 사용자 캐시 폴더. */
   reachPaths(): Promise<{ home: string | null; userCache: string | null }>;
@@ -179,6 +186,11 @@ export async function tauriBackend(): Promise<Backend> {
     runConfirm: (id, dest) => invoke("confirm_run", { id, dest }),
     finishConfirm: (id, ok, result) => invoke("confirm_finish", { id, ok, result }),
     baseFolder: () => invoke("base_folder"),
+    baseFolderDefault: () => invoke("base_folder_default"),
+    setBaseFolder: (path) => invoke("base_folder_set", { path }),
+    listAllAllows: () => invoke("allow_list_all"),
+    removeAllow: (roomId, program) => invoke("allow_remove", { roomId, program }),
+    clearAllows: () => invoke("allow_clear"),
     which: (cmd) => invoke("which", { cmd }),
     reachPaths: () => invoke("reach_paths"),
     userRuleDirs: () => invoke("user_rule_dirs"),
@@ -273,6 +285,8 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
   const fixed: { folder: string; sinceMs: number }[] = [];
   const confirms: Confirm[] = [];
   const allows = new Map<string, Set<string>>();
+  const defaultBase = "/Documents/agent_office";
+  let baseFolder = defaultBase;
   // 가짜 터미널. out은 시험이 채우는 출력, written은 들어온 키.
   const terms: (TermInfo & { out: string; written: string[] })[] = [];
   const termTaps = new Set<(e: TermEvent) => void>();
@@ -309,6 +323,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     deleteRoom: async (id) => {
       room(id);
       rooms.splice(rooms.findIndex((r) => r.id === id), 1);
+      allows.delete(id);
       for (let i = messages.length - 1; i >= 0; i--) if (messages[i].roomId === id) messages.splice(i, 1);
       for (const k of [...sessions.keys()]) if (k.startsWith(`${id}|`)) sessions.delete(k);
       for (let i = confirms.length - 1; i >= 0; i--) if (confirms[i].roomId === id) confirms.splice(i, 1);
@@ -408,7 +423,18 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
       if (c.status !== "running") throw "not_running";
       Object.assign(c, { status: ok ? "done" : "failed", result });
     },
-    baseFolder: async () => "/Documents/agent_office",
+    baseFolder: async () => baseFolder,
+    baseFolderDefault: async () => defaultBase,
+    setBaseFolder: async (path) => {
+      if (path !== null && !/^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path)) throw "not_absolute";
+      baseFolder = path ?? defaultBase;
+      return baseFolder;
+    },
+    listAllAllows: async () => [...rooms]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .flatMap(({ id: roomId, topic }) => [...(allows.get(roomId) ?? [])].sort().map((program) => ({ roomId, topic, program }))),
+    removeAllow: async (roomId, program) => { allows.get(roomId)?.delete(program); },
+    clearAllows: async () => { allows.clear(); },
     which: async (cmd) => `/usr/local/bin/${cmd}`,
     reachPaths: async () => ({ home: "/Users/me", userCache: "/var/folders/xx/C" }),
     userRuleDirs: async () => ["/Users/me/.claude"],

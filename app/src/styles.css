@@ -112,6 +112,7 @@ form.head .grow { display: none; }
   form.head input { flex: 1; max-width: none; height: 40px; }
   form.head button { height: 38px; }
 }
+.head #topic { min-width: 60px; }
 @container (max-width: 400px) {
   .head { padding-inline: 10px; column-gap: 8px; }
   .head .views.panes { margin-right: 0; }
@@ -363,19 +364,48 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 
 /* 오른쪽 버튼 메뉴 */
 .menu { position: fixed; z-index: 20; width: 220px; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); display: flex; flex-direction: column; gap: 2px; }
-.menu button { width: 100%; height: 42px; padding: 0 12px; border: 0; border-radius: 6px; background: none; text-align: left; font-weight: 400; }
-.menu button:hover, .menu button:focus-visible { background: var(--sel); }
+.menu button, .settings-tabs button, #settings-theme button { width: 100%; height: 42px; padding: 0 12px; border: 0; border-radius: 6px; background: none; text-align: left; font-weight: 400; }
+.menu button:hover, .menu button:focus-visible, .settings-tabs button:hover, #settings-theme button:hover,
+.settings-tabs button[aria-pressed="true"], #settings-theme button[aria-checked="true"] { background: var(--sel); }
 .menu button:disabled { background: none; color: var(--muted); }
-/* 테마 고르기: 누르면 바로 바뀌고 창은 떠 있다. 아래의 닫기로 닫는다. */
-/* 글자 크기 단추. 메뉴는 테마 메뉴의 모양을 그대로 쓴다. */
-button.icon.size { width: 38px; height: 38px; font-size: 19px; font-weight: 600; }
-.theme-menu ul { display: flex; flex-direction: column; gap: 2px; }
-.theme-menu button[role="radio"] { display: flex; align-items: center; justify-content: space-between; }
-.theme-menu button[aria-checked="true"] { font-weight: 600; }
-.theme-menu .actions { margin-top: 6px; padding: 8px 6px 2px; border-top: 1px solid var(--line); }
-.theme-menu .actions button { width: auto; height: 38px; padding: 0 16px; border: 1px solid var(--border); font-weight: 600; text-align: center; }
 .menu { max-height: calc(100vh - 16px); overflow-y: auto; }
-.menu li[role="separator"] { height: 1px; margin: 4px 6px; background: var(--line); flex: none; }
+.menu li[role="separator"], #settings-theme li[role="separator"] { height: 1px; margin: 4px 6px; background: var(--line); flex: none; }
+
+.sheet.settings { width: 860px; height: min(640px, 100vh - 48px); overflow: hidden; padding: 24px; gap: 12px; }
+.settings-content { flex: 1; min-height: 0; display: grid; grid-template-columns: 144px minmax(0, 1fr); gap: 16px; }
+.settings-tabs { border-right: 1px solid var(--line); padding-right: 12px; overflow-y: auto; }
+.settings-tabs h2 { margin-bottom: 12px; }
+.settings-tabs button[aria-pressed="true"], #settings-theme .theme-head { font-weight: 600; }
+#settings-body { overflow-y: auto; padding: 2px 4px; }
+/* 가운데 놓인 창에서 왼쪽 위 스테퍼의 위치가 배율에 따라 밀리는 폭을 줄인다. */
+#settings-body[data-tab="size"] {
+  padding-left: max(4px, calc(min(430px, 50vw - 24px) - 268px - 118px / var(--settings-scale)));
+  padding-top: max(2px, calc(min(320px, 50vh - 24px) - 105px - 164px / var(--settings-scale)));
+}
+#settings-body h3 { font-size: 17px; margin: 0 0 4px; }
+.settings-desc { margin: 0 0 8px; color: var(--muted); font-size: 15px; }
+#settings-body section + section { margin-top: 24px; }
+.settings-row { flex-wrap: wrap; }
+#settings-base { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.settings-allow-head, .settings-allow-row { justify-content: space-between; }
+#allow-list > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+#allow-list h4, .settings-allow-row span { overflow-wrap: anywhere; min-width: 0; }
+.settings-allow-head button { flex: none; }
+.settings-allow-row { padding: 4px 0; }
+.settings-allow-row button { flex: none; }
+#settings-theme { display: flex; flex-direction: column; gap: 1px; }
+#settings-theme button { height: 36px; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+#settings-theme svg { flex: none; }
+#settings-theme .theme-icon { color: var(--muted); }
+#settings-theme [aria-checked="true"] .theme-icon { color: var(--ink); }
+#settings-theme .theme-sub { padding-left: 44px; }
+#settings-theme .theme-check { margin-left: auto; }
+#settings-theme [aria-checked="false"] .theme-check { visibility: hidden; }
+.size-stepper { display: flex; align-items: center; gap: 4px; }
+.size-stepper button { width: 56px; height: 46px; padding: 0; display: grid; place-items: center; }
+#size-now { width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+#size-preview { margin-top: 12px; padding: 14px 16px; background: var(--side); border: 1px solid var(--line); border-radius: 8px; }
+
 /* 글에서 가리킨 말과 방 */
 .ref { height: auto; padding: 1px 8px; margin: 0 2px; border: 0; border-radius: 6px; background: color-mix(in srgb, currentColor 20%, transparent); color: inherit; font-weight: 600; text-align: left; vertical-align: baseline; }
 .ref:hover { background: color-mix(in srgb, currentColor 32%, transparent); }

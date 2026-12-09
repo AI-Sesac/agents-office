@@ -1,4 +1,4 @@
-import { test, setText, openRoom, aiReady } from './fixtures.mjs';
+import { test, expect, setText, openRoom, aiReady, keep, keepSize, inv, shortcut } from './fixtures.mjs';
 // 화면 모양을 그림으로 남긴다(e2e/shot-*.png). 통과 여부를 따지는 시험이 아니다. AI를 부르지 않는다.
 // 다른 시험이 만든 자료가 있어야 한다: npm run e2e 다음에 e2e/run.sh shot.spec.mjs
 // 화면이 바뀐 직후에 찍으면 바뀌기 전 모습이 찍힌다. 잠깐 기다린다.
@@ -56,4 +56,39 @@ test('화면 캡처', async ({ tauriPage: p }) => {
   await settle();
   await p.screenshot({ path: 'e2e/shot-new-hangul.png' });
   await p.click('#new-cancel');
+});
+
+test('설정 창 캡처', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#settings');
+  const restoreTheme = await keep(p, 'office.theme');
+  const restoreSize = await keepSize(p);
+  const initial = await p.evaluate("localStorage.getItem('office.theme')");
+  try {
+    await shortcut(p, 'Digit0', '0');
+    expect(await inv(p, 'e2e_window', { action: 'size', width: 1440, height: 900 })).toEqual({ ok: true });
+    await p.waitForFunction('innerWidth === 1440');
+    await p.click('#settings');
+    await p.click('#settings-theme [data-item="light"]');
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-settings.png' });
+    const prefix = process.env.OFFICE_SETTINGS_SHOT_PREFIX;
+    if (prefix) {
+      for (const tab of ['theme', 'size', 'update', 'newroom', 'allow']) {
+        await p.click('#settings-tab-' + tab);
+        if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
+        if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
+        await settle();
+        await p.screenshot({ path: prefix + tab + '.png' });
+      }
+    }
+  } finally {
+    if (await p.count('#settings-sheet')) {
+      await p.click('#settings-tab-theme');
+      const id = await p.evaluate(`[...document.querySelectorAll('#settings-theme [data-item]')].find(el => el.dataset.item === ${JSON.stringify(initial)})?.dataset.item ?? 'system'`);
+      await p.click(`#settings-theme [data-item="${id}"]`);
+      await p.click('#settings-close');
+    }
+    await restoreTheme();
+    await restoreSize();
+  }
 });

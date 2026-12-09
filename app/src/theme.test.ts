@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { SIZES, SIZE_IDS, THEMES, THEME_IDS, cssVars, parseMode, parseSize, resolveTheme, sizeKey, stepSize, termColors } from "./theme";
+import { describe, expect, it, vi } from "vitest";
+import { SIZE_STEPS, THEMES, THEME_IDS, cssVars, parseMode, parseSize, resolveTheme, saveSize, sizeKey, sizeScale, stepSize, termColors } from "./theme";
 
 /** 두 색의 대비(WCAG). */
 function contrast(a: string, b: string): number {
@@ -65,31 +65,37 @@ describe("테마", () => {
 });
 
 describe("글자 크기", () => {
-  it("남겨 둔 값이 없거나 모르는 값이면 보통이다", () => {
-    expect(parseSize(null)).toBe("normal");
-    expect(parseSize("")).toBe("normal");
-    expect(parseSize("huge")).toBe("normal");
-    expect(parseSize("toString")).toBe("normal");
-    expect(parseSize("small")).toBe("small");
-    expect(parseSize("large")).toBe("large");
-    // 없앤 단계(아주 크게)를 남겨 둔 기기는 보통으로 돌아간다.
-    expect(parseSize("xlarge")).toBe("normal");
+  it("저장된 다섯 단계와 옛 값을 읽고, 다른 값은 100%로 본다", () => {
+    for (const saved of [null, undefined, "", "huge", "toString", "100", "110", "1.15", "115 ", "xlarge"]) {
+      expect(parseSize(saved)).toBe(100);
+    }
+    expect(parseSize("small")).toBe(90);
+    expect(parseSize("large")).toBe(115);
+    for (const size of SIZE_STEPS) expect(parseSize(String(size))).toBe(size);
   });
 
-  it("단계는 작은 것부터 차례로 커지고, 보통은 원래 크기다", () => {
-    expect(SIZE_IDS).toEqual(["small", "normal", "large"]);
-    expect(SIZES.normal.scale).toBe(1);
-    const scales = SIZE_IDS.map((id) => SIZES[id].scale);
-    expect(scales).toEqual([...scales].sort((a, b) => a - b));
-    expect(new Set(scales).size).toBe(scales.length);
-    // 뒤쪽이 받는 범위(0.5~2) 안에 있다.
-    expect(scales.every((x) => x >= 0.5 && x <= 2)).toBe(true);
+  it("배율은 85%부터 125%까지 다섯 단계다", () => {
+    expect(SIZE_STEPS).toEqual([85, 90, 100, 115, 125]);
+    expect(SIZE_STEPS.map(sizeScale)).toEqual([0.85, 0.9, 1, 1.15, 1.25]);
   });
 
-  it("단축키로 한 단계씩 옮기고, 끝에서는 그대로다", () => {
-    expect([stepSize("small", "up"), stepSize("normal", "up"), stepSize("large", "up")]).toEqual(["normal", "large", "large"]);
-    expect([stepSize("large", "down"), stepSize("normal", "down"), stepSize("small", "down")]).toEqual(["normal", "small", "small"]);
-    expect(SIZE_IDS.map((id) => stepSize(id, "reset"))).toEqual(["normal", "normal", "normal"]);
+  it("한 단계씩 옮기고 끝에서 멈춘다. 기본값은 100%다", () => {
+    expect(SIZE_STEPS.map((size) => stepSize(size, "up"))).toEqual([90, 100, 115, 125, 125]);
+    expect(SIZE_STEPS.map((size) => stepSize(size, "down"))).toEqual([85, 85, 90, 100, 115]);
+    for (const size of SIZE_STEPS) expect(stepSize(size, "reset")).toBe(100);
+  });
+
+  it("100%는 키를 지우고 다른 단계는 숫자를 글자로 남긴다", () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", { setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage) });
+    try {
+      for (const size of [85, 90, 115, 125, 100] as const) {
+        saveSize(size);
+        expect(storage.get("office.size")).toBe(size === 100 ? undefined : String(size));
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("단축키는 맥은 Cmd, 윈도우는 Ctrl과 함께 +, -, 0이다", () => {

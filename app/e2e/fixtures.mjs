@@ -33,6 +33,35 @@ const TAP = `(window.__tap ??= (window.__lines = {}, window.__TAURI__.event.list
 export const tap = (p) => p.evaluate(`${TAP}.then(() => true)`);
 export const inv = (p, cmd, args = {}) =>
   p.evaluate(`${TAP}.then(() => window.__TAURI__.core.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)})).then(v => ({ ok: v }), e => ({ err: String(e) }))`);
+
+export async function keep(p, key) {
+  const name = JSON.stringify(key);
+  const value = await p.evaluate(`localStorage.getItem(${name})`);
+  return () => p.evaluate(value === null
+    ? `(localStorage.removeItem(${name}), true)`
+    : `(localStorage.setItem(${name}, ${JSON.stringify(value)}), true)`);
+}
+
+export const shortcut = (p, code, key, modified = true) => p.evaluate(`(() => {
+  const windows = /Windows/i.test(navigator.userAgent);
+  window.dispatchEvent(new KeyboardEvent('keydown', {
+    code: ${JSON.stringify(code)}, key: ${JSON.stringify(key)}, metaKey: ${modified} && !windows,
+    ctrlKey: ${modified} && windows, bubbles: true, cancelable: true,
+  }));
+  return true;
+})()`);
+
+export async function keepSize(p) {
+  const restore = await keep(p, 'office.size');
+  const saved = await p.evaluate(`localStorage.getItem('office.size')`);
+  const scale = { small: 0.9, large: 1.15, 85: 0.85, 90: 0.9, 115: 1.15, 125: 1.25 };
+  return async () => {
+    await shortcut(p, 'Digit0', '0');
+    await restore();
+    const before = Object.hasOwn(scale, saved) ? scale[saved] : 1;
+    expect(await inv(p, 'window_zoom', { scale: before })).toEqual({ ok: null });
+  };
+}
 /** 기다리지 않고 시작만 한다. 결과는 window[name]에 약속으로 남는다. */
 export const start = async (p, name, cmd, args) => {
   await tap(p);

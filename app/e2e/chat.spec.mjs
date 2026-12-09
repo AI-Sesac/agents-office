@@ -52,10 +52,10 @@ test('멈추면 바로 끝나고 AI 프로세스가 남지 않는다', async ({ 
   await p.waitForSelector('#live .bubble', 60000);
   // Esc로 멈춘다. 열려 있는 창이 있으면 Esc는 그 창을 닫을 뿐이고, 일은 이어진다.
   const esc = () => p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
-  await p.click('#theme');
-  await p.waitForSelector('#menu');
+  await p.click('#settings');
+  await p.waitForSelector('#settings-sheet');
   await esc();
-  await p.waitForFunction(`!document.querySelector('#menu')`);
+  await p.waitForFunction(`!document.querySelector('#settings-sheet')`);
   expect(await p.count('#live')).toBe(1);
   expect(await p.count('#stop')).toBe(1);
   await esc();

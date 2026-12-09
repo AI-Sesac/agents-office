@@ -1,5 +1,46 @@
 import type { Backend, UpdateOffer, UpdateProgress } from "./backend";
 
+export type AutoCheck = "always" | "start" | "off";
+const AUTO_KEY = "office.update.auto";
+
+export function parseAuto(saved: string | null | undefined): AutoCheck {
+  return saved === "start" || saved === "off" ? saved : "always";
+}
+
+export const savedAuto = () => parseAuto(localStorage.getItem(AUTO_KEY));
+
+export function saveAuto(mode: AutoCheck) {
+  if (mode === "always") localStorage.removeItem(AUTO_KEY);
+  else localStorage.setItem(AUTO_KEY, mode);
+}
+
+export function autoPlan(mode: AutoCheck) {
+  return { first: mode === "off" ? null : 3000, every: mode === "always" ? 6 * 60 * 60 * 1000 : null };
+}
+
+export function scheduleAuto(check: () => void, initial: AutoCheck) {
+  let mode = initial;
+  const { first } = autoPlan(initial);
+  let startup = first === null ? undefined : setTimeout(() => {
+    startup = undefined;
+    if (mode !== "off") check();
+    setMode(mode);
+  }, first);
+  let repeat: ReturnType<typeof setInterval> | undefined;
+  function setMode(next: AutoCheck) {
+    mode = next;
+    const { every } = autoPlan(mode);
+    if (every === null) {
+      clearInterval(repeat);
+      repeat = undefined;
+    } else if (startup === undefined) {
+      repeat ??= setInterval(check, every);
+    }
+  }
+  setMode(initial);
+  return { setMode, stop: () => { clearTimeout(startup); clearInterval(repeat); } };
+}
+
 export const DOWNLOAD_URL = {
   mac: "https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-mac.dmg",
   windows: "https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-windows-setup.exe",

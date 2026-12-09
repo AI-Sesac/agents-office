@@ -1,4 +1,4 @@
-import { test, expect, inv, createRoom, openRoom } from './fixtures.mjs';
+import { test, expect, inv, createRoom, openRoom, keepSize, shortcut } from './fixtures.mjs';
 
 // 오른쪽 칸: 오피스와 역할, 창 너비에 따른 확인 카드의 자리. 칸 전체를 옆으로 접는다. AI를 부르지 않는다. 방은 스스로 만들고 지운다.
 const TOPIC = '칸 확인 방';
@@ -18,7 +18,6 @@ const reread = async (p) => {
   await openRoom(p, OTHER);
   await openRoom(p, TOPIC);
 };
-const pickSize = (p, id) => p.evaluate('(document.querySelector(\'#size-menu [data-item="' + id + '"]\').click(), true)');
 const cols = (p) => p.evaluate(`getComputedStyle(document.querySelector('.app')).gridTemplateColumns.split(' ').length`);
 const infoWidth = (p) => p.evaluate(`Math.round(document.querySelector('#info').getBoundingClientRect().width)`);
 const railed = (p) => p.evaluate(`document.querySelector('#info').hasAttribute('data-rail')`);
@@ -26,6 +25,17 @@ const rect = (p, sel) => p.evaluate(`(() => { const r = document.querySelector($
 let room;
 // 접힘 상태는 기기에 남는다. 시험이 끝나면 처음 값으로 돌려놓는다.
 let railWas;
+let restoreSize;
+
+test.beforeEach(async ({ tauriPage: p }) => {
+  await p.waitForSelector('#settings');
+  restoreSize = await keepSize(p);
+  await shortcut(p, 'Digit0', '0');
+});
+
+test.afterEach(async () => {
+  await restoreSize?.();
+});
 
 test('오른쪽 칸을 옆으로 접으면 좁은 띠만 남고 대화 칸이 그만큼 넓어진다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 30000);
@@ -34,10 +44,6 @@ test('오른쪽 칸을 옆으로 접으면 좁은 띠만 남고 대화 칸이 �
   for (const r of (await inv(p, 'room_list')).ok.filter((x) => [TOPIC, OTHER].includes(x.topic))) await inv(p, 'room_delete', { id: r.id });
   await createRoom(p, OTHER, ['claude']);
   await createRoom(p, TOPIC, ['claude']);
-  await p.click('#size');
-  await p.waitForSelector('#size-menu');
-  await pickSize(p, 'normal');
-  await p.click('#size');
   await size(p, 1440);
   room = (await inv(p, 'room_list')).ok.find((r) => r.topic === TOPIC);
   // 접어 둔 채로 떴으면 펴고 시작한다.
@@ -128,22 +134,16 @@ test('넓은 창에서는 카드 칸이 따로 생기고, 좁은 창에서는 �
   expect(await p.evaluate("(() => { const main = document.querySelector('main.chat'); return main.scrollWidth <= main.clientWidth && document.querySelector('#send').getBoundingClientRect().right <= main.getBoundingClientRect().right; })()")).toBe(true);
 
   await size(p, 1440);
-  await p.click('#size');
-  await p.waitForSelector('#size-menu');
-  await pickSize(p, 'large');
+  await shortcut(p, 'Equal', '=');
   await p.waitForFunction('innerWidth < 1400');
   await waitPlace(p, 'info');
-  await p.click('#size');
   await p.click('#info-side');
   await waitPlace(p, 'card-col');
   await p.click('#info-rail');
   await waitPlace(p, 'info');
-  await p.click('#size');
-  await p.waitForSelector('#size-menu');
-  await pickSize(p, 'normal');
+  await shortcut(p, 'Digit0', '0');
   await p.waitForFunction('innerWidth === 1440');
   await waitPlace(p, 'card-col');
-  await p.click('#size');
 
   await p.waitForSelector('#office-mini');
   await p.click('#office-mini');
@@ -205,70 +205,6 @@ test('카드 칸이 사라져 대화 칸이 넓어져도 보던 자리를 지킨
   await waitPlace(p, 'card-col');
 });
 
-test('글자 크기: 고르거나 단축키를 누르면 화면 전체의 배율이 바뀌고 기기에 남는다. 메뉴에는 닫기 단추가 없다', async ({ tauriPage: p }) => {
-  await openRoom(p, TOPIC);
-  const pickSize = (id) => p.evaluate(`(document.querySelector('#size-menu [data-item="${id}"]').click(), true)`);
-  const esc = () => p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
-  const saved = () => p.evaluate(`localStorage.getItem('office.size')`);
-  // 보통에서 시작한다.
-  await p.click('#size');
-  await p.waitForSelector('#size-menu');
-  await pickSize('normal');
-  await p.waitForFunction(`document.querySelector('#size').dataset.size === 'normal'`);
-  await new Promise((r) => setTimeout(r, 500));
-  const normal = await p.evaluate(`window.innerWidth`);
-  expect(await p.evaluate(`[...document.querySelectorAll('#size-menu button')].map((b) => b.textContent + ':' + b.getAttribute('aria-checked'))`)).toEqual(['작게:false', '보통:true', '크게:false']);
-  expect(await p.count('#size-close')).toBe(0);
-  // 크게: 화면 전체가 커져 같은 창에 들어가는 너비(CSS px)가 준다. 고른 값은 기기에 남고, 메뉴는 떠 있다.
-  await pickSize('large');
-  await p.waitForFunction(`window.innerWidth < ${normal} - 40`, 10000);
-  expect(await saved()).toBe('large');
-  expect(await p.getAttribute('#size', 'data-size')).toBe('large');
-  expect(await p.count('#size-menu')).toBe(1);
-  // 배율이 바뀌어도 메뉴는 창 안, 단추 아래에 있다.
-  await p.waitForFunction(`(() => { const m = document.querySelector('#size-menu').getBoundingClientRect(); const b = document.querySelector('#size').getBoundingClientRect(); return m.right <= innerWidth && m.left >= 0 && m.top >= b.bottom; })()`, 5000);
-  // 작게를 고르고 곧바로 Esc로 닫는다. 배율이 걸린 뒤에도 메뉴가 다시 열리지 않는다.
-  await pickSize('small');
-  await esc();
-  await p.waitForFunction(`window.innerWidth > ${normal} + 40`, 10000);
-  await new Promise((r) => setTimeout(r, 500));
-  expect(await p.count('#size-menu')).toBe(0);
-  expect(await saved()).toBe('small');
-  // 단축키: Cmd와 함께 +는 한 단계 크게, -는 한 단계 작게, 0은 보통. 메뉴를 열지 않아도 되고, 단추의 표시도 따라 바뀐다.
-  const press = (code, key, meta = true) => p.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${key}', metaKey: ${meta}, bubbles: true, cancelable: true })), true)`);
-  const shown = () => p.getAttribute('#size', 'data-size');
-  expect(await p.getAttribute('#size', 'title')).toBe('글자 크기 (⌘ +, ⌘ -, ⌘ 0)');
-  await press('Equal', '=');
-  await p.waitForFunction(`window.innerWidth === ${normal}`, 10000);
-  expect([await saved(), await shown()]).toEqual([null, 'normal']);
-  await press('Equal', '+');
-  await p.waitForFunction(`window.innerWidth < ${normal} - 40`, 10000);
-  expect([await saved(), await shown()]).toEqual(['large', 'large']);
-  // 가장 큰 단계에서 더 키우면 그대로다.
-  await press('Equal', '=');
-  await new Promise((r) => setTimeout(r, 300));
-  expect([await saved(), await shown()]).toEqual(['large', 'large']);
-  await press('Digit0', '0');
-  await p.waitForFunction(`window.innerWidth === ${normal}`, 10000);
-  expect([await saved(), await shown()]).toEqual([null, 'normal']);
-  // Cmd 없이 친 글자는 단축키가 아니다.
-  await press('Minus', '-', false);
-  await new Promise((r) => setTimeout(r, 300));
-  expect(await shown()).toBe('normal');
-  await press('Minus', '-');
-  await p.waitForFunction(`window.innerWidth > ${normal} + 40`, 10000);
-  expect([await saved(), await shown()]).toEqual(['small', 'small']);
-  expect(await p.count('#size-menu')).toBe(0);
-  // 보통으로 돌려놓는다. 보통은 따로 남기지 않는다. 단추를 다시 누르면 닫힌다.
-  await p.click('#size');
-  await p.waitForSelector('#size-menu');
-  await pickSize('normal');
-  await p.waitForFunction(`window.innerWidth === ${normal}`, 10000);
-  expect(await saved()).toBeNull();
-  await p.click('#size');
-  await p.waitForFunction(`!document.querySelector('#size-menu')`);
-});
-
 test('내 AI를 접으면 AI마다 점과 사용량만 한 줄로 남고, 방 목록이 그만큼 길어진다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#ais-fold');
   if (await p.getAttribute('#my-ais', 'data-folded') === 'true') await p.click('#ais-fold');
@@ -298,11 +234,11 @@ test('내 AI를 접으면 AI마다 점과 사용량만 한 줄로 남고, 방 �
   expect(await tall()).toBe(before[1]);
 });
 
-test('방 머리: 대화, 터미널, 분할은 한 덩어리로 붙고, 글자 크기와 폴더와 삭제는 떨어져 있다', async ({ tauriPage: p }) => {
+test('방 머리: 대화, 터미널, 분할은 한 덩어리로 붙고, 폴더와 삭제는 떨어져 있다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#pane-talk');
-  const gaps = await p.evaluate(`(() => { const r = ['#pane-talk', '#pane-term', '#pane-split', '#size', '#room-folder', '#room-delete'].map((s) => document.querySelector(s).getBoundingClientRect()); return r.slice(1).map((x, i) => Math.round(x.left - r[i].right)); })()`);
-  // 전환 셋은 테두리를 함께 쓴다(-1). 전환과 단추 사이(24)는 단추끼리(12)의 두 배다. 글자 크기 단추는 전환과 폴더 사이에 있다.
-  expect(gaps).toEqual([-1, -1, 24, 12, 12]);
+  const gaps = await p.evaluate(`(() => { const r = ['#pane-talk', '#pane-term', '#pane-split', '#room-folder', '#room-delete'].map((s) => document.querySelector(s).getBoundingClientRect()); return r.slice(1).map((x, i) => Math.round(x.left - r[i].right)); })()`);
+  // 전환 셋은 테두리를 함께 쓴다(-1). 전환과 단추 사이(24)는 단추끼리(12)의 두 배다.
+  expect(gaps).toEqual([-1, -1, 24, 12]);
   // 붙은 쪽 모서리는 각지고, 바깥쪽만 둥글다.
   expect(await p.evaluate(`[getComputedStyle(document.querySelector('#pane-talk')).borderTopRightRadius, getComputedStyle(document.querySelector('#pane-term')).borderTopLeftRadius, getComputedStyle(document.querySelector('#pane-talk')).borderTopLeftRadius]`)).toEqual(['0px', '0px', '6px']);
 });

@@ -1,0 +1,411 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { cardPlace } from '../src/cardcol.ts';
+import { test, expect, inv, keep, keepSize, shortcut, DATA, setText, createRoom, openRoom } from './fixtures.mjs';
+
+const open = async (p) => {
+  await p.click('#settings');
+  await p.waitForSelector('#settings-sheet');
+};
+const closed = (p) => p.waitForFunction("!document.querySelector('#settings-sheet')");
+const esc = (p) => shortcut(p, 'Escape', 'Escape', false);
+const disabled = (p, id) => p.evaluate(`document.querySelector('${id}').disabled`);
+const saved = (p) => p.evaluate("localStorage.getItem('office.size')");
+const zoom = (p, width, percent) => p.waitForFunction(`Math.abs(innerWidth - ${width} * 100 / ${percent}) <= 1`);
+const resize = async (p, width, height) => {
+  expect(await inv(p, 'e2e_window', { action: 'size', width, height })).toEqual({ ok: true });
+};
+
+test('설정은 단추와 단축키로 열리고 닫기, Esc, 바깥 누르기로 닫힌다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#settings');
+  expect(await p.getAttribute('#settings', 'aria-label')).toBe('설정');
+  expect(await p.getAttribute('#settings', 'title')).toBe(await p.evaluate("/Windows/i.test(navigator.userAgent) ? '설정 (Ctrl ,)' : '설정 (⌘ ,)'"));
+  await open(p);
+  await p.click('#settings-close');
+  await closed(p);
+  await open(p);
+  await esc(p);
+  await closed(p);
+  await open(p);
+  await p.evaluate("(document.querySelector('#settings-sheet').parentElement.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })), true)");
+  await closed(p);
+  await shortcut(p, 'Comma', ',');
+  await p.waitForSelector('#settings-sheet');
+  await shortcut(p, 'Comma', ',');
+  await closed(p);
+  await p.click('#help');
+  await p.waitForSelector('#help-sheet');
+  await shortcut(p, 'Comma', ',');
+  expect(await p.count('#settings-sheet')).toBe(0);
+  await p.click('#help-close');
+});
+
+test('설정의 다섯 탭이 같은 크기로 열리고 100%에서 스크롤이 없다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#settings');
+  const restore = await keepSize(p);
+  const tabs = [['theme', '테마'], ['size', '글자 크기'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한']];
+  const bounds = () => p.evaluate("document.querySelector('#settings-sheet').getBoundingClientRect().toJSON()");
+  try {
+    await shortcut(p, 'Digit0', '0');
+    await resize(p, 1440, 900);
+    await zoom(p, 1440, 100);
+    // macOS의 창 높이에는 제목 표시줄이 포함된다.
+    const height = await p.evaluate("innerHeight");
+    if (height !== 900) await resize(p, 1440, 900 + (900 - height));
+    await p.waitForFunction('innerWidth === 1440 && innerHeight === 900');
+    await open(p);
+    expect(await p.getAttribute('#settings-body', 'data-tab')).toBe('theme');
+    const before = await bounds();
+    expect(await p.count('.settings-tabs button')).toBe(tabs.length);
+    for (const [tab, label] of tabs) {
+      const id = '#settings-tab-' + tab;
+      await expect(p.locator(id)).toHaveText(label);
+      expect(await p.getAttribute(id, 'data-tab')).toBe(tab);
+      await p.click(id);
+      expect(await p.getAttribute(id, 'aria-pressed')).toBe('true');
+      expect(await p.count('.settings-tabs [aria-pressed="true"]')).toBe(1);
+      expect(await p.getAttribute('#settings-body', 'data-tab')).toBe(tab);
+      if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
+      if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
+      expect(await bounds()).toEqual(before);
+      const [scrollHeight, clientHeight] = await p.evaluate("(() => { const body = document.querySelector('#settings-body'); return [body.scrollHeight, body.clientHeight]; })()");
+      expect(scrollHeight, label).toBeLessThanOrEqual(clientHeight);
+      if (tab === 'theme') {
+        expect(await p.evaluate("[...document.querySelectorAll('#settings-theme [role=radio]')].every(button => parseFloat(getComputedStyle(button).fontSize) >= 15)")).toBe(true);
+      }
+    }
+  } finally {
+    await esc(p);
+    await resize(p, 1440, 900);
+    await restore();
+  }
+});
+
+test('설정에서 테마 12종을 고를 수 있고 바로 반영된다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#settings');
+  const restore = await keep(p, 'office.theme');
+  const themeWas = await p.evaluate("localStorage.getItem('office.theme')");
+  await open(p);
+  const ids = ['system', 'light', 'solarized-light', 'catppuccin-latte', 'dark', 'one-dark', 'dracula', 'nord', 'monokai', 'tokyo-night', 'solarized-dark', 'catppuccin-mocha'];
+  try {
+    expect(await p.evaluate("[...document.querySelectorAll('#settings-theme [role=radio]')].map((button) => button.dataset.item)")).toEqual(ids);
+    await p.click('#settings-theme [data-item="nord"]');
+    expect(await p.evaluate("document.documentElement.dataset.palette")).toBe('nord');
+    expect(await p.evaluate("getComputedStyle(document.documentElement).backgroundColor")).toBe('rgb(46, 52, 64)');
+    expect(await p.evaluate("localStorage.getItem('office.theme')")).toBe('nord');
+    expect(await p.count('#settings-theme [aria-checked="true"]')).toBe(1);
+    expect(await p.getAttribute('#settings-theme [data-item="nord"]', 'aria-checked')).toBe('true');
+  } finally {
+    const id = ids.includes(themeWas) ? themeWas : 'system';
+    try {
+      await p.click(`#settings-theme [data-item="${id}"]`);
+      await p.click('#settings-close');
+    } finally {
+      await restore();
+    }
+  }
+});
+
+test('글자 크기는 다섯 단계로 적용되고 버튼 자리와 미리보기가 배율을 따른다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#settings');
+  const restore = await keepSize(p);
+  const rect = (id) => p.evaluate(`document.querySelector('${id}').getBoundingClientRect().toJSON()`);
+  const preview = (percent) => p.evaluate(`parseFloat(getComputedStyle(document.querySelector('#size-preview')).fontSize) * ${percent} / 100`);
+  const check = async (width, percent) => {
+    await zoom(p, width, percent);
+    await expect(p.locator('#size-now')).toHaveText(percent + '%');
+    expect(await saved(p)).toBe(percent === 100 ? null : String(percent));
+    const sheet = await rect('#settings-sheet');
+    const [w, h] = await p.evaluate('[innerWidth, innerHeight]');
+    expect(sheet.left >= 0 && sheet.top >= 0 && sheet.right <= w && sheet.bottom <= h).toBe(true);
+  };
+  try {
+    await shortcut(p, 'Digit0', '0');
+    for (const width of [1100, 1440]) {
+      await resize(p, width, 668);
+      await zoom(p, width, 100);
+      await open(p);
+      await p.click('#settings-tab-size');
+      await check(width, 100);
+      await expect(p.locator('#size-preview')).toHaveText('Agent Office 가나다 123');
+      expect(await disabled(p, '#size-reset')).toBe(true);
+      await p.click('#size-up');
+      await check(width, 115);
+      await p.click('#size-up');
+      await check(width, 125);
+      expect(await disabled(p, '#size-up')).toBe(true);
+      for (const [id, sizes] of [['#size-down', [125, 115, 100, 90, 85]], ['#size-up', [85, 90, 100, 115, 125]]]) {
+        const center = (box, percent) => [(box.x + box.width / 2) * percent / 100, (box.y + box.height / 2) * percent / 100];
+        const start = center(await rect(id), sizes[0]);
+        for (let i = 1; i < sizes.length; i++) {
+          const from = sizes[i - 1];
+          const to = sizes[i];
+          const before = await rect(id);
+          expect([before.width, before.height].map(Math.round)).toEqual([56, 46]);
+          const font = await preview(from);
+          await p.click(id);
+          await check(width, to);
+          const after = await rect(id);
+          for (const [x, y] of [start, center(before, from)]) {
+            const step = `${width}px ${id} ${from}% → ${to}%`;
+            expect(x, step).toBeGreaterThanOrEqual(after.left * to / 100);
+            expect(x, step).toBeLessThanOrEqual(after.right * to / 100);
+            expect(y, step).toBeGreaterThanOrEqual(after.top * to / 100);
+            expect(y, step).toBeLessThanOrEqual(after.bottom * to / 100);
+          }
+          expect(Math.sign((await preview(to)) - font)).toBe(Math.sign(to - from));
+        }
+        expect(await disabled(p, id)).toBe(true);
+      }
+      await p.click('#size-reset');
+      await check(width, 100);
+      await esc(p);
+      await closed(p);
+    }
+  } finally {
+    await esc(p);
+    await resize(p, 1440, 900);
+    await restore();
+  }
+});
+
+test('글자 크기 단축키와 이전 large 저장값이 설정에 표시된다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#settings');
+  const restore = await keepSize(p);
+  try {
+    await shortcut(p, 'Digit0', '0');
+    await zoom(p, 1440, 100);
+    await shortcut(p, 'Equal', '=');
+    await zoom(p, 1440, 115);
+    await open(p);
+    await p.click('#settings-tab-size');
+    await expect(p.locator('#size-now')).toHaveText('115%');
+    await shortcut(p, 'Equal', '+');
+    await zoom(p, 1440, 125);
+    await expect(p.locator('#size-now')).toHaveText('125%');
+    await shortcut(p, 'Equal', '=');
+    expect(await saved(p)).toBe('125');
+    await shortcut(p, 'Minus', '-', false);
+    expect(await saved(p)).toBe('125');
+    await shortcut(p, 'Minus', '-');
+    await zoom(p, 1440, 115);
+    await expect(p.locator('#size-now')).toHaveText('115%');
+    await shortcut(p, 'Digit0', '0');
+    await zoom(p, 1440, 100);
+    await expect(p.locator('#size-now')).toHaveText('100%');
+    expect(await saved(p)).toBeNull();
+    await esc(p);
+    await closed(p);
+    await p.evaluate("(localStorage.setItem('office.size', 'large'), true)");
+    await open(p);
+    await p.click('#settings-tab-size');
+    await expect(p.locator('#size-now')).toHaveText('115%');
+    expect(await saved(p)).toBe('large');
+  } finally {
+    await esc(p);
+    await restore();
+  }
+});
+
+test('기본 폴더와 기본 방식은 새 방에 적용된다', async ({ tauriPage: p }) => {
+  const restore = await keep(p, 'office.newroom.mode');
+  const root = (await inv(p, 'base_folder_default')).ok;
+  const previous = (await inv(p, 'base_folder')).ok;
+  const custom = fs.mkdtempSync(path.join(DATA, 'settings-base-'));
+  const show = (value) => value.replace(/^\/Users\/[^/]+/, '~');
+  const openTab = async () => {
+    await open(p);
+    await p.click('#settings-tab-newroom');
+  };
+  try {
+    expect(await inv(p, 'base_folder_set', { path: custom })).toEqual({ ok: custom });
+    await openTab();
+    await expect(p.locator('#settings-base')).toHaveText(show(custom));
+    await p.click('#settings-mode-solo');
+    expect(await p.evaluate("localStorage.getItem('office.newroom.mode')")).toBe('solo');
+    await p.click('#settings-close');
+    await p.click('#new-room');
+    await setText(p, '#new-topic', 'settings-check');
+    await expect(p.locator('#new-folder')).toHaveText(show(custom) + '/settings-check');
+    expect(await p.getAttribute('#new-mode-solo', 'aria-pressed')).toBe('true');
+    await p.click('#new-cancel');
+    await openTab();
+    await p.waitForFunction("!document.querySelector('#settings-base-reset').disabled");
+    await p.click('#settings-base-reset');
+    await p.waitForFunction(`document.querySelector('#settings-base').textContent === ${JSON.stringify(show(root))}`);
+    expect(await disabled(p, '#settings-base-reset')).toBe(true);
+    await p.click('#settings-mode-team');
+    expect(await p.evaluate("localStorage.getItem('office.newroom.mode')")).toBeNull();
+  } finally {
+    await esc(p);
+    await restore();
+    expect(await inv(p, 'base_folder_set', { path: previous === root ? null : previous })).toEqual({ ok: previous });
+    fs.rmdirSync(custom);
+  }
+});
+
+async function testRoom(p, topic, rooms) {
+  const restore = await keep(p, 'office.newroom.mode');
+  try {
+    await p.evaluate("(localStorage.removeItem('office.newroom.mode'), true)");
+    await createRoom(p, topic, ['claude']);
+  } finally {
+    await restore();
+  }
+  const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === topic);
+  rooms.push(room);
+  return room;
+}
+
+async function cleanRooms(p, rooms) {
+  for (const { id, folder } of rooms) {
+    await inv(p, 'term_close_room', { roomId: id });
+    expect(await inv(p, 'room_delete', { id })).toEqual({ ok: null });
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+test('계속 허용은 방마다 표시되고 하나씩 또는 모두 해제할 수 있다', async ({ tauriPage: p }) => {
+  const rooms = [];
+  const prior = (await inv(p, 'allow_list_all')).ok;
+  const tag = Date.now();
+  try {
+    const first = await testRoom(p, 'allow-check-a-' + tag, rooms);
+    const second = await testRoom(p, 'allow-check-b-' + tag, rooms);
+    for (const room of rooms) {
+      expect(await inv(p, 'allow_add', { roomId: room.id, program: 'git' })).toEqual({ ok: null });
+    }
+    await open(p);
+    await p.click('#settings-tab-allow');
+    for (const room of rooms) {
+      const group = `[data-allow-room="${room.id}"]`;
+      await expect(p.locator(group + ' h4')).toHaveText(room.topic);
+      await expect(p.locator(group + ' [data-allow] span')).toHaveText('git');
+    }
+    const firstGroup = `[data-allow-room="${first.id}"]`;
+    await p.click(firstGroup + ' [data-allow-remove]');
+    await p.waitForFunction(`!document.querySelector('${firstGroup}')`);
+    expect(await inv(p, 'allow_list', { roomId: first.id })).toEqual({ ok: [] });
+    expect(await inv(p, 'allow_list', { roomId: second.id })).toEqual({ ok: ['git'] });
+    await p.click('#allow-clear');
+    await expect(p.locator('#allow-empty')).toHaveText('없음');
+    expect(await inv(p, 'allow_list_all')).toEqual({ ok: [] });
+  } finally {
+    await esc(p);
+    for (const { roomId, program } of prior) {
+      expect(await inv(p, 'allow_add', { roomId, program })).toEqual({ ok: null });
+    }
+    await cleanRooms(p, rooms);
+  }
+});
+
+test('배율 다섯과 창 너비 둘에서 오른쪽 칸을 펴고 접어도 화면이 맞는다', async ({ tauriPage: p }) => {
+  test.setTimeout(180000);
+  const restoreSize = await keepSize(p);
+  const restoreRail = await keep(p, 'office.info.rail');
+  const railWas = await p.evaluate("localStorage.getItem('office.info.rail') === '1'");
+  const rooms = [];
+  const tag = Date.now();
+  const rect = (id) => p.evaluate(`document.querySelector('${id}').getBoundingClientRect().toJSON()`);
+  const inside = (sel) => p.evaluate(`(() => {
+    const r = document.querySelector('${sel}').getBoundingClientRect();
+    return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+  })()`);
+  try {
+    await shortcut(p, 'Digit0', '0');
+    const brandHeight = Math.round((await rect('.brand')).height);
+    const other = await testRoom(p, 'zoom-check-other-' + tag, rooms);
+    const room = await testRoom(p, 'zoom-check-' + tag, rooms);
+    expect(await inv(p, 'confirm_add', { confirm: {
+      id: crypto.randomUUID(), roomId: room.id, kind: 'run', summary: '시험을 돌릴까요?',
+      detail: 'echo 시험', createdAt: new Date().toISOString(),
+    } })).toEqual({ ok: null });
+    await openRoom(p, other.topic);
+    await openRoom(p, room.topic);
+    await p.click('#pane-split');
+    await p.click('#term-new');
+    await p.waitForSelector('#part-term .xterm-screen');
+    for (const width of [1100, 1440]) {
+      await resize(p, width, 640);
+      for (const percent of [85, 90, 100, 115, 125]) {
+        expect(await inv(p, 'window_zoom', { scale: percent / 100 })).toEqual({ ok: null });
+        await zoom(p, width, percent);
+        for (const railed of [false, true]) {
+          if ((await p.count('#info[data-rail]') > 0) !== railed) await p.click('#info-side');
+          const inner = await p.evaluate('innerWidth');
+          const place = cardPlace(inner, railed, true);
+          const where = place === 'col' ? '#card-col #cards' : place === 'rail' ? '#rail-cards' : '#info #cards';
+          await p.waitForSelector(where);
+          const label = `${width}px / ${percent}% / ${railed ? '접힘' : '펼침'}`;
+          await p.waitForFunction(`(() => {
+            const term = document.querySelector('#part-term .xterm');
+            const screen = term?.querySelector('.xterm-screen');
+            if (!screen) return false;
+            const a = term.getBoundingClientRect(), b = screen.getBoundingClientRect();
+            return b.width > 0 && b.height > 0 && a.width - b.width >= -1 && a.width - b.width <= 28
+              && a.height - b.height >= -1 && a.height - b.height <= 25;
+          })()`);
+          const layout = await p.evaluate(`(() => {
+            const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+            const chat = document.querySelector('main.chat');
+            const main = box('main.chat');
+            const head = [...document.querySelectorAll('.head button')].map(el => el.getBoundingClientRect()).filter(r => r.width > 0);
+            const card = document.querySelector('#cards')?.closest('aside');
+            const columns = getComputedStyle(document.querySelector('.app')).gridTemplateColumns.split(' ').length;
+            const within = (r, parent) => r.left >= parent.left - 1 && r.right <= parent.right + 1;
+            const sameLine = (a, b) => a.top < b.bottom && b.top < a.bottom;
+            // WebKit의 scrollWidth는 배율 때문에 생긴 소수 CSS px를 올려 보고할 수 있다.
+            const html = document.documentElement;
+            const viewport = Math.max(innerWidth, html.clientWidth);
+            const chatWidth = Math.max(chat.clientWidth, Math.ceil(main.width));
+            return {
+              overflow: html.scrollWidth > viewport || chat.scrollWidth > chatWidth,
+              side: ['.brand', '.version-area', '#new-room', '#my-ais'].every(sel => within(box(sel), box('nav.side'))),
+              brand: Math.round(box('.brand').height),
+              head: head.every((a, i) => within(a, main) && head.slice(i + 1).every(b => !sameLine(a, b) || a.right <= b.left + 1 || b.right <= a.left + 1)),
+              topic: box('#topic').width,
+              send: within(box('#send'), main),
+              columns,
+              cardWidth: document.querySelector('#card-col') ? Math.round(box('#card-col').width) : null,
+              cardButtons: !card || [...card.querySelectorAll('#cards button')].every(el => within(el.getBoundingClientRect(), card.getBoundingClientRect())),
+            };
+          })()`);
+          expect(layout, label).toEqual({
+            overflow: false, side: true, brand: brandHeight, head: true, topic: expect.any(Number), send: true,
+            columns: place === 'col' ? 4 : 3, cardWidth: place === 'col' ? 340 : null, cardButtons: true,
+          });
+          expect(layout.topic, label).toBeGreaterThanOrEqual(60);
+          await open(p);
+          expect(await inside('#settings-sheet'), label).toBe(true);
+          await p.click('#settings-close');
+          await p.click('#new-room');
+          expect(await inside('.sheet:has(#new-topic)'), label).toBe(true);
+          await p.click('#new-cancel');
+          if (!railed) {
+            await p.waitForFunction("!!document.querySelector('#office-mini canvas')");
+            const canvasSize = await p.evaluate(`(() => {
+              const mini = document.querySelector('#office-mini');
+              const canvas = mini.querySelector('canvas');
+              return [mini.clientWidth, mini.clientHeight, canvas.clientWidth, canvas.clientHeight, canvas.width, canvas.height];
+            })()`);
+            const [width, height, canvasWidth, canvasHeight, pixelsWide, pixelsHigh] = canvasSize;
+            expect(Math.abs(canvasWidth - width), `${label} ${canvasSize}`).toBeLessThanOrEqual(1);
+            expect(Math.abs(canvasHeight - height), `${label} ${canvasSize}`).toBeLessThanOrEqual(1);
+            expect(pixelsWide, label).toBeGreaterThanOrEqual(canvasWidth);
+            expect(pixelsHigh, label).toBeGreaterThanOrEqual(canvasHeight);
+          } else {
+            expect(await p.count('#office-mini')).toBe(0);
+          }
+        }
+      }
+    }
+  } finally {
+    await esc(p);
+    if (await p.count('#new-cancel')) await p.click('#new-cancel');
+    if (await p.count('#info-side') && (await p.count('#info[data-rail]') > 0) !== railWas) await p.click('#info-side');
+    await restoreRail();
+    await resize(p, 1440, 900);
+    await restoreSize();
+    await cleanRooms(p, rooms);
+  }
+});

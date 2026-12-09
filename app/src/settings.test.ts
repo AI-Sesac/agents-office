@@ -1,0 +1,72 @@
+import { memoryBackend } from "./backend";
+import { describe, expect, it } from "vitest";
+import { groupAllows, parseRoomMode, settingsKey } from "./settings";
+
+describe("설정 단축키", () => {
+  const comma = { code: "Comma", key: ",", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+
+  it("맥은 Cmd, 윈도우는 Ctrl과 함께 쉼표 자리나 글자를 듣는다", () => {
+    expect(settingsKey({ ...comma, metaKey: true, key: "Process" }, false)).toBe(true);
+    expect(settingsKey({ ...comma, ctrlKey: true, code: "" }, true)).toBe(true);
+  });
+
+  it("다른 보조키나 다른 글자는 듣지 않는다", () => {
+    for (const windows of [false, true]) {
+      const correct = { ...comma, metaKey: !windows, ctrlKey: windows };
+      const wrong = { ...comma, metaKey: windows, ctrlKey: !windows };
+      for (const key of [comma, wrong, { ...correct, metaKey: true, ctrlKey: true }, { ...correct, altKey: true }, { ...correct, shiftKey: true }, { ...correct, code: "Period", key: "." }]) {
+        expect(settingsKey(key, windows)).toBe(false);
+      }
+    }
+  });
+});
+
+it("새 방은 저장값이 solo일 때만 1:1로 시작한다", () => {
+  expect(parseRoomMode("solo")).toBe("solo");
+  for (const saved of [null, undefined, "", "team", "SOLO"]) expect(parseRoomMode(saved)).toBe("team");
+});
+
+it("계속 허용은 방 ID로 묶고 방과 프로그램의 받은 순서를 지킨다", () => {
+  expect(groupAllows([])).toEqual([]);
+  expect(groupAllows([
+    { roomId: "b", topic: "주제", program: "npm" },
+    { roomId: "a", topic: "주제", program: "npm" },
+    { roomId: "b", topic: "주제", program: "swift" },
+  ])).toEqual([
+    { roomId: "b", topic: "주제", programs: ["npm", "swift"] },
+    { roomId: "a", topic: "주제", programs: ["npm"] },
+  ]);
+});
+
+it("기본 폴더를 바꾸고 기본값으로 되돌린다", async () => {
+  const backend = memoryBackend();
+  const base = await backend.baseFolderDefault();
+  await expect(backend.setBaseFolder("relative")).rejects.toBe("not_absolute");
+  await expect(backend.setBaseFolder("/tmp/office")).resolves.toBe("/tmp/office");
+  await expect(backend.baseFolder()).resolves.toBe("/tmp/office");
+  await expect(backend.setBaseFolder(null)).resolves.toBe(base);
+  await expect(backend.baseFolder()).resolves.toBe(base);
+});
+
+it("계속 허용을 방별로 읽고 한 개 또는 모두 해제한다", async () => {
+  const backend = memoryBackend();
+  for (const [id, createdAt] of [["older", "2026-12-01"], ["newer", "2026-12-02"]]) {
+    await backend.createRoom({ id, topic: id, folder: "/tmp/office", createdAt, ais: ["claude"],
+      roles: { lead: "claude", design: "claude", build: "claude", review: "claude" },
+      levels: { lead: "high", design: "high", build: "medium", review: "high" } });
+    await backend.addAllow(id, "npm");
+  }
+  await backend.addAllow("newer", "git");
+  const rows = [
+    { roomId: "newer", topic: "newer", program: "git" },
+    { roomId: "newer", topic: "newer", program: "npm" },
+    { roomId: "older", topic: "older", program: "npm" },
+  ];
+  expect(await backend.listAllAllows()).toEqual(rows);
+  await backend.removeAllow("newer", "npm");
+  expect(await backend.listAllAllows()).toEqual([rows[0], rows[2]]);
+  expect(await backend.listAllows("older")).toEqual(["npm"]);
+  await backend.clearAllows();
+  expect(await backend.listAllAllows()).toEqual([]);
+  expect(await backend.listAllows("older")).toEqual([]);
+});

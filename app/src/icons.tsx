@@ -1,8 +1,8 @@
 import {
   AppWindow, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, ChevronDown,
   ChevronLeft, ChevronUp, CircleArrowUp, CircleHelp, Copy, ExternalLink, File, Flag,
-  Folder, Hammer, Image, Layers2, Menu, MessageSquare, MessageSquarePlus, Moon, PanelsTopBottom,
-  Pencil, Plug, Plus, RefreshCw, Reply, Search, Square, SquareTerminal, Sun, Trash2,
+  Folder, Hammer, Image, Layers2, Menu, MessageSquare, MessageSquarePlus, Minus, Monitor, Moon, PanelsTopBottom,
+  Pencil, Plug, Plus, RefreshCw, Reply, Search, Settings, Square, SquareTerminal, Sun, Trash2,
   TriangleAlert, Users, X,
 } from "lucide-react";
 import type { Role } from "./roles";
@@ -17,6 +17,8 @@ const GLYPH = {
   check: Check,
   stop: Square,
   plus: Plus,
+  minus: Minus,
+  settings: Settings,
   file: File,
   image: Image,
   x: X,
@@ -41,6 +43,7 @@ const GLYPH = {
   plug: Plug,
   cards: Layers2,
   toFront: ArrowUpToLine,
+  monitor: Monitor,
   sun: Sun,
   moon: Moon,
   help: CircleHelp,

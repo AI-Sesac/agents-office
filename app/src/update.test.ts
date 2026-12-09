@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { memoryBackend } from "./backend";
-import { askCopy, createUpdater, line, next, percent, type UpdateState } from "./update";
+import { askCopy, autoPlan, createUpdater, line, next, parseAuto, percent, scheduleAuto, type UpdateState } from "./update";
 
 const idle: UpdateState = { kind: "idle" };
 const offer = { version: "99.0.0", manualOnly: false };
@@ -155,5 +155,60 @@ describe("업데이트 실행", () => {
     await updater.run(() => false);
     expect(updater.state().kind).toBe("installing");
     expect(check).toHaveBeenCalledOnce();
+  });
+});
+
+describe("자동 확인", () => {
+  const sixHours = 6 * 60 * 60 * 1000;
+
+  it("자동 확인 저장값과 예약을 읽는다", () => {
+    for (const saved of [null, undefined, "", "always", "other"]) expect(parseAuto(saved)).toBe("always");
+    expect(parseAuto("start")).toBe("start");
+    expect(parseAuto("off")).toBe("off");
+    expect(autoPlan("always")).toEqual({ first: 3000, every: sixHours });
+    expect(autoPlan("start")).toEqual({ first: 3000, every: null });
+    expect(autoPlan("off")).toEqual({ first: null, every: null });
+  });
+
+  it.each([["always", 3], ["start", 1], ["off", 0]] as const)("%s 예약 횟수", (mode, count) => {
+    vi.useFakeTimers();
+    try {
+      const check = vi.fn();
+      const timer = scheduleAuto(check, mode);
+      vi.advanceTimersByTime(2999);
+      expect(check).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(check).toHaveBeenCalledTimes(mode === "off" ? 0 : 1);
+      vi.advanceTimersByTime(sixHours - 1);
+      expect(check).toHaveBeenCalledTimes(mode === "off" ? 0 : 1);
+      vi.advanceTimersByTime(sixHours + 1);
+      expect(check).toHaveBeenCalledTimes(count);
+      timer.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("모드를 바꿔도 다시 첫 확인을 예약하지 않는다", () => {
+    vi.useFakeTimers();
+    try {
+      const check = vi.fn();
+      const timer = scheduleAuto(check, "start");
+      vi.advanceTimersByTime(3000);
+      timer.setMode("always");
+      vi.advanceTimersByTime(sixHours - 1);
+      expect(check).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      expect(check).toHaveBeenCalledTimes(2);
+      timer.setMode("off");
+      vi.advanceTimersByTime(sixHours);
+      expect(check).toHaveBeenCalledTimes(2);
+      timer.setMode("start");
+      vi.advanceTimersByTime(3000);
+      expect(check).toHaveBeenCalledTimes(2);
+      timer.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

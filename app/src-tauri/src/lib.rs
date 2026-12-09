@@ -50,13 +50,62 @@ fn data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 
 /// 방의 기본 위치는 문서 폴더 아래 `agent_office`다. 시험용 자료 경로가 지정되면 그 아래 `rooms`를 쓴다.
 #[tauri::command]
-fn base_folder(app: AppHandle) -> Result<String, String> {
+fn base_folder_default(app: AppHandle) -> Result<String, String> {
     let dir = if cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok() {
         data_dir(&app)?.join("rooms")
     } else {
         app.path().document_dir().map_err(|e| e.to_string())?.join("agent_office")
     };
     Ok(dir.display().to_string())
+}
+
+#[tauri::command]
+fn base_folder(app: AppHandle, db: State<store::Db>) -> Result<String, String> {
+    match store::setting_get(&db.0.lock().unwrap(), "base_folder")? {
+        Some(path) => Ok(path),
+        None => base_folder_default(app),
+    }
+}
+
+fn save_base_folder(c: &rusqlite::Connection, path: Option<&str>) -> Result<(), String> {
+    if let Some(value) = path {
+        let path = std::path::Path::new(value);
+        if !path.is_absolute() {
+            return Err("not_absolute".into());
+        }
+        if !path.is_dir() {
+            return Err("not_a_folder".into());
+        }
+    }
+    store::setting_set(c, "base_folder", path)
+}
+
+#[tauri::command]
+fn base_folder_set(app: AppHandle, db: State<store::Db>, path: Option<String>) -> Result<String, String> {
+    let folder = match &path {
+        Some(path) => path.clone(),
+        None => base_folder_default(app)?,
+    };
+    save_base_folder(&db.0.lock().unwrap(), path.as_deref())?;
+    Ok(folder)
+}
+
+#[cfg(test)]
+#[test]
+fn base_folder_setting_validates_and_preserves_path() {
+    let c = store::open(std::path::Path::new(":memory:")).unwrap();
+    let dir = std::env::current_dir().unwrap();
+    let path = dir.join(".");
+    let file = dir.join("Cargo.toml");
+    let missing = file.join("missing");
+    save_base_folder(&c, path.to_str()).unwrap();
+    assert_eq!(save_base_folder(&c, Some("relative")), Err("not_absolute".into()));
+    for bad in [file, missing] {
+        assert_eq!(save_base_folder(&c, bad.to_str()), Err("not_a_folder".into()));
+    }
+    assert_eq!(store::setting_get(&c, "base_folder").unwrap().as_deref(), path.to_str());
+    save_base_folder(&c, None).unwrap();
+    assert_eq!(store::setting_get(&c, "base_folder").unwrap(), None);
 }
 
 /// 돌고 있는 CLI를 파일에 적어 둔다. 앱이 강제로 죽으면 다음 실행 때 이 목록으로 남은 것을 치운다.
@@ -846,6 +895,8 @@ pub fn run() {
             quit,
             e2e_window,
             base_folder,
+            base_folder_default,
+            base_folder_set,
             store::room_list,
             store::room_create,
             store::room_set_topic,
@@ -863,6 +914,9 @@ pub fn run() {
             store::session_rules,
             store::allow_list,
             store::allow_add,
+            store::allow_list_all,
+            store::allow_remove,
+            store::allow_clear,
             store::session_usage_set,
             store::session_usage_list,
             store::handover_get,

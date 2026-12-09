@@ -22,8 +22,13 @@
 
 새 세션은 여기부터 본다. 세션을 넘길 때마다 이 칸을 새로 쓴다.
 
-- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). main은 `origin`과 같고, 태그 **`v0.1.15`**까지 올렸다.
-- **`v0.1.15`을 공개 릴리스에 올렸다.** 맥 미니(`/Applications/Agent Office.app`)와 오멘(`%LOCALAPPDATA%\Agent Office`, 데스크톱 실행 확인)에 설치돼 있다(맥북에어는 `v0.1.12`). 변경 사항은 `docs/릴리스/v0.1.15.md`. 공개 릴리스에 파일 넷(`Agent-Office-mac.dmg`, `Agent-Office-windows-setup.exe`, `Agent-Office-mac.app.tar.gz`, `latest.json`)이 올라갔고 `update.mjs check` 원격 검증을 통과했다.
+- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). main은 `origin`과 같고, 태그 **`v0.1.16`**까지 올렸다.
+- **`v0.1.16`을 공개 릴리스에 올렸다.** 오멘(`%LOCALAPPDATA%\Agent Office`, `v0.1.15`에서 공개 주소 인앱 자동 업데이트로 `v0.1.16` 적용 확인)과 맥북에어(`/Applications/Agent Office.app`, `v0.1.16` 직접 설치·실행, `Notarized Developer ID`)에 설치돼 있다(맥 미니는 `v0.1.15` 유지 중, 자동 업데이트 대기). 변경 사항은 `docs/릴리스/v0.1.16.md`.
+- `v0.1.16`에 들어간 것(2026-12-09):
+  - 좌측 상단 버전(`#version`)과 업데이트 줄(`#update-line`)을 `Agent Office` 아랫줄로 분리(짧은 상태는 버전 옆 같은 줄, 새 버전·실패는 아래 줄).
+  - 앱 전체 아이콘을 **`lucide-react` 1.89.0**(ISC, 개별 named import)으로 통일하고 2차 보강(강력 추천 13곳 + 핵심 보조 항목, 대화 상단 좁은 창 보기 전환 아이콘 전용 반응형).
+  - Windows ConPTY에서 멈추던 `term.rs`의 `running_count` 단위 시험을 PTY 없는 순수 집계 시험으로 고쳐 오멘 `cargo test --lib` 25건 전체 통과(6.11초) 확인.
+  - 클로드 Opus(`high`) 교차 검토 통과 및 도움말(`manual.md`, `faq.md`)·`기획서.md`·`기술명세.md` 갱신. e2e 가짜 AI·비AI 79건, 단위 292건, Rust 25건, `cargo xwin check --tests` 통과.
 - **이 저장소의 작업 분담을 정하고 실제 일~릴리스까지 돌려 봤다(2026-12-09, `CLAUDE.md`의 "작업 분담").** 지휘와 소통은 제미나이 Neon, 설계와 문구는 클로드 Opus, 만들기는 코덱스 Sol, 파는 일은 코덱스 Astra가 기본이다. Fable은 구조나 계약을 바꾸는 설계, 되돌리기 어려운 동작의 검토, 마지막 차례의 파는 일에만 쓴다.
   - 실측(오늘 누적 일꾼 14회 투입 — 교차 검토·설계·구현·재검토·문서·릴리스 노트·e2e + `v0.1.13`·`v0.1.14` 양 플랫폼 빌드·설치·게시): 제미나이 한도는 **5시간 19%(85%→66%), 주간 5%(95%→90%)** 줄었다.
   - 아직: 하루 지휘 누적 한도, Fable과 Opus의 실전 비교. 대체 기준의 숫자(5시간 20%, 주간 30%, Fable 80%)는 시작값이다.
@@ -42,10 +47,7 @@
   - 기존 불안정 메모: `cut.spec.mjs` 첫 시험(모델 거절)이 이어 돌릴 때 간헐 시간 초과로 실패하는 현상이 HEAD에서도 확인됐다(카드 칸 변경과 무관).
   - **인앱 자동 업데이트(`tauri-plugin-updater`) 및 새 버전 영역 아이콘화 1차(`v0.1.15`, 2026-12-09)**: 클로드 Fable 5.2(`high`) 설계 → 대표님 3건 확정(서명 키 맥 미니 단독 보관·대표님 백업, AI 작업 중 업데이트 막기, 방 목록 위 한 줄 알림) → 코덱스 Sol 1~4단계 구현 + 클로드 Opus 아이콘 점검(1차 새 버전 영역 아이콘화 반영) → 클로드 Opus 5단계 도움말·문서 7개 및 `docs/릴리스/v0.1.15.md` 갱신 → 클로드 Fable 5.2(`high`) 6단계 교차 검토(필수 2건·권장 4건 보완 후 재검토 최종 **통과**) → 로컬 `0.0.1 → 0.1.15` 실제 교체·재시작·터미널 정리 예행연습 맥 미니·오멘 양쪽 통과(오멘 SmartScreen/UAC 팝업 없음) → `v0.1.15` 공개 릴리스 게시 및 맥 미니·오멘 설치 완료.
   - 검증: 단위 292건(`update.test.ts` 21건), `tsc --noEmit`, `npm run build`, `npm run test:scripts` 6건, Rust `cargo test --lib` 25건(오멘 24/25 통과; `running_count_excludes_finished_terminals` 1건은 Windows ConPTY 테스트 픽스처 DSR 미응답 문제로 진단, 실제 앱 로직 정상), `cargo check`(기본·e2e·윈도우 크로스 `cargo xwin check`), `e2e:build`, `update.spec.mjs` 6건, `help.spec.mjs` 2건, 기존 회귀(`backend` 12, `rooms` 12, `terminal` 6), `shot.spec.mjs` 1440×900 헤더 한 줄 확인 통과.
-- **다음 작업 예정 (`v0.1.16`)**:
-  - ① 앱 전체 아이콘 2차 정리(클로드 Opus 점검안 기준 강력 추천 13곳 + 보조 항목, 대화 상단 좁은 창 반응형 처리, `design/screens.py` 시안 반영)
-  - ② 오멘 `running_count_excludes_finished_terminals` 단위 시험 픽스처 수정(Windows ConPTY에서도 통과하도록)
-  - ③ `v0.1.16` 배포 시 맥 미니·오멘의 `v0.1.15`에서 **공개 주소로 첫 인앱 자동 업데이트 실전 검증**
+- **다음 작업**: 대표님 지정 대기 (`v0.1.16`까지 배포 완료, 이제 맥 미니·오멘·맥북에어 모두 다음 판부터 인앱 자동 업데이트 가능).
 
 ### 지난 기록
 

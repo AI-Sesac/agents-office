@@ -1,5 +1,5 @@
 import { cardPlace, colMin } from "./cardcol";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { Doc, Md, WEB } from "./markdown";
 import MANUAL from "./help/manual.md?raw";
@@ -18,8 +18,9 @@ import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, ty
 import { ON_WINDOWS } from "./platform";
 import { createTalk, type Live, type Problem, type Queued, type Waiting } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
-import { askCopy, createUpdater, DOWNLOAD_URL, line, type UpdateState } from "./update";
-import { SIZES, SIZE_EVENT, SIZE_IDS, SYSTEM_NAME, THEMES, THEME_EVENT, THEME_IDS, currentTheme, saveSize, savedMode, savedSize, setMode, sizeKey, stepSize, type SizeId, type ThemeMode } from "./theme";
+import { askCopy, createUpdater, DOWNLOAD_URL, line, saveAuto, savedAuto, scheduleAuto, type AutoCheck, type UpdateState } from "./update";
+import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, saveSize, savedMode, savedSize, setMode, sizeKey, sizeScale, stepSize, type SizeId, type ThemeMode } from "./theme";
+import { groupAllows, parseRoomMode, ROOM_MODE_KEY, settingsKey } from "./settings";
 import { MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMax, oneLine, span, spotOf } from "./chatview";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
@@ -151,7 +152,7 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   // 방의 방식: 역할을 나눈 팀, 또는 AI 하나와 1:1.
-  const [mode, setMode] = useState<"team" | "solo">("team");
+  const [mode, setMode] = useState(() => parseRoomMode(localStorage.getItem(ROOM_MODE_KEY)));
   const [chosen, setChosen] = useState<Ai | null>(null);
   const solo = chosen && found.includes(chosen) ? chosen : (found[0] ?? null);
   const members = mode === "solo" ? (solo ? [solo] : []) : on;
@@ -559,8 +560,8 @@ const UPDATE_GLYPH: Partial<Record<UpdateState["kind"], { name: GlyphName; tone:
 };
 const BUTTON_GLYPH = { "update-run": "download", "update-retry": "refresh", "update-manual": "external" } as const;
 
-function UpdateLine({ state, working, updater, backend, isWorking }: {
-  state: UpdateState; working: boolean; updater: ReturnType<typeof createUpdater>; backend: Backend; isWorking: () => boolean;
+function UpdateLine({ state, working, updater, backend, isWorking, prefix = "" }: {
+  prefix?: string; state: UpdateState; working: boolean; updater: ReturnType<typeof createUpdater>; backend: Backend; isWorking: () => boolean;
 }) {
   const view = line(state, working);
   if (!view) return null;
@@ -574,18 +575,18 @@ function UpdateLine({ state, working, updater, backend, isWorking }: {
     "update-manual": () => void backend.openWebUrl(ON_WINDOWS ? DOWNLOAD_URL.windows : DOWNLOAD_URL.mac).catch(() => {}),
   };
   return (
-    <div id="update-line" className={available ? "update-line available" : "update-line"} data-state={state.kind}>
+    <div id={prefix + "update-line"} className={available ? "update-line available" : "update-line"} data-state={state.kind}>
       {glyph && <Glyph name={glyph.name} size={18} className={glyph.spin ? `${glyph.tone} spin` : glyph.tone} />}
       <span role="status">{text}</span>
       {buttons && <div className="row">
         {buttons.map(({ id, label, disabled, title }) => (
-          <button key={id} id={id} className={available ? "small primary with-icon" : "small with-icon"} type="button" disabled={disabled} title={title} onClick={actions[id]}>
+          <button key={id} id={prefix + id} className={available ? "small primary with-icon" : "small with-icon"} type="button" disabled={disabled} title={title} onClick={actions[id]}>
             <Glyph name={BUTTON_GLYPH[id]} size={16} />{label}
           </button>
         ))}
       </div>}
       {percent != null && (
-        <span id="update-progress" className="track" role="progressbar" aria-label="받는 중" aria-valuenow={percent}>
+        <span id={prefix + "update-progress"} className="track" role="progressbar" aria-label="받는 중" aria-valuenow={percent}>
           <span className="fill" style={{ width: `${percent}%` }} />
         </span>
       )}
@@ -657,7 +658,7 @@ function Panes({ pane, running, onPane }: { pane: Pane; running: number; onPane:
   );
 }
 
-function Topic({ room, busy, panes, size, onSave, onFolder, onDelete }: { room: Room; busy: boolean; panes: ReactNode; size: ReactNode; onSave: (topic: string) => Promise<void>; onFolder: () => void; onDelete: () => void }) {
+function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room: Room; busy: boolean; panes: ReactNode; onSave: (topic: string) => Promise<void>; onFolder: () => void; onDelete: () => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => setDraft(null), [room.id]);
@@ -672,7 +673,6 @@ function Topic({ room, busy, panes, size, onSave, onFolder, onDelete }: { room: 
         </button>
         <span className="grow" />
         {panes}
-        {size}
         <button id="room-folder" className="small with-icon" title={showPath(room.folder)} onClick={onFolder}><Glyph name="folder" size={18} />폴더</button>
         <button id="room-delete" className="small with-icon" disabled={busy} onClick={onDelete}><Glyph name="trash" size={18} />삭제</button>
       </header>
@@ -1018,106 +1018,220 @@ function jump(id: string): boolean {
   return true;
 }
 
-/**
- * 테마 고르기. 줄을 누르면 바로 바뀌고 남는다. 창은 그대로 떠 있어 이것저것 눌러 볼 수 있다.
- * 닫기, Esc, 바깥 누르기로 닫는다.
- */
-function ThemeMenu({ at, mode, onPick, onClose }: { at: { x: number; y: number }; mode: ThemeMode; onPick: (m: ThemeMode) => void; onClose: () => void }) {
-  const box = useRef<HTMLDivElement>(null);
+const SETTINGS_TABS = { theme: "테마", size: "글자 크기", update: "업데이트", newroom: "새 방", allow: "권한" } as const;
+const SETTINGS_THEME_MODES: ThemeMode[] = ["system", ...THEME_IDS];
+const SETTINGS_THEME_ICONS: Partial<Record<ThemeMode, GlyphName>> = { system: "monitor", light: "sun", dark: "moon" };
+const MOD_KEY = ON_WINDOWS ? "Ctrl" : "⌘";
+
+function RoomSettings({ backend }: { backend: Backend }) {
+  const [folder, setFolder] = useState<{ path: string; defaultPath: string } | null>(null);
+  const [roomMode, setRoomMode] = useState(() => parseRoomMode(localStorage.getItem(ROOM_MODE_KEY)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   useEffect(() => {
-    // 테마 단추를 다시 누른 것은 단추가 닫는다. 여기서도 닫으면 닫았다가 다시 열린다.
-    const out = (e: Event) => { const t = e.target as Element; if (!box.current?.contains(t) && !t.closest?.("#theme")) onClose(); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("pointerdown", out, true);
-    window.addEventListener("keydown", key);
-    return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); };
-  }, [onClose]);
-  const modes = ["system", ...THEME_IDS] as ThemeMode[];
-  const kindOf = (m: ThemeMode) => (m === "system" ? "system" : THEMES[m].kind);
-  // 창 밖으로 나가지 않게 한다.
-  const left = Math.min(at.x, window.innerWidth - 236);
-  const top = Math.max(8, Math.min(at.y, window.innerHeight - modes.length * 44 - 2 * 9 - 66 - 16));
+    Promise.all([backend.baseFolder(), backend.baseFolderDefault()]).then(([path, defaultPath]) => {
+      setFolder({ path, defaultPath });
+    }).catch(() => setError("폴더를 확인하지 못했습니다."));
+  }, [backend]);
+
+  async function changeFolder(reset: boolean) {
+    if (!folder || busy) return;
+    setBusy(true);
+    try {
+      const path = reset ? null : await backend.pickFolder();
+      if (!reset && path === null) return;
+      if (path && hasHangul(path)) {
+        setError("폴더 경로에는 한글을 쓸 수 없습니다.");
+        return;
+      }
+      setFolder({ ...folder, path: await backend.setBaseFolder(path) });
+      setError("");
+    } catch {
+      setError("폴더를 바꾸지 못했습니다.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function pickMode(next: typeof roomMode) {
+    if (next === "team") localStorage.removeItem(ROOM_MODE_KEY);
+    else localStorage.setItem(ROOM_MODE_KEY, next);
+    setRoomMode(next);
+  }
+
   return (
-    <div className="menu theme-menu" id="menu" role="dialog" aria-label="테마" ref={box} style={{ left, top }}>
-      <ul role="radiogroup" aria-label="테마">
-        {modes.map((m, i) => [
-          // 시스템, 밝은 구성, 어두운 구성 사이에 줄을 긋는다.
-          i > 0 && kindOf(modes[i - 1]) !== kindOf(m) && <li key={m + "-sep"} role="separator" />,
-          <li key={m} role="none">
-            <button type="button" role="radio" aria-checked={m === mode} data-item={m} onClick={() => onPick(m)}>
-              {m === "system" ? SYSTEM_NAME : THEMES[m].name}{m === mode && <Glyph name="check" size={18} />}
-            </button>
-          </li>,
-        ])}
-      </ul>
-      <div className="actions">
-        <button type="button" id="theme-close" className="small" onClick={onClose}>닫기</button>
-      </div>
-    </div>
+    <>
+      <section>
+        <h3 id="settings-base-label">기본 폴더</h3>
+        <p className="settings-desc">새 방을 만들 때 기본으로 쓰는 폴더입니다. 이미 만든 방은 옮기지 않습니다.</p>
+        <div className="row settings-row">
+          <output id="settings-base" className="box path" aria-labelledby="settings-base-label">{folder && (showPath(folder.path) || folder.path)}</output>
+          <button type="button" id="settings-base-pick" disabled={!folder || busy} onClick={() => void changeFolder(false)}>바꾸기</button>
+          <button type="button" id="settings-base-reset" disabled={!folder || busy || folder.path === folder.defaultPath} onClick={() => void changeFolder(true)}>기본값</button>
+        </div>
+        {(error || hasHangul(folder?.path ?? "")) && <p id="settings-base-error" className="fail" role="alert">{error || "폴더 경로에는 한글을 쓸 수 없습니다."}</p>}
+      </section>
+      <section>
+        <h3 id="settings-mode-label">기본 방식</h3>
+        <p className="settings-desc">새 방 화면을 열 때 먼저 선택되는 방식입니다.</p>
+        <div className="views" role="group" aria-labelledby="settings-mode-label">
+          <button type="button" id="settings-mode-team" aria-pressed={roomMode === "team"} onClick={() => pickMode("team")}>팀</button>
+          <button type="button" id="settings-mode-solo" aria-pressed={roomMode === "solo"} onClick={() => pickMode("solo")}>1:1</button>
+        </div>
+      </section>
+    </>
   );
 }
 
-/** 글자 크기 단축키의 이름. 단추에 포인터를 올리면 보인다. */
-const SIZE_KEYS = ON_WINDOWS ? "Ctrl +, Ctrl -, Ctrl 0" : "⌘ +, ⌘ -, ⌘ 0";
+function AllowSettings({ backend }: { backend: Backend }) {
+  const [groups, setGroups] = useState<ReturnType<typeof groupAllows> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    backend.listAllAllows().then((rows) => setGroups(groupAllows(rows))).catch(() => setError("계속 허용 목록을 불러오지 못했습니다."));
+  }, [backend]);
 
-/**
- * 글자 크기: 방 머리줄의 단추를 누르면 세 단계가 뜬다. 줄을 누르면 화면 전체의 배율이 바로 바뀌고 이 기기에 남는다.
- * 창은 그대로 떠 있어 이것저것 눌러 볼 수 있다. 단추를 다시 누르거나, Esc, 바깥 누르기로 닫는다(닫기 단추는 두지 않는다).
- * 배율이 바뀌면 단추의 자리도 바뀌므로, 창의 크기가 바뀔 때마다 단추 아래로 다시 맞춘다.
- */
-function SizeButton({ backend }: { backend: Backend }) {
-  const [size, setSize] = useState<SizeId>(savedSize);
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
-  const btn = useRef<HTMLButtonElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const open = !!at;
-  // 배율이 걸린 뒤에 자리를 다시 맞출 때, 그사이에 닫혔으면 다시 열지 않는다.
-  const shown = useRef(open);
-  shown.current = open;
-  const place = useCallback(() => {
-    const r = btn.current?.getBoundingClientRect();
-    // 단추의 오른쪽 끝에 맞추고, 창 밖으로 나가지 않게 한다.
-    if (r) setAt({ left: Math.max(8, Math.min(r.right - 220, window.innerWidth - 236)), top: r.bottom + 6 });
-  }, []);
+  async function revoke(roomId?: string, program?: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (roomId !== undefined && program !== undefined) await backend.removeAllow(roomId, program);
+      else await backend.clearAllows();
+      setGroups(groupAllows(await backend.listAllAllows()));
+    } catch {
+      setError("계속 허용 목록을 갱신하지 못했습니다.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section>
+      <div className="row settings-allow-head">
+        <div>
+          <h3 id="allow-title">계속 허용</h3>
+          <p className="settings-desc">확인 카드에서 계속 허용한 명령입니다. 해제하면 다음부터 다시 묻습니다.</p>
+        </div>
+        <button type="button" id="allow-clear" disabled={busy || !groups?.length} onClick={() => void revoke()}>모두 해제</button>
+      </div>
+      {error && <p className="fail" role="alert">{error}</p>}
+      <ul id="allow-list" aria-labelledby="allow-title">
+        {groups?.map(({ roomId, topic, programs }) => (
+          <li key={roomId} data-allow-room={roomId}>
+            <h4>{topic}</h4>
+            <ul>
+              {programs.map((program) => (
+                <li key={program} data-allow={program} className="row settings-allow-row">
+                  <span>{program}</span>
+                  <button type="button" data-allow-remove={program} aria-label={`${topic}: ${program} 해제`} disabled={busy} onClick={() => void revoke(roomId, program)}>해제</button>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+      {groups?.length === 0 && <p id="allow-empty">없음</p>}
+    </section>
+  );
+}
+
+const AUTO_CHECK_LABELS: Record<AutoCheck, string> = {
+  always: "실행할 때와 6시간마다", start: "실행할 때만", off: "안 함",
+};
+
+function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled, updateLine, backend }: {
+  onAuto: (auto: AutoCheck) => void; check: () => void; checkDisabled: boolean; updateLine: ReactNode; backend: Backend;
+  mode: ThemeMode; onPick: (mode: ThemeMode) => void; onSize: (size: SizeId) => void; onClose: () => void;
+}) {
+  const [tab, setTab] = useState<keyof typeof SETTINGS_TABS>("theme");
+  const [size, setSize] = useState(savedSize);
+  const [auto, setAuto] = useState(savedAuto);
   useEffect(() => {
-    if (!open) return;
-    const close = () => setAt(null);
-    // 단추를 다시 누른 것은 단추가 닫는다. 여기서도 닫으면 닫았다가 다시 열린다.
-    const out = (e: Event) => { const t = e.target as Node; if (!box.current?.contains(t) && !btn.current?.contains(t)) close(); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    window.addEventListener("pointerdown", out, true);
-    window.addEventListener("keydown", key);
-    window.addEventListener("resize", place);
-    return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); window.removeEventListener("resize", place); };
-  }, [open, place]);
-  const pick = (next: SizeId) => {
-    saveSize(next);
-    setSize(next);
-    void backend.setWindowZoom(SIZES[next].scale).then(() => requestAnimationFrame(() => { if (shown.current) place(); }), () => {});
-  };
-  // 단축키로 바뀌면(App이 듣는다) 고른 것의 표시를 맞춘다. 메뉴가 떠 있으면 배율이 걸릴 때 나는 창의 resize로 자리가 다시 맞는다.
-  useEffect(() => {
-    const sync = () => setSize(savedSize());
+    const sync = (event: Event) => setSize((event as CustomEvent<SizeId>).detail);
     window.addEventListener(SIZE_EVENT, sync);
     return () => window.removeEventListener(SIZE_EVENT, sync);
   }, []);
   return (
-    <>
-      <button type="button" id="size" className="icon size" aria-label="글자 크기" title={`글자 크기 (${SIZE_KEYS})`} aria-haspopup="dialog" aria-expanded={open} data-size={size} ref={btn} onClick={() => (open ? setAt(null) : place())}>가</button>
-      {at && (
-        <div className="menu theme-menu" id="size-menu" role="dialog" aria-label="글자 크기" ref={box} style={at}>
-          <ul role="radiogroup" aria-label="글자 크기">
-            {SIZE_IDS.map((id) => (
-              <li key={id} role="none">
-                <button type="button" role="radio" aria-checked={id === size} data-item={id} onClick={() => pick(id)}>
-                  {SIZES[id].name}{id === size && <Glyph name="check" size={18} />}
-                </button>
-              </li>
+    <Veil onClose={onClose}>
+      <div id="settings-sheet" className="sheet settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div className="settings-content">
+          <div className="settings-tabs" role="group" aria-labelledby="settings-title">
+            <h2 id="settings-title">설정</h2>
+            {(Object.keys(SETTINGS_TABS) as (keyof typeof SETTINGS_TABS)[]).map((id) => (
+              <button type="button" key={id} data-tab={id} id={`settings-tab-${id}`} aria-pressed={tab === id} onClick={() => setTab(id)}>{SETTINGS_TABS[id]}</button>
             ))}
-          </ul>
+          </div>
+          <div id="settings-body" data-tab={tab} key={tab} style={tab === "size" ? { "--settings-scale": sizeScale(size) } as CSSProperties : undefined} role="region" aria-labelledby={`settings-tab-${tab}`}>
+            {tab === "theme" && (
+              <section>
+                <h3 id="settings-theme-title">테마</h3>
+                <p className="settings-desc">앱 전체의 색 구성을 바꿉니다.</p>
+                <ul id="settings-theme" role="radiogroup" aria-labelledby="settings-theme-title">
+                  {SETTINGS_THEME_MODES.map((m) => {
+                    const icon = SETTINGS_THEME_ICONS[m];
+                    return (
+                      <Fragment key={m}>
+                        {(m === "light" || m === "dark") && <li role="separator" />}
+                        <li role="none">
+                          <button type="button" role="radio" aria-checked={m === mode} data-item={m} className={icon ? "theme-head" : "theme-sub"} onClick={() => onPick(m)}>
+                            {icon && <Glyph name={icon} size={16} className="theme-icon" />}
+                            {m === "system" ? SYSTEM_NAME : THEMES[m].name}
+                            <Glyph name="check" size={18} className="theme-check" />
+                          </button>
+                        </li>
+                      </Fragment>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+            {tab === "size" && (
+              <section>
+                <h3 id="settings-size-title">글자 크기</h3>
+                <p className="settings-desc">화면 전체의 글자 크기를 조절합니다.</p>
+                <div className="size-stepper" role="group" aria-labelledby="settings-size-title">
+                  <button type="button" id="size-down" aria-label="작게" title={`작게 (${MOD_KEY} -)`} disabled={size === SIZE_STEPS[0]} onClick={() => onSize(stepSize(size, "down"))}><Glyph name="minus" /></button>
+                  <output id="size-now">{size}%</output>
+                  <button type="button" id="size-up" aria-label="크게" title={`크게 (${MOD_KEY} +)`} disabled={size === SIZE_STEPS.at(-1)} onClick={() => onSize(stepSize(size, "up"))}><Glyph name="plus" /></button>
+                  <button type="button" id="size-reset" title={`기본값 (${MOD_KEY} 0)`} disabled={size === 100} onClick={() => onSize(100)}>기본값</button>
+                </div>
+                <p id="size-preview">Agent Office 가나다 123</p>
+              </section>
+            )}
+            {tab === "update" && (
+              <>
+                <section>
+                  <h3>버전</h3>
+                  <div className="row settings-row">
+                    <span id="settings-version">v{__APP_VERSION__}</span>
+                    <button type="button" id="settings-update-check" disabled={checkDisabled} onClick={check}>지금 확인</button>
+                    {updateLine}
+                  </div>
+                </section>
+                <section>
+                  <h3><label htmlFor="settings-update-auto">자동 확인</label></h3>
+                  <p className="settings-desc">새 버전이 있는지 자동으로 확인하는 주기를 정합니다.</p>
+                  <select id="settings-update-auto" value={auto} onChange={(e) => {
+                    const next = e.target.value as AutoCheck;
+                    saveAuto(next);
+                    setAuto(next);
+                    onAuto(next);
+                  }}>
+                    {Object.entries(AUTO_CHECK_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </section>
+              </>
+            )}
+            {tab === "newroom" && <RoomSettings backend={backend} />}
+            {tab === "allow" && <AllowSettings backend={backend} />}
+          </div>
         </div>
-      )}
-    </>
+        <div className="actions">
+          <button type="button" id="settings-close" className="primary" onClick={onClose}>닫기</button>
+        </div>
+      </div>
+    </Veil>
   );
 }
 
@@ -1625,7 +1739,7 @@ export default function App({ backend }: { backend: Backend }) {
   const [authBad, setAuthBad] = useState<Ai[]>([]);
   const statuses = useMemo<Partial<Statuses>>(() => ({ ...checked, ...Object.fromEntries(authBad.filter((ai) => checked[ai]).map((ai) => [ai, "login" as AiStatus])) }), [checked, authBad]);
   const findRun = useRef(0);
-  const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | "help" | null>(null);
+  const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | "help" | "settings" | null>(null);
   const [, redraw] = useState(0);
   // 대화 화면과 오피스 화면.
   const [view, setView] = useState<"chat" | "office">("chat");
@@ -1685,19 +1799,6 @@ export default function App({ backend }: { backend: Backend }) {
   // 테마: 시스템을 따르거나 색 구성 하나로 고정한다. 창의 제목줄도 그 구성의 밝기에 맞춘다.
   const [mode, setModeState] = useState<ThemeMode>(savedMode);
   useEffect(() => { void backend.setWindowTheme(mode === "system" ? null : THEMES[mode].kind).catch(() => {}); }, [backend, mode]);
-  // 단추의 그림은 지금 보이는 구성의 밝기를 따른다(시스템을 따를 때 시스템이 바뀌어도).
-  const [kind, setKind] = useState(() => THEMES[currentTheme()].kind);
-  useEffect(() => {
-    const seen = () => setKind(THEMES[currentTheme()].kind);
-    window.addEventListener(THEME_EVENT, seen);
-    return () => window.removeEventListener(THEME_EVENT, seen);
-  }, []);
-  const [themeAt, setThemeAt] = useState<{ x: number; y: number } | null>(null);
-  const closeTheme = useCallback(() => setThemeAt(null), []);
-  const themeMenu = (e: React.MouseEvent) => {
-    const at = e.currentTarget.getBoundingClientRect();
-    setThemeAt(themeAt ? null : { x: at.left, y: at.bottom + 6 });
-  };
   const pickTheme = useCallback((m: ThemeMode) => { setMode(m); setModeState(m); }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
   // 삭제를 물을 방. 방 머리의 삭제는 지금 방을, 방 목록의 오른쪽 버튼 메뉴는 누른 방을 가리킨다.
@@ -1838,25 +1939,37 @@ export default function App({ backend }: { backend: Backend }) {
   // 팀장이 답하는 중이거나 작업이 도는 중. 멈추기와 일하는 중 표시는 둘을 함께 본다.
   const busy = live ?? work;
   const busyOf = (id: string) => talk.state(id).live ?? talk.state(id).work;
-  // 글자 크기 단축키: 맥은 Cmd, 윈도우는 Ctrl과 함께 +는 한 단계 크게, -는 한 단계 작게, 0은 보통. 방을 열지 않았어도, 입력칸에 있어도 듣는다.
-  // 터미널이 키를 먼저 가져가지 않게 잡는 단계(capture)에서 듣는다. 다만 윈도우의 Ctrl 조합은 터미널에서도 뜻이 있어(Ctrl+-는 되돌리기),
-  // 터미널에 있는 동안에는 터미널에 맡긴다. 맥의 Cmd 조합은 터미널로 가지 않으므로 그대로 듣는다.
+  const applySize = useCallback((next: SizeId) => {
+    saveSize(next);
+    window.dispatchEvent(new CustomEvent(SIZE_EVENT, { detail: next }));
+    void backend.setWindowZoom(sizeScale(next)).catch(() => {});
+  }, [backend]);
+  // 터미널이 키를 가져가기 전에 듣는다. 윈도우의 크기 조합은 터미널에도 뜻이 있어 그쪽에 맡긴다.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (settingsKey(e, ON_WINDOWS)) {
+        if (document.getElementById("update-ask")) return;
+        if (sheet !== "settings" && (sheet || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]'))) return;
+        e.preventDefault();
+        if (!e.repeat) setSheet(sheet === "settings" ? null : "settings");
+        return;
+      }
+      if (sheet === "settings" && !document.getElementById("update-ask") && e.key === "Escape" && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        setSheet(null);
+        return;
+      }
       const how = sizeKey(e, ON_WINDOWS);
       if (!how) return;
       if (ON_WINDOWS && (e.target as Element | null)?.closest?.(".xterm")) return;
       e.preventDefault();
       const now = savedSize();
       const next = stepSize(now, how);
-      if (next === now) return;
-      saveSize(next);
-      window.dispatchEvent(new Event(SIZE_EVENT));
-      void backend.setWindowZoom(SIZES[next].scale).catch(() => {});
+      if (how === "reset" || next !== now) applySize(next);
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
-  }, [backend]);
+  }, [applySize, sheet]);
   // Esc로 멈춘다. 멈추기 단추가 보이는 동안에만 듣는다. Esc를 먼저 받을 것이 있으면 그쪽에 맡긴다:
   // 열려 있는 창과 메뉴와 목록, 답글 취소, 메시지 칸이 아닌 입력칸, 터미널, 대화 맵. 한글을 조합하는 중의 Esc는 조합을 지우는 것이다.
   // 창과 메뉴는 Esc를 받으면 바로 닫히므로, 닫히기 전에 보도록 잡는 단계(capture)에서 듣는다.
@@ -1886,15 +1999,15 @@ export default function App({ backend }: { backend: Backend }) {
   const working = isWorking();
   const updater = useMemo(() => createUpdater(backend), [backend]);
   const update = useSyncExternalStore(updater.subscribe, updater.state);
+  const autoTimer = useRef<ReturnType<typeof scheduleAuto> | null>(null);
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | undefined;
-    const check = () => void updater.check(false);
-    const first = setTimeout(() => {
-      check();
-      interval = setInterval(check, 6 * 60 * 60 * 1000);
-    }, 3000);
-    return () => { clearTimeout(first); clearInterval(interval); };
+    const timer = scheduleAuto(() => void updater.check(false), savedAuto());
+    autoTimer.current = timer;
+    return () => { timer.stop(); autoTimer.current = null; };
   }, [updater]);
+  const checkUpdate = () => void updater.check(true);
+  const checkDisabled = (update.kind === "checking" && update.manual) || update.kind === "ask" || update.kind === "downloading" || update.kind === "installing";
+  const updateLineProps = { state: update, working, updater, backend, isWorking };
   useEffect(() => {
     if (update.kind !== "latest") return;
     const timer = setTimeout(() => updater.expire(update), 4000);
@@ -2104,15 +2217,14 @@ export default function App({ backend }: { backend: Backend }) {
           <div className="brand">
             <span>Agent Office</span>
             <span className="row tools">
-              <button type="button" id="theme" className="icon" aria-label="테마" title="테마" aria-haspopup="dialog" aria-expanded={!!themeAt} data-mode={mode} data-kind={kind} onClick={themeMenu}><Glyph name={kind === "dark" ? "moon" : "sun"} size={22} /></button>
+              <button type="button" id="settings" className="icon" aria-label="설정" title={`설정 (${MOD_KEY} ,)`} aria-haspopup="dialog" aria-expanded={sheet === "settings"} onClick={() => setSheet("settings")}><Glyph name="settings" size={22} /></button>
               <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
             </span>
           </div>
           <div className="version-area">
             <button id="version" className="ver" type="button" aria-label="업데이트 확인" title="업데이트 확인"
-              disabled={(update.kind === "checking" && update.manual) || update.kind === "ask" || update.kind === "downloading" || update.kind === "installing"}
-              onClick={() => void updater.check(true)}>v{__APP_VERSION__}<Glyph name="refresh" size={14} /></button>
-            <UpdateLine state={update} working={working} updater={updater} backend={backend} isWorking={isWorking} />
+              disabled={checkDisabled} onClick={checkUpdate}>v{__APP_VERSION__}<Glyph name="refresh" size={14} /></button>
+            <UpdateLine {...updateLineProps} />
           </div>
         </header>
         <button id="new-room" className="wide with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={18} />새 방</button>
@@ -2161,7 +2273,7 @@ export default function App({ backend }: { backend: Backend }) {
         )}
         {room && (
           <>
-            <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} size={<SizeButton backend={backend} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => askDelete(room.id)} />
+            <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => askDelete(room.id)} />
             {/* 가운데: 대화, 터미널, 또는 위아래로 나눠 둘 다(위에 대화, 아래에 터미널). */}
             {pane !== "term" && (
             <div className="part part-talk" id="part-talk">
@@ -2376,9 +2488,11 @@ export default function App({ backend }: { backend: Backend }) {
       )}
       {sheet === "help" && <Help onClose={() => setSheet(null)} />}
       {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => setSheet(null)} />}
-      {update.kind === "ask" && <UpdateAsk state={update} working={working} onConfirm={() => void updater.confirm(isWorking())} onClose={updater.cancel} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
-      {themeAt && <ThemeMenu at={themeAt} mode={mode} onPick={pickTheme} onClose={closeTheme} />}
+      {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={() => setSheet(null)}
+        onAuto={(next) => autoTimer.current?.setMode(next)} check={checkUpdate} checkDisabled={checkDisabled} backend={backend}
+        updateLine={<UpdateLine {...updateLineProps} prefix="settings-" />} />}
+      {update.kind === "ask" && <UpdateAsk state={update} working={working} onConfirm={() => void updater.confirm(isWorking())} onClose={updater.cancel} />}
     </div>
   );
 }
