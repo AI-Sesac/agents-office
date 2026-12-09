@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY, addRefused, changedAis, levelOf, modelName, nextModel, parseAgyModels, parseClaudeLines, parseCodexModels, pinModel, readRefused, recommend, resolveModel, shownModel, usableClaude, usableCodex, without, type Catalog } from "./models";
+import { EMPTY, addRefused, changedAis, levelOf, modelName, nextModel, parseAgyModels, parseClaudeLines, parseCodexModels, pinModel, readRefused, recommend, resolveModel, roleDetail, shownModel, usableClaude, usableCodex, without, type Catalog } from "./models";
 
 // 실제 출력에서 필요한 칸만 남긴 것(codex-cli 0.169.1의 `debug models --bundled`, agy 1.5.19의 `models`).
 const CODEX = JSON.stringify({ models: [
@@ -24,6 +24,19 @@ const CODEX_FREE = JSON.stringify({ models: [
 ] });
 const AGY = "Fetching available models...\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\ngemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\ngemini-3.8-flash-high\tGemini 3.8 Flash (High)\ngemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)\ngemini-3.8-flash-low\tGemini 3.8 Flash (Low)\nclaude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)\ngpt-oss-120b-medium\tGPT-OSS 120B (Medium)\n";
 const catalog: Catalog = { ...EMPTY, codex: parseCodexModels(CODEX), gemini: parseAgyModels(AGY) };
+
+describe("역할의 모델과 추론 수준", () => {
+  const room = {
+    roles: { lead: "gemini", design: "gemini", build: "gemini", review: "gemini" },
+    levels: { lead: "high", design: "high", build: "high", review: "high" },
+  } as const;
+  it("모델 이름 뒤에 추론 수준을 붙인다", () => {
+    expect(roleDetail(room, "lead", catalog)).toBe("Gemini 4 Hydrogen (높음)");
+  });
+  it("모델 이름이 없으면 기본 모델을 표시한다", () => {
+    expect(roleDetail(room, "lead", EMPTY)).toBe("기본 모델 (높음)");
+  });
+});
 
 describe("모델 목록 읽기", () => {
   it("코덱스: 보이는 모델만, 추천 순서대로", () => {

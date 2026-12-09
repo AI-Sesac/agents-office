@@ -16,6 +16,32 @@ const resize = async (p, width, height) => {
   expect(await inv(p, 'e2e_window', { action: 'size', width, height })).toEqual({ ok: true });
 };
 
+// macOS의 창 높이에는 제목 표시줄이 포함된다.
+const resizeContent = async (p, height) => {
+  await resize(p, 1440, height);
+  await zoom(p, 1440, 100);
+  const actual = await p.evaluate('innerHeight');
+  if (actual !== height) await resize(p, 1440, height + (height - actual));
+  await p.waitForFunction(`innerWidth === 1440 && innerHeight === ${height}`);
+};
+const noScroll = async (p, label) => {
+  for (const selector of ['#settings-body', '.settings-tabs']) {
+    const { scroll, client, moved, fits } = await p.evaluate(`(() => {
+      const el = document.querySelector('${selector}');
+      el.scrollTop = 1;
+      const moved = el.scrollTop !== 0;
+      el.scrollTop = 0;
+      return {
+        scroll: el.scrollHeight, client: el.clientHeight, moved,
+        fits: el.lastElementChild.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom,
+      };
+    })()`);
+    // WebKit은 배율에 따라 움직일 수 없는 영역도 1 CSS px 차이로 보고한다.
+    expect(scroll - client, `${label} ${selector}`).toBeLessThanOrEqual(1);
+    expect({ moved, fits }, `${label} ${selector}`).toEqual({ moved: false, fits: true });
+  }
+};
+
 test('설정은 단추와 단축키로 열리고 닫기, Esc, 바깥 누르기로 닫힌다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   expect(await p.getAttribute('#settings', 'aria-label')).toBe('설정');
@@ -40,21 +66,16 @@ test('설정은 단추와 단축키로 열리고 닫기, Esc, 바깥 누르기�
   await p.click('#help-close');
 });
 
-test('설정의 다섯 탭이 같은 크기로 열리고 100%에서 스크롤이 없다', async ({ tauriPage: p }) => {
+test('설정의 여섯 탭이 같은 크기로 열리고 100%에서 스크롤이 없다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
-  const tabs = [['theme', '테마'], ['size', '글자 크기'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한']];
+  const tabs = [['theme', '테마'], ['size', '글자 크기'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림']];
   const bounds = () => p.evaluate("document.querySelector('#settings-sheet').getBoundingClientRect().toJSON()");
   try {
     await shortcut(p, 'Digit0', '0');
-    await resize(p, 1440, 900);
-    await zoom(p, 1440, 100);
-    // macOS의 창 높이에는 제목 표시줄이 포함된다.
-    const height = await p.evaluate("innerHeight");
-    if (height !== 900) await resize(p, 1440, 900 + (900 - height));
-    await p.waitForFunction('innerWidth === 1440 && innerHeight === 900');
+    await resizeContent(p, 900);
     await open(p);
-    expect(await p.getAttribute('#settings-body', 'data-tab')).toBe('theme');
+    expect(await p.getAttribute('#settings-sheet', 'data-tab')).toBe('theme');
     const before = await bounds();
     expect(await p.count('.settings-tabs button')).toBe(tabs.length);
     for (const [tab, label] of tabs) {
@@ -64,15 +85,38 @@ test('설정의 다섯 탭이 같은 크기로 열리고 100%에서 스크롤이
       await p.click(id);
       expect(await p.getAttribute(id, 'aria-pressed')).toBe('true');
       expect(await p.count('.settings-tabs [aria-pressed="true"]')).toBe(1);
-      expect(await p.getAttribute('#settings-body', 'data-tab')).toBe(tab);
+      expect(await p.getAttribute('#settings-sheet', 'data-tab')).toBe(tab);
       if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
       if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
       expect(await bounds()).toEqual(before);
-      const [scrollHeight, clientHeight] = await p.evaluate("(() => { const body = document.querySelector('#settings-body'); return [body.scrollHeight, body.clientHeight]; })()");
-      expect(scrollHeight, label).toBeLessThanOrEqual(clientHeight);
+      await noScroll(p, label);
       if (tab === 'theme') {
         expect(await p.evaluate("[...document.querySelectorAll('#settings-theme [role=radio]')].every(button => parseFloat(getComputedStyle(button).fontSize) >= 15)")).toBe(true);
       }
+    }
+  } finally {
+    await esc(p);
+    await resize(p, 1440, 900);
+    await restore();
+  }
+});
+
+test('높이 640px에서 알림 탭은 다섯 배율 모두 스크롤이 없다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#settings');
+  const restore = await keepSize(p);
+  try {
+    await shortcut(p, 'Digit0', '0');
+    await resizeContent(p, 640);
+    await shortcut(p, 'Minus', '-');
+    await shortcut(p, 'Minus', '-');
+    for (const percent of [85, 90, 100, 115, 125]) {
+      await zoom(p, 1440, percent);
+      await open(p);
+      await p.click('#settings-tab-notify');
+      await noScroll(p, percent + '%');
+      await p.click('#settings-close');
+      await closed(p);
+      if (percent < 125) await shortcut(p, 'Equal', '=');
     }
   } finally {
     await esc(p);
@@ -111,30 +155,48 @@ test('글자 크기는 다섯 단계로 적용되고 버튼 자리와 미리보�
   const restore = await keepSize(p);
   const rect = (id) => p.evaluate(`document.querySelector('${id}').getBoundingClientRect().toJSON()`);
   const preview = (percent) => p.evaluate(`parseFloat(getComputedStyle(document.querySelector('#size-preview')).fontSize) * ${percent} / 100`);
-  const check = async (width, percent) => {
+  const check = async (width, percent, tall = false) => {
     await zoom(p, width, percent);
     await expect(p.locator('#size-now')).toHaveText(percent + '%');
     expect(await saved(p)).toBe(percent === 100 ? null : String(percent));
     const sheet = await rect('#settings-sheet');
     const [w, h] = await p.evaluate('[innerWidth, innerHeight]');
-    expect(sheet.left >= 0 && sheet.top >= 0 && sheet.right <= w && sheet.bottom <= h).toBe(true);
+    const title = await rect('#settings-size-title');
+    const body = await rect('#settings-body');
+    const tabs = await rect('.settings-tabs');
+    const close = await rect('#settings-close');
+    const hit = await p.evaluate(`document.elementFromPoint(${close.x + close.width / 2}, ${close.y + close.height / 2})?.id`);
+    const gaps = {
+      title: title.top - sheet.top, tabs: body.left - tabs.right,
+      left: sheet.left, top: sheet.top, right: w - sheet.right, bottom: h - sheet.bottom,
+    };
+    const label = `${width}px ${percent}% ${JSON.stringify(gaps)}`;
+    expect(Math.min(gaps.left, gaps.top, gaps.right, gaps.bottom), label).toBeGreaterThanOrEqual(0);
+    if (tall) {
+      console.log(`${label} 닫기=${hit}`);
+      expect(gaps.title, label).toBeGreaterThan(0);
+      expect(gaps.tabs, label).toBeGreaterThan(0);
+      expect(hit, label).toBe('settings-close');
+    }
   };
   try {
     await shortcut(p, 'Digit0', '0');
-    for (const width of [1100, 1440]) {
-      await resize(p, width, 668);
+    for (const [width, height] of [[1100, 668], [1440, 668], [1440, 900]]) {
+      const tall = height === 900;
+      if (tall) await resizeContent(p, height);
+      else await resize(p, width, height);
       await zoom(p, width, 100);
       await open(p);
       const { left, top } = await rect('#settings-theme-title');
       await p.click('#settings-tab-size');
       expect(await rect('#settings-size-title')).toMatchObject({ left, top });
-      await check(width, 100);
+      await check(width, 100, tall);
       await expect(p.locator('#size-preview')).toHaveText('Agent Office 가나다 123');
       expect(await disabled(p, '#size-reset')).toBe(true);
       await p.click('#size-up');
-      await check(width, 115);
+      await check(width, 115, tall);
       await p.click('#size-up');
-      await check(width, 125);
+      await check(width, 125, tall);
       expect(await disabled(p, '#size-up')).toBe(true);
       for (const [id, sizes] of [['#size-down', [125, 115, 100, 90, 85]], ['#size-up', [85, 90, 100, 115, 125]]]) {
         const center = (box, percent) => [(box.x + box.width / 2) * percent / 100, (box.y + box.height / 2) * percent / 100];
@@ -146,7 +208,7 @@ test('글자 크기는 다섯 단계로 적용되고 버튼 자리와 미리보�
           expect([before.width, before.height].map(Math.round)).toEqual([56, 46]);
           const font = await preview(from);
           await p.click(id);
-          await check(width, to);
+          await check(width, to, tall);
           const after = await rect(id);
           for (const [x, y] of [start, center(before, from)]) {
             const step = `${width}px ${id} ${from}% → ${to}%`;
@@ -160,9 +222,29 @@ test('글자 크기는 다섯 단계로 적용되고 버튼 자리와 미리보�
         expect(await disabled(p, id)).toBe(true);
       }
       await p.click('#size-reset');
-      await check(width, 100);
+      await check(width, 100, tall);
       await esc(p);
       await closed(p);
+
+      if (tall) {
+        for (const [start, button, targets] of [[85, '#size-up', [90, 100, 115, 125]], [125, '#size-down', [115, 100, 90, 85]]]) {
+          const [code, key] = start === 85 ? ['Minus', '-'] : ['Equal', '='];
+          await shortcut(p, code, key);
+          await shortcut(p, code, key);
+          await zoom(p, width, start);
+          await open(p);
+          await p.click('#settings-tab-size');
+          await check(width, start, true);
+          for (const percent of targets) {
+            await p.click(button);
+            await check(width, percent, true);
+          }
+          await p.click('#size-reset');
+          await p.click('#settings-close');
+          await closed(p);
+          await zoom(p, width, 100);
+        }
+      }
     }
   } finally {
     await esc(p);

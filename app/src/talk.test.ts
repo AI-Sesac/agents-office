@@ -1427,3 +1427,241 @@ describe("팀장과 작업", () => {
     expect((await log()).map((l) => l.split(":")[0])).toEqual(["나", "lead/claude", "build/codex"]);
   });
 });
+
+describe("방 흐름 종료", () => {
+  const solo: Room = { ...room, mode: "solo" };
+  const handoff = '<handoff to="build">단추를 만든다.</handoff>';
+  const review = "문제없습니다.\n<verdict>pass</verdict>";
+  const done = { problem: null, who: null, cards: 0 };
+  const confirm = { ...done, cards: 1 };
+
+  function gate() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((open) => { resolve = open; });
+    return { promise, resolve };
+  }
+
+  async function setupEnded(cli: FakeCli, target = room) {
+    const backend = memoryBackend(cli);
+    await backend.createRoom(target);
+    const events: { result: ReturnType<typeof talk.ended>; runs: number }[] = [];
+    const changes: string[] = [];
+    const talk = createTalk(backend, (id, what): void => {
+      changes.push(what);
+      if (what === "settled") events.push({ result: talk.ended(id), runs: backend.runs.length });
+    }, undefined, undefined, 40);
+    const expectEnd = (runs: number, result: ReturnType<typeof talk.ended> = done) =>
+      vi.waitFor(() => expect(events).toEqual([{ runs, result }]));
+    return { backend, talk, events, changes, expectEnd };
+  }
+
+  it("1:1 답 뒤 한 번 알린다", async () => {
+    const { talk, expectEnd } = await setupEnded(scripted(["답입니다."]), solo);
+    expect(talk.ended(room.id)).toBeNull();
+    await talk.say(solo, "질문");
+    await expectEnd(1);
+  });
+
+  it("팀장, 만들기, 검토를 거쳐 마지막 답 뒤 한 번 알린다", async () => {
+    const { talk, expectEnd } = await setupEnded(scripted([handoff, "만들었습니다.", review, "다 됐습니다."]));
+    await talk.say(room, "만들어 줘");
+    await expectEnd(4);
+  });
+
+  it("쌓인 말의 저장과 답까지 기다린다", async () => {
+    const reply = scripted(["첫 답", "둘째 답"]);
+    const first = gate();
+    const save = gate();
+    const { backend, talk, events, expectEnd } = await setupEnded(async (run, out, cancel) => {
+      if (run.prompt.includes("첫 질문")) await first.promise;
+      await reply(run, out, cancel);
+    });
+    const add = backend.addMessage;
+    backend.addMessage = async (message) => {
+      if (message.author === "user" && message.body === "둘째 질문") await save.promise;
+      return add(message);
+    };
+    const sending = talk.say(room, "첫 질문");
+    await vi.waitFor(() => expect(backend.runs).toHaveLength(1));
+    await talk.say(room, "둘째 질문");
+    first.resolve();
+    await sending;
+    expect(events).toEqual([]);
+    save.resolve();
+    await expectEnd(2);
+  });
+
+  it("계속 허용한 실행 카드의 결과를 알린 뒤 끝난다", async () => {
+    const reply = scripted(['<confirm kind="run" summary="실행할까요?">make all</confirm>', "실행했습니다."]);
+    const { backend, talk, expectEnd } = await setupEnded((run, out, cancel) =>
+      run.cmd === "sh" ? Promise.resolve(out("ok")) : reply(run, out, cancel));
+    await backend.addAllow(room.id, "make");
+    await talk.say(room, "만들어 줘");
+    await expectEnd(3);
+  });
+
+  it("터미널 출력을 기다리고 팀장이 답한 뒤 끝난다", async () => {
+    const { backend, talk, events, expectEnd } = await setupEnded(scripted(['<keys to="1">r</keys>', "반영했습니다."]));
+    await backend.openTerm(room.id, room.folder, "make");
+    await talk.say(room, "다시 불러 줘");
+    expect(events).toEqual([]);
+    await expectEnd(2);
+  });
+
+  it("새 합의안만 이번 흐름의 확인 카드로 센다", async () => {
+    const plan = '<confirm kind="plan" summary="합의할까요?">단추를 만듭니다.</confirm>';
+    const { backend, talk, events, expectEnd } = await setupEnded(scripted([plan, "단추를 만듭니다."]));
+    await talk.say(room, "계획해 줘");
+    await expectEnd(1, confirm);
+    events.length = 0;
+    await talk.say(room, "설명해 줘");
+    await expectEnd(2);
+    expect(await backend.listConfirms(room.id)).toHaveLength(1);
+  });
+
+  it("만들기가 낸 카드는 팀장의 마지막 답 뒤에 알린다", async () => {
+    const run = '<confirm kind="run" summary="실행할까요?">make all</confirm>';
+    const { talk, expectEnd } = await setupEnded(scripted([handoff, "만들었습니다.\n" + run, review, "다 됐습니다."]));
+    await talk.say(room, "만들어 줘");
+    await expectEnd(4, confirm);
+  });
+
+  it("문제의 종류와 AI를 알린다", async () => {
+    const { talk, expectEnd } = await setupEnded(async () => { throw "cancelled by provider"; });
+    await talk.say(room, "질문");
+    await expectEnd(1, { ...done, problem: "failed", who: "claude" });
+  });
+
+  it("사용자가 멈춘 흐름을 건너뛰고 다음 흐름을 알린다", async () => {
+    let first = true;
+    const { backend, talk, events, expectEnd } = await setupEnded(async (run, out, cancel) => {
+      if (first) { first = false; await cancel; return; }
+      await good(run, out, cancel);
+    });
+    const sending = talk.say(room, "첫 질문");
+    await vi.waitFor(() => expect(backend.runs).toHaveLength(1));
+    await talk.stop(room.id);
+    await sending;
+    expect(events).toEqual([]);
+    expect(talk.ended(room.id)).toBeNull();
+    await talk.say(room, "둘째 질문");
+    await expectEnd(2);
+  });
+
+  it("답이 끝난 뒤 정리 중에 멈추기를 눌러도 완료를 알린다", async () => {
+    const { backend, talk, expectEnd } = await setupEnded(scripted(["답입니다."]));
+    const cleanup = gate();
+    const listAllows = vi.spyOn(backend, "listAllows").mockImplementationOnce(async () => {
+      await cleanup.promise;
+      return [];
+    });
+    const sending = talk.say(room, "질문");
+    await vi.waitFor(() => expect(listAllows).toHaveBeenCalled());
+    expect(talk.state(room.id).live).toBeNull();
+    await talk.stop(room.id);
+    cleanup.resolve();
+    await sending;
+    await expectEnd(1);
+  });
+
+  it("작업을 멈추는 중에 새로 보낸 말의 완료를 알린다", async () => {
+    const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
+    const reply = scripted([handoff, "새 답입니다."]);
+    const { backend, talk, events, expectEnd } = await setupEnded(async (run, out, cancel) => {
+      if (run.cmd === "codex") { await cancel; return; }
+      await reply(run, out, cancel);
+    }, duo);
+    const cleanup = gate();
+    const cancel = backend.cancel;
+    const cancelling = vi.spyOn(backend, "cancel").mockImplementationOnce(async (runId) => {
+      await cleanup.promise;
+      return cancel(runId);
+    });
+    const first = talk.say(duo, "만들어 줘");
+    await vi.waitFor(() => {
+      expect(backend.runs).toHaveLength(2);
+      expect(talk.state(duo.id).live).toBeNull();
+    });
+    const stopping = talk.stop(duo.id);
+    await vi.waitFor(() => expect(cancelling).toHaveBeenCalled());
+    const second = talk.say(duo, "둘째 질문");
+    await vi.waitFor(() => expect(backend.runs).toHaveLength(3));
+    expect(events).toEqual([]);
+    cleanup.resolve();
+    await Promise.all([first, stopping, second]);
+    await expectEnd(3);
+  });
+
+  it("새 대화와 중단한 새 대화를 건너뛰고 다음 답을 알린다", async () => {
+    let count = 0;
+    const reply = scripted(["첫 답", "인계 노트", "둘째 답", "마지막 답"]);
+    const { backend, talk, events, expectEnd } = await setupEnded(async (run, out, cancel) => {
+      if (++count === 4) { await cancel; return; }
+      await reply(run, out, cancel);
+    });
+    await talk.say(room, "질문");
+    await expectEnd(1);
+    events.length = 0;
+    await talk.renew(room);
+    expect(events).toEqual([]);
+    await talk.say(room, "둘째 질문");
+    await expectEnd(3);
+    events.length = 0;
+    const renewing = talk.renew(room);
+    await vi.waitFor(() => expect(backend.runs).toHaveLength(4));
+    await talk.stop(room.id);
+    await renewing;
+    expect(events).toEqual([]);
+    await talk.say(room, "마지막 질문");
+    await expectEnd(5);
+  });
+
+  it("멈추기 카드를 승인하면 팀장의 답까지 기다린다", async () => {
+    const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
+    const halt = '<confirm kind="halt" summary="멈출까요?">작업 방향이 바뀌었습니다.</confirm>';
+    const reply = scripted([handoff, halt, "멈췄습니다."]);
+    const report = gate();
+    const { backend, talk, events, expectEnd } = await setupEnded(async (run, out, cancel) => {
+      if (run.cmd === "codex") { await cancel; return; }
+      if (run.prompt.includes("물음: 멈출까요?")) await report.promise;
+      await reply(run, out, cancel);
+    }, duo);
+    const first = talk.say(duo, "만들어 줘");
+    await vi.waitFor(() => expect(backend.runs).toHaveLength(2));
+    const second = talk.say(duo, "멈춰 줘");
+    await vi.waitFor(async () => expect(await backend.listConfirms(room.id)).toHaveLength(1));
+    const [card] = await backend.listConfirms(room.id);
+    expect(card.kind).toBe("halt");
+    const decided = talk.decide(duo, card, true);
+    await vi.waitFor(() => expect(backend.runs).toHaveLength(4));
+    expect(events).toEqual([]);
+    report.resolve();
+    await Promise.all([first, second, decided]);
+    await expectEnd(4);
+  });
+
+  it("실패 뒤 다시 시도한 흐름도 한 번 알린다", async () => {
+    let first = true;
+    const { talk, events, expectEnd } = await setupEnded(async (run, out, cancel) => {
+      if (first) { first = false; throw "failed"; }
+      await good(run, out, cancel);
+    });
+    await talk.say(room, "질문");
+    await expectEnd(1, { ...done, problem: "failed", who: "claude" });
+    events.length = 0;
+    await talk.retry(room);
+    await expectEnd(2);
+  });
+
+  it("사용량 값 없이 대화 id만 받아도 usage를 알린다", async () => {
+    const gemini: Room = { ...room, mode: "solo", ais: ["gemini"], roles: recommendRoles(["gemini"]) };
+    const { backend, talk, changes } = await setupEnded(async (_run, out) => {
+      out(JSON.stringify({ event: "init", conversation_id: "g-1" }));
+      out(JSON.stringify({ event: "result", result: { conversation_id: "g-1", status: "SUCCESS", response: "네" } }));
+    }, gemini);
+    await talk.say(gemini, "질문");
+    expect(await backend.getSession(room.id, "gemini", "lead")).toBe("g-1");
+    expect(changes.filter((what) => what === "usage")).toHaveLength(1);
+    expect(await backend.listUsage(room.id)).toEqual([]);
+  });
+});

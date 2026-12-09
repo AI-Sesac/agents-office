@@ -204,7 +204,7 @@ button.rail-cards::before { content: ""; position: absolute; left: 6px; right: 6
 .roles .detail { grid-area: detail; font-size: 15px; line-height: 1.35; color: var(--muted); word-break: keep-all; overflow-wrap: break-word; }
 /* 팀장의 대화 사용량과 새 대화 단추. 같은 왼쪽 끝에 두고, 단추는 오른쪽 끝에 붙인다. */
 .meter { grid-area: meter; margin-left: 28px; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
-.meter button.small { height: 30px; padding: 0 12px; font-size: 14px; border-color: var(--line); margin-left: auto; }
+.meter button.small { height: 30px; padding: 0 12px; border-color: var(--line); margin-left: auto; }
 .meter button.with-icon { padding-left: 8px; font-size: 15px; }
 .meter .ring { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .meter circle { fill: none; stroke-width: 3; }
@@ -426,16 +426,23 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .settings-tabs button[aria-pressed="true"], #settings-theme .theme-head { font-weight: 600; }
 #settings-body { overflow-y: auto; padding: 2px 4px; }
 /* 창의 왼쪽 위에서 스테퍼 가운데까지의 거리와 창 크기 변화를 함께 보정한다. */
-#settings-body[data-tab="size"] {
+#settings-sheet[data-tab="size"] {
   --scale-ratio: calc(var(--settings-scale0) / var(--settings-scale));
+  --shift-x: calc(min(430px, 50vw - 24px) - min(430px * var(--scale-ratio), 50vw - 24px * var(--scale-ratio)) + 344px * (var(--scale-ratio) - 1));
+  --shift-y: calc(min(320px, 50vh - 24px) - min(320px * var(--scale-ratio), 50vh - 24px * var(--scale-ratio)) + 107px * (var(--scale-ratio) - 1));
+  /* 배율 반올림으로 창 밖에 걸리지 않도록 1px를 남긴다. */
+  --free-x: max(23px, 50vw - 431px);
+  --free-y: max(23px, 50vh - 321px);
   translate:
-    calc(min(430px, 50vw - 24px) - min(430px * var(--scale-ratio), 50vw - 24px * var(--scale-ratio)) + 344px * (var(--scale-ratio) - 1))
-    calc(min(320px, 50vh - 24px) - min(320px * var(--scale-ratio), 50vh - 24px * var(--scale-ratio)) + 107px * (var(--scale-ratio) - 1));
+    clamp(-1 * var(--free-x), var(--shift-x), var(--free-x))
+    clamp(-1 * var(--free-y), var(--shift-y), var(--free-y));
 }
 #settings-body h3 { font-size: 17px; margin: 0 0 4px; }
 .settings-desc { margin: 0 0 8px; color: var(--muted); font-size: 15px; }
 #settings-body section + section { margin-top: 24px; }
 .settings-row { flex-wrap: wrap; }
+#settings-notify-line { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: 15px; }
+#settings-notify-line.fail { display: block; color: var(--error); }
 #settings-base { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .settings-allow-head, .settings-allow-row { justify-content: space-between; }
 #allow-list > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -545,6 +552,14 @@ button.tick { flex: 0 1 24px; min-height: 0; width: 32px; height: auto; padding:
 button.tick::before { content: ""; position: absolute; right: 6px; top: 50%; width: 16px; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--off); }
 button.tick[aria-current="true"]::before { width: 22px; background: var(--ink); }
 button.tick:hover::before { background: var(--border); }
+@container (max-width: 620px) {
+  .log { padding-inline: 8px 25px; }
+  .log::-webkit-scrollbar { width: 8px; }
+  .said, .sent { max-width: 88%; }
+  .map { right: 1px; }
+  button.tick { width: 24px; }
+  button.tick::before { right: 2px; }
+}
 .map-list { display: none; position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 440px; max-height: min(560px, calc(var(--map-room, calc(100vh - 308px)) + 48px)); padding: 8px; margin-right: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); flex-direction: column; gap: 6px; }
 .map:hover .map-list, .map:focus-within .map-list { display: flex; }
 .map-find { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); flex: none; }

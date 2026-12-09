@@ -1,4 +1,4 @@
-import { test, expect, inv, createRoom, openRoom, keepSize, shortcut } from './fixtures.mjs';
+import { test, expect, inv, createRoom, openRoom, keep, keepSize, shortcut } from './fixtures.mjs';
 
 // 오른쪽 칸: 오피스와 역할, 창 너비에 따른 확인 카드의 자리. 칸 전체를 옆으로 접는다. AI를 부르지 않는다. 방은 스스로 만들고 지운다.
 const TOPIC = '칸 확인 방';
@@ -24,22 +24,26 @@ const railed = (p) => p.evaluate(`document.querySelector('#info').hasAttribute('
 const rect = (p, sel) => p.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()`);
 let room;
 // 접힘 상태는 기기에 남는다. 시험이 끝나면 처음 값으로 돌려놓는다.
-let railWas;
+let restoreRail;
 let restoreSize;
+let restoreAis;
 
 test.beforeEach(async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   restoreSize = await keepSize(p);
+  restoreAis = await keep(p, 'office.ais.folded');
+  restoreRail = await keep(p, 'office.info.rail');
   await shortcut(p, 'Digit0', '0');
 });
 
 test.afterEach(async () => {
+  await restoreRail?.();
+  await restoreAis?.();
   await restoreSize?.();
 });
 
 test('오른쪽 칸을 옆으로 접으면 좁은 띠만 남고 대화 칸이 그만큼 넓어진다', async ({ tauriPage: p }) => {
-  await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 30000);
-  railWas = await p.evaluate(`localStorage.getItem('office.info.rail')`);
+  await p.waitForFunction(`!!document.querySelector('#my-ais [data-ai="claude"][data-status="ok"]')`, 30000);
   // 앞의 실행이 중간에 멈춰 남긴 방이 있으면 치운다.
   for (const r of (await inv(p, 'room_list')).ok.filter((x) => [TOPIC, OTHER].includes(x.topic))) await inv(p, 'room_delete', { id: r.id });
   await createRoom(p, OTHER, ['claude']);
@@ -201,8 +205,19 @@ test('카드 칸이 사라져 대화 칸이 넓어져도 보던 자리를 지킨
   await size(p, 1300);
   await waitPlace(p, 'info');
   await p.waitForFunction("Math.abs(document.getElementById(" + JSON.stringify(id) + ").getBoundingClientRect().top - document.querySelector('#log').getBoundingClientRect().top - " + offset + ") <= 2");
-  await size(p, 1440);
-  await waitPlace(p, 'card-col');
+  try {
+    await size(p, 1100);
+    await waitPlace(p, 'info');
+    const [bubble, chat] = await p.evaluate(`['#log .sent .bubble', 'main.chat'].map(
+      selector => document.querySelector(selector).getBoundingClientRect().width
+    )`);
+    const widths = `${bubble.toFixed(2)}px / ${chat}px`;
+    expect(bubble / chat, widths).toBeGreaterThan(0.8);
+    console.log(widths);
+  } finally {
+    await size(p, 1440);
+    await waitPlace(p, 'card-col');
+  }
 });
 
 test('내 AI를 접으면 AI마다 점과 사용량만 한 줄로 남고, 방 목록이 그만큼 길어진다', async ({ tauriPage: p }) => {
@@ -278,6 +293,4 @@ test('만든 방 둘을 지운다', async ({ tauriPage: p }) => {
     await p.click('#delete-confirm');
     await p.waitForFunction(`![...document.querySelectorAll('#rooms .room b')].some((b) => b.textContent === ${JSON.stringify(topic)})`);
   }
-  // 접힘 상태를 처음 값으로 돌려놓는다.
-  await p.evaluate(`(${JSON.stringify(railWas ?? null)} === null ? localStorage.removeItem('office.info.rail') : localStorage.setItem('office.info.rail', ${JSON.stringify(railWas ?? '0')}), true)`);
 });

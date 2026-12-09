@@ -61,12 +61,16 @@ test('화면 캡처', async ({ tauriPage: p }) => {
 test('설정 창 캡처', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restoreTheme = await keep(p, 'office.theme');
+  const restoreNotify = await keep(p, 'office.notify');
   const restoreSize = await keepSize(p);
   const initial = await p.evaluate("localStorage.getItem('office.theme')");
   try {
     await shortcut(p, 'Digit0', '0');
     expect(await inv(p, 'e2e_window', { action: 'size', width: 1440, height: 900 })).toEqual({ ok: true });
     await p.waitForFunction('innerWidth === 1440');
+    const height = await p.evaluate('innerHeight');
+    if (height !== 900) expect(await inv(p, 'e2e_window', { action: 'size', width: 1440, height: 1800 - height })).toEqual({ ok: true });
+    await p.waitForFunction('innerWidth === 1440 && innerHeight === 900');
     await p.click('#settings');
     await p.click('#settings-theme [data-item="light"]');
     await settle();
@@ -81,15 +85,28 @@ test('설정 창 캡처', async ({ tauriPage: p }) => {
         await p.screenshot({ path: prefix + tab + '.png' });
       }
     }
-  } finally {
-    if (await p.count('#settings-sheet')) {
+    for (const theme of ['light', 'dark']) {
       await p.click('#settings-tab-theme');
-      const id = await p.evaluate(`[...document.querySelectorAll('#settings-theme [data-item]')].find(el => el.dataset.item === ${JSON.stringify(initial)})?.dataset.item ?? 'system'`);
-      await p.click(`#settings-theme [data-item="${id}"]`);
-      await p.click('#settings-close');
+      await p.click(`#settings-theme [data-item="${theme}"]`);
+      await p.waitForFunction(`document.documentElement.dataset.palette === '${theme}'`);
+      await p.click('#settings-tab-notify');
+      await expect(p.locator('#settings-tab-notify')).toHaveText('알림');
+      await settle();
+      await p.screenshot({ path: `/tmp/settings-tab-notify-${theme}.png` });
     }
-    await restoreTheme();
-    await restoreSize();
+  } finally {
+    try {
+      if (await p.count('#settings-sheet')) {
+        await p.click('#settings-tab-theme');
+        const id = await p.evaluate(`[...document.querySelectorAll('#settings-theme [data-item]')].find(el => el.dataset.item === ${JSON.stringify(initial)})?.dataset.item ?? 'system'`);
+        await p.click(`#settings-theme [data-item="${id}"]`);
+        await p.click('#settings-close');
+      }
+    } finally {
+      await restoreTheme();
+      await restoreNotify();
+      await restoreSize();
+    }
   }
 });
 

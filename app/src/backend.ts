@@ -37,6 +37,9 @@ export type Backend = {
   copyText(text: string): Promise<void>;
   /** 작업 표시줄(맥은 Dock)의 아이콘으로 돌아올 곳을 알린다. */
   requestAttention(): Promise<void>;
+  notify(title: string, body: string, roomId?: string): Promise<void>;
+  openNotifySettings(): Promise<void>;
+  onNoticeOpen(cb: (roomId: string | null) => void): () => void;
   /** 창의 제목줄을 테마에 맞춘다. null이면 시스템을 따른다. */
   setWindowTheme(theme: "light" | "dark" | null): Promise<void>;
   /** 화면 전체의 배율을 바꾼다(글자 크기). 1이 원래 크기다. */
@@ -151,6 +154,8 @@ export async function tauriBackend(): Promise<Backend> {
   const termTaps = new Set<(e: TermEvent) => void>();
   await listen<{ id: string; data: string; end: number }>("term", (e) => termTaps.forEach((f) => f(e.payload)));
   await listen<string>("term-exit", (e) => termTaps.forEach((f) => f({ id: e.payload, exit: true })));
+  const noticeTaps = new Set<(roomId: string | null) => void>();
+  await listen<string | null>("notice-open", ({ payload }) => noticeTaps.forEach((cb) => cb(payload)));
   return {
     listRooms: () => invoke("room_list"),
     seedSample: (seed) => invoke("sample_room_seed", { seed }),
@@ -166,6 +171,12 @@ export async function tauriBackend(): Promise<Backend> {
     openFolder: (id) => invoke("room_open_folder", { id }),
     copyText: (text) => invoke("copy_text", { text }),
     requestAttention: () => invoke("request_attention"),
+    notify: (title, body, roomId) => invoke("notify_send", { title, body, roomId }),
+    openNotifySettings: () => invoke("notify_settings_open"),
+    onNoticeOpen: (cb) => {
+      noticeTaps.add(cb);
+      return () => noticeTaps.delete(cb);
+    },
     setWindowTheme: (theme) => invoke("window_theme", { theme }),
     setWindowZoom: (scale) => invoke("window_zoom", { scale }),
     setRole: (roomId, role, ai, level) => invoke("room_role_set", { roomId, role, ai, level }),
@@ -342,6 +353,9 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     openFolder: async (id) => room(id).folder,
     copyText: async () => {},
     requestAttention: async () => {},
+    notify: async () => {},
+    openNotifySettings: async () => {},
+    onNoticeOpen: () => () => {},
     setWindowTheme: async () => {},
     setWindowZoom: async () => {},
     seedSample: async ({ lines, ...seed }) => {

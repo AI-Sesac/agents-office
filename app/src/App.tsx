@@ -3,7 +3,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useM
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { Doc, Md, WEB } from "./markdown";
 import { HELP_FAQ, HELP_MANUAL, HELP_TABS, helpDocs, helpKeys, searchHelp, type HelpTab } from "./help";
-import { EMPTY, changedAis, levelOf, loadCatalog, modelName, resolveModel, shownModel, type Catalog } from "./models";
+import { EMPTY, changedAis, levelOf, loadCatalog, modelName, resolveModel, roleDetail, shownModel, type Catalog } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
 import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm, type ConfirmKind } from "./confirm";
 import { Glyph, RoleIcon, type GlyphName } from "./icons";
@@ -15,6 +15,7 @@ import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState }
 import { matchSkills, putSkill, slashQuery, type Skill } from "./skills";
 import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, type AiStatus, type Statuses } from "./status";
 import { ON_WINDOWS } from "./platform";
+import { noticeText, PROBLEM_NAME, savedNotify, saveNotify, shouldNotify, TEST_NOTICE } from "./notify";
 import { createTalk, type Live, type Problem, type Queued, type Waiting } from "./talk";
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
 import { askCopy, createUpdater, DOWNLOAD_URL, line, saveAuto, savedAuto, scheduleAuto, type AutoCheck, type UpdateState } from "./update";
@@ -27,7 +28,6 @@ import { Tour } from "./Tour.tsx";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
 // server는 AI 쪽 서버의 오류, network는 서버에 닿지 못한 것이다. failed는 까닭을 모를 때다.
-const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", server: "서버 오류", network: "연결 끊김", model: "쓸 수 있는 모델 없음", failed: "응답을 받지 못했습니다" };
 /** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
 const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
 
@@ -74,16 +74,6 @@ function RoleList({ roles, detail, states, extra }: { roles: Roles; detail?: (ro
       ))}
     </ul>
   );
-}
-
-/** 역할 목록에 보일 모델과 추론 수준. 예: "Opus 5.5 (높음)". 제미나이는 모델에 추론 수준이 붙어 있어 그것을 따른다. */
-function roleDetail(room: Room, role: Role, catalog: Catalog): string {
-  const ai = room.roles[role];
-  const model = resolveModel(ai, room.levels[role], room.models?.[role], catalog);
-  const level = LEVEL_NAME[(ai === "gemini" && levelOf(model)) || room.levels[role]];
-  // 이름 끝에 붙은 "(High)" 같은 표시는 뗀다. 추론 수준은 우리말로 따로 적는다.
-  const name = modelName(ai, model, catalog).replace(/\s*\([^)]*\)$/, "");
-  return name ? `${name} (${level})` : level;
 }
 
 /**
@@ -288,7 +278,7 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
             {editing ? (
               <TeamTable id="new-team" team={team} setTeam={setTeam} catalog={catalog} />
             ) : (
-              <div className="panel"><RoleList roles={team.roles} detail={(role) => roleDetail({ ...team, models: team.models } as Room, role, catalog)} /></div>
+              <div className="panel"><RoleList roles={team.roles} detail={(role) => roleDetail(team, role, catalog)} /></div>
             )}
           </div>
         )}
@@ -311,7 +301,7 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
                 <li data-role="lead">
                   <span className="role"><RoleIcon role="lead" />{ROLE_NAME.lead}</span>
                   <Who ai={solo} />
-                  <small className="detail">{roleDetail({ roles: all(solo), levels: all(soloShown), models: all(soloModel) } as Room, "lead", catalog)}</small>
+                  <small className="detail">{roleDetail({ roles: all(solo), levels: all(soloShown), models: all(soloModel) }, "lead", catalog)}</small>
                 </li>
               </ul>
             </div>
@@ -1112,7 +1102,7 @@ function jump(id: string): boolean {
   return true;
 }
 
-const SETTINGS_TABS = { theme: "테마", size: "글자 크기", update: "업데이트", newroom: "새 방", allow: "권한" } as const;
+const SETTINGS_TABS = { theme: "테마", size: "글자 크기", update: "업데이트", newroom: "새 방", allow: "권한", notify: "알림" } as const;
 const SETTINGS_THEME_MODES: ThemeMode[] = ["system", ...THEME_IDS];
 const SETTINGS_THEME_ICONS: Partial<Record<ThemeMode, GlyphName>> = { system: "monitor", light: "sun", dark: "moon" };
 const MOD_KEY = ON_WINDOWS ? "Ctrl" : "⌘";
@@ -1242,6 +1232,37 @@ function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled,
   const [size, setSize] = useState(savedSize);
   const [sizeAtOpen, setSizeAtOpen] = useState(size);
   const [auto, setAuto] = useState(savedAuto);
+  const [notify, setNotify] = useState(savedNotify);
+  const [notifyLine, setNotifyLine] = useState<"idle" | "waiting" | "sending" | "sent" | "failed">("idle");
+  const notifyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notifyLifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const lifetime = new AbortController();
+    notifyLifetime.current = lifetime;
+    return () => {
+      lifetime.abort();
+      if (notifyTimer.current !== null) clearTimeout(notifyTimer.current);
+      notifyTimer.current = null;
+    };
+  }, []);
+
+  function pickNotify(enabled: boolean) {
+    saveNotify(enabled);
+    setNotify(enabled);
+  }
+
+  function testNotify() {
+    const signal = notifyLifetime.current?.signal;
+    if (!signal || notifyTimer.current !== null || notifyLine === "sending") return;
+    setNotifyLine("waiting");
+    notifyTimer.current = setTimeout(async () => {
+      notifyTimer.current = null;
+      setNotifyLine("sending");
+      const sent = await backend.notify(TEST_NOTICE.title, TEST_NOTICE.body).then(() => true, () => false);
+      if (!signal.aborted) setNotifyLine(sent ? "sent" : "failed");
+    }, 5000);
+  }
+
   useEffect(() => {
     const sync = (event: Event) => setSize((event as CustomEvent<SizeId>).detail);
     window.addEventListener(SIZE_EVENT, sync);
@@ -1249,7 +1270,7 @@ function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled,
   }, []);
   return (
     <Veil onClose={onClose}>
-      <div id="settings-sheet" className="sheet settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div id="settings-sheet" data-tab={tab} style={tab === "size" ? { "--settings-scale": sizeScale(size), "--settings-scale0": sizeScale(sizeAtOpen) } as CSSProperties : undefined} className="sheet settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div className="settings-content">
           <div className="settings-tabs" role="group" aria-labelledby="settings-title">
             <h2 id="settings-title">설정</h2>
@@ -1260,7 +1281,7 @@ function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled,
               }}>{SETTINGS_TABS[id]}</button>
             ))}
           </div>
-          <div id="settings-body" data-tab={tab} key={tab} style={tab === "size" ? { "--settings-scale": sizeScale(size), "--settings-scale0": sizeScale(sizeAtOpen) } as CSSProperties : undefined} role="region" aria-labelledby={`settings-tab-${tab}`}>
+          <div id="settings-body" key={tab} role="region" aria-labelledby={`settings-tab-${tab}`}>
             {tab === "theme" && (
               <section>
                 <h3 id="settings-theme-title">테마</h3>
@@ -1323,6 +1344,29 @@ function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled,
             )}
             {tab === "newroom" && <RoomSettings backend={backend} />}
             {tab === "allow" && <AllowSettings backend={backend} />}
+            {tab === "notify" && (
+              <>
+                <section>
+                  <h3 id="settings-notify-label">작업 알림</h3>
+                  <p className="settings-desc">창이 뒤에 있을 때 작업이 끝나거나 확인이 필요하면 알립니다.</p>
+                  <div className="views" role="group" aria-labelledby="settings-notify-label">
+                    <button type="button" id="settings-notify-on" aria-pressed={notify} onClick={() => pickNotify(true)}>켬</button>
+                    <button type="button" id="settings-notify-off" aria-pressed={!notify} onClick={() => pickNotify(false)}>끔</button>
+                  </div>
+                </section>
+                <section>
+                  <h3>알림 확인</h3>
+                  <p className="settings-desc">알림이 보이지 않으면 시스템 설정에서 Agent Office의 알림을 허용합니다.</p>
+                  <div className="row settings-row">
+                    <button type="button" id="settings-notify-test" disabled={notifyLine === "waiting" || notifyLine === "sending"} onClick={testNotify}>테스트 알림 보내기</button>
+                    <button type="button" id="settings-notify-system" onClick={() => void backend.openNotifySettings().catch(() => {})}>시스템 설정 열기</button>
+                  </div>
+                  <p id="settings-notify-line" className={notifyLine === "failed" ? "fail" : undefined} role={notifyLine === "failed" ? "alert" : "status"}>
+                    {notifyLine === "waiting" ? "5초 뒤에 보냅니다." : notifyLine === "sent" ? "보냈습니다." : notifyLine === "failed" ? "알림을 보내지 못했습니다." : ""}
+                  </p>
+                </section>
+              </>
+            )}
           </div>
         </div>
         <div className="actions">
@@ -1602,12 +1646,13 @@ function MyAis({ statuses, usage, open, onOpen }: { statuses: Partial<Statuses>;
         const status = statuses[ai];
         const u = usage[ai];
         const top = status === "ok" ? topWindow(u) : null;
-        const text = !status || (status === "ok" && u === undefined) ? "확인 중" : status === "ok" ? STATUS_NAME.ok : STATUS_NAME[status];
+        const checking = !status || (status === "ok" && u === undefined);
+        const text = checking ? "확인 중" : STATUS_NAME[status];
         return (
           <span key={ai} className="ai-row" data-ai={ai} data-status={status ?? ""} data-used={top?.used}>
             <span className="row1">
               <Who ai={ai} off={status !== "ok"} />
-              {top ? <span className={"pct " + level(top.used)}>{pct(top.used)}</span> : <span className={"status " + (text === "확인 중" ? "" : status ?? "")}>{text}</span>}
+              {top ? <span className={"pct " + level(top.used)}>{pct(top.used)}</span> : <span className={"status " + (checking ? "" : status)}>{text}</span>}
             </span>
             {top && <Bar ai={ai} used={top.used} />}
             {top && <span className="sub"><span>{top.label}</span><span>{untilReset(top.resetsAt)}</span></span>}
@@ -1925,9 +1970,25 @@ export default function App({ backend }: { backend: Backend }) {
   const current = useRef<string | null>(null);
   current.current = currentId;
 
+  const noticeRooms = useRef(rooms);
+  noticeRooms.current = rooms;
+  useEffect(() => backend.onNoticeOpen((id) => {
+    if (id && noticeRooms.current?.some((r) => r.id === id)) setCurrentId(id);
+  }), [backend]);
+
   const talk = useMemo(
-    () =>
-      createTalk(backend, (roomId, what) => {
+    () => {
+      const engine = createTalk(backend, (roomId, what) => {
+        if (what === "settled") {
+          if (!shouldNotify(savedNotify(), document.hasFocus())) return;
+          const room = noticeRooms.current?.find((r) => r.id === roomId);
+          const ended = engine.ended(roomId);
+          if (room && ended) {
+            const { title, body } = noticeText(room.topic, ended);
+            void backend.notify(title, body, roomId).catch(() => {});
+          }
+          return;
+        }
         if (what === "live") return redraw((n) => n + 1);
         if (what === "terms") return void (roomId === current.current && loadTermsFor(roomId));
         if (what === "models") return void reloadCatalog();
@@ -1939,7 +2000,9 @@ export default function App({ backend }: { backend: Backend }) {
         if (roomId !== current.current) return;
         backend.listMessages(roomId).then((list) => roomId === current.current && setMessages(list));
         backend.listConfirms(roomId).then((list) => roomId === current.current && setCards(list));
-      }, () => catalogNow.current ?? Promise.resolve(EMPTY)),
+      }, () => catalogNow.current ?? Promise.resolve(EMPTY));
+      return engine;
+    },
     [backend, reloadCatalog],
   );
 
@@ -2193,8 +2256,22 @@ export default function App({ backend }: { backend: Backend }) {
   });
   useEffect(() => {
     if (!done) return;
-    const t = setTimeout(() => setDone(null), 6000);
-    return () => clearTimeout(t);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pause = () => clearTimeout(timer);
+    const start = () => {
+      pause();
+      if (document.hasFocus()) timer = setTimeout(() => {
+        if (document.hasFocus()) setDone(null);
+      }, 6000);
+    };
+    window.addEventListener("focus", start);
+    window.addEventListener("blur", pause);
+    start();
+    return () => {
+      pause();
+      window.removeEventListener("focus", start);
+      window.removeEventListener("blur", pause);
+    };
   }, [done]);
   // 그 방으로 가면 끝났다는 표시는 필요 없다.
   useEffect(() => { if (done && done.room.id === currentId) setDone(null); }, [currentId, done]);

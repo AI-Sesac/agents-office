@@ -1,5 +1,6 @@
 import type { Backend } from "./backend";
-import type { Ai, Level } from "./roles";
+import { LEVEL_NAME, type Ai, type Level, type Role } from "./roles";
+import type { Room } from "./rooms";
 import { claudePlan } from "./usage";
 
 /**
@@ -238,6 +239,16 @@ export function shownModel(ai: Ai, saved: string | null | undefined, catalog: Ca
   if (!id) return null;
   if (catalog[ai].length === 0 || catalog[ai].some((m) => m.id === id)) return id;
   return ai === "gemini" ? atLevel(family(id), level, catalog) : null;
+}
+
+/** 역할 목록에 보일 모델과 추론 수준. 예: "Opus 5.5 (높음)". 제미나이는 모델에 추론 수준이 붙어 있어 그것을 따른다. */
+export function roleDetail(room: Pick<Room, "roles" | "levels" | "models">, role: Role, catalog: Catalog): string {
+  const ai = room.roles[role];
+  const model = resolveModel(ai, room.levels[role], room.models?.[role], catalog);
+  const level = LEVEL_NAME[(ai === "gemini" && levelOf(model)) || room.levels[role]];
+  // 이름 끝에 붙은 "(High)" 같은 표시는 뗀다. 추론 수준은 우리말로 따로 적는다.
+  const name = modelName(ai, model, catalog).replace(/\s*\([^)]*\)$/, "");
+  return name ? `${name} (${level})` : `기본 모델 (${level})`;
 }
 
 /** 화면에 보일 모델 이름. */

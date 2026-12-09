@@ -1,4 +1,4 @@
-type Step = { title: string; body: string; selectors: string[]; missing?: "skip"; direct?: boolean };
+type Step = { title: string; body: string; selectors: string[]; missing?: "skip"; direct?: string };
 
 export const TOUR_STEPS: readonly Step[] = [
   { title: "Agent Office", body: "구독 중인 AI를 한 방에 모아 팀으로 일하게 합니다. 만든 AI와 다른 AI가 검토합니다.", selectors: [] },
@@ -8,5 +8,5 @@ export const TOUR_STEPS: readonly Step[] = [
   { title: "오피스", body: "누르면 AI가 역할마다 일하는 모습을 크게 봅니다.", selectors: [".office.mini"], missing: "skip" },
   { title: "내 AI", body: "연결됨인 AI만 방에서 씁니다. 로그인은 관리에서 합니다.", selectors: ["#my-ais"], missing: "skip" },
   { title: "설정과 도움말", body: "글자 크기와 테마는 설정에서, 설명과 이 가이드는 도움말에서 다시 봅니다.", selectors: [".brand .tools"] },
-  { title: "새 방", body: "내 일은 새 방에서 시작합니다.", selectors: ["#sample-new", "#new-room"], direct: true },
+  { title: "새 방", body: "내 일은 새 방에서 시작합니다.", selectors: ["#sample-new", "#new-room"], direct: "누르면 새 방을 만듭니다." },
 ];

@@ -796,6 +796,110 @@ pub(crate) fn show_main(app: &AppHandle) {
     }
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Notice {
+    title: String,
+    body: String,
+    room_id: Option<String>,
+}
+
+#[cfg(feature = "e2e")]
+#[derive(Default)]
+struct Notices(Mutex<Vec<Notice>>);
+
+fn notice_tapped(app: &AppHandle, room: Option<String>) {
+    #[cfg(not(feature = "e2e"))]
+    show_main(app);
+    let _ = app.emit("notice-open", room);
+}
+
+#[cfg(any(not(feature = "e2e"), test))]
+fn notice_room(extra: &HashMap<String, serde_json::Value>) -> Option<String> {
+    extra.get("roomId")?.as_str().map(str::to_owned)
+}
+
+#[tauri::command]
+fn notify_send(app: AppHandle, window: tauri::WebviewWindow, title: String, body: String, room_id: Option<String>) -> Result<(), String> {
+    #[cfg(feature = "e2e")]
+    {
+        let _ = window;
+        app.state::<Notices>().0.lock().unwrap().push(Notice { title, body, room_id });
+        Ok(())
+    }
+    #[cfg(not(feature = "e2e"))]
+    {
+        use tauri_plugin_notification::NotificationExt;
+        request_attention(window);
+        let mut notice = app.notification().builder().title(title).body(body);
+        if let Some(id) = room_id {
+            notice = notice.extra("roomId", id);
+        }
+        notice.show().map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(any(all(target_os = "macos", not(feature = "e2e")), test))]
+const MAC_NOTIFY_SETTINGS: &str = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+#[cfg(any(all(windows, not(feature = "e2e")), test))]
+const WINDOWS_NOTIFY_SETTINGS: &str = "ms-settings:notifications";
+
+#[tauri::command]
+fn notify_settings_open() -> Result<(), String> {
+    #[cfg(feature = "e2e")]
+    return Ok(());
+    #[cfg(all(not(feature = "e2e"), target_os = "macos"))]
+    return plat::open(MAC_NOTIFY_SETTINGS);
+    #[cfg(all(not(feature = "e2e"), windows))]
+    return plat::open(WINDOWS_NOTIFY_SETTINGS);
+}
+
+#[tauri::command]
+fn e2e_notices(app: AppHandle) -> Result<Vec<Notice>, String> {
+    #[cfg(feature = "e2e")]
+    return Ok(std::mem::take(&mut *app.state::<Notices>().0.lock().unwrap()));
+    #[cfg(not(feature = "e2e"))]
+    {
+        let _ = app;
+        Err("not_available".into())
+    }
+}
+
+#[tauri::command]
+fn e2e_notice_tap(app: AppHandle, room_id: Option<String>) -> Result<(), String> {
+    #[cfg(feature = "e2e")]
+    {
+        notice_tapped(&app, room_id);
+        Ok(())
+    }
+    #[cfg(not(feature = "e2e"))]
+    {
+        let _ = (app, room_id);
+        Err("not_available".into())
+    }
+}
+
+#[cfg(test)]
+mod notification_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn notice_room_reads_only_a_string_room_id() {
+        assert_eq!(notice_room(&HashMap::new()), None);
+        for value in [json!(42), json!(null)] {
+            assert_eq!(notice_room(&HashMap::from([("roomId".into(), value)])), None);
+        }
+        assert_eq!(notice_room(&HashMap::from([("roomId".into(), json!("room-1"))])).as_deref(), Some("room-1"));
+    }
+
+    #[test]
+    fn notification_settings_addresses_are_fixed() {
+        assert_eq!(MAC_NOTIFY_SETTINGS, "x-apple.systempreferences:com.apple.Notifications-Settings.extension");
+        assert_eq!(WINDOWS_NOTIFY_SETTINGS, "ms-settings:notifications");
+    }
+}
+
 /// 시험용 빌드에서만: 창 닫기(사용자가 닫은 것과 같은 길), 다시 보이기(Dock 아이콘을 누른 것과 같은 일), 크기 바꾸기, 보이는지.
 #[tauri::command]
 fn e2e_window(app: AppHandle, action: String, width: Option<f64>, height: Option<f64>) -> Result<bool, String> {
@@ -842,8 +946,10 @@ pub fn run() {
         .manage(Inputs::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(not(feature = "e2e"))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
     #[cfg(feature = "e2e")]
-    let builder = builder.plugin(tauri_plugin_playwright::init()).plugin(tauri_plugin_mcp_bridge::init());
+    let builder = builder.manage(Notices::default()).plugin(tauri_plugin_playwright::init()).plugin(tauri_plugin_mcp_bridge::init());
     // 시험 중에는 사용자가 쓰던 창의 포커스를 뺏지 않는다.
     #[cfg(all(feature = "e2e", target_os = "macos"))]
     let builder = builder.activate_ignoring_other_apps(e2e_window_file().is_none());
@@ -866,6 +972,16 @@ pub fn run() {
             let _ = (window, event);
         })
         .setup(|app| {
+            #[cfg(not(feature = "e2e"))]
+            {
+                use tauri_plugin_notification::NotificationExt;
+                let handle = app.handle().clone();
+                app.notification().on_action(move |action| {
+                    if action.action_id() == "tap" {
+                        notice_tapped(&handle, action.notification().and_then(|n| notice_room(n.extra())));
+                    }
+                })?;
+            }
             let n = sweep_orphans(app.handle());
             println!("orphans_swept={n}");
             let conn = store::open(&data_dir(app.handle())?.join("office.db"))?;
@@ -917,6 +1033,10 @@ pub fn run() {
             room_open_folder,
             copy_text,
             request_attention,
+            notify_send,
+            notify_settings_open,
+            e2e_notices,
+            e2e_notice_tap,
             window_theme,
             window_zoom,
             store::room_role_set,

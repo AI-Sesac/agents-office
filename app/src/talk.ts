@@ -25,6 +25,8 @@ export type Problem = "auth" | "limit" | "server" | "network" | "model" | "faile
  */
 export type TalkState = { live: Live | null; work: Live | null; problem: Problem | null; who?: Ai | null; code?: number | null };
 
+export type Ended = { problem: Problem | null; who: Ai | null; cards: number };
+
 const IDLE: TalkState = { live: null, work: null, problem: null };
 /** 그 역할이 도는 자리. 팀장은 live, 나머지는 작업(work)이다. */
 const slot = (role: Role) => (role === "lead" ? "live" : "work");
@@ -89,7 +91,7 @@ export const TERM_WAIT_MS = 4000;
  * runLimitMs는 실행 카드의 명령을 멈추기까지의 시간이다. termWaitMs는 터미널의 출력을 읽기 전에 기다리는 시간이다.
  * 터미널이 생기면 onChange(방, "terms")를 부른다.
  */
-export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log" | "usage" | "terms" | "models") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS, termWaitMs = TERM_WAIT_MS) {
+export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log" | "usage" | "terms" | "models" | "settled") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS, termWaitMs = TERM_WAIT_MS) {
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
   const queues = new Map<string, Queued[]>();
@@ -177,6 +179,53 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (s.live || s.work || pumping.has(roomId)) return false;
     return s.problem !== null || (!(jobs.get(roomId) ?? []).length && !(inbox.get(roomId) ?? []).length);
   };
+  const active = new Set<string>();
+  const tails = new Map<string, number>();
+  const byUser = new Set<string>();
+  const fresh = new Map<string, Set<string>>();
+  const endings = new Map<string, Ended>();
+
+  const hold = (roomId: string) => { tails.set(roomId, (tails.get(roomId) ?? 0) + 1); };
+  function release(roomId: string): void {
+    const count = (tails.get(roomId) ?? 1) - 1;
+    if (count) tails.set(roomId, count);
+    else tails.delete(roomId);
+    void quiet(roomId);
+  }
+  function follow(roomId: string, work: Promise<unknown>): void {
+    hold(roomId);
+    void work.catch(() => {}).finally(() => release(roomId));
+  }
+
+  /** 흐름에 딸린 일과 이번에 생긴 확인 카드의 상태를 모두 확인한 뒤 한 번 알린다. */
+  async function quiet(roomId: string): Promise<void> {
+    if (!active.has(roomId) || tails.has(roomId) || !idle(roomId)) return;
+    if (byUser.delete(roomId)) {
+      active.delete(roomId);
+      fresh.delete(roomId);
+      endings.delete(roomId);
+      return;
+    }
+
+    const state = states.get(roomId) ?? IDLE;
+    const ids = fresh.get(roomId);
+    let cards = 0;
+    if (ids?.size) {
+      hold(roomId);
+      const pending = await backend.listConfirms(roomId).catch(() => []);
+      cards = pending.filter((card) => card.status === "pending" && ids.has(card.id)).length;
+      if (tails.get(roomId) !== 1 || states.get(roomId) !== state || byUser.has(roomId) || !idle(roomId)) {
+        release(roomId);
+        return;
+      }
+      tails.delete(roomId);
+    }
+    active.delete(roomId);
+    fresh.delete(roomId);
+    endings.set(roomId, { problem: state.problem, who: state.problem ? state.who ?? null : null, cards });
+    onChange(roomId, "settled");
+  }
+
   const waiters = new Map<string, (() => void)[]>();
   /** 그 방의 일이 모두 끝날 때까지 기다린다. */
   const settled = (roomId: string) => (idle(roomId) ? Promise.resolve() : new Promise<void>((ok) => waiters.set(roomId, [...(waiters.get(roomId) ?? []), ok])));
@@ -188,6 +237,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       waiters.delete(roomId);
       w.forEach((ok) => ok());
     }
+    void quiet(roomId);
   };
 
   /** AI를 한 번 띄워 끝까지 읽는다. */
@@ -398,9 +448,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     }
     if (cancelled) throw new Stop(null);
     if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : r.fail === "server" || r.fail === "network" || r.fail === "model" ? r.fail : "failed", ai, r.fail === "server" ? r.code : null);
-    if (r.session) await backend.setSession(room.id, ai, role, r.session, rules);
-    if (r.session && r.used !== null) {
-      await backend.setUsage(room.id, ai, role, r.used, r.window);
+    if (r.session) {
+      await backend.setSession(room.id, ai, role, r.session, rules);
+      if (r.used !== null) await backend.setUsage(room.id, ai, role, r.used, r.window);
       onChange(room.id, "usage");
     }
     // 되돌리기 어려운 일은 AI가 하지 못한다. 확인을 구하면 카드로 만들어 사용자에게 묻는다.
@@ -410,7 +460,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       // 멈출 작업이 없으면 멈추기 카드는 만들지 않는다.
       if (c.kind === "halt" && !current.has(room.id) && !(jobs.get(room.id) ?? []).length) continue;
       if (c.kind === "plan") await closePlans(room);
-      await backend.addConfirm({ ...c, id: crypto.randomUUID(), roomId: room.id, createdAt: new Date().toISOString() });
+      const id = crypto.randomUUID();
+      await backend.addConfirm({ ...c, id, roomId: room.id, createdAt: new Date().toISOString() });
+      const cards = fresh.get(room.id) ?? new Set<string>();
+      cards.add(id);
+      fresh.set(room.id, cards);
       onChange(room.id, "log");
     }
     // 팀장이 터미널에 보낸 키. 확인을 거치지 않는다(대표님 결정, 2026-12-02).
@@ -426,7 +480,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
    * 넘겨받은 일 하나는 새 대화로 시작한다. 받는 쪽은 필요한 것을 머리말로 모두 받으므로 앞의 대화가 필요 없고,
    * 이어가면 대화만 무거워진다. 검토는 앞의 판단에 끌려가지 않는다. 같은 일을 고치는 동안은 이어간다.
    */
-  async function fresh(room: Room, ...roles: Role[]): Promise<void> {
+  async function resetSessions(room: Room, ...roles: Role[]): Promise<void> {
     for (const role of roles) await backend.setSession(room.id, room.roles[role], role, null);
   }
 
@@ -447,7 +501,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   /** 만들기에게 시키고, 검토가 통과시킬 때까지(정해진 횟수 안에서) 고치게 한다. 팀장에게 돌려줄 글을 만든다. */
   /** before는 작업을 시작할 때의 폴더다. 고친 뒤의 검토도 이것과 비교한다(고정점). */
   async function build(room: Room, request: string, task: string, images: string[], before: FileStamp[] | null): Promise<string> {
-    await fresh(room, "build", "review");
+    await resetSessions(room, "build", "review");
     const changes = async () => {
       const after = before && (await backend.folderState(room.folder));
       return before && after ? changeNote(before, after) : "";
@@ -468,22 +522,25 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
    */
   async function chain(stale: Room, body: string, attachments: string[], first?: string, replyTo?: string | null, from?: Omit<Inbox, "first">): Promise<void> {
     if (states.get(stale.id)?.live) return;
+    active.add(stale.id);
+    hold(stale.id);
     // 기다리지 않고 바로 자리를 잡는다. 앞의 작업이 끝나고 팀장이 받기까지 쉬는 것으로 보이는 틈이 없게 하고, 둘이 함께 시작하지 않게 한다.
     set(stale.id, { live: placeholder(stale, "lead") });
     let problem: Problem | null = null;
     let who: Ai | null = null;
     let code: number | null = null;
-    // 화면이 들고 있는 방은 낡았을 수 있다. 역할과 추론 수준는 저장된 것을 따른다.
-    const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
-    await syncRules(room);
-    // 붙인 파일은 글 뒤에 경로로 적어 건넨다. 이미지는 옵션으로 받는 AI를 위해 절대 경로도 함께 준다.
-    // 답글이면 가리킨 말을 앞에 인용으로 적는다.
-    const target = replyTo ? (await backend.listMessages(stale.id)).find((m) => m.id === replyTo) : null;
-    // 글에 다른 말이나 방의 아이디를 적었으면 그 내용을 찾아 뒤에 적는다.
-    const request = from?.request ?? withFiles(join([withReply(body, target), await refNotes(body, backend)]), attachments);
-    const images = from?.images ?? attachments.filter(isImage).map((p) => `${room.folder}/${p}`);
-    const depth = from?.depth ?? 0;
+    let room = stale;
     try {
+      // 화면이 들고 있는 방은 낡았을 수 있다. 역할과 추론 수준는 저장된 것을 따른다.
+      room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
+      await syncRules(room);
+      // 붙인 파일은 글 뒤에 경로로 적어 건넨다. 이미지는 옵션으로 받는 AI를 위해 절대 경로도 함께 준다.
+      // 답글이면 가리킨 말을 앞에 인용으로 적는다.
+      const target = replyTo ? (await backend.listMessages(stale.id)).find((m) => m.id === replyTo) : null;
+      // 글에 다른 말이나 방의 아이디를 적었으면 그 내용을 찾아 뒤에 적는다.
+      const request = from?.request ?? withFiles(join([withReply(body, target), await refNotes(body, backend)]), attachments);
+      const images = from?.images ?? attachments.filter(isImage).map((p) => `${room.folder}/${p}`);
+      const depth = from?.depth ?? 0;
       // 1:1 방: 넘기기도 검토도 없이 그 AI가 한 번 답한다. 대화는 팀장의 자리에 이어 둔다.
       if (room.mode === "solo") {
         await ask(room, "lead", first ?? request, images);
@@ -507,26 +564,30 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       who = e instanceof Stop ? e.ai : null;
       code = e instanceof Stop ? e.code : null;
     } finally {
-      // 사용자가 멈췄거나 답을 받지 못했으면 쌓인 말을 보내지 않고 둔다. 먼저 보내기로 하나씩 보낼 수 있다.
-      const halted = stopped.has(room.id) || problem !== null;
-      stopped.delete(room.id);
-      steering.delete(room.id);
-      set(room.id, problem ? { live: null, problem, who: who ?? undefined, code: code ?? undefined } : { live: null });
-      // 계속 허용한 프로그램의 실행 카드는 묻지 않고 돌린다. 결과는 팀장이 받는다(그 흐름이 끝나면 쌓인 말을 보낸다).
-      const auto = halted ? null : await allowedCard(room);
-      const missed = keysSent.get(room.id);
-      keysSent.delete(room.id);
-      const rounds = keyRounds.get(room.id) ?? 0;
-      if (auto) void decide(room, auto, true);
-      // 팀장이 키를 보냈으면 잠시 뒤 출력을 읽어 돌려준다. 결과는 팀장이 사용자에게 알린다.
-      else if (!halted && missed && rounds < MAX_KEY_ROUNDS) {
-        keyRounds.set(room.id, rounds + 1);
-        void (async () => {
-          await new Promise((ok) => setTimeout(ok, termWaitMs));
-          if (states.get(room.id)?.live) return;
-          await chain(room, "터미널", [], keysResult(missed));
-        })();
-      } else if (!halted) void leadNext(room);
+      try {
+        // 사용자가 멈췄거나 답을 받지 못했으면 쌓인 말을 보내지 않고 둔다. 먼저 보내기로 하나씩 보낼 수 있다.
+        const halted = stopped.has(room.id) || problem !== null;
+        stopped.delete(room.id);
+        steering.delete(room.id);
+        set(room.id, problem ? { live: null, problem, who: who ?? undefined, code: code ?? undefined } : { live: null });
+        // 계속 허용한 프로그램의 실행 카드는 묻지 않고 돌린다. 결과는 팀장이 받는다(그 흐름이 끝나면 쌓인 말을 보낸다).
+        const auto = halted ? null : await allowedCard(room);
+        const missed = keysSent.get(room.id);
+        keysSent.delete(room.id);
+        const rounds = keyRounds.get(room.id) ?? 0;
+        if (auto) follow(room.id, decide(room, auto, true));
+        // 팀장이 키를 보냈으면 잠시 뒤 출력을 읽어 돌려준다. 결과는 팀장이 사용자에게 알린다.
+        else if (!halted && missed && rounds < MAX_KEY_ROUNDS) {
+          keyRounds.set(room.id, rounds + 1);
+          follow(room.id, (async () => {
+            await new Promise((ok) => setTimeout(ok, termWaitMs));
+            if (states.get(room.id)?.live) return;
+            await chain(room, "터미널", [], keysResult(missed));
+          })());
+        } else if (!halted) follow(room.id, leadNext(room));
+      } finally {
+        release(room.id);
+      }
     }
   }
 
@@ -535,10 +596,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
 
   /** 작업을 쌓고 돌린다. */
   function enqueue(room: Room, job: Omit<Job, "id">): void {
+    active.add(room.id);
     jobs.set(room.id, [...(jobs.get(room.id) ?? []), { ...job, id: crypto.randomUUID() }]);
     failedJob.delete(room.id);
     onChange(room.id, "live");
-    void pump(room);
+    follow(room.id, pump(room));
   }
 
   /**
@@ -549,23 +611,25 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (pumping.has(stale.id)) return;
     const job = (jobs.get(stale.id) ?? []).shift();
     if (!job) return;
+    hold(stale.id);
     pumping.add(stale.id);
     const now = { job, began: Date.now(), before: null as FileStamp[] | null };
     current.set(stale.id, now);
     if (job.handoff) set(stale.id, { work: placeholder(stale, job.handoff.to) });
-    const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
-    const stop = halt(room.id, "build");
+    let room = stale;
+    const stop = halt(stale.id, "build");
     let problem: Problem | null = null;
     let who: Ai | null = null;
     let code: number | null = null;
     let toLead = "";
     try {
+      room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
       if (job.run) toLead = await runCard(room, job.run.card, job.run.dest);
       else if (job.handoff) {
         now.before = await backend.folderState(room.folder);
         if (job.handoff.to === "build") toLead = await build(room, job.request, job.handoff.task, job.images, now.before);
         else {
-          await fresh(room, "design");
+          await resetSessions(room, "design");
           const designed = await ask(room, "design", PROMPTS.task(job.handoff.task), job.images);
           // 팀장의 요약에서 빠지는 것이 없게, 승인된 합의안과 설계는 그대로 만들기에게 건넨다.
           if (job.approved && !designed.blocked) toLead = await build(room, job.request, PROMPTS.approved(job.handoff.task, designed.text), job.images, now.before);
@@ -584,10 +648,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       current.delete(room.id);
       if (toLead && !halted) inbox.set(room.id, [...(inbox.get(room.id) ?? []), { first: toLead, request: job.request, images: job.images, depth: job.depth }]);
       // 팀장이 먼저 자리를 잡고 나서 작업의 자리를 비운다. 그 사이에 쉬는 것으로 보이지 않게 한다.
-      if (!halted) void leadNext(room);
+      if (!halted) follow(room.id, leadNext(room));
       set(room.id, problem ? { work: null, problem, who: who ?? undefined, code: code ?? undefined } : { work: null });
       // 멈추면 그때 기다리던 작업은 버렸으므로, 남은 것은 멈춘 뒤에 넘긴 것이다. 문제로 끝났으면 기다리게 둔다(다시를 누르면 돈다).
-      if (!problem) void pump(room);
+      if (!problem) follow(room.id, pump(room));
+      release(room.id);
     }
   }
 
@@ -626,6 +691,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   /** 사용자의 말과 붙인 파일을 남기고 AI들의 답을 받는다. 일하는 중이면 쌓아 두고, 앞의 일이 끝나면 보낸다. */
   async function say(room: Room, body: string, attachments: string[] = [], replyTo: string | null = null): Promise<void> {
     if (room.kind === "sample") return;
+    byUser.delete(room.id);
     nexts.delete(room.id);
     if (states.get(room.id)?.live) {
       queues.set(room.id, [...(queues.get(room.id) ?? []), { id: crypto.randomUUID(), body, attachments, replyTo }]);
@@ -647,37 +713,42 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
    * remember면 실행 카드의 프로그램을 그 방에서 계속 허용한다(`allowKey`). 다음부터 그 프로그램의 실행 카드는 묻지 않고 돈다.
    */
   async function decide(room: Room, card: Confirm, approve: boolean, dest?: string, remember = false): Promise<void> {
-    const key = remember && approve ? allowKey(card) : null;
-    if (key) await backend.addAllow(room.id, key);
-    await backend.decideConfirm(card.id, approve);
-    onChange(room.id, "log");
-    if (!approve) return;
-    // 합의안: 실행할 것이 없다. 합의한 내용을 그대로 설계에게 넘기고, 검토는 그것에 비추어 본다.
-    if (card.kind === "plan") {
-      await backend.runConfirm(card.id);
-      await backend.finishConfirm(card.id, true, "");
+    if (approve) hold(room.id);
+    try {
+      const key = remember && approve ? allowKey(card) : null;
+      if (key) await backend.addAllow(room.id, key);
+      await backend.decideConfirm(card.id, approve);
       onChange(room.id, "log");
-      enqueue(room, { handoff: { to: "design", task: card.detail }, request: card.detail, images: [], depth: 0, approved: true });
+      if (!approve) return;
+      // 합의안: 실행할 것이 없다. 합의한 내용을 그대로 설계에게 넘기고, 검토는 그것에 비추어 본다.
+      if (card.kind === "plan") {
+        await backend.runConfirm(card.id);
+        await backend.finishConfirm(card.id, true, "");
+        onChange(room.id, "log");
+        enqueue(room, { handoff: { to: "design", task: card.detail }, request: card.detail, images: [], depth: 0, approved: true });
+        await settled(room.id);
+        return;
+      }
+      // 멈추기: 도는 작업을 멈추고 기다리는 작업을 버린다. 팀장이 멈추기 전까지 바뀐 파일과 함께 결과를 받아 고칠 일을 넘긴다.
+      if (card.kind === "halt") {
+        const before = current.get(room.id)?.before ?? null;
+        await backend.runConfirm(card.id);
+        await stopWork(room.id);
+        const after = before && (await backend.folderState(room.folder));
+        const changed = before && after ? `\n${changeNote(before, after, "멈추기 전까지 바뀐 파일: 앱이 작업 전후의 폴더를 비교한 것")}` : "";
+        await backend.finishConfirm(card.id, true, "");
+        onChange(room.id, "log");
+        inbox.set(room.id, [...(inbox.get(room.id) ?? []), { first: resultPrompt(card, true, `작업을 멈췄다. 바뀐 파일은 그대로 있다.${changed}`), request: card.summary, images: [], depth: 0 }]);
+        await leadNext(room);
+        await settled(room.id);
+        return;
+      }
+      // 실행 카드는 작업 줄에서 돈다. 만들기가 돌고 있으면 그 뒤에 돈다. 결과는 팀장에게 간다.
+      enqueue(room, { handoff: null, run: { card, dest }, request: card.summary, images: [], depth: 0, approved: false });
       await settled(room.id);
-      return;
+    } finally {
+      if (approve) release(room.id);
     }
-    // 멈추기: 도는 작업을 멈추고 기다리는 작업을 버린다. 팀장이 멈추기 전까지 바뀐 파일과 함께 결과를 받아 고칠 일을 넘긴다.
-    if (card.kind === "halt") {
-      const before = current.get(room.id)?.before ?? null;
-      await backend.runConfirm(card.id);
-      await stopWork(room.id);
-      const after = before && (await backend.folderState(room.folder));
-      const changed = before && after ? `\n${changeNote(before, after, "멈추기 전까지 바뀐 파일: 앱이 작업 전후의 폴더를 비교한 것")}` : "";
-      await backend.finishConfirm(card.id, true, "");
-      onChange(room.id, "log");
-      inbox.set(room.id, [...(inbox.get(room.id) ?? []), { first: resultPrompt(card, true, `작업을 멈췄다. 바뀐 파일은 그대로 있다.${changed}`), request: card.summary, images: [], depth: 0 }]);
-      await leadNext(room);
-      await settled(room.id);
-      return;
-    }
-    // 실행 카드는 작업 줄에서 돈다. 만들기가 돌고 있으면 그 뒤에 돈다. 결과는 팀장에게 간다.
-    enqueue(room, { handoff: null, run: { card, dest }, request: card.summary, images: [], depth: 0, approved: false });
-    await settled(room.id);
   }
 
   /** 승인한 실행 카드를 돌리고 팀장에게 건넬 결과를 만든다. 지우기와 내보내기는 뒤쪽이, 명령은 방의 폴더에서 셸이 한다. */
@@ -756,6 +827,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   }
 
   return {
+    ended: (roomId: string): Ended | null => endings.get(roomId) ?? null,
     state: (roomId: string): TalkState => states.get(roomId) ?? IDLE,
     /** 사용자의 말을 보낸다. 일하는 중이면 쌓인다. 곧바로 보낸 경우는 그 일이(실패, 멈춤 포함) 끝나면 돌아온다. replyTo는 답글이 가리키는 말의 id다. */
     say,
@@ -768,6 +840,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       jobs.set(roomId, (jobs.get(roomId) ?? []).filter((j) => j.id !== id));
       onChange(roomId, "live");
       await later(roomId, gone);
+      void quiet(roomId);
     },
     /** 팀장(1:1이면 그 AI)이 추천한 다음 말. */
     next: (roomId: string): string | null => nexts.get(roomId) ?? null,
@@ -829,6 +902,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     async stop(roomId: string): Promise<void> {
       const s = states.get(roomId) ?? IDLE;
       if (!s.live && !s.work && !pumping.has(roomId)) return;
+      if (active.has(roomId)) byUser.add(roomId);
       inbox.delete(roomId);
       await Promise.all([s.live ? stopLane(roomId, "live") : null, stopWork(roomId)]);
     },

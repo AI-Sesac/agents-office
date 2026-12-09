@@ -53,7 +53,7 @@ test('시작하기에서 여덟 탭을 옮겨 보고 버전을 확인한다', as
   }
   expect(total).toBeGreaterThanOrEqual(12);
   const questions = await p.allTextContents('#help-body summary');
-  expect(questions).toHaveLength(30);
+  expect(questions).toHaveLength(31);
   expect(questions.every((question) => /[?.]$/.test(question.trim()))).toBe(true);
   expect(await p.count('#help-body details[open]')).toBe(0);
   await p.click('#help-body section:first-child details:first-of-type summary');
