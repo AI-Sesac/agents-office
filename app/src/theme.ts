@@ -113,6 +113,7 @@ export function cssVars(id: ThemeId): Record<string, string> {
     "--ok": s.ok, "--warn": s.warn, "--run": s.run, "--wait": s.wait, "--error": s.error,
     "--note": t.note ?? `color-mix(in srgb, ${s.wait} 20%, ${t.bg})`,
     "--office-in": office[0], "--office-out": office[1],
+    "--tour-scrim": t.kind === "dark" ? "rgb(0 0 0 / 60%)" : "rgb(0 0 0 / 45%)",
   };
 }
 

@@ -2,8 +2,7 @@ import { cardPlace, colMin } from "./cardcol";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { Doc, Md, WEB } from "./markdown";
-import MANUAL from "./help/manual.md?raw";
-import FAQ from "./help/faq.md?raw";
+import { HELP_FAQ, HELP_MANUAL, HELP_TABS, helpDocs, helpKeys, searchHelp, type HelpTab } from "./help";
 import { EMPTY, changedAis, levelOf, loadCatalog, modelName, resolveModel, shownModel, type Catalog } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
 import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm, type ConfirmKind } from "./confirm";
@@ -22,6 +21,9 @@ import { askCopy, createUpdater, DOWNLOAD_URL, line, saveAuto, savedAuto, schedu
 import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, saveSize, savedMode, savedSize, setMode, sizeKey, sizeScale, stepSize, type SizeId, type ThemeMode } from "./theme";
 import { groupAllows, parseRoomMode, ROOM_MODE_KEY, settingsKey } from "./settings";
 import { MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMax, oneLine, span, spotOf } from "./chatview";
+import { seedSample } from "./sample";
+import { readTour, shouldSeed, writeTour } from "./tour";
+import { Tour } from "./Tour.tsx";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
 // server는 AI 쪽 서버의 오류, network는 서버에 닿지 못한 것이다. failed는 까닭을 모를 때다.
@@ -107,7 +109,7 @@ function TalkMeter({ usage, busy, onRenew }: { usage: SessionUsage | null; busy:
   );
 }
 
-const FOCUSABLE = "button, input, select, textarea, a[href], [tabindex]:not([tabindex='-1'])";
+const FOCUSABLE = "button, input, select, textarea, a[href], details > summary:first-child, [tabindex]:not([tabindex='-1'])";
 
 /** 대화 상자의 바탕. 떠 있는 동안 Tab이 상자 밖으로 나가지 않고, 닫히면 열기 전에 있던 자리로 포커스를 돌려준다. */
 function Veil({ onClose, children }: { onClose?: () => void; children: ReactNode }) {
@@ -635,7 +637,7 @@ function DeleteRoom({ room, onDelete, onClose }: { room: Room; onDelete: () => P
     <Veil onClose={onClose}>
       <div className="sheet narrow" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h2 id="delete-title">{room.topic}</h2>
-        <p id="delete-effect">대화는 삭제되고, 폴더와 파일은 유지됩니다.</p>
+        <p id="delete-effect">{room.kind === "sample" ? "대화가 삭제됩니다." : "대화는 삭제되고, 폴더와 파일은 유지됩니다."}</p>
         {failed && <p id="delete-failed" className="problem" role="alert">삭제하지 못했습니다.</p>}
         <div className="actions">
           <button type="button" id="delete-cancel" autoFocus onClick={onClose}>취소</button>
@@ -672,8 +674,10 @@ function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room: Room; 
           <Glyph name="pencil" />
         </button>
         <span className="grow" />
-        {panes}
-        <button id="room-folder" className="small with-icon" title={showPath(room.folder)} onClick={onFolder}><Glyph name="folder" size={18} />폴더</button>
+        {room.kind !== "sample" && <>
+          {panes}
+          <button id="room-folder" className="small with-icon" title={showPath(room.folder)} onClick={onFolder}><Glyph name="folder" size={18} />폴더</button>
+        </>}
         <button id="room-delete" className="small with-icon" disabled={busy} onClick={onDelete}><Glyph name="trash" size={18} />삭제</button>
       </header>
     );
@@ -957,27 +961,117 @@ function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (approve
   );
 }
 
-/** 도움말: 설명서와 자주 묻는 질문. 왼쪽 위의 물음표로 연다. */
-function Help({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<"manual" | "faq">("manual");
+const HELP_DOCS = helpDocs(ON_WINDOWS);
+const HELP_KEYS = helpKeys(ON_WINDOWS);
+
+function Help({ onClose, onTour }: { onClose: () => void; onTour: () => void }) {
+  const [tab, setTab] = useState<HelpTab>("start");
+  const [query, setQuery] = useState("");
+  const [target, setTarget] = useState<string | null>(null);
+  const searching = query.trim().length > 0;
+  const results = useMemo(() => searching ? searchHelp(query, HELP_DOCS) : [], [query, searching]);
   const body = useRef<HTMLDivElement>(null);
-  // 탭을 바꾸면 맨 위부터 보인다.
-  useLayoutEffect(() => { body.current?.scrollTo(0, 0); }, [tab]);
+
+  useLayoutEffect(() => {
+    if (target && !searching) {
+      const entry = document.getElementById(target);
+      if (entry instanceof HTMLDetailsElement) entry.open = true;
+      const focus = entry?.querySelector("summary") ?? entry;
+      focus?.focus({ preventScroll: true });
+      entry?.scrollIntoView({ block: "start" });
+    } else {
+      body.current?.scrollTo(0, 0);
+    }
+  }, [tab, target, query, searching]);
+
+  const show = (next: HelpTab, id: string | null = null) => {
+    setTab(next);
+    setQuery("");
+    setTarget(id);
+    if (!id) body.current?.scrollTo(0, 0);
+  };
+
   return (
     <Veil onClose={onClose}>
-      <div className="sheet wide help" id="help-sheet" role="dialog" aria-modal="true" aria-labelledby="help-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <div className="help-head">
-          <h2 id="help-title">도움말</h2>
-          <div className="views" role="group" aria-labelledby="help-title">
-            <button type="button" id="help-manual" aria-pressed={tab === "manual"} onClick={() => setTab("manual")}>설명서</button>
-            <button type="button" id="help-faq" aria-pressed={tab === "faq"} onClick={() => setTab("faq")}>자주 묻는 질문</button>
+      <div className="sheet help" id="help-sheet" role="dialog" aria-modal="true" aria-labelledby="help-title"
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (query) setQuery("");
+          else if (!e.repeat) onClose();
+        }}>
+        <div className="settings-content help-content">
+          <div className="help-tabs">
+            <h2 id="help-title">도움말</h2>
+            <input id="help-search" type="search" aria-label="도움말 검색" placeholder="검색" value={query}
+              onChange={(e) => { setTarget(null); setQuery(e.target.value); }} />
+            <div className="help-tab-list settings-tabs" role="group" aria-labelledby="help-title">
+              {(Object.keys(HELP_TABS) as HelpTab[]).map((id) => (
+                <button type="button" key={id} id={`help-tab-${id}`} aria-pressed={tab === id} onClick={() => show(id)}>{HELP_TABS[id]}</button>
+              ))}
+            </div>
+            <button type="button" id="help-tour" onClick={onTour}>시작 가이드 다시 보기</button>
+          </div>
+          <div className="help-body md" id="help-body" data-tab={tab} ref={body} role="region"
+            aria-labelledby={searching ? "help-search" : `help-tab-${tab}`}>
+            {searching ? (
+              results.length ? <ul className="help-results">
+                {results.map((result) => (
+                  <li key={result.id}>
+                    <button type="button" onClick={() => show(result.tab, result.id)}>
+                      <strong>{HELP_TABS[result.tab]} &gt; {result.title}</strong>
+                      <span>{result.before}<mark>{result.match}</mark>{result.after}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul> : <p role="status">결과 없음</p>
+            ) : tab === "keys" ? (
+              HELP_KEYS.map(({ group, rows }) => (
+                <section className="help-keys" key={group}>
+                  <h3 id={`${rows[0].id}-group`}>{group}</h3>
+                  <table aria-labelledby={`${rows[0].id}-group`}>
+                    <tbody>
+                      {rows.map(({ label, keys, id }) => (
+                        <tr key={id} id={id} tabIndex={-1}>
+                          <th scope="row">{label}</th>
+                          <td>{keys.map((chord, i) => (
+                            <Fragment key={i}>
+                              {i > 0 && <span className="help-key-or">또는</span>}
+                              <span className="help-chord">{chord.map((key) => <kbd key={key}>{key}</kbd>)}</span>
+                            </Fragment>
+                          ))}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </section>
+              ))
+            ) : tab === "faq" ? (
+              HELP_FAQ.map(({ title, questions }) => (
+                <section key={title}>
+                  <h3>{title}</h3>
+                  {questions.map(({ id, title, text }) => (
+                    <details key={id} id={id}>
+                      <summary>{title}<Glyph name="chevDown" size={18} /></summary>
+                      <div className="help-doc"><Doc text={text} /></div>
+                    </details>
+                  ))}
+                </section>
+              ))
+            ) : HELP_MANUAL[tab].map(({ id, level, title, text }) => {
+              const Heading = level === 1 ? "h3" : "h4";
+              return (
+                <section className="help-doc" key={id}>
+                  <Heading id={id} tabIndex={-1}>{title}</Heading>
+                  <Doc text={text} />
+                </section>
+              );
+            })}
           </div>
         </div>
-        <div className="help-body md" id="help-body" data-tab={tab} ref={body}>
-          <Doc text={tab === "manual" ? MANUAL : FAQ} />
-        </div>
         <div className="actions">
-          <button type="button" id="help-close" className="primary" autoFocus onClick={onClose}>닫기</button>
+          <button type="button" id="help-close" className="primary" onClick={onClose}>닫기</button>
         </div>
       </div>
     </Veil>
@@ -985,7 +1079,7 @@ function Help({ onClose }: { onClose: () => void }) {
 }
 
 /** 말 아래의 버튼 줄: 답글, 복사, 남긴 시각. 평소에는 숨어 있다가 그 말에 포인터를 올리거나 키보드로 닿으면 보인다. */
-function Acts({ id, at, onReply, onCopy }: { id: string; at: string; onReply: () => void; onCopy: () => Promise<void> }) {
+function Acts({ id, at, onReply, onCopy }: { id: string; at: string; onReply?: () => void; onCopy: () => Promise<void> }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -994,9 +1088,9 @@ function Acts({ id, at, onReply, onCopy }: { id: string; at: string; onReply: ()
   }, [copied]);
   return (
     <div className="acts">
-      <button type="button" className="bare act" aria-label="답글" data-reply={id} onClick={onReply}>
+      {onReply && <button type="button" className="bare act" aria-label="답글" data-reply={id} onClick={onReply}>
         <Glyph name="reply" size={18} />
-      </button>
+      </button>}
       <button type="button" className="bare act" aria-label="복사" data-copy={id} data-copied={copied || undefined} onClick={() => onCopy().then(() => setCopied(true))}>
         <Glyph name={copied ? "check" : "copy"} size={18} />
       </button>
@@ -1347,7 +1441,7 @@ function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: 
 
 function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked, cut }: { ai: Ai; role?: Role | null; text: string; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean; blocked?: string | null; cut?: boolean | null }) {
   return (
-    <div className="line theirs" id={id && `m-${id}`} onContextMenu={onMenu}>
+    <div className="line theirs" data-role={role} id={id && `m-${id}`} onContextMenu={onMenu}>
       <div className="said">
         <div className="by">
           <Who ai={ai} />
@@ -1740,11 +1834,25 @@ export default function App({ backend }: { backend: Backend }) {
   const statuses = useMemo<Partial<Statuses>>(() => ({ ...checked, ...Object.fromEntries(authBad.filter((ai) => checked[ai]).map((ai) => [ai, "login" as AiStatus])) }), [checked, authBad]);
   const findRun = useRef(0);
   const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | "help" | "settings" | null>(null);
+  const [initialTour] = useState(() => {
+    try {
+      return { saved: readTour(), keys: Object.keys(localStorage) };
+    } catch {
+      return null;
+    }
+  });
+  const [welcome, setWelcome] = useState(false);
+  const [connectionChecked, setConnectionChecked] = useState(false);
+  const [tour, setTour] = useState<"first" | "replay" | null>(null);
+  const seedingTour = useRef(false);
   const [, redraw] = useState(0);
   // 대화 화면과 오피스 화면.
   const [view, setView] = useState<"chat" | "office">("chat");
   // 방의 가운데에 보이는 것(대화, 터미널)과 지금 방의 터미널.
-  const [pane, setPane] = useState<Pane>("talk");
+  const room = rooms?.find((r) => r.id === currentId) ?? null;
+  const sample = room?.kind === "sample";
+  const [chosenPane, setPane] = useState<Pane>("talk");
+  const pane = sample ? "talk" : chosenPane;
   const [terms, setTerms] = useState<TermInfo[]>([]);
   const loadTermsFor = (roomId: string) => backend.listTerms(roomId).then((list) => roomId === current.current && setTerms(list)).catch(() => {});
   // 창 위로 파일을 끌고 들어온 동안에는 대화 영역 전체가 놓는 곳이 된다.
@@ -1898,18 +2006,63 @@ export default function App({ backend }: { backend: Backend }) {
 
   // 방 목록을 읽지 못하면 가운데에 알리고 다시 읽을 단추를 둔다.
   const [loadFailed, setLoadFailed] = useState(false);
+  const firstRooms = useRef<Promise<{ list: Room[]; id: string | null; welcome: boolean }> | null>(null);
   const loadRooms = useCallback(() => {
     setLoadFailed(false);
-    backend.listRooms().then((list) => {
+    firstRooms.current ??= backend.listRooms().then(async (list) => {
+      const auto = initialTour && await backend.tourAuto().catch(() => false);
+      const seed = auto && shouldSeed(list, initialTour.saved, true, initialTour.keys);
+      if (seed === "old") writeTour("old");
+      if (seed === true) {
+        if (list[0]?.kind === "sample") return { list, id: list[0].id, welcome: true };
+        try {
+          const id = await seedSample(backend);
+          const seeded = await backend.listRooms();
+          return { list: seeded, id, welcome: true };
+        } catch {
+          // 다음 실행에 다시 시도한다.
+        }
+      }
+      return { list, id: list[0]?.id ?? null, welcome: false };
+    });
+    firstRooms.current.then(({ list, id, welcome }) => {
       setRooms(list);
-      setCurrentId(list[0]?.id ?? null);
-    }).catch(() => setLoadFailed(true));
-  }, [backend]);
+      setCurrentId(id);
+      setWelcome(welcome);
+    }).catch(() => {
+      firstRooms.current = null;
+      setLoadFailed(true);
+    });
+  }, [backend, initialTour]);
   useEffect(() => {
     loadRooms();
     // 쓸 수 있는 AI가 하나도 없으면 연결 화면부터 보여 준다.
-    find().then((found) => usable(found).length === 0 && setSheet("ai"));
+    let stale = false;
+    find().then((found) => {
+      if (stale) return;
+      if (usable(found).length === 0) setSheet("ai");
+      setConnectionChecked(true);
+    });
+    return () => { stale = true; };
   }, [backend, find, loadRooms]);
+
+  const replayTour = async () => {
+    if (!rooms || seedingTour.current) return;
+    seedingTour.current = true;
+    try {
+      const id = await seedSample(backend);
+      setRooms(await backend.listRooms());
+      setCurrentId(id);
+      setView("chat");
+      setSheet((open) => open === "help" ? null : open);
+      setWelcome(false);
+      setTour("replay");
+    } catch {
+      // 다시 보기 버튼으로 시드를 다시 시도할 수 있다.
+    } finally {
+      seedingTour.current = false;
+    }
+  };
 
   useEffect(() => backend.onDrag((e) => setDragging(e.type === "enter")), [backend]);
 
@@ -1934,7 +2087,6 @@ export default function App({ backend }: { backend: Backend }) {
   useEffect(() => backend.onTerm((e) => { if ("exit" in e && current.current) void loadTermsFor(current.current); }), [backend]);
   const loadTerms = () => { if (current.current) void loadTermsFor(current.current); };
 
-  const room = rooms?.find((r) => r.id === currentId) ?? null;
   const { live, work, problem, who, code } = talk.state(currentId ?? "");
   // 팀장이 답하는 중이거나 작업이 도는 중. 멈추기와 일하는 중 표시는 둘을 함께 본다.
   const busy = live ?? work;
@@ -1984,7 +2136,7 @@ export default function App({ backend }: { backend: Backend }) {
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
   }, [talk]);
-  const meter = room && (
+  const meter = room && !sample && (
     <TalkMeter usage={talkUsage.find((u) => u.role === "lead" && u.ai === room.roles.lead) ?? null} busy={!!live} onRenew={() => talk.renew(room)} />
   );
   const okAis = useMemo(() => AIS.filter((ai) => statuses[ai] === "ok"), [statuses]);
@@ -1999,6 +2151,14 @@ export default function App({ backend }: { backend: Backend }) {
   const working = isWorking();
   const updater = useMemo(() => createUpdater(backend), [backend]);
   const update = useSyncExternalStore(updater.subscribe, updater.state);
+  const modalOpen = !!sheet || update.kind === "ask";
+  useLayoutEffect(() => {
+    if (tour && (modalOpen || !sample)) setTour(null);
+    if (welcome && connectionChecked && !modalOpen && sample && !tour) {
+      setWelcome(false);
+      setTour("first");
+    }
+  }, [welcome, connectionChecked, modalOpen, sample, tour]);
   const autoTimer = useRef<ReturnType<typeof scheduleAuto> | null>(null);
   useEffect(() => {
     const timer = scheduleAuto(() => void updater.check(false), savedAuto());
@@ -2048,7 +2208,7 @@ export default function App({ backend }: { backend: Backend }) {
   useEffect(() => { if (problem === "auth" && who) setAuthBad((list) => (list.includes(who) ? list : [...list, who])); }, [problem, who]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   // 지금 방의 역할마다의 상태: 진행 중, 완료, 대기, 슬립, 꺼짐.
-  const states = room ? statesOf(room, usable(statuses), [work, live], spokeAfterUser(messages)) : null;
+  const states = room ? statesOf(room, usable(statuses), [work, live], sample ? [] : spokeAfterUser(messages)) : null;
   const refMsg = (key: string) => messages.find((m) => m.id.startsWith(key)) ?? found[key] ?? null;
   useEffect(() => {
     const keys = messages.flatMap((m) => (m.author === "user" ? parseRefs(m.body) : [])).filter((r) => r.kind === "msg" && !(r.key in found) && !messages.some((m) => m.id.startsWith(r.key))).map((r) => r.key);
@@ -2134,7 +2294,12 @@ export default function App({ backend }: { backend: Backend }) {
     return () => document.removeEventListener("mousedown", keep, true);
   }, []);
   // 복사: 그 말 안에서 끌어 고른 글이 있으면 그것만, 없으면 말 전체.
+  const deleteItem = (id: string): MenuItem => ({ label: "삭제", icon: "trash", disabled: !!busyOf(id), run: () => askDelete(id) });
   const msgMenu = (m: Message) => (e: React.MouseEvent) => {
+    if (sample) {
+      openMenu(e, [deleteItem(m.roomId)]);
+      return;
+    }
     const p = picked.current;
     const part = p && (e.currentTarget as HTMLElement).contains(p.node) ? p.text : "";
     openMenu(e, [
@@ -2231,7 +2396,7 @@ export default function App({ backend }: { backend: Backend }) {
         <ul className="rooms" id="rooms">
           {rooms?.map((r) => (
             <li key={r.id}>
-              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "방 아이디 복사", icon: "copy", run: () => void backend.copyText(roomRef(r.id)) }, { label: "삭제", icon: "trash", disabled: !!busyOf(r.id), run: () => askDelete(r.id) }])}>
+              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, r.kind === "sample" ? [deleteItem(r.id)] : [{ label: "방 아이디 복사", icon: "copy", run: () => void backend.copyText(roomRef(r.id)) }, deleteItem(r.id)])}>
                 <b>{r.topic}</b>
                 {busyOf(r.id) && <i className="dot s-working busy" data-busy={busyOf(r.id)!.ai} />}
                 {r.last && <small>{r.last.replace(/\*\*|`/g, "")}</small>}
@@ -2269,6 +2434,7 @@ export default function App({ backend }: { backend: Backend }) {
         {rooms && rooms.length === 0 && (
           <div className="empty" id="empty">
             <button className="primary with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={20} />새 방</button>
+            <button type="button" id="empty-tour" onClick={replayTour}>시작 가이드</button>
           </div>
         )}
         {room && (
@@ -2285,14 +2451,14 @@ export default function App({ backend }: { backend: Backend }) {
                   // 앱이 남긴 알림 한 줄. 말풍선이 아니고, 답글이나 복사도 없다.
                   <div key={m.id} className="app-line" id={`m-${m.id}`} data-app-line>{m.body}</div>
                 ) : m.author === "ai" && m.ai ? (
-                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} blocked={m.blocked} cut={m.cut} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
+                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} blocked={m.blocked} cut={m.cut} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={sample ? undefined : () => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
                 ) : (
                   <div key={m.id} className="line mine" id={`m-${m.id}`} onContextMenu={msgMenu(m)}>
                     <div className="sent">
                       {m.replyTo && byId.has(m.replyTo) && <Quote to={byId.get(m.replyTo)!} />}
                       {m.attachments.length > 0 && <div className="chips">{m.attachments.map((f) => <Chip key={f} path={f} />)}</div>}
                       {m.body && <p className="bubble">{withRefs(m.body)}</p>}
-                      <Acts id={m.id} at={m.createdAt} onReply={() => setReply(m)} onCopy={() => backend.copyText(m.body)} />
+                      <Acts id={m.id} at={m.createdAt} onReply={sample ? undefined : () => setReply(m)} onCopy={() => backend.copyText(m.body)} />
                     </div>
                   </div>
                 ),
@@ -2326,7 +2492,7 @@ export default function App({ backend }: { backend: Backend }) {
               )}
             </div>
             </div>
-            {dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
+            {!sample && dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
             {talk.jobs(room.id).length > 0 && <JobList items={talk.jobs(room.id)} onDelete={(id) => void talk.unjob(room.id, id)} />}
             {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { stick.current = true; void talk.sendNow(room, id); }} onEdit={(id) => {
               const q = talk.queue(room.id).find((x) => x.id === id);
@@ -2335,7 +2501,11 @@ export default function App({ backend }: { backend: Backend }) {
               if (q.replyTo) setReply(byId.get(q.replyTo) ?? null);
               setPull((n) => ({ n: n.n + 1, body: q.body, files: q.attachments }));
             }} onDelete={(id) => talk.unqueue(room.id, id)} />}
-            <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!busy} suggest={talk.next(room.id)} since={busy ? Math.min(...[live, work].filter((x) => x !== null).map((x) => x!.began)) : null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />
+            {sample ? (
+              <div className="sample-actions">
+                <button type="button" id="sample-new" className="primary with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={20} />새 방</button>
+              </div>
+            ) : <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!busy} suggest={talk.next(room.id)} since={busy ? Math.min(...[live, work].filter((x) => x !== null).map((x) => x!.began)) : null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />}
             </div>
             )}
             {pane !== "talk" && (
@@ -2405,7 +2575,7 @@ export default function App({ backend }: { backend: Backend }) {
           <section id="room-roles">
             <div className="row between">
               <h2>역할</h2>
-              <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("roles")}>바꾸기</button>
+              {!sample && <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("roles")}>바꾸기</button>}
             </div>
             <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />
           </section>
@@ -2486,13 +2656,18 @@ export default function App({ backend }: { backend: Backend }) {
           }}
         />
       )}
-      {sheet === "help" && <Help onClose={() => setSheet(null)} />}
+      {sheet === "help" && <Help onClose={() => setSheet(null)} onTour={replayTour} />}
       {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => setSheet(null)} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
       {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={() => setSheet(null)}
         onAuto={(next) => autoTimer.current?.setMode(next)} check={checkUpdate} checkDisabled={checkDisabled} backend={backend}
         updateLine={<UpdateLine {...updateLineProps} prefix="settings-" />} />}
       {update.kind === "ask" && <UpdateAsk state={update} working={working} onConfirm={() => void updater.confirm(isWorking())} onClose={updater.cancel} />}
+      {tour && sample && !modalOpen && <Tour first={tour === "first"} onExit={(done) => {
+        if (done || tour === "first") writeTour(done ? "done" : "skipped");
+        setTour(null);
+        document.getElementById("help")?.focus();
+      }} />}
     </div>
   );
 }

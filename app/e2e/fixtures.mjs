@@ -106,3 +106,46 @@ export const makeFast = async (p, topic) => {
   expect(await inv(p, 'room_team_set', { roomId: room.id, ais: room.ais, roles: room.roles, levels, models })).toEqual({ ok: null });
   return room;
 };
+
+// 시작 가이드는 대상과 카드의 위치 계산이 끝난 프레임에서 확인한다.
+export async function tourStep(p, step, selector) {
+  const card = `.tour-card[data-step="${step}"][data-waiting="false"]`;
+  await p.waitForSelector(card);
+  await p.waitForFunction(`(() => {
+    const card = document.querySelector(${JSON.stringify(card)});
+    if (!card) return false;
+    const bounds = card.getBoundingClientRect();
+    if (bounds.left < 11.5 || bounds.top < 11.5 || bounds.right > innerWidth - 11.5 || bounds.bottom > innerHeight - 11.5) return false;
+    if (!${Boolean(selector)}) return true;
+    const target = [...document.querySelectorAll(${JSON.stringify(selector || 'body')})].at(-1)?.getBoundingClientRect();
+    const hole = document.querySelector('.tour-hole')?.getBoundingClientRect();
+    return !!target && !!hole && hole.left >= target.left - 6.5 && hole.top >= target.top - 6.5
+      && hole.right <= target.right + 6.5 && hole.bottom <= target.bottom + 6.5
+      && hole.left < target.right && hole.right > target.left && hole.top < target.bottom && hole.bottom > target.top;
+  })()`).catch(async (error) => {
+    const geometry = await p.evaluate(`({
+      viewport: [innerWidth, innerHeight],
+      card: document.querySelector(${JSON.stringify(card)})?.getBoundingClientRect().toJSON(),
+      target: document.querySelector(${JSON.stringify(selector || 'body')})?.getBoundingClientRect().toJSON(),
+      hole: document.querySelector('.tour-hole')?.getBoundingClientRect().toJSON(),
+    })`);
+    throw new Error(`가이드 ${step}단계 위치: ${JSON.stringify(geometry)}`, { cause: error });
+  });
+  await expect(p.locator('.tour-count')).toHaveText(`${step}/7`);
+}
+
+export const nextTour = (p) => p.click('.tour-actions .primary');
+
+export async function openTour(p) {
+  await p.click('#help');
+  await p.click('#help-tour');
+  await tourStep(p, 1, '#log');
+}
+
+export async function deleteSample(p) {
+  if (!await p.count('#sample-new')) return;
+  await p.click('#room-delete');
+  await expect(p.locator('#delete-effect')).toHaveText('대화가 삭제됩니다.');
+  await p.click('#delete-confirm');
+  await p.waitForFunction("!document.querySelector('#sample-new')");
+}

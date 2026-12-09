@@ -1,6 +1,7 @@
 import type { Confirm } from "./confirm";
 import type { Ai, Level, Role, Team } from "./roles";
 import type { Message, Room } from "./rooms";
+import type { SampleSeed } from "./sample";
 import type { Skill } from "./skills";
 import type { FileStamp } from "./team";
 
@@ -22,6 +23,8 @@ export type AllowedProgram = { roomId: string; topic: string; program: string };
 /** 뒤쪽 창구. 화면과 로직은 이것만 쓴다. 시험과 브라우저에서는 가짜로 바꿔 끼운다. */
 export type Backend = {
   listRooms(): Promise<Room[]>;
+  seedSample(seed: SampleSeed): Promise<string>;
+  tourAuto(): Promise<boolean>;
   createRoom(room: Room): Promise<void>;
   setTopic(id: string, topic: string): Promise<void>;
   /** 방을 지운다. 대화와 팀 구성이 지워지고, 방의 폴더와 파일은 남는다. */
@@ -150,6 +153,8 @@ export async function tauriBackend(): Promise<Backend> {
   await listen<string>("term-exit", (e) => termTaps.forEach((f) => f({ id: e.payload, exit: true })));
   return {
     listRooms: () => invoke("room_list"),
+    seedSample: (seed) => invoke("sample_room_seed", { seed }),
+    tourAuto: () => invoke("tour_auto"),
     createRoom: (room) => invoke("room_create", { room: { ...room, mode: room.mode ?? "team" } }),
     setTopic: (id, topic) => invoke("room_set_topic", { id, topic }),
     // 방을 지우면 그 방의 터미널도 끝낸다.
@@ -339,6 +344,23 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     requestAttention: async () => {},
     setWindowTheme: async () => {},
     setWindowZoom: async () => {},
+    seedSample: async ({ lines, ...seed }) => {
+      const existing = rooms.find((r) => r.kind === "sample");
+      if (existing) return existing.id;
+      const start = Date.parse(seed.createdAt);
+      const seeded = lines.map((line, i) => ({
+        ...line,
+        id: crypto.randomUUID(),
+        roomId: seed.id,
+        seq: i + 1,
+        createdAt: new Date(start + i * 1000).toISOString(),
+        attachments: [],
+      }));
+      rooms.unshift({ ...seed, kind: "sample", mode: "team", folder: "" });
+      messages.push(...seeded);
+      return seed.id;
+    },
+    tourAuto: async () => true,
     createRoom: async (r) => {
       if (!r.topic.trim()) throw new Error("empty_topic");
       if (r.mode === "solo" && r.ais.length !== 1) throw new Error("bad_mode");

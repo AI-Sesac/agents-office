@@ -135,7 +135,7 @@ fn command(cmd: Option<&str>) -> CommandBuilder {
 
 /// 터미널을 연다. command가 없으면 셸을, 있으면 그 명령을 방의 폴더에서 띄운다. 명령이 끝나면 터미널도 끝난 것으로 남는다.
 pub fn open(app: &AppHandle, terms: &Terms, room_id: &str, cwd: &str, cmd: Option<&str>, cols: u16, rows: u16) -> Result<TermInfo, String> {
-    if !std::path::Path::new(cwd).is_dir() {
+    if !crate::absolute_folder(cwd)?.is_dir() {
         return Err("no_folder".into());
     }
     let pair = native_pty_system()

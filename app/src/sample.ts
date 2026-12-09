@@ -1,0 +1,29 @@
+import type { Backend } from "./backend";
+import { recommendLevels } from "./roles";
+import type { Message, Room } from "./rooms";
+
+type SampleLine = Pick<Message, "ai" | "role" | "body"> & { author: "user" | "ai" };
+
+export type SampleSeed = Pick<Room, "id" | "topic" | "createdAt" | "ais" | "roles" | "levels"> & {
+  lines: SampleLine[];
+};
+
+const lines: SampleLine[] = [
+  { author: "user", ai: null, role: null, body: "가게 소개 페이지를 만들어 주세요. 영업시간과 오시는 길도 넣어 주세요." },
+  { author: "ai", ai: "claude", role: "lead", body: "만들기는 클로드가, 검토는 코덱스가 맡습니다. 만든 AI와 다른 AI가 살펴봅니다." },
+  { author: "ai", ai: "claude", role: "build", body: "소개, 영업시간, 오시는 길을 넣어 페이지를 만들었습니다." },
+  { author: "ai", ai: "codex", role: "review", body: "두 곳을 고쳐야 합니다. 휴무일이 빠졌고, 휴대폰에서 지도가 화면 밖으로 넘칩니다." },
+  { author: "ai", ai: "claude", role: "lead", body: "만들기가 두 곳을 고쳤고, 코덱스가 다시 확인했습니다. 완성했습니다." },
+];
+
+export function seedSample(backend: Backend): Promise<string> {
+  return backend.seedSample({
+    id: crypto.randomUUID(),
+    topic: "시작 가이드",
+    createdAt: new Date().toISOString(),
+    ais: ["claude", "codex", "gemini"],
+    roles: { lead: "claude", design: "gemini", build: "claude", review: "codex" },
+    levels: recommendLevels(),
+    lines,
+  });
+}

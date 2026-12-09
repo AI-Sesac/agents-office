@@ -26,6 +26,23 @@ async function setup(cli: FakeCli) {
 }
 
 describe("대화", () => {
+  it("샘플 방에 보낸 말은 저장하거나 AI에 전달하지 않는다", async () => {
+    const { backend, talk } = await setup(good);
+    const add = vi.spyOn(backend, "addMessage");
+    const run = vi.spyOn(backend, "runCli");
+    const listRooms = vi.spyOn(backend, "listRooms");
+    const listMessages = vi.spyOn(backend, "listMessages");
+    const sample: Room = { ...room, kind: "sample", folder: "" };
+    await talk.say(sample, "세어 줘");
+    await talk.sendNow(sample, "queued");
+    await talk.retry(sample);
+    await talk.renew(sample);
+    expect(add).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(listRooms).not.toHaveBeenCalled();
+    expect(listMessages).not.toHaveBeenCalled();
+  });
+
   it("말하면 답이 흘러나오고, 끝나면 둘 다 남는다", async () => {
     const { backend, talk, seen, bodies } = await setup(good);
     await talk.say(room, "세어 줘");

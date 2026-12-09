@@ -13,6 +13,7 @@ export type Room = {
   models?: Models;
   /** 마지막 말. 방 목록의 둘째 줄. */
   last?: string | null;
+  kind?: "normal" | "sample";
   /** 방의 방식. team은 역할을 나눈 팀(기본), solo는 AI 하나와 1:1. */
   mode?: "team" | "solo";
 };

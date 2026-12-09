@@ -56,11 +56,13 @@ describe("테마", () => {
 
   it("색 구성마다 같은 변수를 모두 넘긴다", () => {
     const keys = Object.keys(cssVars("light"));
-    expect(keys).toHaveLength(16);
+    expect(keys).toHaveLength(17);
     for (const id of THEME_IDS) expect(Object.keys(cssVars(id))).toEqual(keys);
     // 기본 둘은 손으로 고른 값을 그대로 쓴다.
     expect(cssVars("light")["--note"]).toBe("#fcefd2");
     expect(cssVars("dark")["--bg"]).toBe("#17191c");
+    expect(cssVars("light")["--tour-scrim"]).toBe("rgb(0 0 0 / 45%)");
+    expect(cssVars("dark")["--tour-scrim"]).toBe("rgb(0 0 0 / 60%)");
   });
 });
 

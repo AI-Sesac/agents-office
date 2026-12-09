@@ -1,4 +1,4 @@
-import { test, expect, setText, openRoom, aiReady, keep, keepSize, inv, shortcut } from './fixtures.mjs';
+import { test, expect, setText, openRoom, aiReady, keep, keepSize, inv, shortcut, openTour, tourStep, nextTour, deleteSample } from './fixtures.mjs';
 // 화면 모양을 그림으로 남긴다(e2e/shot-*.png). 통과 여부를 따지는 시험이 아니다. AI를 부르지 않는다.
 // 다른 시험이 만든 자료가 있어야 한다: npm run e2e 다음에 e2e/run.sh shot.spec.mjs
 // 화면이 바뀐 직후에 찍으면 바뀌기 전 모습이 찍힌다. 잠깐 기다린다.
@@ -89,6 +89,55 @@ test('설정 창 캡처', async ({ tauriPage: p }) => {
       await p.click('#settings-close');
     }
     await restoreTheme();
+    await restoreSize();
+  }
+});
+
+test('라이트 테마 샘플 방과 시작 가이드 캡처', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#settings');
+  const restoreSize = await keepSize(p);
+  const restoreRail = await keep(p, 'office.info.rail');
+  const restoreTheme = await keep(p, 'office.theme');
+  const initialTheme = await p.evaluate("localStorage.getItem('office.theme') ?? 'system'");
+  const before = (await inv(p, 'room_list')).ok;
+  const original = await p.evaluate("document.querySelector('#rooms .room[aria-current=true]')?.dataset.room ?? null");
+  const wasRailed = await p.count('#info[data-rail]');
+  const theme = async (mode) => {
+    await p.click('#settings');
+    await p.click(`#settings-theme [data-item="${mode}"]`);
+    await p.click('#settings-close');
+  };
+  try {
+    await shortcut(p, 'Digit0', '0');
+    expect(await inv(p, 'e2e_window', { action: 'size', width: 1440, height: 900 })).toEqual({ ok: true });
+    await p.waitForFunction("innerWidth === 1440");
+    await theme('light');
+    if (wasRailed) await p.click('#info-side');
+    await openTour(p);
+    await shortcut(p, 'Escape', 'Escape', false);
+    await p.waitForSelector('#log [data-role="review"]');
+    await p.waitForSelector('#office-mini[data-ready]', 30000);
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-tour-sample-room.png' });
+
+    await openTour(p);
+    await nextTour(p);
+    await tourStep(p, 2, '#log [data-role="review"]');
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-tour-step2-review.png' });
+    for (let i = 2; i < 7; i++) await nextTour(p);
+    await tourStep(p, 7, '#sample-new');
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-tour-step7-newroom.png' });
+  } finally {
+    if (await p.count('.tour')) await shortcut(p, 'Escape', 'Escape', false);
+    if (wasRailed && !await p.count('#info[data-rail]')) await p.click('#info-side');
+    if (!before.some((room) => room.kind === 'sample')) await deleteSample(p);
+    if (original) await p.click(`[data-room="${original}"]`);
+    if (await p.count('#settings-sheet')) await p.click('#settings-close');
+    await theme(initialTheme);
+    await restoreTheme();
+    await restoreRail();
     await restoreSize();
   }
 });

@@ -19,6 +19,7 @@ create table if not exists rooms (
   topic text not null,
   folder text not null,
   created_at text not null,
+  kind text not null default 'normal',
   mode text not null default 'team'   -- team(역할을 나눈 팀) | solo(AI 하나와 1:1)
 );
 create table if not exists room_ais (
@@ -89,7 +90,7 @@ create table if not exists confirms (
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 13;
+const VERSION: i64 = 14;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -167,6 +168,12 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
         }
     }
     // 13판: 앱 전체 설정(settings). 위에서 표를 만든다.
+    // 14판: 폴더 없이 대화만 담는 샘플 방.
+    let has_kind = c.prepare("select 1 from pragma_table_info('rooms') where name = 'kind'").map_err(err)?.exists([]).map_err(err)?;
+    if !has_kind {
+        c.execute_batch("alter table rooms add column kind text not null default 'normal';").map_err(err)?;
+    }
+    c.execute_batch("create unique index if not exists rooms_one_sample on rooms(kind) where kind = 'sample';").map_err(err)?;
     if version != VERSION {
         c.execute_batch(&format!("pragma user_version = {VERSION};")).map_err(err)?;
     }
@@ -197,6 +204,12 @@ pub struct Room {
     /// 방의 방식. team은 역할을 나눈 팀, solo는 AI 하나와 1:1.
     #[serde(default = "team_mode")]
     mode: String,
+    #[serde(default = "normal_kind")]
+    kind: String,
+}
+
+fn normal_kind() -> String {
+    "normal".into()
 }
 
 fn team_mode() -> String {
@@ -239,7 +252,7 @@ pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
         .prepare(
             "select id, topic, folder, created_at,
                (select body from messages m where m.room_id = r.id order by seq desc limit 1),
-               mode
+               mode, kind
              from rooms r
              -- 최근에 말한 방이 위. 말이 없는 방은 만든 때로 친다.
              order by coalesce((select created_at from messages m where m.room_id = r.id order by seq desc limit 1), r.created_at) desc, r.rowid desc",
@@ -258,6 +271,7 @@ pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
                 models: BTreeMap::new(),
                 last: r.get(4)?,
                 mode: r.get(5)?,
+                kind: r.get(6)?,
             })
         })
         .map_err(err)?
@@ -292,9 +306,81 @@ fn check_team(ais: &[String], roles: &BTreeMap<String, String>, levels: &BTreeMa
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+struct SampleLine {
+    author: String,
+    ai: Option<String>,
+    role: Option<String>,
+    body: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SampleSeed {
+    id: String,
+    topic: String,
+    created_at: String,
+    ais: Vec<String>,
+    roles: BTreeMap<String, String>,
+    levels: BTreeMap<String, String>,
+    lines: Vec<SampleLine>,
+}
+
+#[tauri::command]
+pub fn sample_room_seed(db: State<Db>, seed: SampleSeed) -> Result<String, String> {
+    seed_sample(&mut db.0.lock().unwrap(), seed)
+}
+
+fn seed_sample(c: &mut Connection, seed: SampleSeed) -> Result<String, String> {
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    if let Some(id) = tx.query_row("select id from rooms where kind = 'sample'", [], |r| r.get(0)).optional().map_err(err)? {
+        return Ok(id);
+    }
+    check_team(&seed.ais, &seed.roles, &seed.levels).map_err(|_| "bad_sample".to_string())?;
+    if seed.id.trim().is_empty() || seed.topic.trim().is_empty() || !(1..=8).contains(&seed.lines.len())
+        || seed.ais.iter().enumerate().any(|(i, ai)| seed.ais[..i].contains(ai))
+        || seed.lines.iter().any(|line| {
+            line.body.trim().is_empty() || line.body.chars().count() > 2000 || match line.author.as_str() {
+                "user" => false,
+                "ai" => !line.ai.as_ref().is_some_and(|ai| seed.ais.contains(ai))
+                    || !line.role.as_deref().is_some_and(|role| ROLES.contains(&role)),
+                _ => true,
+            }
+        })
+    {
+        return Err("bad_sample".into());
+    }
+    let created_at: Option<String> = tx.query_row("select strftime('%Y-%m-%dT%H:%M:%fZ', ?1)", [&seed.created_at], |r| r.get(0)).map_err(err)?;
+    let created_at = created_at.ok_or_else(|| "bad_sample".to_string())?;
+    tx.execute(
+        "insert into rooms(id, topic, folder, created_at, kind) values (?1, ?2, '', ?3, 'sample')",
+        params![seed.id, seed.topic.trim(), created_at],
+    ).map_err(err)?;
+    for ai in &seed.ais {
+        tx.execute("insert into room_ais(room_id, ai) values (?1, ?2)", params![seed.id, ai]).map_err(err)?;
+    }
+    for (role, ai) in &seed.roles {
+        tx.execute("insert into room_roles(room_id, role, ai, level) values (?1, ?2, ?3, ?4)",
+            params![seed.id, role, ai, seed.levels[role]]).map_err(err)?;
+    }
+    for (i, line) in seed.lines.iter().enumerate() {
+        let (ai, role) = if line.author == "ai" { (&line.ai, &line.role) } else { (&None, &None) };
+        tx.execute(
+            "insert into messages(id, room_id, seq, author, ai, role, body, created_at)
+             values (lower(hex(randomblob(16))), ?1, ?2, ?3, ?4, ?5, ?6, strftime('%Y-%m-%dT%H:%M:%fZ', ?7, ?8))",
+            params![seed.id, i as i64 + 1, line.author, ai, role, line.body, created_at, format!("+{i} seconds")],
+        ).map_err(err)?;
+    }
+    tx.commit().map_err(err)?;
+    Ok(seed.id)
+}
+
 /// 방을 만든다. 폴더가 없으면 만든다.
 #[tauri::command]
 pub fn room_create(db: State<Db>, room: Room) -> Result<(), String> {
+    if room.kind != "normal" {
+        return Err("bad_kind".into());
+    }
     if room.topic.trim().is_empty() {
         return Err("empty_topic".into());
     }
@@ -328,7 +414,10 @@ pub fn room_create(db: State<Db>, room: Room) -> Result<(), String> {
 /// 방의 폴더와 그 안의 파일은 건드리지 않는다. AI가 만든 것을 되돌릴 수 없게 지우지 않으려는 것이다.
 #[tauri::command]
 pub fn room_delete(db: State<Db>, id: String) -> Result<(), String> {
-    let mut c = db.0.lock().unwrap();
+    delete_room(&mut db.0.lock().unwrap(), &id)
+}
+
+fn delete_room(c: &mut Connection, id: &str) -> Result<(), String> {
     let tx = c.transaction().map_err(err)?;
     tx.execute("delete from attachments where message_id in (select id from messages where room_id = ?1)", [&id]).map_err(err)?;
     for table in ["messages", "sessions", "confirms", "room_allows", "handovers", "room_roles", "room_ais"] {
@@ -347,6 +436,7 @@ pub fn room_delete(db: State<Db>, id: String) -> Result<(), String> {
 pub fn room_to_team(db: State<Db>, id: String) -> Result<(), String> {
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(err)?;
+    normal_room_folder(&tx, &id)?;
     let n = tx.execute("update rooms set mode = 'team' where id = ?1 and mode = 'solo'", [&id]).map_err(err)?;
     if n != 1 {
         return Err("not_solo".into());
@@ -357,10 +447,14 @@ pub fn room_to_team(db: State<Db>, id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn room_set_topic(db: State<Db>, id: String, topic: String) -> Result<(), String> {
+    set_topic(&db.0.lock().unwrap(), &id, &topic)
+}
+
+fn set_topic(c: &Connection, id: &str, topic: &str) -> Result<(), String> {
     if topic.trim().is_empty() {
         return Err("empty_topic".into());
     }
-    let n = db.0.lock().unwrap().execute("update rooms set topic = ?1 where id = ?2", params![topic.trim(), id]).map_err(err)?;
+    let n = c.execute("update rooms set topic = ?1 where id = ?2", params![topic.trim(), id]).map_err(err)?;
     if n == 1 { Ok(()) } else { Err("no_room".into()) }
 }
 
@@ -374,14 +468,12 @@ pub fn room_team_set(
     levels: BTreeMap<String, String>,
     models: Option<BTreeMap<String, Option<String>>>,
 ) -> Result<(), String> {
-    check_team(&ais, &roles, &levels)?;
     let models = models.unwrap_or_default();
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(err)?;
-    let exists: Option<i64> = tx.query_row("select 1 from rooms where id = ?1", [&room_id], |r| r.get(0)).optional().map_err(err)?;
-    if exists.is_none() {
-        return Err("no_room".into());
-    }
+    let folder = normal_room_folder(&tx, &room_id)?;
+    check_team(&ais, &roles, &levels)?;
+    folder.ok_or_else(|| "no_room".to_string())?;
     tx.execute("delete from room_ais where room_id = ?1", [&room_id]).map_err(err)?;
     for ai in &ais {
         tx.execute("insert into room_ais(room_id, ai) values (?1, ?2)", params![room_id, ai]).map_err(err)?;
@@ -401,13 +493,14 @@ pub fn room_team_set(
 /// 역할 하나의 AI와 생각 깊이를 바꾼다. 그 역할의 이어가던 대화는 버린다(역할이 바뀌면 새 대화로 시작한다).
 #[tauri::command]
 pub fn room_role_set(db: State<Db>, room_id: String, role: String, ai: String, level: String) -> Result<(), String> {
+    let mut c = db.0.lock().unwrap();
+    normal_room_folder(&c, &room_id)?;
     if !ROLES.contains(&role.as_str()) {
         return Err("bad_roles".into());
     }
     if !LEVELS.contains(&level.as_str()) {
         return Err("bad_levels".into());
     }
-    let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(err)?;
     let on: Option<i64> = tx.query_row("select 1 from room_ais where room_id = ?1 and ai = ?2", params![room_id, ai], |r| r.get(0)).optional().map_err(err)?;
     if on.is_none() {
@@ -669,10 +762,7 @@ pub fn message_find(db: State<Db>, prefix: String) -> Result<Option<Message>, St
 pub fn message_add(db: State<Db>, message: Message) -> Result<i64, String> {
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(err)?;
-    let exists: Option<i64> = tx.query_row("select 1 from rooms where id = ?1", [&message.room_id], |r| r.get(0)).optional().map_err(err)?;
-    if exists.is_none() {
-        return Err("no_room".into());
-    }
+    room_folder(&tx, &message.room_id)?;
     // 답글은 같은 방에 있는 말만 가리킬 수 있다.
     if let Some(to) = &message.reply_to {
         let found: Option<i64> =
@@ -820,11 +910,14 @@ pub fn confirm_dismiss(db: State<Db>, id: String, at: String) -> Result<(), Stri
 
 /// 실행을 시작한다. 승인된 카드만 넘어간다. 한 번 넘어가면 다시 실행할 수 없다.
 pub fn confirm_begin(c: &Connection, id: &str) -> Result<Confirm, String> {
+    let mut card = confirm_get(c, id).map_err(|e| if e == "no_confirm" { "not_approved".into() } else { e })?;
+    room_folder(c, &card.room_id)?;
     let n = c.execute("update confirms set status = 'running' where id = ?1 and status = 'approved'", [id]).map_err(err)?;
     if n != 1 {
         return Err("not_approved".into());
     }
-    confirm_get(c, id)
+    card.status = "running".into();
+    Ok(card)
 }
 
 /// 실행이 끝났다고 적는다.
@@ -839,13 +932,139 @@ pub fn confirm_finish(db: State<Db>, id: String, ok: bool, result: String) -> Re
     if n == 1 { Ok(()) } else { Err("not_running".into()) }
 }
 
+fn normal_room_folder(c: &Connection, room_id: &str) -> Result<Option<String>, String> {
+    let room = c.query_row("select kind, folder from rooms where id = ?1", [room_id], |r| {
+        Ok((r.get::<_, String>(0)?, r.get(1)?))
+    }).optional().map_err(err)?;
+    match room {
+        Some((kind, _)) if kind == "sample" => Err("sample_room".into()),
+        _ => Ok(room.map(|(_, folder)| folder)),
+    }
+}
+
 pub fn room_folder(c: &Connection, room_id: &str) -> Result<String, String> {
-    c.query_row("select folder from rooms where id = ?1", [room_id], |r| r.get(0)).optional().map_err(err)?.ok_or_else(|| "no_room".to_string())
+    normal_room_folder(c, room_id)?.ok_or_else(|| "no_room".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample_seed(id: &str) -> SampleSeed {
+        SampleSeed {
+            id: id.into(),
+            topic: "시작 가이드".into(),
+            created_at: "2026-12-10T23:59:58.123Z".into(),
+            ais: vec!["claude".into()],
+            roles: ROLES.into_iter().map(|role| (role.into(), "claude".into())).collect(),
+            levels: ROLES.into_iter().map(|role| (role.into(), "high".into())).collect(),
+            lines: (0..5).map(|_| SampleLine {
+                author: "ai".into(), ai: Some("claude".into()), role: Some("lead".into()), body: "안녕하세요.".into(),
+            }).collect(),
+        }
+    }
+
+    #[test]
+    fn older_rooms_keep_normal_kind() {
+        let path = std::env::temp_dir().join(format!("office-room-kind-test-{}.db", std::process::id()));
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "create table rooms (id text primary key, topic text not null, folder text not null,
+                   created_at text not null, mode text not null default 'team');
+                 insert into rooms(id, topic, folder, created_at) values
+                   ('r1', '팀', '/tmp/r1', '2026-12-10'), ('r2', '1:1', '/tmp/r2', '2026-12-10');
+                 update rooms set mode = 'solo' where id = 'r2';
+                 pragma user_version = 13;",
+            ).unwrap();
+        }
+        let c = open(&path).unwrap();
+        assert_eq!(c.query_row("pragma user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 14);
+        assert_eq!(c.query_row("select count(*) from rooms where kind = 'normal'", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+        drop(c);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn sample_seed_is_idempotent() {
+        let mut c = open(":memory:".as_ref()).unwrap();
+        assert_eq!(seed_sample(&mut c, sample_seed("first")).unwrap(), "first");
+        assert_eq!(seed_sample(&mut c, sample_seed("second")).unwrap(), "first");
+        assert_eq!(c.query_row("select count(*) from rooms", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        assert_eq!(c.query_row("select folder from rooms where kind = 'sample'", [], |r| r.get::<_, String>(0)).unwrap(), "");
+        let mut st = c.prepare("select seq, created_at from messages order by seq").unwrap();
+        let rows: Vec<(i64, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
+        assert_eq!(rows.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(), [1, 2, 3, 4, 5]);
+        assert_eq!(rows[0].1, "2026-12-10T23:59:58.123Z");
+        assert_eq!(rows[4].1, "2026-12-11T00:00:02.123Z");
+        assert!(c.execute("insert into rooms(id, topic, folder, created_at, kind) values ('second', 't', '', '', 'sample')", []).is_err());
+    }
+
+    #[test]
+    fn sample_seed_leaves_base_and_working_folders_alone() {
+        let root = std::env::temp_dir().join(format!("office-sample-test-{}", std::process::id()));
+        let base = root.join("한글 계정/Documents/agent_office");
+        std::fs::create_dir_all(&base).unwrap();
+        let entries = |p: &std::path::Path| {
+            let mut names: Vec<_> = std::fs::read_dir(p).unwrap().map(|e| e.unwrap().file_name()).collect();
+            names.sort();
+            names
+        };
+        let cwd = std::env::current_dir().unwrap();
+        let before = entries(&cwd);
+        let mut c = open(":memory:".as_ref()).unwrap();
+        setting_set(&c, "base_folder", base.to_str()).unwrap();
+        seed_sample(&mut c, sample_seed("first")).unwrap();
+        assert!(entries(&base).is_empty());
+        delete_room(&mut c, "first").unwrap();
+        let missing = base.join("없는 폴더");
+        setting_set(&c, "base_folder", missing.to_str()).unwrap();
+        seed_sample(&mut c, sample_seed("second")).unwrap();
+        assert!(entries(&base).is_empty());
+        assert_eq!(entries(&cwd), before);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sample_seed_rejects_bad_input() {
+        let mut c = open(":memory:".as_ref()).unwrap();
+        let changes: [fn(&mut SampleSeed); 10] = [
+            |s| s.lines.clear(),
+            |s| s.lines.resize_with(9, || sample_seed("extra").lines.remove(0)),
+            |s| s.lines[0].author = "app".into(),
+            |s| s.lines[0].ai = Some("codex".into()),
+            |s| s.lines[0].role = Some("other".into()),
+            |s| s.lines[0].body = " ".into(),
+            |s| s.lines[0].body = "한".repeat(2001),
+            |s| s.topic = " ".into(),
+            |s| s.roles.clear(),
+            |s| s.levels.clear(),
+        ];
+        for change in changes {
+            let mut seed = sample_seed("bad");
+            change(&mut seed);
+            assert_eq!(seed_sample(&mut c, seed), Err("bad_sample".into()));
+        }
+        assert_eq!(c.query_row("select count(*) from rooms", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
+
+    #[test]
+    fn sample_room_is_locked_but_can_be_renamed_deleted_and_reseeded() {
+        let mut c = open(":memory:".as_ref()).unwrap();
+        seed_sample(&mut c, sample_seed("first")).unwrap();
+        // 쓰는 명령은 모두 이 검사 또는 room_folder를 거친다.
+        assert_eq!(normal_room_folder(&c, "first"), Err("sample_room".into()));
+        assert_eq!(room_folder(&c, "first"), Err("sample_room".into()));
+        c.execute("insert into confirms(id, room_id, kind, summary, detail, status, created_at)
+                   values ('card', 'first', 'run', '실행', 'echo ok', 'approved', '')", []).unwrap();
+        assert_eq!(confirm_begin(&c, "card").err().as_deref(), Some("sample_room"));
+        assert_eq!(confirm_get(&c, "card").unwrap().status, "approved");
+        set_topic(&c, "first", "새 이름").unwrap();
+        assert_eq!(c.query_row("select topic from rooms where id = 'first'", [], |r| r.get::<_, String>(0)).unwrap(), "새 이름");
+        delete_room(&mut c, "first").unwrap();
+        assert_eq!(room_folder(&c, "first"), Err("no_room".into()));
+        assert_eq!(seed_sample(&mut c, sample_seed("second")).unwrap(), "second");
+    }
 
     #[test]
     fn settings_migrate_and_allows_can_be_revoked() {
@@ -862,7 +1081,7 @@ mod tests {
             ).unwrap();
         }
         let c = open(&path).unwrap();
-        assert_eq!(c.query_row("pragma user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 13);
+        assert_eq!(c.query_row("pragma user_version", [], |r| r.get::<_, i64>(0)).unwrap(), VERSION);
         assert_eq!(setting_get(&c, "base_folder").unwrap(), None);
         setting_set(&c, "base_folder", Some("/tmp/first")).unwrap();
         setting_set(&c, "base_folder", Some("/tmp/next")).unwrap();

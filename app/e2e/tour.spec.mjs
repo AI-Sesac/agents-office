@@ -1,0 +1,78 @@
+import { test, expect, inv, keep, keepSize, shortcut, openTour, tourStep, nextTour, deleteSample } from './fixtures.mjs';
+
+const size = (p, width, height) => inv(p, 'e2e_window', { action: 'size', width, height });
+const stepTargets = ['#log', '#log [data-role="review"]', '#room-roles', '.office.mini', '#my-ais', '.brand .tools', '#sample-new'];
+
+test('기존 방 위에서 다시 보기, 클릭 차단, 배율 추적과 접힌 역할을 확인한다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#rooms .room[aria-current="true"]');
+  const original = await p.getAttribute('#rooms .room[aria-current="true"]', 'data-room');
+  const before = (await inv(p, 'room_list')).ok;
+  const restore = await keep(p, 'office.tour');
+  const restoreRail = await keep(p, 'office.info.rail');
+  const restoreSize = await keepSize(p);
+  const railed = () => p.count('#info[data-rail]');
+  const wasRailed = await railed();
+  try {
+    if (wasRailed) await p.click('#info-side');
+    await openTour(p);
+    expect(await p.count('#help-sheet')).toBe(0);
+    expect(await p.getAttribute('#rooms li:first-child .room', 'aria-current')).toBe('true');
+    await expect(p.locator('#topic')).toHaveText('시작 가이드');
+    const overlay = await p.evaluate(`(() => {
+      const bounds = document.querySelector(` + JSON.stringify(`[data-room="${original}"]`) + `).getBoundingClientRect();
+      const hit = document.elementFromPoint(bounds.left + 8, bounds.top + 8);
+      hit.click();
+      return hit.className;
+    })()`);
+    expect(overlay).toBe('tour-shield');
+    await expect(p.locator('#topic')).toHaveText('시작 가이드');
+
+    await shortcut(p, 'Digit0', '0');
+    await shortcut(p, 'Minus', '-');
+    await shortcut(p, 'Minus', '-');
+    await p.waitForFunction("localStorage.getItem('office.size') === '85'");
+    for (const [i, target] of stepTargets.entries()) {
+      if (i) await nextTour(p);
+      await tourStep(p, i + 1, target);
+    }
+    expect(await size(p, 900, 640)).toEqual({ ok: true });
+    await shortcut(p, 'Digit0', '0');
+    await shortcut(p, 'Equal', '+');
+    await shortcut(p, 'Equal', '+');
+    await p.waitForFunction("Math.abs(innerWidth - 720) <= 1 && localStorage.getItem('office.size') === '125'");
+    await tourStep(p, 7, '#sample-new');
+    for (let i = 5; i >= 0; i--) {
+      await p.click('.tour-actions button:nth-child(2)');
+      // 720 CSS px에서는 펼친 양쪽 칸 사이에 검토 말풍선이 들어갈 폭이 없다.
+      await tourStep(p, i + 1, i === 1 ? '#log' : stepTargets[i]);
+    }
+    await p.click('.tour-actions button:first-child');
+    expect(await p.evaluate('document.activeElement.id')).toBe('help');
+
+    await shortcut(p, 'Digit0', '0');
+    await size(p, 1440, 900);
+    await p.click('#info-side');
+    await openTour(p);
+    await nextTour(p);
+    await tourStep(p, 2, stepTargets[1]);
+    await nextTour(p);
+    await tourStep(p, 3, '#info-rail');
+    await nextTour(p);
+    await p.waitForFunction('!!document.querySelector(\'.tour-card[data-step="5"]\')', 1200);
+    await tourStep(p, 5, '#my-ais');
+    expect(await p.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))")).toBe(false);
+    expect(await p.count('.tour')).toBe(0);
+    expect(await p.evaluate('document.activeElement.id')).toBe('help');
+  } finally {
+    if (await p.count('.tour')) await shortcut(p, 'Escape', 'Escape', false);
+    await deleteSample(p);
+    await p.click(`[data-room="${original}"]`);
+    if (await railed() !== wasRailed) await p.click('#info-side');
+    await restoreRail();
+    await restore();
+    await restoreSize();
+    await size(p, 1440, 900);
+  }
+  expect((await inv(p, 'room_list')).ok).toEqual(before);
+  expect(await p.getAttribute('#rooms .room[aria-current="true"]', 'data-room')).toBe(original);
+});

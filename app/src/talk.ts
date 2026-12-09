@@ -616,6 +616,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
 
   /** 쌓인 말의 맨 앞을 보낸다. */
   async function sendNext(room: Room): Promise<void> {
+    if (room.kind === "sample") return;
     const first = (queues.get(room.id) ?? []).shift();
     if (!first) return;
     onChange(room.id, "live");
@@ -624,6 +625,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
 
   /** 사용자의 말과 붙인 파일을 남기고 AI들의 답을 받는다. 일하는 중이면 쌓아 두고, 앞의 일이 끝나면 보낸다. */
   async function say(room: Room, body: string, attachments: string[] = [], replyTo: string | null = null): Promise<void> {
+    if (room.kind === "sample") return;
     nexts.delete(room.id);
     if (states.get(room.id)?.live) {
       queues.set(room.id, [...(queues.get(room.id) ?? []), { id: crypto.randomUUID(), body, attachments, replyTo }]);
@@ -781,6 +783,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
      * 일하는 중이면 지금 답하는 AI는 끊지 않고, 그 답이 끝나는 대로 남은 넘기기를 건너뛰고 이 말을 보낸다.
      */
     async sendNow(room: Room, id: string): Promise<void> {
+      if (room.kind === "sample") return;
       const q = queues.get(room.id) ?? [];
       const item = q.find((x) => x.id === id);
       if (!item) return;
@@ -794,6 +797,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     },
     /** 답을 받지 못한 마지막 말을 처음부터 다시 한다. 말을 또 남기지는 않는다. */
     async retry(room: Room): Promise<void> {
+      if (room.kind === "sample") return;
       // 작업이 실패했으면 그 작업을 다시 한다.
       const job = failedJob.get(room.id);
       if (job) {
@@ -809,6 +813,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     dismiss,
     /** 팀장(1:1이면 그 AI)의 대화를 지금 새로 연다. 인계 노트를 받아 두고, 다음 말부터 새 대화로 이어간다. 일하는 중이면 하지 않는다. */
     async renew(stale: Room): Promise<void> {
+      if (stale.kind === "sample") return;
       if (states.get(stale.id)?.live) return;
       const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
       const live: Live = { runId: crypto.randomUUID(), ai: room.roles.lead, role: "lead", text: "", tool: null, detail: null, began: Date.now() };

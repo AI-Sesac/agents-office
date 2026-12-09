@@ -173,6 +173,20 @@ fn scrub_env() {
     }
 }
 
+fn absolute_folder(folder: &str) -> Result<&std::path::Path, String> {
+    let path = std::path::Path::new(folder);
+    if path.is_absolute() { Ok(path) } else { Err("no_folder".into()) }
+}
+
+#[tauri::command]
+fn tour_auto() -> bool {
+    #[cfg(feature = "e2e")]
+    if std::env::var_os("OFFICE_DATA_DIR").is_some() {
+        return false;
+    }
+    true
+}
+
 /// CLI 하나를 띄운다. 프롬프트는 stdin, 출력은 줄 단위 이벤트(`cli-line`)로 흘린다.
 #[tauri::command]
 async fn run_cli(
@@ -184,6 +198,7 @@ async fn run_cli(
     cwd: Option<String>,
     keep_stdin: Option<bool>,
 ) -> Result<i32, String> {
+    cwd.as_deref().map(absolute_folder).transpose()?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut c = plat::command(&cmd, &args);
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -366,8 +381,8 @@ fn claude_plugin_skills(cfg: &std::path::Path, out: &mut Vec<Skill>) {
 /// AI 하나가 이 방에서 읽는 사용자 스킬. 각 AI의 CLI가 원래 읽는 자리만 본다(docs/기술명세.md 4장 표). 기본 스킬은 넣지 않는다.
 #[tauri::command]
 fn list_skills(ai: String, folder: String) -> Vec<Skill> {
+    let Ok(room) = absolute_folder(&folder) else { return vec![] };
     let home = plat::home();
-    let room = std::path::PathBuf::from(&folder);
     let mut out = vec![];
     match ai.as_str() {
         "claude" => {
@@ -416,12 +431,9 @@ fn which(cmd: String) -> Option<String> {
 /// 범위 자체는 화면 쪽(`app/src/ai/reach.ts`)이 정한다.
 /// 방의 폴더에 지침 파일이 하나라도 있으면, 켜진 AI가 읽는 이름으로 없는 것을 채운다. 만든 것을 돌려준다.
 #[tauri::command]
-fn rules_sync(folder: String, ais: Vec<String>) -> Vec<rules::Made> {
-    let dir = std::path::Path::new(&folder);
-    if !dir.is_dir() {
-        return vec![];
-    }
-    rules::sync(dir, &ais)
+fn rules_sync(folder: String, ais: Vec<String>) -> Result<Vec<rules::Made>, String> {
+    let dir = absolute_folder(&folder)?;
+    Ok(if dir.is_dir() { rules::sync(dir, &ais) } else { vec![] })
 }
 
 /// 사용자 전역의 지침 파일이 있는 폴더들. AI가 프로젝트(방의 폴더)의 지침만 따르게, 이 폴더들의 지침은 읽지 않게 한다.
@@ -596,7 +608,7 @@ fn env_path() -> String {
 
 #[tauri::command]
 fn list_files(dir: String) -> Result<Vec<String>, String> {
-    let mut v: Vec<String> = std::fs::read_dir(dir)
+    let mut v: Vec<String> = std::fs::read_dir(absolute_folder(&dir)?)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok())
         .filter(|e| e.path().is_file())
@@ -627,7 +639,7 @@ fn free_name(dir: &std::path::Path, name: &str) -> String {
 /// 방의 폴더에서 본 경로를 돌려준다.
 #[tauri::command]
 fn attach_copy(folder: String, source: String) -> Result<String, String> {
-    let folder = std::fs::canonicalize(&folder).map_err(|e| format!("folder_failed:{e}"))?;
+    let folder = std::fs::canonicalize(absolute_folder(&folder)?).map_err(|e| format!("folder_failed:{e}"))?;
     let src = std::fs::canonicalize(&source).map_err(|_| "not_found".to_string())?;
     if !src.is_file() {
         return Err("not_a_file".into());
@@ -645,24 +657,22 @@ fn attach_copy(folder: String, source: String) -> Result<String, String> {
 /// AI가 파일을 쓸 수 있는 턴이 끝난 뒤, 그 턴에 바뀐 방 폴더의 글 파일을 BOM 없는 UTF-8로 맞춘다(윈도우만, text.rs).
 /// 바꾼 파일의 경로(폴더에서 본)를 돌려준다.
 #[tauri::command]
-fn utf8_fix(folder: String, since_ms: u64) -> Vec<String> {
-    if !cfg!(windows) {
-        return vec![];
-    }
-    text::fix_folder(std::path::Path::new(&folder), since_ms)
+fn utf8_fix(folder: String, since_ms: u64) -> Result<Vec<String>, String> {
+    let path = absolute_folder(&folder)?;
+    Ok(if cfg!(windows) { text::fix_folder(path, since_ms) } else { vec![] })
 }
 
 /// 방 폴더의 파일 목록(경로, 크기, 고친 시각). 만들기 전후를 비교해 검토에게 바뀐 파일을 알린다(state.rs).
 #[tauri::command]
 async fn folder_state(folder: String) -> Vec<(String, u64, u64)> {
     // 큰 폴더는 오래 걸린다. 화면이 멈추지 않게 따로 돈다.
-    tauri::async_runtime::spawn_blocking(move || state::folder_state(std::path::Path::new(&folder))).await.unwrap_or_default()
+    tauri::async_runtime::spawn_blocking(move || absolute_folder(&folder).map(state::folder_state).unwrap_or_default()).await.unwrap_or_default()
 }
 
 /// 붙여넣은 내용(경로가 없는 이미지 등)을 `첨부` 아래에 파일로 만든다.
 #[tauri::command]
 fn attach_save(folder: String, name: String, bytes: Vec<u8>) -> Result<String, String> {
-    let dir = std::path::Path::new(&folder).join(ATTACH_DIR);
+    let dir = absolute_folder(&folder)?.join(ATTACH_DIR);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // 이름에 경로가 섞여 와도 마지막 이름만 쓴다.
     let base = std::path::Path::new(&name).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "붙여넣기".into());
@@ -898,6 +908,8 @@ pub fn run() {
             base_folder_default,
             base_folder_set,
             store::room_list,
+            store::sample_room_seed,
+            tour_auto,
             store::room_create,
             store::room_set_topic,
             store::room_to_team,
@@ -975,6 +987,46 @@ pub fn run() {
 
 #[cfg(test)]
 mod codex_trace_tests {
+    #[test]
+    fn folder_commands_reject_empty_and_relative_paths() {
+        use super::*;
+        for path in ["", ".", "relative/folder"] {
+            let folder = path.to_string();
+            // run_cli와 term_open도 작업을 시작하기 전에 이 검사를 거친다.
+            assert_eq!(absolute_folder(path), Err("no_folder".into()));
+            assert_eq!(rules_sync(folder.clone(), vec![]).err().as_deref(), Some("no_folder"));
+            assert_eq!(list_files(folder.clone()), Err("no_folder".into()));
+            assert_eq!(attach_copy(folder.clone(), "missing".into()), Err("no_folder".into()));
+            assert_eq!(attach_save(folder.clone(), "sample".into(), vec![]), Err("no_folder".into()));
+            assert_eq!(utf8_fix(folder.clone(), 0), Err("no_folder".into()));
+            assert!(list_skills("claude".into(), folder.clone()).is_empty());
+            assert!(tauri::async_runtime::block_on(folder_state(folder)).is_empty());
+        }
+    }
+
+    #[test]
+    fn tour_auto_respects_test_data_only_in_e2e_builds() {
+        use std::process::Command;
+        const EXPECT: &str = "OFFICE_TEST_EXPECT_TOUR_AUTO";
+        if let Ok(expected) = std::env::var(EXPECT) {
+            assert_eq!(super::tour_auto().to_string(), expected);
+            return;
+        }
+        let exe = std::env::current_exe().unwrap();
+        for (data_dir, expected) in [(None, true), (Some("test-data"), !cfg!(feature = "e2e"))] {
+            let mut child = Command::new(&exe);
+            child.args(["--exact", "codex_trace_tests::tour_auto_respects_test_data_only_in_e2e_builds"])
+                .env(EXPECT, expected.to_string());
+            if let Some(dir) = data_dir {
+                child.env("OFFICE_DATA_DIR", dir);
+            } else {
+                child.env_remove("OFFICE_DATA_DIR");
+            }
+            let output = child.output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+        }
+    }
+
     #[test]
     fn web_url_ok_takes_only_web_links() {
         assert!(super::web_url_ok("https://example.com/a?b=1&c=2"));

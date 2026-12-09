@@ -1,0 +1,96 @@
+import start from "./help/start.md?raw";
+import rooms from "./help/rooms.md?raw";
+import chat from "./help/chat.md?raw";
+import confirm from "./help/confirm.md?raw";
+import office from "./help/office.md?raw";
+import settings from "./help/settings.md?raw";
+import faq from "./help/faq.md?raw";
+import { shortcuts } from "./shortcuts";
+
+export const HELP_TABS = {
+  start: "시작하기",
+  rooms: "방과 팀",
+  chat: "대화와 파일",
+  confirm: "확인 카드",
+  office: "오피스",
+  settings: "설정과 업데이트",
+  keys: "단축키",
+  faq: "자주 묻는 질문",
+};
+
+export type HelpTab = keyof typeof HELP_TABS;
+type HelpEntry = { title: string; text: string; id: string };
+type HelpDoc = HelpEntry & { tab: HelpTab };
+
+function sections(text: string, heading: RegExp) {
+  return text.trim().split(heading).filter(Boolean).map((section, index) => {
+    const [title, ...body] = section.split("\n");
+    return { title: title.replace(/^#+ /, ""), text: body.join("\n").trim(), id: String(index), level: title.startsWith("## ") ? 2 : 1 };
+  });
+}
+
+export const HELP_MANUAL = Object.fromEntries(
+  Object.entries({ start, rooms, chat, confirm, office, settings }).map(([tab, md]) => [
+    tab, sections(md, /(?=^#{1,2} )/m).map((entry, index) => ({
+      ...entry, id: `help-${tab}-${index}`,
+    })),
+  ]),
+);
+
+export function parseFaq(md: string) {
+  return sections(md, /(?=^# )/m).map((group) => ({
+    title: group.title,
+    questions: sections(group.text, /(?=^## )/m).map((question) => ({
+      ...question, id: `help-faq-${group.id}-${question.id}`,
+    })),
+  }));
+}
+
+export const HELP_FAQ = parseFaq(faq);
+
+export function helpKeys(windows: boolean) {
+  const rows = shortcuts(windows).map((row, index) => ({ ...row, id: `help-key-${index}` }));
+  return [...new Set(rows.map((row) => row.group))].map((group) => ({
+    group, rows: rows.filter((row) => row.group === group),
+  }));
+}
+
+export function helpDocs(windows: boolean): HelpDoc[] {
+  return [
+    ...Object.entries(HELP_MANUAL).flatMap(([tab, entries]) => entries.map((entry) => ({ ...entry, tab: tab as HelpTab }))),
+    ...helpKeys(windows).flatMap(({ rows }) => rows.map(({ label, keys, id }) => ({
+      title: label, text: keys.map((chord) => chord.join(" ")).join(" 또는 "), tab: "keys" as const, id,
+    }))),
+    ...HELP_FAQ.flatMap(({ questions }) => questions.map((question) => ({ ...question, tab: "faq" as const }))),
+  ];
+}
+
+function plain(text: string) {
+  return text.replace(/^\s*(?:#{1,6}|[-+*]|\d+\.|>) +/gm, "")
+    .replace(/!?\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|~~|\*|_|\x60+)(\S(?:[^\n]*?\S)?)\1/g, "$2")
+    .replace(/\s+/g, " ").trim();
+}
+
+export function searchHelp(query: string, docs: HelpDoc[]) {
+  const needle = plain(query).replace(/\s/g, "").toLowerCase();
+  if (!needle) return [];
+  return docs.flatMap((doc) => {
+    const title = plain(doc.title);
+    const excerpt = [title, plain(doc.text)].join(" ");
+    const positions: number[] = [];
+    const haystack = excerpt.replace(/\S/g, (char, index) => {
+      const lower = char.toLowerCase();
+      for (let i = 0; i < lower.length; i++) positions.push(index);
+      return lower;
+    }).replace(/\s/g, "");
+    const index = haystack.indexOf(needle);
+    if (index < 0) return [];
+    const start = positions[index];
+    const end = positions[index + needle.length - 1] + 1;
+    const before = (start > 40 ? "…" : "") + excerpt.slice(Math.max(0, start - 40), start);
+    const after = excerpt.slice(end, end + 40) + (end + 40 < excerpt.length ? "…" : "");
+    const rank = end === title.length && start === 0 ? 0 : start < title.length ? 1 : 2;
+    return [{ ...doc, title, before, match: excerpt.slice(start, end), after, rank }];
+  }).sort((a, b) => a.rank - b.rank);
+}
