@@ -26,7 +26,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYxN0YyQUQ2N0IzNDU5QTIKUldTaVdUUjcxaXAvOFlrdUZITi95L095Q2J0aG9oaW96RkRNdWRBTTFpTFloNzFNWXRXUEJGMTQK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk5QjlCMTk5Mzk4MzBEQTAKUldTZ0RZTTVtYkc1bWJTY1pVWS9ZUGYvU0RoWjlkNCtyancwVW4rYUxHNFRKd2lnYmpDWW1NdG8K",
       "endpoints": ["https://github.com/cheng80/agent-office-releases/releases/latest/download/latest.json"],
       "requireSignedVersion": true,
       "windows": { "installMode": "passive" }
