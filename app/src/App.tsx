@@ -6,7 +6,7 @@ import MANUAL from "./help/manual.md?raw";
 import FAQ from "./help/faq.md?raw";
 import { EMPTY, changedAis, levelOf, loadCatalog, modelName, resolveModel, shownModel, type Catalog } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
-import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm } from "./confirm";
+import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm, type ConfirmKind } from "./confirm";
 import { Glyph, RoleIcon, type GlyphName } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
 import { cleanTopic, defaultFolderName, hasHangul, showPath, uniqueFolder, type Message, type Room } from "./rooms";
@@ -101,7 +101,7 @@ function TalkMeter({ usage, busy, onRenew }: { usage: SessionUsage | null; busy:
           {Math.round(share * 100)}%
         </span>
       )}
-      <button type="button" className="small" data-renew disabled={busy || !usage} onClick={onRenew}>새 대화</button>
+      <button type="button" className="small with-icon" data-renew disabled={busy || !usage} onClick={onRenew}><Glyph name="chatPlus" size={16} />새 대화</button>
     </div>
   );
 }
@@ -228,7 +228,7 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
           <span id="new-folder-label">폴더</span>
           <div className="row">
             <output id="new-folder" className="box path" aria-labelledby="new-folder-label">{showPath(folder)}</output>
-            <button type="button" id="new-folder-pick" onClick={pick}>바꾸기</button>
+            <button className="with-icon" type="button" id="new-folder-pick" onClick={pick}><Glyph name="folder" size={16} />바꾸기</button>
           </div>
           {hangul && <p id="new-folder-error" className="problem" role="alert">폴더 경로에는 한글을 쓸 수 없습니다.</p>}
         </div>
@@ -260,7 +260,7 @@ function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { ba
                     disabled={missing || (checked && on.length === 1)}
                     onChange={() => setOff(checked ? [...off, ai] : off.filter((a) => a !== ai))}
                   />
-                  <span className="tick"><Glyph name="check" size={16} width={3} /></span>
+                  <span className="tick"><Glyph name="check" size={16} /></span>
                   <Who ai={ai} off={!checked} />
                 </label>
               );
@@ -389,7 +389,7 @@ function TeamTable({ id, team, setTeam, catalog, can }: { id: string; team: Team
                     {can ? (
                       <label className="pick">
                         <input type="checkbox" data-ai={ai} checked={checked} disabled={checked ? on.length === 1 : !can.includes(ai)} onChange={() => toggle(ai)} />
-                        <span className="tick"><Glyph name="check" size={16} width={3} /></span>
+                        <span className="tick"><Glyph name="check" size={16} /></span>
                         <Who ai={ai} off={!checked} />
                       </label>
                     ) : (
@@ -443,7 +443,7 @@ function TeamTable({ id, team, setTeam, catalog, can }: { id: string; team: Team
         </table>
         {suggest && (
           <div className="notice" id={`${id}-notice`}>
-            <span>만들기와 검토가 같은 AI입니다</span>
+            <span className="icon-label"><Glyph name="alert" size={18} className="warn" />만들기와 검토가 같은 AI입니다</span>
             <button type="button" id={`${id}-fix`} onClick={() => setTeam({ ...team, roles: { ...roles, review: suggest } })}>검토를 {AI_NAME[suggest]}로 변경</button>
           </div>
         )}
@@ -574,7 +574,7 @@ function UpdateLine({ state, working, updater, backend, isWorking }: {
     "update-manual": () => void backend.openWebUrl(ON_WINDOWS ? DOWNLOAD_URL.windows : DOWNLOAD_URL.mac).catch(() => {}),
   };
   return (
-    <div id="update-line" className={available ? "update-line available" : "update-line"}>
+    <div id="update-line" className={available ? "update-line available" : "update-line"} data-state={state.kind}>
       {glyph && <Glyph name={glyph.name} size={18} className={glyph.spin ? `${glyph.tone} spin` : glyph.tone} />}
       <span role="status">{text}</span>
       {buttons && <div className="row">
@@ -650,9 +650,9 @@ type Pane = "talk" | "term" | "split";
 function Panes({ pane, running, onPane }: { pane: Pane; running: number; onPane: (p: Pane) => void }) {
   return (
     <div className="views panes" role="group" aria-label="보기">
-      <button type="button" id="pane-talk" className="small" aria-pressed={pane === "talk"} onClick={() => onPane("talk")}>대화</button>
-      <button type="button" id="pane-term" className="small" aria-pressed={pane === "term"} onClick={() => onPane("term")}>{running > 0 ? `터미널 (${running})` : "터미널"}</button>
-      <button type="button" id="pane-split" className="small" aria-pressed={pane === "split"} onClick={() => onPane("split")}>분할</button>
+      <button type="button" id="pane-talk" className="small with-icon" title="대화" aria-pressed={pane === "talk"} onClick={() => onPane("talk")}><Glyph name="chat" size={18} /><span className="sr-only">대화</span></button>
+      <button type="button" id="pane-term" className="small with-icon" title="터미널" aria-pressed={pane === "term"} onClick={() => onPane("term")}><Glyph name="terminal" size={18} /><span className="sr-only">{running > 0 ? `터미널 (${running})` : "터미널"}</span></button>
+      <button type="button" id="pane-split" className="small with-icon" title="분할" aria-pressed={pane === "split"} onClick={() => onPane("split")}><Glyph name="split" size={18} /><span className="sr-only">분할</span></button>
     </div>
   );
 }
@@ -673,8 +673,8 @@ function Topic({ room, busy, panes, size, onSave, onFolder, onDelete }: { room: 
         <span className="grow" />
         {panes}
         {size}
-        <button id="room-folder" className="small" title={showPath(room.folder)} onClick={onFolder}>폴더</button>
-        <button id="room-delete" className="small" disabled={busy} onClick={onDelete}>삭제</button>
+        <button id="room-folder" className="small with-icon" title={showPath(room.folder)} onClick={onFolder}><Glyph name="folder" size={18} />폴더</button>
+        <button id="room-delete" className="small with-icon" disabled={busy} onClick={onDelete}><Glyph name="trash" size={18} />삭제</button>
       </header>
     );
   }
@@ -916,15 +916,21 @@ function Composer({ backend, room, drafts, busy, since, suggest, pull, reply, on
   );
 }
 
+const CARD_GLYPH: Record<Exclude<ConfirmKind, "plan">, GlyphName> = {
+  delete: "trash", export: "external", install: "download", uninstall: "trash",
+  publish: "upgrade", pay: "alert", run: "terminal", start: "terminal", halt: "stop",
+};
+
 /** 확인 카드 하나. 무엇을 하는지, 하면 어떻게 되는지, 실행과 나중에. 나중에로 둔 카드는 삭제할 수 있다. (docs/기획서.md 6.5) */
 function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (approve: boolean, remember?: boolean) => void; onDismiss: () => void }) {
   const waiting = card.status === "pending" || card.status === "later";
   // 실행 카드의 프로그램을 이 방에서 계속 허용한다. 무엇이든 돌릴 수 있는 프로그램은 고를 수 없다.
   const key = allowKey(card);
+  const kind = shownKind(card);
   return (
     <li className={"card " + card.status} data-card={card.id} data-kind={card.kind} data-status={card.status}>
-      <b>{card.summary}</b>
-      <span className="effect">{EFFECT[shownKind(card)]}</span>
+      <b>{kind === "plan" ? <RoleIcon role="lead" size={18} /> : <Glyph name={CARD_GLYPH[kind]} size={18} />}<span>{card.summary}</span></b>
+      <span className="effect">{EFFECT[kind]}</span>
       {takesFiles(card.kind) ? (
         <ul className="files">{card.detail.split("\n").map((f) => <li key={f}>{fileName(f)}</li>)}</ul>
       ) : card.kind === "run" ? (
@@ -938,14 +944,14 @@ function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (approve
       )}
       {waiting ? (
         <div className="row">
-          <button className="primary grow" data-approve onClick={() => onDecide(true)}>{ACTION[shownKind(card)]}</button>
+          <button className="primary grow" data-approve onClick={() => onDecide(true)}>{ACTION[kind]}</button>
           {key && <button data-remember onClick={() => onDecide(true, true)}>{key} 계속 허용</button>}
           {card.status === "pending" && <button data-later onClick={() => onDecide(false)}>나중에</button>}
           {card.status === "later" && <button data-dismiss onClick={onDismiss}>삭제</button>}
         </div>
       ) : (
         // 승인한 실행 카드는 작업 줄에서 차례를 기다린다.
-        <span className="note">{card.status === "approved" ? "대기 중" : "실행 중"}</span>
+        <span className="note"><i className={card.status === "approved" ? "dot s-waiting" : "dot s-working"} />{card.status === "approved" ? "대기 중" : "실행 중"}</span>
       )}
     </li>
   );
@@ -1129,7 +1135,7 @@ function anchorOf(el: HTMLElement, top: number): { el: Element; off: number } | 
   return lo < kids.length ? { el: kids[lo], off: kids[lo].getBoundingClientRect().top - top } : null;
 }
 
-type MenuItem = { label: string; run: () => void; disabled?: boolean };
+type MenuItem = { label: string; icon: GlyphName; run: () => void; disabled?: boolean };
 type MenuAt = { x: number; y: number; items: MenuItem[] };
 /** 오른쪽 버튼 메뉴. 밖을 누르거나 Esc를 누르면 닫힌다. */
 function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
@@ -1149,7 +1155,7 @@ function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
     <ul className="menu" id="menu" role="menu" ref={box} style={{ left, top }}>
       {menu.items.map((item) => (
         <li key={item.label} role="none">
-          <button type="button" role="menuitem" disabled={item.disabled} onClick={() => { onClose(); item.run(); }}>{item.label}</button>
+          <button type="button" role="menuitem" className="with-icon" disabled={item.disabled} onClick={() => { onClose(); item.run(); }}><Glyph name={item.icon} size={18} />{item.label}</button>
         </li>
       ))}
     </ul>
@@ -1236,7 +1242,7 @@ function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked
           {note && <span className="note">{note}</span>}
           {took}
           {/* 답이 끝나기 전에 끊겼다. 끊기기 전까지 나온 글만 남은 것이다. */}
-          {cut && <span className="cut" data-cut={id}>끊김</span>}
+          {cut && <span className="cut icon-label" data-cut={id}><Glyph name="alert" size={14} />끊김</span>}
         </div>
         {text && <Md text={text} />}
         {/* 그 턴에 막힌 것의 원문. 말에는 짧게만 쓰게 했으므로 원인을 찾을 때 연다. 확인 카드의 "자세히"와 같은 예외다. */}
@@ -1275,7 +1281,7 @@ function AiList({ statuses, action, busy }: { statuses: Partial<Statuses>; actio
  * 다른 방 실행 칩: 지금 보는 방 말고 일하는 방이 있으면 "다른 방 2개 실행 중". 누르면 방 목록(방, AI와 역할, 흐른 시간)이 뜨고, 누르면 그 방으로 간다.
  * 다른 방의 일이 끝나면 잠깐 "방: 완료"(또는 받지 못한 까닭)를 보이고, 누르면 그 방으로 간다.
  */
-function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]; done: { room: Room; text: string } | null; onGo: (id: string) => void }) {
+function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]; done: { room: Room; problem: Problem | null } | null; onGo: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1311,7 +1317,8 @@ function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]
         </button>
       ) : done && (
         <button type="button" className="chip-run" id="others" data-done={done.room.id} onClick={() => go(done.room.id)}>
-          <b>{done.room.topic}</b>: {done.text}
+          <Glyph name={done.problem ? "alert" : "check"} size={16} className={done.problem ? "warn" : "ok"} />
+          <b>{done.room.topic}</b>: {done.problem ? PROBLEM_NAME[done.problem] : "완료"}
         </button>
       )}
     </div>
@@ -1330,7 +1337,7 @@ function JobList({ items, onDelete }: { items: Waiting[]; onDelete: (id: string)
       {items.map((j, i) => (
         <li key={j.id} data-job={j.id} data-to={j.to}>
           <span className="n">{i + 1}</span>
-          <span className="role">{j.label}</span>
+          <span className="role">{j.to === "run" ? <Glyph name="terminal" size={16} /> : <RoleIcon role={j.to} size={16} />}{j.label}</span>
           <button type="button" className="text" aria-expanded={open === j.id} onClick={() => setOpen(open === j.id ? null : j.id)}>
             {open === j.id ? j.task.trim() : j.task.replace(/\s+/g, " ").trim()}
           </button>
@@ -1351,7 +1358,7 @@ function QueueList({ items, onNow, onEdit, onDelete }: { items: Queued[]; onNow:
           <span className="n">{i + 1}</span>
           <span className="text">{q.body.replace(/\s+/g, " ").trim() || q.attachments.map(fileName).join(", ")}</span>
           {q.body && q.attachments.length > 0 && <span className="files">파일 {q.attachments.length}개</span>}
-          {q.next ? <span className="soon">다음 차례</span> : <button type="button" className="small" data-now={q.id} onClick={() => onNow(q.id)}>먼저 보내기</button>}
+          {q.next ? <span className="soon">다음 차례</span> : <button type="button" className="icon bare-icon" data-now={q.id} aria-label="먼저 보내기" title="먼저 보내기" onClick={() => onNow(q.id)}><Glyph name="toFront" /></button>}
           <button type="button" className="icon bare-icon" data-edit={q.id} aria-label="수정" title="수정" onClick={() => onEdit(q.id)}>
             <Glyph name="pencil" size={20} />
           </button>
@@ -1523,7 +1530,7 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
           </ol>
         )}
         <div className="actions spread">
-          <button type="button" id="ai-find" onClick={onFind} disabled={AIS.some((ai) => !statuses[ai])}>다시 찾기</button>
+          <button className="with-icon" type="button" id="ai-find" onClick={onFind} disabled={AIS.some((ai) => !statuses[ai])}><Glyph name="refresh" size={18} />다시 찾기</button>
           <button type="button" id="ai-close" className="primary" autoFocus onClick={onClose}>닫기</button>
         </div>
       </div>
@@ -1566,7 +1573,7 @@ function LoginCode({ backend, ai, onOpen, onSubmit, onCancel }: { backend: Backe
           <input id="login-code-input" type="password" autoFocus autoComplete="off" spellCheck={false} disabled={busy} value={code} onChange={(e) => setCode(e.target.value)} />
         </label>
         <div className="actions">
-          <button type="button" id="login-code-open" className="push" onClick={onOpen}>브라우저 열기</button>
+          <button type="button" id="login-code-open" className="push with-icon" onClick={onOpen}><Glyph name="external" size={18} />브라우저 열기</button>
           <button type="button" id="login-code-cancel" onClick={onCancel}>취소</button>
           <button type="submit" id="login-code-ok" className="primary" disabled={!code.trim() || busy}>확인</button>
         </div>
@@ -1895,7 +1902,7 @@ export default function App({ backend }: { backend: Backend }) {
   }, [update, updater]);
   // 다른 방에서 돌고 있는 일과, 방금 끝난 다른 방의 일(6초 동안 보인다).
   const running = (rooms ?? []).filter((r) => r.id !== currentId && busyOf(r.id)).map((r) => ({ room: r, live: busyOf(r.id)! }));
-  const [done, setDone] = useState<{ room: Room; text: string } | null>(null);
+  const [done, setDone] = useState<{ room: Room; problem: Problem | null } | null>(null);
   const liveRooms = useRef(new Set<string>());
   useEffect(() => {
     const now = new Set((rooms ?? []).filter((r) => busyOf(r.id)).map((r) => r.id));
@@ -1903,7 +1910,7 @@ export default function App({ backend }: { backend: Backend }) {
       const r = rooms?.find((x) => x.id === id);
       if (now.has(id) || id === currentId || !r) continue;
       const problem = talk.state(id).problem;
-      setDone({ room: r, text: problem ? PROBLEM_NAME[problem] : "완료" });
+      setDone({ room: r, problem });
     }
     liveRooms.current = now;
   });
@@ -2018,9 +2025,9 @@ export default function App({ backend }: { backend: Backend }) {
     const p = picked.current;
     const part = p && (e.currentTarget as HTMLElement).contains(p.node) ? p.text : "";
     openMenu(e, [
-      { label: "답글", run: () => setReply(m) },
-      { label: "복사", run: () => void backend.copyText(part || m.body) },
-      { label: "메시지 아이디 복사", run: () => void backend.copyText(msgRef(m.id)) },
+      { label: "답글", icon: "reply", run: () => setReply(m) },
+      { label: "복사", icon: "copy", run: () => void backend.copyText(part || m.body) },
+      { label: "메시지 아이디 복사", icon: "copy", run: () => void backend.copyText(msgRef(m.id)) },
     ]);
   };
   // 방을 바꾸거나 오피스, 터미널에서 돌아오면 자리를 다시 맞춘다.
@@ -2093,21 +2100,26 @@ export default function App({ backend }: { backend: Backend }) {
   return (
     <div className="app" data-rail={(railed && !!room) || undefined} data-cardcol={place === "col" || undefined}>
       <nav className="side">
-        <div className="brand">
-          <span>Agent Office<button id="version" className="ver" type="button" aria-label="업데이트 확인" title="업데이트 확인"
-            disabled={(update.kind === "checking" && update.manual) || update.kind === "ask" || update.kind === "downloading" || update.kind === "installing"}
-            onClick={() => void updater.check(true)}>v{__APP_VERSION__}<Glyph name="refresh" size={14} /></button></span>
-          <span className="row tools">
-            <button type="button" id="theme" className="icon" aria-label="테마" title="테마" aria-haspopup="dialog" aria-expanded={!!themeAt} data-mode={mode} data-kind={kind} onClick={themeMenu}><Glyph name={kind === "dark" ? "moon" : "sun"} size={22} /></button>
-            <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
-          </span>
-        </div>
-        <UpdateLine state={update} working={working} updater={updater} backend={backend} isWorking={isWorking} />
-        <button id="new-room" className="wide" onClick={() => setSheet("room")}>새 방</button>
+        <header className="side-head">
+          <div className="brand">
+            <span>Agent Office</span>
+            <span className="row tools">
+              <button type="button" id="theme" className="icon" aria-label="테마" title="테마" aria-haspopup="dialog" aria-expanded={!!themeAt} data-mode={mode} data-kind={kind} onClick={themeMenu}><Glyph name={kind === "dark" ? "moon" : "sun"} size={22} /></button>
+              <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
+            </span>
+          </div>
+          <div className="version-area">
+            <button id="version" className="ver" type="button" aria-label="업데이트 확인" title="업데이트 확인"
+              disabled={(update.kind === "checking" && update.manual) || update.kind === "ask" || update.kind === "downloading" || update.kind === "installing"}
+              onClick={() => void updater.check(true)}>v{__APP_VERSION__}<Glyph name="refresh" size={14} /></button>
+            <UpdateLine state={update} working={working} updater={updater} backend={backend} isWorking={isWorking} />
+          </div>
+        </header>
+        <button id="new-room" className="wide with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={18} />새 방</button>
         <ul className="rooms" id="rooms">
           {rooms?.map((r) => (
             <li key={r.id}>
-              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "방 아이디 복사", run: () => void backend.copyText(roomRef(r.id)) }, { label: "삭제", disabled: !!busyOf(r.id), run: () => askDelete(r.id) }])}>
+              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, [{ label: "방 아이디 복사", icon: "copy", run: () => void backend.copyText(roomRef(r.id)) }, { label: "삭제", icon: "trash", disabled: !!busyOf(r.id), run: () => askDelete(r.id) }])}>
                 <b>{r.topic}</b>
                 {busyOf(r.id) && <i className="dot s-working busy" data-busy={busyOf(r.id)!.ai} />}
                 {r.last && <small>{r.last.replace(/\*\*|`/g, "")}</small>}
@@ -2122,7 +2134,7 @@ export default function App({ backend }: { backend: Backend }) {
         <section className="mine" id="my-ais" data-folded={aisFolded}>
           <div className="row between">
             <h2>내 AI</h2>
-            <button id="ai-manage" className="small" onClick={() => setSheet("ai")}>관리</button>
+            <button id="ai-manage" className="small with-icon" onClick={() => setSheet("ai")}><Glyph name="plug" size={16} />관리</button>
           </div>
           <MyAis statuses={statuses} usage={usage} open={usageOpen} onOpen={() => { if (!usageOpen) refreshUsage(okAis); setUsageOpen(!usageOpen); }} />
         </section>
@@ -2138,13 +2150,13 @@ export default function App({ backend }: { backend: Backend }) {
       <main className="chat" data-pane={pane}>
         {loadFailed && (
           <div className="fail" id="load-failed">
-            <span>불러오지 못했습니다.</span>
-            <button id="load-retry" onClick={loadRooms}>다시</button>
+            <span className="icon-label"><Glyph name="alert" size={18} className="warn" />불러오지 못했습니다.</span>
+            <button className="with-icon" id="load-retry" onClick={loadRooms}><Glyph name="refresh" size={16} />다시</button>
           </div>
         )}
         {rooms && rooms.length === 0 && (
           <div className="empty" id="empty">
-            <button className="primary" onClick={() => setSheet("room")}>새 방</button>
+            <button className="primary with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={20} />새 방</button>
           </div>
         )}
         {room && (
@@ -2182,12 +2194,13 @@ export default function App({ backend }: { backend: Backend }) {
               )}
               {problem && (
                 <div className="problem" id="problem" data-problem={problem}>
+                  <Glyph name="alert" size={18} />
                   {/* 어느 AI에서 난 문제인지. 팀 방에서는 역할마다 AI가 다르다. */}
                   {who && <b className="who" id="problem-who" data-ai={who}><i className={"dot " + who} />{AI_NAME[who]}</b>}
                   {/* 서버 오류면 서버가 낸 상태 코드를 붙인다(예: "서버 오류 (529)"). 원인을 찾아볼 때 쓴다. */}
                   <span>{PROBLEM_NAME[problem]}{code ? ` (${code})` : ""}</span>
                   {problem === "auth" && <button id="problem-login" className="small" onClick={() => setSheet("ai")}>로그인</button>}
-                  <button id="retry" className="small" onClick={() => talk.retry(room)}>다시</button>
+                  <button id="retry" className="small with-icon" onClick={() => talk.retry(room)}><Glyph name="refresh" size={16} />다시</button>
                 </div>
               )}
             </div>
@@ -2245,7 +2258,7 @@ export default function App({ backend }: { backend: Backend }) {
                 ))}
               </ul>
             )}
-            {place === "rail" && <button type="button" id="rail-cards" className="rail-cards" aria-label={`확인 카드 ${cards.length}`} title="확인 카드">{cards.length}</button>}
+            {place === "rail" && <button type="button" id="rail-cards" className="rail-cards" aria-label={`확인 카드 ${cards.length}`} title="확인 카드"><Glyph name="cards" />{cards.length}</button>}
           </>
         )}
         {!(railed && room) && (
@@ -2260,7 +2273,7 @@ export default function App({ backend }: { backend: Backend }) {
             <div className="row between">
               <h2>역할</h2>
               <div className="row">
-                <button id="to-team" className="small" disabled={!!live} onClick={() => setSheet("toteam")}>팀으로</button>
+                <button id="to-team" className="small with-icon" disabled={!!live} onClick={() => setSheet("toteam")}><Glyph name="team" size={16} />팀으로</button>
                 <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("solo")}>바꾸기</button>
               </div>
             </div>

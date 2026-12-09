@@ -22,8 +22,8 @@
 
 새 세션은 여기부터 본다. 세션을 넘길 때마다 이 칸을 새로 쓴다.
 
-- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). main은 `origin`과 같고, 태그 **`v0.1.14`**까지 올렸다.
-- **`v0.1.14`을 공개 릴리스에 올렸다.** 맥 미니(`/Applications/Agent Office.app`)와 오멘(`%LOCALAPPDATA%\Agent Office`, 데스크톱 실행 확인)에 설치돼 있다(맥북에어는 `v0.1.12`). 변경 사항은 `docs/릴리스/v0.1.14.md`.
+- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). main은 `origin`과 같고, 태그 **`v0.1.15`**까지 올렸다.
+- **`v0.1.15`을 공개 릴리스에 올렸다.** 맥 미니(`/Applications/Agent Office.app`)와 오멘(`%LOCALAPPDATA%\Agent Office`, 데스크톱 실행 확인)에 설치돼 있다(맥북에어는 `v0.1.12`). 변경 사항은 `docs/릴리스/v0.1.15.md`. 공개 릴리스에 파일 넷(`Agent-Office-mac.dmg`, `Agent-Office-windows-setup.exe`, `Agent-Office-mac.app.tar.gz`, `latest.json`)이 올라갔고 `update.mjs check` 원격 검증을 통과했다.
 - **이 저장소의 작업 분담을 정하고 실제 일~릴리스까지 돌려 봤다(2026-12-09, `CLAUDE.md`의 "작업 분담").** 지휘와 소통은 제미나이 Neon, 설계와 문구는 클로드 Opus, 만들기는 코덱스 Sol, 파는 일은 코덱스 Astra가 기본이다. Fable은 구조나 계약을 바꾸는 설계, 되돌리기 어려운 동작의 검토, 마지막 차례의 파는 일에만 쓴다.
   - 실측(오늘 누적 일꾼 14회 투입 — 교차 검토·설계·구현·재검토·문서·릴리스 노트·e2e + `v0.1.13`·`v0.1.14` 양 플랫폼 빌드·설치·게시): 제미나이 한도는 **5시간 19%(85%→66%), 주간 5%(95%→90%)** 줄었다.
   - 아직: 하루 지휘 누적 한도, Fable과 Opus의 실전 비교. 대체 기준의 숫자(5시간 20%, 주간 30%, Fable 80%)는 시작값이다.
@@ -40,10 +40,12 @@
 - 확인하지 못한 것:
   - 이번 판으로 `npm run e2e` 전체는 돌리지 않았다(무료 제미나이 주간 한도 때문에 변경 관련 파일만 돌렸다).
   - 기존 불안정 메모: `cut.spec.mjs` 첫 시험(모델 거절)이 이어 돌릴 때 간헐 시간 초과로 실패하는 현상이 HEAD에서도 확인됐다(카드 칸 변경과 무관).
-- **다음 작업 (대표님 지정, 2026-12-09): 인앱 자동 업데이트(`tauri-plugin-updater`) 기능 구현·검토 완료 → 예행연습 및 `v0.1.15` 배포 준비**:
-  - 클로드 Fable 5.2(`high`) 설계 → 대표님 3건 확정(서명 키 맥 미니 단독 보관·대표님 백업, AI 작업 중 업데이트 막기, 방 목록 위 한 줄 알림) → 코덱스 Sol 1~4단계 구현 + 클로드 Opus 아이콘 점검(1차 새 버전 영역 아이콘화 반영, 2차 앱 전체 아이콘 정리는 `v0.1.16` 예정) → 클로드 Opus 5단계 도움말·문서 7개 갱신 → 클로드 Fable 5.2(`high`) 6단계 교차 검토(필수 2건·권장 4건 보완 후 재검토 최종 **통과**).
-  - 검증: 단위 292건(`update.test.ts` 21건), `tsc --noEmit`, `npm run build`, `npm run test:scripts` 6건, Rust `cargo test --lib` 25건, `cargo check`(기본·e2e·윈도우 크로스 `cargo xwin check`), `e2e:build`, `update.spec.mjs` 6건, `help.spec.mjs` 2건, 기존 회귀(`backend` 12, `rooms` 12, `terminal` 6), 300px 헤더 `v0.1.100` 한 줄 표시 통과.
-  - 남은 것: 7단계 맥 미니·오멘 예행연습(로컬 `http` 서버로 실제 구버전→신버전 업데이트, 윈도우 설치 실패 시 창 복구, 읽기 전용 자리, 프로세스 정리 실측) 후 `v0.1.15` 배포. 그다음 `v0.1.16`으로 앱 전체 아이콘 2차 정리 + 공개 주소 첫 자동 업데이트 실전 검증 예정.
+  - **인앱 자동 업데이트(`tauri-plugin-updater`) 및 새 버전 영역 아이콘화 1차(`v0.1.15`, 2026-12-09)**: 클로드 Fable 5.2(`high`) 설계 → 대표님 3건 확정(서명 키 맥 미니 단독 보관·대표님 백업, AI 작업 중 업데이트 막기, 방 목록 위 한 줄 알림) → 코덱스 Sol 1~4단계 구현 + 클로드 Opus 아이콘 점검(1차 새 버전 영역 아이콘화 반영) → 클로드 Opus 5단계 도움말·문서 7개 및 `docs/릴리스/v0.1.15.md` 갱신 → 클로드 Fable 5.2(`high`) 6단계 교차 검토(필수 2건·권장 4건 보완 후 재검토 최종 **통과**) → 로컬 `0.0.1 → 0.1.15` 실제 교체·재시작·터미널 정리 예행연습 맥 미니·오멘 양쪽 통과(오멘 SmartScreen/UAC 팝업 없음) → `v0.1.15` 공개 릴리스 게시 및 맥 미니·오멘 설치 완료.
+  - 검증: 단위 292건(`update.test.ts` 21건), `tsc --noEmit`, `npm run build`, `npm run test:scripts` 6건, Rust `cargo test --lib` 25건(오멘 24/25 통과; `running_count_excludes_finished_terminals` 1건은 Windows ConPTY 테스트 픽스처 DSR 미응답 문제로 진단, 실제 앱 로직 정상), `cargo check`(기본·e2e·윈도우 크로스 `cargo xwin check`), `e2e:build`, `update.spec.mjs` 6건, `help.spec.mjs` 2건, 기존 회귀(`backend` 12, `rooms` 12, `terminal` 6), `shot.spec.mjs` 1440×900 헤더 한 줄 확인 통과.
+- **다음 작업 예정 (`v0.1.16`)**:
+  - ① 앱 전체 아이콘 2차 정리(클로드 Opus 점검안 기준 강력 추천 13곳 + 보조 항목, 대화 상단 좁은 창 반응형 처리, `design/screens.py` 시안 반영)
+  - ② 오멘 `running_count_excludes_finished_terminals` 단위 시험 픽스처 수정(Windows ConPTY에서도 통과하도록)
+  - ③ `v0.1.16` 배포 시 맥 미니·오멘의 `v0.1.15`에서 **공개 주소로 첫 인앱 자동 업데이트 실전 검증**
 
 ### 지난 기록
 

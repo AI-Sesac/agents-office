@@ -5,6 +5,7 @@
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import { Glyph } from "./icons";
 
 export const WEB = /^https?:\/\/\S+$/i;
 
@@ -15,7 +16,7 @@ const BASE: Components = {
   // 할 일 목록의 칸. 브라우저의 누를 수 없는 체크 칸은 끝난 것과 남은 것의 모양이 달라 직접 그린다.
   input: ({ checked }) => (
     <span className="check" role="checkbox" aria-checked={!!checked} aria-disabled>
-      {checked && <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 L6.5 11.5 L12.5 4.5" fill="none" stroke="currentColor" strokeWidth="2" /></svg>}
+      {checked && <Glyph name="check" size={13} />}
     </span>
   ),
   table: ({ children }) => <div className="table-wrap"><table>{children}</table></div>,

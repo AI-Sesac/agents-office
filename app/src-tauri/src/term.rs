@@ -215,7 +215,11 @@ fn uuid() -> String {
 }
 
 pub fn running_count(terms: &Terms) -> usize {
-    terms.0.lock().unwrap().values().filter(|t| t.info.running).count()
+    count_running(terms.0.lock().unwrap().values().map(|t| &t.info))
+}
+
+fn count_running<'a>(infos: impl Iterator<Item = &'a TermInfo>) -> usize {
+    infos.filter(|info| info.running).count()
 }
 
 /// 방의 터미널을 모두 끝내고 지운다. 방을 지울 때와 앱이 끝날 때 쓴다.
@@ -297,22 +301,23 @@ mod tests {
     fn running_count_excludes_finished_terminals() {
         let terms = Terms::default();
         assert_eq!(running_count(&terms), 0);
-        let pair = native_pty_system().openpty(PtySize::default()).unwrap();
-        let mut child = pair.slave.spawn_command(command(Some("exit 0"))).unwrap();
-        drop(pair.slave);
-        let term = Term {
-            info: TermInfo { id: "term-test".into(), room_id: "room-test".into(), n: 1, command: None, running: true, code: None },
-            writer: pair.master.take_writer().unwrap(),
-            master: pair.master,
-            killer: child.clone_killer(),
-            out: String::new(),
-            end: 0,
+        let running = TermInfo {
+            id: "running".into(),
+            room_id: "room-test".into(),
+            n: 1,
+            command: None,
+            running: true,
+            code: None,
         };
-        terms.0.lock().unwrap().insert(term.info.id.clone(), term);
-        assert_eq!(running_count(&terms), 1);
-        child.wait().unwrap();
-        terms.0.lock().unwrap().get_mut("term-test").unwrap().info.running = false;
-        assert_eq!(running_count(&terms), 0);
+        let finished = TermInfo {
+            id: "finished".into(),
+            n: 2,
+            running: false,
+            code: Some(0),
+            ..running.clone()
+        };
+        assert_eq!(count_running([&running, &finished].into_iter()), 1);
+        assert_eq!(count_running([&finished].into_iter()), 0);
     }
 
     /// 그 운영체제의 터미널(맥 PTY, 윈도우 ConPTY)로 명령을 띄우고, 넣은 키를 받아 낸 출력을 읽는다.

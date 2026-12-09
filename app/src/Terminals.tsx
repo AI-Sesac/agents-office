@@ -7,6 +7,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Backend, TermEvent, TermInfo } from "./backend";
+import { Glyph } from "./icons";
 import type { Room } from "./rooms";
 import { THEME_EVENT, currentTheme, termColors } from "./theme";
 
@@ -121,7 +122,7 @@ export default function Terminals({ backend, room, terms, onChanged }: { backend
   if (!current) {
     return (
       <div className="empty" id="term-empty">
-        <button className="primary" id="term-new" onClick={open}>새 터미널</button>
+        <button className="primary with-icon" id="term-new" onClick={open}><Glyph name="plus" />새 터미널</button>
       </div>
     );
   }
@@ -135,9 +136,9 @@ export default function Terminals({ backend, room, terms, onChanged }: { backend
               {!t.running && " (끝남)"}
             </button>
           ))}
-          <button type="button" id="term-new" className="icon" aria-label="새 터미널" title="새 터미널" onClick={open}>+</button>
+          <button type="button" id="term-new" className="icon" aria-label="새 터미널" title="새 터미널" onClick={open}><Glyph name="plus" /></button>
         </div>
-        <button type="button" id="term-close" className="small" onClick={() => close(current)}>닫기</button>
+        <button type="button" id="term-close" className="small with-icon" onClick={() => close(current)}><Glyph name="x" size={16} />닫기</button>
       </div>
       <div className="term-host" id="term-host" ref={host} />
     </div>
