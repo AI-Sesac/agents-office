@@ -6,16 +6,32 @@ import ts from "typescript";
 import { expect, it } from "vitest";
 
 function moduleReferences(source: ts.SourceFile) {
-  const references: string[] = [];
+  const references: { specifier: string; typeOnly: boolean }[] = [];
   function visit(node: ts.Node) {
     let specifier: ts.Node | undefined;
+    let typeOnly = false;
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) specifier = node.moduleSpecifier;
-    if (ts.isExternalModuleReference(node)) specifier = node.expression;
-    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) specifier = node.argument.literal;
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause;
+      const bindings = clause?.namedBindings;
+      typeOnly = clause?.isTypeOnly === true || (
+        !clause?.name && !!bindings && ts.isNamedImports(bindings)
+        && bindings.elements.length > 0 && bindings.elements.every((element) => element.isTypeOnly)
+      );
+    }
+    if (ts.isExportDeclaration(node)) typeOnly = node.isTypeOnly;
+    if (ts.isExternalModuleReference(node)) {
+      specifier = node.expression;
+      typeOnly = ts.isImportEqualsDeclaration(node.parent) && node.parent.isTypeOnly;
+    }
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      specifier = node.argument.literal;
+      typeOnly = true;
+    }
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       [specifier] = node.arguments;
     }
-    if (specifier && ts.isStringLiteralLike(specifier)) references.push(specifier.text);
+    if (specifier && ts.isStringLiteralLike(specifier)) references.push({ specifier: specifier.text, typeOnly });
     ts.forEachChild(node, visit);
   }
   visit(source);
@@ -26,11 +42,11 @@ it("앱 소스의 계층 의존 방향을 지킨다", () => {
   const root = fileURLToPath(new URL(".", import.meta.url));
   const files = globSync("**/*.{ts,tsx}", { cwd: root, exclude: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"] });
   const sources = new Set(files);
-  const violations = { tauri: [] as string[], logic: [] as string[], officeOutbound: [] as string[], officeInbound: [] as string[] };
+  const violations = { tauri: [] as string[], logic: [] as string[], officeOutbound: [] as string[], officeInbound: [] as string[], components: [] as string[] };
   let edges = 0;
   for (const file of files) {
     const source = ts.createSourceFile(file, readFileSync(new URL(file, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
-    for (const specifier of moduleReferences(source)) {
+    for (const { specifier, typeOnly } of moduleReferences(source)) {
       edges++;
       const edge = `${file} → ${specifier}`;
       const relative = /^\.{1,2}(?:\/|$)/.test(specifier);
@@ -49,8 +65,13 @@ it("앱 소스의 계층 의존 방향을 지킨다", () => {
       if (!inOffice && targetsOffice && !["office/Office", "office/layout"].includes(module)) {
         violations.officeInbound.push(edge);
       }
+      if (file.startsWith("components/") && relative && (
+        module === "App" || (module === "backend" && !typeOnly) || /^(screens|hooks)(\/|$)/.test(module)
+      )) {
+        violations.components.push(edge);
+      }
     }
   }
   expect(edges).toBeGreaterThan(50);
-  expect(violations).toEqual({ tauri: [], logic: [], officeOutbound: [], officeInbound: [] });
+  expect(violations).toEqual({ tauri: [], logic: [], officeOutbound: [], officeInbound: [], components: [] });
 });

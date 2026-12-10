@@ -1,10 +1,13 @@
 import { claudeLoggedIn } from "./ai/claude";
 import type { Backend } from "./backend";
-import { AIS, AI_CMD, type Ai } from "./roles";
+import { AIS, AI_CMD, READY, type Ai } from "./roles";
 
 /** 연결됨 / 로그인 필요 / 설치 필요. */
 export type AiStatus = "ok" | "login" | "missing";
 export type Statuses = Record<Ai, AiStatus>;
+
+/** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
+export const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
 
 async function output(backend: Backend, cmd: string, args: string[]): Promise<{ ok: boolean; text: string }> {
   const lines: string[] = [];

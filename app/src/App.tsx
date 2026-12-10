@@ -10,15 +10,15 @@ import type { Backend, SessionUsage, TermInfo } from "./backend";
 import type { BrowserStatus } from "./browser";
 import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm, type ConfirmKind } from "./confirm";
 import { Glyph, RoleIcon, type GlyphName } from "./icons";
-import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
+import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Team } from "./roles";
 import { cleanTopic, defaultFolderName, hasHangul, showPath, uniqueFolder, type Message, type Room } from "./rooms";
 import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
-import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState } from "./office/layout";
+import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf } from "./office/layout";
 import { matchSkills, putSkill, slashQuery, type Skill } from "./skills";
-import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, type AiStatus, type Statuses } from "./status";
+import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, usable, type AiStatus, type Statuses } from "./status";
 import { othersBrief, roomBrief } from "./statusbar";
-import { ON_WINDOWS } from "./platform";
+import { MOD_KEY, ON_WINDOWS } from "./platform";
 import { noticeText, PROBLEM_NAME, savedNotify, saveNotify, shouldNotify, TEST_NOTICE } from "./notify";
 import { createTalk, type Live, type Problem, type Queued, type Waiting } from "./talk";
 import { aiBrief, level, pct, readUsage, topWindow, untilReset, type Usage } from "./usage";
@@ -29,56 +29,22 @@ import { MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMa
 import { seedSample } from "./sample";
 import { readTour, shouldSeed, writeTour } from "./tour";
 import { Tour } from "./Tour.tsx";
+import { Bar } from "./components/Bar";
+import { Chip } from "./components/Chip";
+import { Elapsed } from "./components/Elapsed";
+import { Menu, type MenuAt, type MenuItem } from "./components/Menu";
+import { RoleList } from "./components/RoleList";
+import { Veil } from "./components/Veil";
+import { Who } from "./components/Who";
 
 const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
 // server는 AI 쪽 서버의 오류, network는 서버에 닿지 못한 것이다. failed는 까닭을 모를 때다.
-/** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
-const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
-
-/** 답하는 동안 흐르는 시간. 1초마다 다시 그린다. */
-function Elapsed({ since, id }: { since: number; id?: string }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(t);
-  }, []);
-  return <span className="took" id={id}>{span((Date.now() - since) / 1000)}</span>;
-}
 
 // 오피스는 3D 그리기 도구가 커서, 처음 열 때 따로 불러온다.
 const Office = lazy(() => import("./office/Office"));
 const Terminals = lazy(() => import("./Terminals"));
 const newId = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
-
-function Who({ ai, off }: { ai: Ai; off?: boolean }) {
-  return (
-    <span className={"who" + (off ? " off" : "")}>
-      <i className={"dot " + ai} />
-      {AI_NAME[ai]}
-    </span>
-  );
-}
-
-/** 역할마다 맡은 AI. detail을 주면 그 아래에 모델과 추론 수준을 한 줄로 보이고, states를 주면 줄 끝에 상태 점을 보인다. 역할, AI, 모델의 왼쪽 끝을 줄마다 맞춘다. AI 이름 앞의 점은 식별색이고, 줄 끝의 점은 상태다. */
-function RoleList({ roles, detail, states, extra }: { roles: Roles; detail?: (role: Role) => string; states?: Record<Role, SeatState> | null; extra?: (role: Role) => ReactNode }) {
-  return (
-    <ul className={"roles" + (detail ? " detailed" : "")}>
-      {ROLES.map((role) => (
-        <li key={role} data-role={role} data-state={states?.[role]}>
-          <span className="role">
-            <RoleIcon role={role} />
-            {ROLE_NAME[role]}
-          </span>
-          <Who ai={roles[role]} />
-          {states && <i className={"dot s-" + states[role]} role="img" aria-label={STATE_NAME[states[role]]} title={STATE_NAME[states[role]]} />}
-          {detail && <small className="detail">{detail(role)}</small>}
-          {extra?.(role)}
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 /**
  * 팀장(1:1이면 그 AI)의 대화가 대화창을 얼마나 채웠는지와 새 대화 단추. 대화창 크기를 모르면(제미나이) 원그래프 없이 단추만 둔다.
@@ -99,39 +65,6 @@ function TalkMeter({ usage, busy, onRenew }: { usage: SessionUsage | null; busy:
         </span>
       )}
       <button type="button" className="small with-icon" data-renew disabled={busy || !usage} onClick={onRenew}><Glyph name="chatPlus" size={16} />새 대화</button>
-    </div>
-  );
-}
-
-const FOCUSABLE = "button, input, select, textarea, a[href], details > summary:first-child, [tabindex]:not([tabindex='-1'])";
-
-/** 대화 상자의 바탕. 떠 있는 동안 Tab이 상자 밖으로 나가지 않고, 닫히면 열기 전에 있던 자리로 포커스를 돌려준다. */
-function Veil({ onClose, children }: { onClose?: () => void; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  // 상자 안의 칸이 포커스를 가져가기 전에 적어 둔다.
-  const [back] = useState(() => document.activeElement as HTMLElement | null);
-  useEffect(() => {
-    const el = box.current;
-    // 포커스를 받는 칸이 없는 상자는 상자 자체가 받는다. 그래야 Esc가 듣는다.
-    if (el && !el.contains(document.activeElement)) {
-      const sheet = el.firstElementChild as HTMLElement | null;
-      sheet?.setAttribute("tabindex", "-1");
-      sheet?.focus();
-    }
-    return () => back?.focus();
-  }, [back]);
-  const trap = (e: React.KeyboardEvent) => {
-    if (e.key !== "Tab" || !box.current) return;
-    const items = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0);
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const to = e.shiftKey ? (at <= 0 ? items.at(-1) : null) : at === items.length - 1 || at === -1 ? items[0] : null;
-    if (!to) return;
-    e.preventDefault();
-    to.focus();
-  };
-  return (
-    <div className="veil" ref={box} onMouseDown={(e) => e.target === e.currentTarget && onClose?.()} onKeyDown={trap}>
-      {children}
     </div>
   );
 }
@@ -703,21 +636,6 @@ function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room: Room; 
   );
 }
 
-/** 붙인 파일 하나. onRemove가 있으면 빼기 버튼이 붙는다. */
-function Chip({ path, onRemove }: { path: string; onRemove?: () => void }) {
-  return (
-    <span className="chip" data-file={path}>
-      <Glyph name={isImage(path) ? "image" : "file"} />
-      <b>{fileName(path)}</b>
-      {onRemove && (
-        <button type="button" className="bare" aria-label={`${fileName(path)} 빼기`} onClick={onRemove}>
-          <Glyph name="x" size={16} />
-        </button>
-      )}
-    </span>
-  );
-}
-
 /** 입력칸에 쓰다 만 글과 붙인 파일. */
 type Draft = { text: string; files: string[] };
 const NO_DRAFT: Draft = { text: "", files: [] };
@@ -1107,7 +1025,6 @@ function jump(id: string): boolean {
 
 const SETTINGS_THEME_MODES: ThemeMode[] = ["system", ...THEME_IDS];
 const SETTINGS_THEME_ICONS: Partial<Record<ThemeMode, GlyphName>> = { system: "monitor", light: "sun", dark: "moon" };
-const MOD_KEY = ON_WINDOWS ? "Ctrl" : "⌘";
 
 function RoomSettings({ backend }: { backend: Backend }) {
   const [folder, setFolder] = useState<{ path: string; defaultPath: string } | null>(null);
@@ -1474,33 +1391,6 @@ function anchorOf(el: HTMLElement, top: number): { el: Element; off: number } | 
   return lo < kids.length ? { el: kids[lo], off: kids[lo].getBoundingClientRect().top - top } : null;
 }
 
-type MenuItem = { label: string; icon: GlyphName; run: () => void; disabled?: boolean };
-type MenuAt = { x: number; y: number; items: MenuItem[] };
-/** 오른쪽 버튼 메뉴. 밖을 누르거나 Esc를 누르면 닫힌다. */
-function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
-  const box = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    const out = (e: Event) => { if (!box.current?.contains(e.target as Node)) onClose(); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("pointerdown", out, true);
-    window.addEventListener("keydown", key);
-    window.addEventListener("blur", onClose);
-    return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); window.removeEventListener("blur", onClose); };
-  }, [onClose]);
-  // 창 밖으로 나가지 않게 한다.
-  const left = Math.min(menu.x, window.innerWidth - 236);
-  const top = Math.max(8, Math.min(menu.y, window.innerHeight - menu.items.length * 44 - 16));
-  return (
-    <ul className="menu" id="menu" role="menu" ref={box} style={{ left, top }}>
-      {menu.items.map((item) => (
-        <li key={item.label} role="none">
-          <button type="button" role="menuitem" className="with-icon" disabled={item.disabled} onClick={() => { onClose(); item.run(); }}><Glyph name={item.icon} size={18} />{item.label}</button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function Quote({ to }: { to: Message }) {
   return (
     <button type="button" className="quote" data-quote={to.id} onClick={() => jump(to.id)}>
@@ -1713,10 +1603,6 @@ function QueueList({ items, onNow, onEdit, onDelete }: { items: Queued[]; onNow:
 }
 
 type UsageMap = Partial<Record<Ai, Usage | null>>;
-function Bar({ ai, used }: { ai: Ai; used: number }) {
-  return <span className="track"><span className={"fill " + ai} data-level={level(used) || undefined} style={{ width: `${Math.min(100, Math.max(0, used))}%` }} /></span>;
-}
-
 /**
  * "내 AI" 칸: AI마다 이름과, 연결됐으면 가장 많이 쓴 한도의 막대(%와 초기화까지). 연결되지 않았으면 상태.
  * 연결된 AI는 사용량을 열고, 연결이 필요한 AI는 AI 연결을 연다.
