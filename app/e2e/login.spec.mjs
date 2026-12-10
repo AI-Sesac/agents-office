@@ -16,6 +16,9 @@ test('로그인 안 된 AI는 로그인 필요로 보인다', async ({ tauriPage
   await p.waitForSelector(claudeRow, 30000);
   await expect(p.locator('#my-ais [data-ai="claude"] .status')).toHaveText('로그인 필요');
   await p.click(claudeRow);
+  await expect(p.locator('.sheet-head #ai-close')).toHaveAttribute('aria-label', '닫기');
+  expect(await p.evaluate(`[...document.querySelector('#ai-setup-title')
+    .closest('.sheet').querySelector('.actions').children].map(el => el.id)`)).toEqual(['ai-find']);
   await expect(p.locator('#ai-setup [data-ai="claude"] .status')).toHaveText('로그인 필요');
   await expect(p.locator('#ai-setup [data-login="claude"]')).toHaveText('로그인');
   expect(await p.count('#ai-setup [data-login="codex"]')).toBe(0);

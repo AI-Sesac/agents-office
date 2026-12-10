@@ -98,7 +98,7 @@ button.wide.with-icon, .empty button.with-icon { justify-content: center; }
 #help-search { width: 100%; flex: none; }
 .help-tab-list.settings-tabs { flex: 1; min-height: 0; margin-inline: -6px; padding: 6px; border: 0; }
 #help-tour { flex: none; height: auto; min-height: 40px; padding: 6px 8px; font-size: 15px; white-space: normal; }
-.help-body { min-height: 0; overflow: auto; padding: 6px 8px 16px 4px; line-height: 1.6; overflow-wrap: anywhere; }
+.help-body { min-height: 0; overflow-y: scroll; padding: 6px 12px 16px 4px; line-height: 1.6; overflow-wrap: anywhere; }
 .bubble, .help-body, .tour-card p, .settings-desc, .app-line { word-break: keep-all; overflow-wrap: anywhere; }
 /* WebKit은 소수점 너비에서 스크롤 영역을 1px 크게 잡을 수 있다. */
 .help-body { width: round(down, 100%, 1px); }
@@ -126,9 +126,6 @@ button.wide.with-icon, .empty button.with-icon { justify-content: center; }
 .help-results button:hover, .help-results button:focus-visible { background: var(--sel); }
 .help-results span { font-size: 15px; color: var(--muted); }
 .help-results mark { background: none; color: var(--ink); font-weight: 700; text-decoration: underline; }
-.help-body::-webkit-scrollbar { width: 12px; }
-.help-body::-webkit-scrollbar-thumb { background: var(--off); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; min-height: 36px; }
-.help-body::-webkit-scrollbar-track { background: transparent; }
 .rooms { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; min-height: 0; flex: 1; }
 .room {
   width: 100%; height: auto; padding: 12px 14px; border: 0; background: none; text-align: left;
@@ -436,26 +433,27 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 #settings-theme li[role="separator"] { margin: 4px 0; }
 
 .sheet.settings, .sheet.help { width: 860px; height: min(640px, 100vh - 48px); overflow: hidden; padding: 24px; gap: 12px; }
-.sheet.help { height: min(740px, 100vh - 48px); gap: 0; }
-.sheet.help > .actions { flex: none; padding-top: 12px; border-top: 1px solid var(--line); }
+.sheet.help { height: min(740px, 100vh - 48px); gap: 12px; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; flex: none; }
+.sheet-head h2 { min-width: 0; overflow-wrap: anywhere; }
+/* 닫기와 본문의 오른쪽 선을 맞춘다(스크롤 칸 12px + 본문 여백 12px). */
+.sheet.settings > .sheet-head, .sheet.help > .sheet-head { padding-right: 24px; }
+button.sheet-close > svg { pointer-events: none; }
 .settings-content { flex: 1; min-height: 0; display: grid; grid-template-columns: min(216px, 44%) minmax(0, 1fr); gap: 16px; }
 .settings-tabs { display: flex; flex-direction: column; gap: 4px; scroll-padding-block: 6px; border-right: 1px solid var(--line); padding-right: 12px; overflow-y: auto; }
-.settings-tabs h2 { margin-bottom: 8px; }
 .settings-tabs button { flex: none; height: auto; min-height: 40px; padding-block: 6px; white-space: normal; }
 @media (max-height: 560px) {
   .settings-tabs { gap: 2px; }
-  .settings-tabs h2 { margin-bottom: 4px; }
   .settings-tabs button { min-height: 36px; }
-  /* 고배율에서 WebKit이 스크롤 높이를 다르게 반올림할 여유를 둔다. */
-  #settings-sheet .settings-tabs, #settings-body { height: calc(100% - 1px); }
 }
 .settings-tabs button[aria-pressed="true"], #settings-theme .theme-head { font-weight: 600; }
-#settings-body { overflow-y: auto; padding: 2px 4px; }
+/* 스위치의 클릭 영역까지 본문 여백 안에 둔다. */
+#settings-body { overflow-y: scroll; padding: 2px 12px 2px 4px; }
 /* 창의 왼쪽 위에서 스테퍼 가운데까지의 거리와 창 크기 변화를 함께 보정한다. */
 #settings-sheet[data-tab="size"] {
   --scale-ratio: calc(var(--settings-scale0) / var(--settings-scale));
   --shift-x: calc(min(430px, 50vw - 24px) - min(430px * var(--scale-ratio), 50vw - 24px * var(--scale-ratio)) + 344px * (var(--scale-ratio) - 1));
-  --shift-y: calc(min(320px, 50vh - 24px) - min(320px * var(--scale-ratio), 50vh - 24px * var(--scale-ratio)) + 107px * (var(--scale-ratio) - 1));
+  --shift-y: calc(min(320px, 50vh - 24px) - min(320px * var(--scale-ratio), 50vh - 24px * var(--scale-ratio)) + 158px * (var(--scale-ratio) - 1));
   /* 배율 반올림으로 창 밖에 걸리지 않도록 1px를 남긴다. */
   --free-x: max(23px, 50vw - 431px);
   --free-y: max(23px, 50vh - 321px);
@@ -490,9 +488,6 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 :is(#settings-mcp-claude, #settings-mcp-codex) > h4 { font-size: 16px; font-weight: 600; margin: 16px 0 4px; }
 #settings-mcp-claude > h4 { margin-top: 12px; }
 #settings-body > section + section { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
-/* 알림 스위치의 오른쪽 클릭 영역을 본문 안에 둔다. */
-#settings-sheet[data-tab="notify"] #settings-body { padding-right: 6px; }
-#settings-sheet:is([data-tab="control"], [data-tab="privacy"]) #settings-body { padding-right: 12px; }
 #settings-sheet:is([data-tab="control"], [data-tab="privacy"]) #settings-body > section:last-child { padding-bottom: 32px; }
 .settings-row { flex-wrap: wrap; }
 #settings-notify-line, #settings-browser-line { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: 15px; }
@@ -567,13 +562,13 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .dot.s-working { animation: none; } }
 
 /* 스크롤 막대. 넘칠 때만 얇은 막대가 항상 보인다. 대화, 입력창, 목록이 같은 모양을 쓴다. */
-.log, .rooms, .info, .sheet, .inbox textarea, #settings-body { scrollbar-gutter: auto; }
+.log, .rooms, .info, .sheet, .inbox textarea { scrollbar-gutter: auto; }
 /* 글은 칸의 너비에서 줄이 바뀌므로 가로로는 스크롤할 것이 없다. 글자 크기를 바꾸면 너비가 소수점으로 떨어져 가로로 1px쯤 밀리는 것을 막는다. */
 .inbox textarea { overflow-x: hidden; overflow-y: auto; }
-.log::-webkit-scrollbar, .rooms::-webkit-scrollbar, .info::-webkit-scrollbar, .sheet::-webkit-scrollbar, .inbox textarea::-webkit-scrollbar, #settings-body::-webkit-scrollbar { width: 12px; }
-.log::-webkit-scrollbar-thumb, .rooms::-webkit-scrollbar-thumb, .info::-webkit-scrollbar-thumb, .sheet::-webkit-scrollbar-thumb, .inbox textarea::-webkit-scrollbar-thumb, #settings-body::-webkit-scrollbar-thumb { background: var(--off); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; min-height: 36px; }
-.log::-webkit-scrollbar-thumb:hover, .rooms::-webkit-scrollbar-thumb:hover, .info::-webkit-scrollbar-thumb:hover, .sheet::-webkit-scrollbar-thumb:hover, .inbox textarea::-webkit-scrollbar-thumb:hover, #settings-body::-webkit-scrollbar-thumb:hover { background-color: var(--border); }
-.log::-webkit-scrollbar-track, .rooms::-webkit-scrollbar-track, .info::-webkit-scrollbar-track, .sheet::-webkit-scrollbar-track, .inbox textarea::-webkit-scrollbar-track, #settings-body::-webkit-scrollbar-track { background: transparent; }
+.log::-webkit-scrollbar, .rooms::-webkit-scrollbar, .info::-webkit-scrollbar, .sheet::-webkit-scrollbar, .inbox textarea::-webkit-scrollbar, .help-body::-webkit-scrollbar, #settings-body::-webkit-scrollbar { width: 12px; }
+.log::-webkit-scrollbar-thumb, .rooms::-webkit-scrollbar-thumb, .info::-webkit-scrollbar-thumb, .sheet::-webkit-scrollbar-thumb, .inbox textarea::-webkit-scrollbar-thumb, .help-body::-webkit-scrollbar-thumb, #settings-body::-webkit-scrollbar-thumb { background: var(--off); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; min-height: 36px; }
+.log::-webkit-scrollbar-thumb:hover, .rooms::-webkit-scrollbar-thumb:hover, .info::-webkit-scrollbar-thumb:hover, .sheet::-webkit-scrollbar-thumb:hover, .inbox textarea::-webkit-scrollbar-thumb:hover, .help-body::-webkit-scrollbar-thumb:hover, #settings-body::-webkit-scrollbar-thumb:hover { background-color: var(--border); }
+.log::-webkit-scrollbar-track, .rooms::-webkit-scrollbar-track, .info::-webkit-scrollbar-track, .sheet::-webkit-scrollbar-track, .inbox textarea::-webkit-scrollbar-track, .help-body::-webkit-scrollbar-track, #settings-body::-webkit-scrollbar-track { background: transparent; }
 .chip-tag:has(> .dot:only-child) { padding: 0 6px; }
 
 /* 걸린 시간 */

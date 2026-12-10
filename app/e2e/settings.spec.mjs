@@ -59,12 +59,26 @@ const noScroll = async (p, label, tab, percent = 100) => {
     });
     expect(await p.evaluate("document.querySelector('#settings-body').tabIndex")).toBe(0);
   }
-  if (tab === 'notify') {
-    expect(await p.evaluate(`(() => {
-      const body = document.querySelector('#settings-body');
-      return body.scrollWidth <= body.clientWidth;
-    })()`), `${label} 가로 넘침`).toBe(true);
-  }
+  const { gutter, ...layout } = await p.evaluate(`(() => {
+    const body = document.querySelector('#settings-body');
+    const bounds = body.getBoundingClientRect();
+    const close = document.querySelector('#settings-close').getBoundingClientRect();
+    return {
+      gutter: body.offsetWidth - body.clientWidth,
+      fits: body.scrollWidth <= body.clientWidth,
+      aligned: Math.abs(bounds.right - 12 - 12 - close.right) <= 1,
+      below: close.bottom <= bounds.top,
+      switchesAligned: [...body.querySelectorAll('[role=switch]')]
+        .every(el => Math.abs(el.getBoundingClientRect().right - close.right) <= 1),
+      buttonsAligned: [...body.querySelectorAll('.settings-item > button.small')]
+        .every(el => Math.abs(el.getBoundingClientRect().right - close.right) <= 1),
+    };
+  })()`);
+  // WebKit은 배율에 따라 스크롤 칸의 정수 너비를 반올림한다.
+  expect(Math.abs(gutter - 12), `${label} 스크롤 칸`).toBeLessThanOrEqual(percent === 100 ? 0 : 1);
+  expect(layout, `${label} 닫기 줄맞춤`).toEqual({
+    fits: true, aligned: true, below: true, switchesAligned: true, buttonsAligned: true,
+  });
   const sectionCount = { update: 2, newroom: 2, notify: 2, control: 3 }[tab];
   // WebKit은 확대·축소 시 테두리를 화면 픽셀에 맞춰 반올림한다.
   if (sectionCount && percent === 100) {
@@ -97,6 +111,8 @@ test('설정은 단추와 단축키로 열리고 닫기, Esc, 바깥 누르기�
   expect(await p.getAttribute('#settings', 'aria-label')).toBe('설정');
   expect(await p.getAttribute('#settings', 'title')).toBe(await p.evaluate("/Windows/i.test(navigator.userAgent) ? '설정 (Ctrl ,)' : '설정 (⌘ ,)'"));
   await open(p);
+  await expect(p.locator('.sheet-head #settings-close')).toHaveAttribute('aria-label', '닫기');
+  expect(await p.textContent('#settings-close')).toBe('');
   await p.click('#settings-close');
   await closed(p);
   await open(p);
@@ -238,7 +254,7 @@ test('글자 크기는 다섯 단계로 적용되고 버튼 자리와 미리보�
     const body = await rect('#settings-body');
     const tabs = await rect('.settings-tabs');
     const close = await rect('#settings-close');
-    const hit = await p.evaluate(`document.elementFromPoint(${close.x + close.width / 2}, ${close.y + close.height / 2})?.id`);
+    const hit = await p.evaluate(`document.elementFromPoint(${close.x + close.width / 2}, ${close.y + close.height / 2})?.closest('button')?.id`);
     const gaps = {
       title: title.top - sheet.top, tabs: body.left - tabs.right,
       left: sheet.left, top: sheet.top, right: w - sheet.right, bottom: h - sheet.bottom,

@@ -13,6 +13,7 @@ import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, savedSize, size
 import { allowLabel, groupAllows, HOOK_AIS, hookDetail, hookLabel, type HookAi, type HooksPending, MCP_AIS, mcpSourceLabel, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
 import { Switch } from "../../components/Switch";
 import { Veil } from "../../components/Veil";
+import { CloseButton } from "../../components/CloseButton";
 
 const SETTINGS_THEME_MODES: ThemeMode[] = ["system", ...THEME_IDS];
 const SETTINGS_THEME_ICONS: Partial<Record<ThemeMode, GlyphName>> = { system: "monitor", light: "sun", dark: "moon" };
@@ -421,9 +422,12 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
   return (
     <Veil onClose={onClose}>
       <div id="settings-sheet" data-tab={tab} style={tab === "size" ? { "--settings-scale": sizeScale(size), "--settings-scale0": sizeScale(sizeAtOpen) } as CSSProperties : undefined} className="sheet settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div className="sheet-head">
+          <h2 id="settings-title">설정</h2>
+          <CloseButton id="settings-close" onClose={onClose} />
+        </div>
         <div className="settings-content">
           <div className="settings-tabs" role="group" aria-labelledby="settings-title">
-            <h2 id="settings-title">설정</h2>
             {(Object.keys(SETTINGS_TABS) as (keyof typeof SETTINGS_TABS)[]).map((id) => (
               <button type="button" key={id} data-tab={id} id={`settings-tab-${id}`} aria-pressed={tab === id} onClick={() => {
                 if (id === "size" && tab !== id) setSizeAtOpen(size);
@@ -528,9 +532,6 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
               </>
             )}
           </div>
-        </div>
-        <div className="actions">
-          <button type="button" id="settings-close" className="primary" onClick={onClose}>닫기</button>
         </div>
       </div>
     </Veil>

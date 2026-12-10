@@ -111,30 +111,44 @@ test('다섯 배율에서 본문은 가로로 넘치지 않고 왼쪽 조작부�
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
   const resize = (width, height) => inv(p, 'e2e_window', { action: 'size', width, height });
+  const closePosition = (modal) => p.evaluate(`(() => {
+    const sheet = document.querySelector('#${modal}-sheet').getBoundingClientRect();
+    const close = document.querySelector('#${modal}-close').getBoundingClientRect();
+    return { right: close.right - sheet.right, top: close.top - sheet.top };
+  })()`);
   try {
     await shortcut(p, 'Digit0', '0');
     expect(await resize(640, 640)).toEqual({ ok: true });
     await p.waitForFunction('innerWidth === 640');
+    await p.click('#settings');
+    await p.waitForSelector('#settings-close');
+    const settingsClose = await closePosition('settings');
+    await p.click('#settings-close');
     await open(p);
+    expect(await closePosition('help')).toEqual(settingsClose);
     for (const [i, percent] of [100, 90, 85, 90, 100, 115, 125].entries()) {
       if (i) await shortcut(p, i < 3 ? 'Minus' : 'Equal', i < 3 ? '-' : '+');
       await p.waitForFunction(`Math.abs(innerWidth - 64000 / ${percent}) < 2`);
       for (const tab of tabs) {
         await p.click('#help-tab-' + tab);
-        const { height, width, scrollWidth } = await p.evaluate(`(() => {
+        const { height, width, scrollWidth, rightGap } = await p.evaluate(`(() => {
           const body = document.querySelector('#help-body');
-          return { height: body.clientHeight, width: body.clientWidth, scrollWidth: body.scrollWidth };
+          const close = document.querySelector('#help-close').getBoundingClientRect();
+          return { height: body.clientHeight, width: body.clientWidth, scrollWidth: body.scrollWidth,
+            rightGap: Math.abs(body.getBoundingClientRect().right - 12 - 12 - close.right) };
         })()`);
         expect(height, `${percent}% ${tab} 본문`).toBeGreaterThan(0);
         expect(scrollWidth, `${percent}% ${tab} 본문`).toBeLessThanOrEqual(width);
-        for (const selector of ['#help-search', '#help-tab-' + tab, '#help-tour']) {
+        expect(rightGap, `${percent}% ${tab} 닫기 줄맞춤`).toBeLessThanOrEqual(1);
+        for (const selector of ['#help-search', '#help-tab-' + tab, '#help-tour', '#help-close']) {
           expect(await p.evaluate(`(() => {
             const control = document.querySelector('${selector}');
             control.scrollIntoView({ block: 'nearest' });
             // :focus-visible의 outline 2px과 offset 2px.
             const ring = 4;
             const box = control.getBoundingClientRect();
-            const containers = ['#help-sheet', '.help-tabs'];
+            const containers = ['#help-sheet'];
+            if (control.closest('.help-tabs')) containers.push('.help-tabs');
             if (control.matches('.help-tab-list button')) containers.push('.help-tab-list');
             return containers.map((container) => {
               const clip = document.querySelector(container);

@@ -64,6 +64,7 @@ test('Esc, 닫기, 바깥 누르기로 닫힌다', async ({ tauriPage: p }) => {
   await p.waitForFunction(`!document.getElementById('usage-pop')`, 5000);
   await p.click('#usage-open');
   await p.waitForSelector('#usage-pop');
+  await expect(p.locator('#usage-close')).toHaveAttribute('title', '닫기 (Esc)');
   await p.click('#usage-close');
   await p.waitForFunction(`!document.getElementById('usage-pop')`, 5000);
   await p.click('#usage-open');

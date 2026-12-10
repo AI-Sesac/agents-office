@@ -7,6 +7,7 @@ import { ON_WINDOWS } from "../../platform";
 import { level, pct, topWindow, untilReset, type Usage } from "../../usage";
 import { clock } from "../../chatview";
 import { Bar } from "../../components/Bar";
+import { CloseButton } from "../../components/CloseButton";
 import { Veil } from "../../components/Veil";
 import { Who } from "../../components/Who";
 
@@ -88,7 +89,7 @@ export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onL
         </div>
         <div className="row">
           <button type="button" className="icon bare-icon" id="usage-refresh" aria-label="새로 고침" aria-busy={reading} disabled={reading} onClick={onRefresh}><Glyph name="refresh" /></button>
-          <button type="button" className="icon bare-icon" id="usage-close" aria-label="닫기" onClick={onClose}><Glyph name="x" /></button>
+          <CloseButton id="usage-close" onClose={onClose} />
         </div>
       </div>
       {AIS.map((ai) => {
@@ -207,7 +208,10 @@ export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusL
     <>
     <Veil onClose={close}>
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && close()}>
-        <h2 id="ai-setup-title">AI 연결</h2>
+        <div className="sheet-head">
+          <h2 id="ai-setup-title">AI 연결</h2>
+          <CloseButton id="ai-close" onClose={close} autoFocus={!focusLogin} />
+        </div>
         <div id="ai-setup"><AiList statuses={statuses} action={button} busy={installing ? { [installing.ai]: "설치 중" } : undefined} /></div>
         {loginFailed && <p className="fail login-fail" role="alert">로그인을 완료하지 못했습니다.</p>}
         {guide && statuses?.[guide] === "missing" && (
@@ -217,9 +221,8 @@ export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusL
             ))}
           </ol>
         )}
-        <div className="actions spread">
+        <div className="actions">
           <button className="with-icon" type="button" id="ai-find" onClick={onFind} disabled={AIS.some((ai) => !statuses[ai])}><Glyph name="refresh" size={18} />다시 찾기</button>
-          <button type="button" id="ai-close" className="primary" autoFocus={!focusLogin} onClick={close}>닫기</button>
         </div>
       </div>
     </Veil>

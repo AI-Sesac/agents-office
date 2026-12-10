@@ -101,7 +101,7 @@ test('고른 뒤에도 창이 떠 있어 이어서 눌러 볼 수 있고, 닫기
   await click('Monokai');
   expect(await p.evaluate(`document.documentElement.dataset.palette`)).toBe('monokai');
   expect(await p.count('#settings-sheet')).toBe(1);
-  await expect(p.locator('#settings-close')).toHaveText('닫기');
+  await expect(p.locator('#settings-close')).toHaveAttribute('aria-label', '닫기');
   await p.click('#settings-close');
   await p.waitForFunction(`!document.querySelector('#settings-sheet')`);
   // 닫아도 고른 것은 그대로다.

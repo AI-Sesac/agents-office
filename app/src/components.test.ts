@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { Bar } from "./components/Bar";
 import { Chip } from "./components/Chip";
+import { CloseButton } from "./components/CloseButton";
 import { RoleList } from "./components/RoleList";
 import { RoleRow } from "./components/RoleRow";
 import { StateDot } from "./components/StateDot";
@@ -10,6 +11,13 @@ import { Switch } from "./components/Switch";
 import { Who } from "./components/Who";
 import { RoleIcon } from "./icons";
 import { ROLE_NAME } from "./roles";
+
+it("CloseButton은 닫기 이름표와 글자 없는 ×를 그린다", () => {
+  const markup = renderToStaticMarkup(createElement(CloseButton, { id: "x", onClose: () => {} }));
+  expect(markup).toMatch(/aria-label="닫기"/);
+  expect(markup.replace(/<[^>]+>/g, "")).toBe("");
+  expect(markup).toMatchSnapshot();
+});
 
 it("Who의 AI 이름과 꺼짐 표시를 그린다", () => {
   expect(renderToStaticMarkup(createElement(Who, { ai: "claude", off: true }))).toMatchSnapshot();

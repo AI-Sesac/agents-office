@@ -4,6 +4,7 @@ import { HELP_FAQ, HELP_MANUAL, HELP_TABS, helpDocs, helpKeys, searchHelp, type 
 import { Glyph } from "../../icons";
 import { ON_WINDOWS } from "../../platform";
 import { Veil } from "../../components/Veil";
+import { CloseButton } from "../../components/CloseButton";
 
 const HELP_DOCS = helpDocs(ON_WINDOWS);
 const HELP_KEYS = helpKeys(ON_WINDOWS);
@@ -45,9 +46,12 @@ export function Help({ onClose, onTour }: { onClose: () => void; onTour: () => v
           if (query) setQuery("");
           else if (!e.repeat) onClose();
         }}>
+        <div className="sheet-head">
+          <h2 id="help-title">도움말</h2>
+          <CloseButton id="help-close" onClose={onClose} />
+        </div>
         <div className="settings-content help-content">
           <div className="help-tabs">
-            <h2 id="help-title">도움말</h2>
             <input id="help-search" type="search" aria-label="도움말 검색" placeholder="검색" value={query}
               onChange={(e) => { setTarget(null); setQuery(e.target.value); }} />
             <div className="help-tab-list settings-tabs" role="group" aria-labelledby="help-title">
@@ -113,9 +117,6 @@ export function Help({ onClose, onTour }: { onClose: () => void; onTour: () => v
               );
             })}
           </div>
-        </div>
-        <div className="actions">
-          <button type="button" id="help-close" className="primary" onClick={onClose}>닫기</button>
         </div>
       </div>
     </Veil>
