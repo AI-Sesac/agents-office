@@ -129,18 +129,19 @@ test('설정 창 캡처', async ({ tauriPage: p }) => {
         await p.screenshot({ path: prefix + tab + '.png' });
       }
     }
-    for (const theme of ['light', 'dark']) {
+    for (const theme of ['light', 'dark', 'solarized-dark']) {
       await p.click('#settings-tab-theme');
       await p.click(`#settings-theme [data-item="${theme}"]`);
       await p.waitForFunction(`document.documentElement.dataset.palette === '${theme}'`);
       await p.click('#settings-tab-notify');
       await expect(p.locator('#settings-tab-notify')).toHaveText('알림');
       await settle();
-      await p.screenshot({ path: `/tmp/settings-tab-notify-${theme}.png` });
+      await p.screenshot({ path: theme === 'solarized-dark' ? '/tmp/settings-notify-solarized.png' : `/tmp/settings-tab-notify-${theme}.png` });
       await p.click('#settings-tab-control');
-      await expect(p.locator('#settings-browser-on')).toHaveAttribute('aria-pressed', 'true');
+      await expect(p.locator('#settings-browser-switch')).toHaveAttribute('aria-checked', 'true');
       await settle();
-      await p.screenshot({ path: `/tmp/settings-tab-control-${theme}.png` });
+      await p.screenshot({ path: theme === 'solarized-dark' ? '/tmp/settings-control-solarized.png' : `/tmp/settings-tab-control-${theme}.png` });
+      if (theme === 'solarized-dark') continue;
       await p.click('#settings-tab-privacy');
       await expect(p.locator('#settings-privacy-title')).toHaveText('개인정보 처리 방침 및 보안 안내');
       await settle();

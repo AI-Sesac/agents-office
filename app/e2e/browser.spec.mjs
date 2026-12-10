@@ -98,10 +98,10 @@ test('기본 켬, 끔 전환, 브라우저 조작, 사이트 승인, 탭과 로�
     const look = async () => (await inv(p, 'browser_look', { roomId: room.id, shot: false })).ok;
     await test.step('기본 켬에서 끔으로 바꾸면 명령을 실행하지 않는다', async () => {
       await settings(p);
-      await expect(p.locator('#settings-browser-on')).toHaveAttribute('aria-pressed', 'true');
+      await expect(p.locator('#settings-browser-switch')).toHaveAttribute('aria-checked', 'true');
       expect(await p.evaluate("document.querySelector('#settings-browser-open').disabled")).toBe(false);
-      await p.click('#settings-browser-off');
-      await expect(p.locator('#settings-browser-off')).toHaveAttribute('aria-pressed', 'true');
+      await p.click('#settings-browser-switch');
+      await expect(p.locator('#settings-browser-switch')).toHaveAttribute('aria-checked', 'false');
       expect(await p.evaluate("document.querySelector('#settings-browser-open').disabled")).toBe(true);
       await p.click('#settings-close');
       const reply = await send(`open ${local}/disabled`);
@@ -112,9 +112,9 @@ test('기본 켬, 끔 전환, 브라우저 조작, 사이트 승인, 탭과 로�
 
     await test.step('켬에서 열기, 입력, 클릭, 콘솔 오류, 말에 붙은 PNG를 확인한다', async () => {
       await settings(p);
-      await expect(p.locator('#settings-browser-off')).toHaveAttribute('aria-pressed', 'true');
-      await p.click('#settings-browser-on');
-      await expect(p.locator('#settings-browser-on')).toHaveAttribute('aria-pressed', 'true');
+      await expect(p.locator('#settings-browser-switch')).toHaveAttribute('aria-checked', 'false');
+      await p.click('#settings-browser-switch');
+      await expect(p.locator('#settings-browser-switch')).toHaveAttribute('aria-checked', 'true');
       await p.click('#settings-close');
       const reply = await send(`open ${local}/\ntype 1 "입력 값"\nclick 2\nshot`);
       expect(reply.body).toContain('open 됨, type 됨, click 됨, shot 됨');

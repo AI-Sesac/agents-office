@@ -32,6 +32,15 @@ button:not(:disabled):active { background: var(--sel); }
 button.primary { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 button.primary:not(:disabled):active { background: color-mix(in srgb, var(--ink) 80%, #000); }
 button:disabled { opacity: 0.4; }
+/* 켬은 글자색 바탕과 오른쪽 손잡이, 끔은 테두리와 왼쪽 손잡이로 표시한다. */
+button.switch { position: relative; flex: none; width: 46px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+/* 누르는 자리를 위아래 8px, 좌우 6px 넓힌다. */
+button.switch::before { content: ""; position: absolute; inset: -8px -6px; }
+button.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 4px; background: var(--border); transition: translate .15s ease; }
+button.switch[aria-checked="true"] { background: var(--ink); border-color: var(--ink); }
+button.switch[aria-checked="true"]::after { translate: 20px 0; background: var(--bg); }
+button.switch[aria-checked="true"]:not(:disabled):active { background: color-mix(in srgb, var(--ink) 80%, #000); }
+@media (prefers-reduced-motion: reduce) { button.switch::after { transition: none; } }
 button.wide { width: 100%; }
 button.icon { width: 40px; height: 40px; padding: 0; border-radius: 8px; display: grid; place-items: center; flex: none; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -466,17 +475,29 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 #settings-privacy h4:first-child { margin-top: 0; }
 #settings-privacy h5 { font-size: 17px; margin: 4px 0 0; }
 .settings-desc { margin: 0 0 8px; color: var(--muted); font-size: 15px; }
-#settings-mcp-claude, #settings-mcp-codex { display: flex; flex-wrap: wrap; gap: 8px; }
-#settings-mcp-claude h4, #settings-mcp-codex h4 { flex-basis: 100%; margin: 8px 0 0; }
-#settings-body [data-mcp-name] { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-#settings-body section + section { margin-top: 24px; }
-#settings-sheet[data-tab="control"] section + section { margin-top: 12px; }
+.settings-items { display: flex; flex-direction: column; gap: 4px; }
+.settings-item { display: flex; align-items: center; gap: 16px; min-height: 40px; }
+.settings-item-text { flex: 1; min-width: 0; }
+#settings-body .settings-item-text h3 { margin: 0; }
+.settings-item-text .settings-desc { margin: 0; }
+.settings-item-label { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.settings-item-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-item-state { flex: 0 0 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 15px; }
+.settings-item > button.small { flex: none; }
+/* 전역 .fail은 화면 전체 실패용 배치다. */
+#settings-body .settings-fail { display: block; flex: none; gap: 0; margin: 2px 0 0; color: var(--error); font-size: 15px; }
+.settings-empty { display: flex; align-items: center; min-height: 40px; color: var(--muted); font-size: 15px; }
+:is(#settings-mcp-claude, #settings-mcp-codex) > h4 { font-size: 16px; font-weight: 600; margin: 16px 0 4px; }
+#settings-mcp-claude > h4 { margin-top: 12px; }
+#settings-body > section + section { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+/* 알림 스위치의 오른쪽 클릭 영역을 본문 안에 둔다. */
+#settings-sheet[data-tab="notify"] #settings-body { padding-right: 6px; }
+#settings-sheet:is([data-tab="control"], [data-tab="privacy"]) #settings-body { padding-right: 12px; }
+#settings-sheet:is([data-tab="control"], [data-tab="privacy"]) #settings-body > section:last-child { padding-bottom: 32px; }
 .settings-row { flex-wrap: wrap; }
-.settings-hooks-note { flex-basis: 100%; margin: 0; }
 #settings-notify-line, #settings-browser-line { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: 15px; }
 #settings-browser-line:empty { min-height: 0; margin: 0; }
 #settings-notify-line.fail, #settings-browser-line.fail { display: block; color: var(--error); }
-.settings-browser-row { margin-top: 8px; }
 #settings-browser-confirm { margin: auto; border: 1px solid var(--line); color: var(--ink); }
 #settings-browser-confirm:not([open]) { display: none; }
 #settings-browser-confirm::backdrop { background: var(--tour-scrim); }
@@ -546,13 +567,13 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .dot.s-working { animation: none; } }
 
 /* 스크롤 막대. 넘칠 때만 얇은 막대가 항상 보인다. 대화, 입력창, 목록이 같은 모양을 쓴다. */
-.log, .rooms, .info, .sheet, .inbox textarea { scrollbar-gutter: auto; }
+.log, .rooms, .info, .sheet, .inbox textarea, #settings-body { scrollbar-gutter: auto; }
 /* 글은 칸의 너비에서 줄이 바뀌므로 가로로는 스크롤할 것이 없다. 글자 크기를 바꾸면 너비가 소수점으로 떨어져 가로로 1px쯤 밀리는 것을 막는다. */
 .inbox textarea { overflow-x: hidden; overflow-y: auto; }
-.log::-webkit-scrollbar, .rooms::-webkit-scrollbar, .info::-webkit-scrollbar, .sheet::-webkit-scrollbar, .inbox textarea::-webkit-scrollbar { width: 12px; }
-.log::-webkit-scrollbar-thumb, .rooms::-webkit-scrollbar-thumb, .info::-webkit-scrollbar-thumb, .sheet::-webkit-scrollbar-thumb, .inbox textarea::-webkit-scrollbar-thumb { background: var(--off); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; min-height: 36px; }
-.log::-webkit-scrollbar-thumb:hover, .rooms::-webkit-scrollbar-thumb:hover, .info::-webkit-scrollbar-thumb:hover, .sheet::-webkit-scrollbar-thumb:hover, .inbox textarea::-webkit-scrollbar-thumb:hover { background-color: var(--border); }
-.log::-webkit-scrollbar-track, .rooms::-webkit-scrollbar-track, .info::-webkit-scrollbar-track, .sheet::-webkit-scrollbar-track, .inbox textarea::-webkit-scrollbar-track { background: transparent; }
+.log::-webkit-scrollbar, .rooms::-webkit-scrollbar, .info::-webkit-scrollbar, .sheet::-webkit-scrollbar, .inbox textarea::-webkit-scrollbar, #settings-body::-webkit-scrollbar { width: 12px; }
+.log::-webkit-scrollbar-thumb, .rooms::-webkit-scrollbar-thumb, .info::-webkit-scrollbar-thumb, .sheet::-webkit-scrollbar-thumb, .inbox textarea::-webkit-scrollbar-thumb, #settings-body::-webkit-scrollbar-thumb { background: var(--off); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; min-height: 36px; }
+.log::-webkit-scrollbar-thumb:hover, .rooms::-webkit-scrollbar-thumb:hover, .info::-webkit-scrollbar-thumb:hover, .sheet::-webkit-scrollbar-thumb:hover, .inbox textarea::-webkit-scrollbar-thumb:hover, #settings-body::-webkit-scrollbar-thumb:hover { background-color: var(--border); }
+.log::-webkit-scrollbar-track, .rooms::-webkit-scrollbar-track, .info::-webkit-scrollbar-track, .sheet::-webkit-scrollbar-track, .inbox textarea::-webkit-scrollbar-track, #settings-body::-webkit-scrollbar-track { background: transparent; }
 .chip-tag:has(> .dot:only-child) { padding: 0 6px; }
 
 /* 걸린 시간 */

@@ -6,7 +6,7 @@ const tabs = [['theme', '테마'], ['size', '글자 크기'], ['update', '업데
 
 const codexHook = '#settings-hooks-codex';
 const codexNote = '#settings-hooks-codex-note';
-const approvalNeeded = '코덱스 (승인 필요): 켬';
+const approvalNeeded = '코덱스 (승인 필요)';
 const open = async (p) => {
   await p.click('#settings');
   await p.waitForSelector('#settings-sheet');
@@ -28,9 +28,9 @@ const resizeContent = async (p, height) => {
   if (actual !== height) await resize(p, 1440, height + (height - actual));
   await p.waitForFunction(`innerWidth === 1440 && innerHeight === ${height}`);
 };
-const noScroll = async (p, label, tab) => {
+const noScroll = async (p, label, tab, percent = 100) => {
   if (tab === 'control') {
-    await expect(p.locator('#settings-browser-on')).toHaveAttribute('aria-pressed', 'true');
+    await expect(p.locator('#settings-browser-switch')).toHaveAttribute('aria-checked', 'true');
     for (const ai of ['claude', 'codex']) await p.waitForSelector(`#settings-hooks-${ai}:enabled`);
     expect(await p.evaluate(`(() => {
       const a = document.querySelector('#settings-hooks-claude').getBoundingClientRect();
@@ -42,7 +42,35 @@ const noScroll = async (p, label, tab) => {
         && box.top >= body.top && box.bottom <= body.bottom)
         && (a.right <= b.left || a.bottom <= b.top);
     })()`), `${label} 브라우저, 로그인 정보와 사용자 훅 위치`).toBe(true);
+    expect(await p.evaluate(`(() => {
+      const switches = [...document.querySelectorAll('#settings-body [role=switch]')];
+      const browser = document.querySelector('#settings-browser-switch').getBoundingClientRect();
+      const title = document.querySelector('#settings-browser-title').getBoundingClientRect();
+      const note = document.querySelector('#settings-hooks-codex-note');
+      return {
+        noText: switches.every(el => el.textContent === ''),
+        aligned: switches.every(el => Math.abs(el.getBoundingClientRect().right - browser.right) <= 1),
+        sameRow: browser.left >= title.right && browser.top < title.bottom && browser.bottom > title.top,
+        noteInRow: !note || !!note.closest('.settings-item')?.querySelector('#settings-hooks-codex'),
+        paddingBottom: getComputedStyle(document.querySelector('#settings-body > section:last-child')).paddingBottom,
+      };
+    })()`), `${label} 스위치와 아래 여백`).toEqual({
+      noText: true, aligned: true, sameRow: true, noteInRow: true, paddingBottom: '32px',
+    });
     expect(await p.evaluate("document.querySelector('#settings-body').tabIndex")).toBe(0);
+  }
+  if (tab === 'notify') {
+    expect(await p.evaluate(`(() => {
+      const body = document.querySelector('#settings-body');
+      return body.scrollWidth <= body.clientWidth;
+    })()`), `${label} 가로 넘침`).toBe(true);
+  }
+  const sectionCount = { update: 2, newroom: 2, notify: 2, control: 3 }[tab];
+  // WebKit은 확대·축소 시 테두리를 화면 픽셀에 맞춰 반올림한다.
+  if (sectionCount && percent === 100) {
+    expect(await p.evaluate(`[...document.querySelectorAll('#settings-body > section + section')]
+      .map(section => getComputedStyle(section).borderTopWidth)`), `${label} 챕터 구분선`)
+      .toEqual(Array(sectionCount - 1).fill('1px'));
   }
   if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
   if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
@@ -155,8 +183,8 @@ test('높이 640px의 다섯 배율에서 여덟 탭 목록과 제어 및 개인
       await open(p);
       for (const [tab, label] of tabs) {
         await p.click('#settings-tab-' + tab);
-        if (tab === 'control') await expect(p.locator(codexHook)).toHaveText(approvalNeeded);
-        await noScroll(p, `640px ${percent}% ${label}`, tab);
+        if (tab === 'control') await expect(p.locator(codexHook)).toHaveAttribute('aria-label', approvalNeeded);
+        await noScroll(p, `640px ${percent}% ${label}`, tab, percent);
       }
       await p.click('#settings-close');
       await closed(p);
@@ -578,7 +606,7 @@ test('코덱스 훅이 승인 전이면 승인 필요를 보이고, 창으로 �
   const codex = p.locator(codexHook);
   const note = p.locator(codexNote);
   const refreshUntil = (label) => p.waitForFunction(`(() => {
-    if (document.querySelector('${codexHook}')?.textContent === ${JSON.stringify(label)}) return true;
+    if (document.querySelector('${codexHook}')?.getAttribute('aria-label') === ${JSON.stringify(label)}) return true;
     window.dispatchEvent(new Event('focus'));
     return false;
   })()`);
@@ -586,15 +614,17 @@ test('코덱스 훅이 승인 전이면 승인 필요를 보이고, 창으로 �
     await inv(p, 'hooks_set', { ai: 'codex', on: true });
     await open(p);
     await p.click('#settings-tab-control');
-    await expect(codex).toHaveText(approvalNeeded);
-    await expect(codex).toHaveAttribute('aria-label', '코덱스 (승인 필요)');
+    await expect(codex).toHaveAttribute('aria-checked', 'true');
+    await expect(codex).toHaveAttribute('aria-label', approvalNeeded);
+    expect(await p.evaluate(`document.querySelector('${codexHook}').closest('.settings-item')
+      .querySelector('.settings-item-state').textContent`)).toBe('(승인 필요)');
     await expect(note).toBeVisible();
     const guidance = await p.evaluate(`document.querySelector('${codexNote}').textContent`);
     expect(guidance).toBe('코덱스를 열어 승인해야 실행됩니다.');
     expect(guidance).not.toMatch(/[·—]/);
 
     fs.renameSync(hooksPath, offPath);
-    await refreshUntil('코덱스: 켬');
+    await refreshUntil('코덱스');
     expect(await p.count(codexNote)).toBe(0);
 
     fs.renameSync(offPath, hooksPath);
@@ -602,7 +632,8 @@ test('코덱스 훅이 승인 전이면 승인 필요를 보이고, 창으로 �
     await expect(note).toBeVisible();
 
     await p.click(codexHook);
-    await expect(codex).toHaveText('코덱스: 끔');
+    await expect(codex).toHaveAttribute('aria-checked', 'false');
+    await expect(codex).toHaveAttribute('aria-label', '코덱스');
     expect(await p.count(codexNote)).toBe(0);
   } finally {
     if (fs.existsSync(offPath)) fs.renameSync(offPath, hooksPath);

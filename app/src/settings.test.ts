@@ -1,6 +1,6 @@
 import { memoryBackend } from "./backend";
 import { describe, expect, it } from "vitest";
-import { claudeToolPrefix, hookLabel, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
+import { claudeToolPrefix, hookDetail, hookLabel, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
 
 describe("설정 단축키", () => {
   const comma = { code: "Comma", key: ",", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
@@ -117,4 +117,14 @@ it("코덱스 훅의 승인 상태와 플러그인 이름을 표시한다", () =
 
 it("가짜 백엔드에서는 코덱스 훅의 미승인 항목이 없다", async () => {
   expect(await memoryBackend().codexHooksPending()).toEqual({ pending: 0, names: [] });
+});
+
+it("코덱스의 승인 전 훅 이름을 보조 상태로 표시한다", () => {
+  expect(hookDetail("codex")).toBe("");
+  expect(hookDetail("codex", { pending: 0, names: ["ponytail"] })).toBe("");
+  expect(hookDetail("claude", { pending: 1, names: ["ponytail"] })).toBe("");
+  const names = ["ponytail", "postman", "orca"];
+  expect([0, 1, 2, 3].map((count) => hookDetail("codex", { pending: 3, names: names.slice(0, count) }))).toEqual([
+    "승인 필요", "ponytail, 승인 필요", "ponytail, postman, 승인 필요", "ponytail 외 2개, 승인 필요",
+  ]);
 });

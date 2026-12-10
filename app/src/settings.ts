@@ -29,12 +29,17 @@ export const HOOK_AIS = { claude: "클로드", codex: "코덱스" } as const;
 export type HookAi = keyof typeof HOOK_AIS;
 export type HooksPending = { pending: number; names: string[] };
 
-export function hookLabel(ai: HookAi, pending?: HooksPending | null): string {
-  const label = HOOK_AIS[ai];
-  if (ai !== "codex" || !pending?.pending) return label;
+/** 이름 옆 괄호에 붙일 글. 코덱스에 승인 전 훅이 있을 때만 있다. */
+export function hookDetail(ai: HookAi, pending?: HooksPending | null): string {
+  if (ai !== "codex" || !pending?.pending) return "";
   const { names } = pending;
   const plugins = names.length > 2 ? `${names[0]} 외 ${names.length - 1}개` : names.join(", ");
-  return `${label} (${plugins ? plugins + ", " : ""}승인 필요)`;
+  return `${plugins ? plugins + ", " : ""}승인 필요`;
+}
+
+export function hookLabel(ai: HookAi, pending?: HooksPending | null): string {
+  const detail = hookDetail(ai, pending);
+  return detail ? `${HOOK_AIS[ai]} (${detail})` : HOOK_AIS[ai];
 }
 
 export const MCP_AIS = { claude: "클로드", codex: "코덱스" } as const;

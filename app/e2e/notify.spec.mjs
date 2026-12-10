@@ -103,13 +103,13 @@ test('알림을 누르면 대상 방을 열고 없는 방은 무시한다', asyn
 test('알림 탭은 켬과 끔을 저장하고 테스트 알림을 5초 뒤에 보낸다', async ({ tauriPage: p }) => {
   await p.evaluate("(localStorage.removeItem('office.notify'), true)");
   await notifyTab(p);
-  expect(await p.getAttribute('#settings-notify-off', 'aria-pressed')).toBe('true');
-  for (const [choice, saved] of [['on', '1'], ['off', null]]) {
-    await p.click('#settings-notify-' + choice);
+  await expect(p.locator('#settings-notify-switch')).toHaveAttribute('aria-checked', 'false');
+  for (const [on, saved] of [[true, '1'], [false, null]]) {
+    await p.click('#settings-notify-switch');
     expect(await p.evaluate("localStorage.getItem('office.notify')")).toBe(saved);
     await p.click('#settings-close');
     await notifyTab(p);
-    expect(await p.getAttribute('#settings-notify-' + choice, 'aria-pressed')).toBe('true');
+    await expect(p.locator('#settings-notify-switch')).toHaveAttribute('aria-checked', String(on));
   }
   expect(await notices(p)).toEqual([]);
   const start = await p.evaluate('performance.now()');

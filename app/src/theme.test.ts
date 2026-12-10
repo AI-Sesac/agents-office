@@ -13,7 +13,8 @@ function contrast(a: string, b: string): number {
 }
 
 // 실제 CSS에서 선택과 hover의 섞는 비율을 읽는다.
-const mapMix = [...readFileSync(new URL("./styles.css", import.meta.url), "utf8")
+const styles = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const mapMix = [...styles
   .matchAll(/^\.map-list li button\[aria-current="true"\](:hover)? \{ background: color-mix\(in srgb, var\(--sel\) (\d+)%, var\(--ink\)\)/gm)];
 
 function mixHex(a: string, b: string, aPercent: number): string {
@@ -25,6 +26,32 @@ function mixHex(a: string, b: string, aPercent: number): string {
 }
 
 describe("테마", () => {
+  it("스위치의 켬과 끔이 모든 테마에서 구분된다", () => {
+    const token = (suffix: string, property: string) => {
+      const rule = styles.split("\n").find((line) => line.startsWith(`button.switch${suffix} {`));
+      const match = rule?.match(new RegExp(` ${property}: [^;]*var\\((--[a-z-]+)\\);`));
+      expect(match, `button.switch${suffix} ${property}`).toBeTruthy();
+      return match![1];
+    };
+    const offBorder = token("", "border");
+    const offBg = token("", "background");
+    const offThumb = token("::after", "background");
+    const onBg = token('[aria-checked="true"]', "background");
+    const onThumb = token('[aria-checked="true"]::after', "background");
+    for (const id of THEME_IDS) {
+      const vars = cssVars(id);
+      for (const [a, b, label] of [
+        [offBorder, "--bg", "끔 테두리와 시트"],
+        [offThumb, offBg, "끔 손잡이와 바탕"],
+        [onBg, "--bg", "켬 바탕과 시트"],
+        [onThumb, onBg, "켬 손잡이와 바탕"],
+        [onBg, offBg, "켬과 끔 바탕"],
+      ]) {
+        expect(contrast(vars[a], vars[b]), `${id} ${label}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
   it("남겨 둔 값이 없거나 모르는 값이면 시스템을 따른다", () => {
     expect(parseMode(null)).toBe("system");
     expect(parseMode("")).toBe("system");

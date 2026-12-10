@@ -6,6 +6,7 @@ import { Chip } from "./components/Chip";
 import { RoleList } from "./components/RoleList";
 import { RoleRow } from "./components/RoleRow";
 import { StateDot } from "./components/StateDot";
+import { Switch } from "./components/Switch";
 import { Who } from "./components/Who";
 import { RoleIcon } from "./icons";
 import { ROLE_NAME } from "./roles";
@@ -55,4 +56,16 @@ it("Chip의 파일 이름과 빼기 버튼을 그린다", () => {
 
 it("Bar의 사용량과 너비 상한을 그린다", () => {
   expect(renderToStaticMarkup(createElement(Bar, { ai: "codex", used: 105 }))).toMatchSnapshot();
+});
+
+it.each([
+  ["켬", { on: true, label: "클로드" }],
+  ["끔", { on: false, label: "코덱스" }],
+  ["비활성", { on: false, disabled: true, label: "코덱스" }],
+  ["제목 참조", { on: true, labelledBy: "settings-browser-title" }],
+  ["MCP", { on: true, label: "pencil", "data-mcp-ai": "codex", "data-mcp-name": "pencil" }],
+] as const)("Switch (%s)는 글자 없이 네이티브 단추를 그린다", (_, props) => {
+  const markup = renderToStaticMarkup(createElement(Switch, { ...props, onToggle: () => {} }));
+  expect(markup).toMatch(/^<button type="button" role="switch" class="switch" [^>]+><\/button>$/);
+  expect(markup).toMatchSnapshot();
 });

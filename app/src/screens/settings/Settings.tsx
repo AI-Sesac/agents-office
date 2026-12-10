@@ -10,7 +10,8 @@ import { MOD_KEY } from "../../platform";
 import { savedNotify, saveNotify, TEST_NOTICE } from "../../notify";
 import { saveAuto, savedAuto, type AutoCheck } from "../../update";
 import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, savedSize, sizeScale, stepSize, type SizeId, type ThemeMode } from "../../theme";
-import { allowLabel, groupAllows, hookLabel, type HookAi, type HooksPending, MCP_AIS, mcpSourceLabel, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
+import { allowLabel, groupAllows, HOOK_AIS, hookDetail, hookLabel, type HookAi, type HooksPending, MCP_AIS, mcpSourceLabel, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
+import { Switch } from "../../components/Switch";
 import { Veil } from "../../components/Veil";
 
 const SETTINGS_THEME_MODES: ThemeMode[] = ["system", ...THEME_IDS];
@@ -129,9 +130,11 @@ function AllowSettings({ backend }: { backend: Backend }) {
   );
 }
 
-function HookSwitch({ backend, ai, id, on, setOn, pending }: {
-  backend: Backend; ai: HookAi; id: string; on: boolean | null; setOn: (on: boolean) => void; pending?: HooksPending | null;
+function HookSwitch({ backend, ai, id, on, setOn, pending, note }: {
+  backend: Backend; ai: HookAi; id: string; on: boolean | null; setOn: (on: boolean) => void; pending?: HooksPending | null; note?: ReactNode;
 }) {
+  const name = HOOK_AIS[ai];
+  const detail = hookDetail(ai, on ? pending : null);
   const label = hookLabel(ai, on ? pending : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -153,13 +156,16 @@ function HookSwitch({ backend, ai, id, on, setOn, pending }: {
   }
 
   return (
-    <div className="row settings-row">
-      <button type="button" id={id} role="switch"
-        aria-label={label} aria-checked={on === true}
-        disabled={on === null || busy} onClick={() => void toggle()}>
-        {label}: {on === null ? "확인 중" : on ? "켬" : "끔"}
-      </button>
-      {error && <span className="fail" role="alert">{error}</span>}
+    <div className="settings-item">
+      <div className="settings-item-text">
+        <div className="settings-item-label" title={label}>
+          <span className="settings-item-name">{name}</span>
+          {detail && <span className="settings-item-state">({detail})</span>}
+        </div>
+        {note}
+        {error && <p className="fail settings-fail" role="alert">{error}</p>}
+      </div>
+      <Switch id={id} label={label} on={on === true} disabled={on === null || busy} onToggle={() => void toggle()} />
     </div>
   );
 }
@@ -184,13 +190,17 @@ function McpSwitch({ ai, server, locked, backend, saved }: {
     }
   }
   return (
-    <>
-      <button type="button" role="switch" data-mcp-ai={ai} data-mcp-name={server.name}
-        aria-label={label} aria-checked={server.on} disabled={busy || locked} onClick={() => void toggle()}>
-        {label}: {server.on ? "켬" : "끔"}
-      </button>
-      {failed && <span className="fail" role="alert">MCP 설정을 저장하지 못했습니다.</span>}
-    </>
+    <div className="settings-item">
+      <div className="settings-item-text">
+        <div className="settings-item-label" title={label}>
+          <span className="settings-item-name">{server.name}</span>
+          {detail && <span className="settings-item-state">({detail})</span>}
+        </div>
+        {failed && <p className="fail settings-fail" role="alert">MCP 설정을 저장하지 못했습니다.</p>}
+      </div>
+      <Switch label={label} on={server.on} disabled={busy || locked} onToggle={() => void toggle()}
+        data-mcp-ai={ai} data-mcp-name={server.name} />
+    </div>
   );
 }
 
@@ -217,16 +227,16 @@ function McpGroup({ ai, id, hooks, backend }: { ai: McpAi; id: string; hooks: bo
   }, [backend, ai, hooks, loaded]);
 
   return (
-    <div id={id} role="group" aria-label={MCP_AIS[ai]}>
+    <div id={id} className="settings-items" role="group" aria-label={MCP_AIS[ai]}>
       <h4>{MCP_AIS[ai]}{hooks === false ? " (사용자 훅 끔)" : ""}</h4>
-      {!servers && !failed && <span role="status">확인 중</span>}
-      {servers?.length === 0 && <span>없음</span>}
+      {!servers && !failed && <span className="settings-empty" role="status">확인 중</span>}
+      {servers?.length === 0 && <span className="settings-empty">없음</span>}
       {servers?.map((server) => (
         <McpSwitch key={server.name} ai={ai} backend={backend} locked={hooks !== true}
           server={{ ...server, on: switches.get(server.name) ?? server.on }}
           saved={(on) => setSwitches((current) => new Map(current).set(server.name, on))} />
       ))}
-      {failed && <span className="fail" role="alert">MCP 서버 목록을 불러오지 못했습니다.</span>}
+      {failed && <p className="fail settings-fail" role="alert">MCP 서버 목록을 불러오지 못했습니다.</p>}
     </div>
   );
 }
@@ -295,34 +305,41 @@ function ControlSettings({ backend }: { backend: Backend }) {
 
   return (
     <>
-      <section>
-        <h3 id="settings-browser-title">브라우저</h3>
-        <p className="settings-desc">AI가 웹 화면을 직접 열어 확인합니다.</p>
-        <div className="views" role="group" aria-labelledby="settings-browser-title">
-          <button type="button" id="settings-browser-on" aria-pressed={status?.on === true} disabled={!status || busy} onClick={() => void pick(true)}>켬</button>
-          <button type="button" id="settings-browser-off" aria-pressed={status?.on === false} disabled={!status || busy} onClick={() => void pick(false)}>끔</button>
-        </div>
-        {status && (
-          <div className="row settings-row settings-browser-row">
-            {status.apps.length === 0 ? <>
-              <span id="settings-browser-none">Chrome 또는 Edge가 필요합니다.</span>
-              <button type="button" id="settings-browser-get" disabled={busy} onClick={() => void change(() => backend.browserDownloadOpen(), "Chrome 다운로드 페이지를 열지 못했습니다.")}>Chrome 받기</button>
-            </> : <>
-              {status.apps.length > 1 ? (
-                <select aria-label="브라우저 선택" id="settings-browser-app" value={status.app ?? ""} disabled={busy} onChange={(e) => void pick(undefined, e.target.value)}>
-                  {status.apps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-                </select>
-              ) : <span>{status.apps[0].name}</span>}
-              <button type="button" id="settings-browser-open" disabled={!status.on || busy} onClick={() => void change(() => backend.browserOpen(), "브라우저를 열지 못했습니다.", "열었습니다.")}>창 열기</button>
-            </>}
+      <section aria-labelledby="settings-browser-title">
+        <div className="settings-items">
+          <div className="settings-item">
+            <div className="settings-item-text">
+              <h3 id="settings-browser-title">브라우저</h3>
+              <p className="settings-desc">AI가 웹 화면을 직접 열어 확인합니다.</p>
+            </div>
+            <Switch id="settings-browser-switch" labelledBy="settings-browser-title" on={status?.on === true}
+              disabled={!status || busy} onToggle={() => { if (status) void pick(!status.on); }} />
           </div>
-        )}
-        <p id="settings-browser-line" className={line.failed ? "fail" : undefined} role={line.failed ? "alert" : "status"}>{line.text}</p>
-      </section>
-      <section>
-        <h3 id="settings-browser-login">로그인 정보</h3>
-        <p className="settings-desc">AI용 창의 로그인 정보는 따로 저장됩니다.</p>
-        <button type="button" id="settings-browser-clear" disabled={busy} onClick={() => confirmClear.current?.showModal()}>삭제</button>
+          {status && (
+            <div className="settings-item">
+              {status.apps.length === 0 ? <>
+                <span className="settings-item-text" id="settings-browser-none">Chrome 또는 Edge가 필요합니다.</span>
+                <button className="small" type="button" id="settings-browser-get" disabled={busy} onClick={() => void change(() => backend.browserDownloadOpen(), "Chrome 다운로드 페이지를 열지 못했습니다.")}>Chrome 받기</button>
+              </> : <>
+                <div className="settings-item-text">
+                  {status.apps.length > 1 ? (
+                    <select aria-label="브라우저 선택" id="settings-browser-app" value={status.app ?? ""} disabled={busy} onChange={(e) => void pick(undefined, e.target.value)}>
+                      {status.apps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                    </select>
+                  ) : <span className="settings-item-name">{status.apps[0].name}</span>}
+                </div>
+                <button className="small" type="button" id="settings-browser-open" disabled={!status.on || busy} onClick={() => void change(() => backend.browserOpen(), "브라우저를 열지 못했습니다.", "열었습니다.")}>창 열기</button>
+              </>}
+            </div>
+          )}
+          <div className="settings-item">
+            <div className="settings-item-text">
+              <span className="settings-item-name" id="settings-browser-login">로그인 정보</span>
+              <p className="settings-desc">AI용 창의 로그인 정보는 따로 저장됩니다.</p>
+            </div>
+            <button className="small" type="button" id="settings-browser-clear" disabled={busy} onClick={() => confirmClear.current?.showModal()}>삭제</button>
+          </div>
+        </div>
         <dialog ref={confirmClear} id="settings-browser-confirm" className="sheet narrow" role="alertdialog" aria-labelledby="settings-browser-confirm-title" aria-describedby="settings-browser-confirm-effect" onKeyDown={(e) => e.stopPropagation()}>
           <h2 id="settings-browser-confirm-title">로그인 정보 삭제</h2>
           <p id="settings-browser-confirm-effect">삭제하면 다시 로그인해야 합니다.</p>
@@ -331,14 +348,17 @@ function ControlSettings({ backend }: { backend: Backend }) {
             <button type="button" className="primary" onClick={clear}>삭제</button>
           </div>
         </dialog>
+        <p id="settings-browser-line" className={line.failed ? "fail" : undefined} role={line.failed ? "alert" : "status"}>{line.text}</p>
       </section>
-      <section className="row settings-row" aria-labelledby="settings-hooks-title">
+      <section aria-labelledby="settings-hooks-title">
         <h3 id="settings-hooks-title">사용자 훅</h3>
-        <HookSwitch backend={backend} ai="claude" id="settings-hooks-claude" on={claudeHooks} setOn={setClaudeHooks} />
-        <HookSwitch backend={backend} ai="codex" id="settings-hooks-codex" on={codexHooks} setOn={setCodexHooks} pending={codexPending} />
-        {codexHooks && codexPending && codexPending.pending > 0 && (
-          <p id="settings-hooks-codex-note" className="settings-desc settings-hooks-note">코덱스를 열어 승인해야 실행됩니다.</p>
-        )}
+        <div className="settings-items">
+          <HookSwitch backend={backend} ai="claude" id="settings-hooks-claude" on={claudeHooks} setOn={setClaudeHooks} />
+          <HookSwitch backend={backend} ai="codex" id="settings-hooks-codex" on={codexHooks} setOn={setCodexHooks} pending={codexPending}
+            note={codexHooks && codexPending && codexPending.pending > 0
+              ? <p id="settings-hooks-codex-note" className="settings-desc">코덱스를 열어 승인해야 실행됩니다.</p>
+              : null} />
+        </div>
       </section>
       <section aria-labelledby="settings-mcp-title">
         <h3 id="settings-mcp-title">MCP 서버</h3>
@@ -486,11 +506,12 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
             {tab === "notify" && (
               <>
                 <section>
-                  <h3 id="settings-notify-label">작업 알림</h3>
-                  <p className="settings-desc">창이 뒤에 있을 때 작업이 끝나거나 확인이 필요하면 알립니다.</p>
-                  <div className="views" role="group" aria-labelledby="settings-notify-label">
-                    <button type="button" id="settings-notify-on" aria-pressed={notify} onClick={() => pickNotify(true)}>켬</button>
-                    <button type="button" id="settings-notify-off" aria-pressed={!notify} onClick={() => pickNotify(false)}>끔</button>
+                  <div className="settings-item">
+                    <div className="settings-item-text">
+                      <h3 id="settings-notify-label">작업 알림</h3>
+                      <p className="settings-desc">창이 뒤에 있을 때 작업이 끝나거나 확인이 필요하면 알립니다.</p>
+                    </div>
+                    <Switch id="settings-notify-switch" labelledBy="settings-notify-label" on={notify} onToggle={() => pickNotify(!notify)} />
                   </div>
                 </section>
                 <section>
