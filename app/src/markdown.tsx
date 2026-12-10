@@ -2,6 +2,7 @@
  * 마크다운을 화면에 그린다(GFM: 표, 취소선, 할 일 목록, 각주까지). 날 HTML은 그리지 않고 글자로 둔다.
  * 웹 링크(http, https)만 누를 수 있게 그리고(앱이 브라우저로 연다, App의 openLink), 나머지 링크는 글자만 남긴다. 그림은 대체 글만 남긴다.
  */
+import { memo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -32,13 +33,13 @@ const FOOT = { footnoteLabel: "각주" };
 const bullets = (s: string) => s.replace(/^(\s*)•\s/gm, "$1- ");
 
 /** AI의 답. */
-export function Md({ text }: { text: string }) {
+export const Md = memo(function Md({ text }: { text: string }) {
   return (
     <div className="bubble md">
       <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} remarkRehypeOptions={FOOT} components={CHAT}>{bullets(text)}</Markdown>
     </div>
   );
-}
+});
 
 /** 도움말의 설명서와 자주 묻는 질문. */
 export function Doc({ text }: { text: string }) {

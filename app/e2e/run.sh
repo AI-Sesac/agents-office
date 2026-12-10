@@ -19,6 +19,12 @@ if [[ $SPEC == settings.spec.mjs ]]; then
   export OFFICE_E2E_CODEX_HOME=$SETTINGS_TMP/codex
   set -- "$@" env CLAUDE_CONFIG_DIR="$SETTINGS_TMP/claude" CODEX_HOME="$SETTINGS_TMP/codex" PATH="$PWD/e2e/fake-cut:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1
 fi
+if [[ $SPEC == perf.spec.mjs ]]; then
+  PERF_TMP=$(mktemp -d /private/tmp/office-perf-e2e.XXXXXX) || exit 2
+  trap 'rm -rf -- "$PERF_TMP"' EXIT
+  DATA_DIR=$PERF_TMP/data
+  set -- "$@" env PATH="$PWD/e2e/fake-stream:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1
+fi
 if [[ $SPEC == browser.spec.mjs ]]; then
   BROWSER_TMP=$(mktemp -d /private/tmp/office-browser-e2e.XXXXXX) || exit 2
   trap 'rm -rf -- "$BROWSER_TMP"' EXIT

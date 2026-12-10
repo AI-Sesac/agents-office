@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "../../attach";
 import { Md } from "../../markdown";
 import type { Backend } from "../../backend";
@@ -9,7 +9,7 @@ import { type Message, type Room } from "../../rooms";
 import { snippet, speaker } from "../../reply";
 import { matchSkills, putSkill, slashQuery, type Skill } from "../../skills";
 import { type Queued, type Waiting } from "../../talk";
-import { MAP_PITCH, MAP_TICKS, clock, filterMap, mapFrom, mapMax, oneLine } from "../../chatview";
+import { clock, filterMap, mapFrom, mapLayout, oneLine, span } from "../../chatview";
 import { Chip } from "../../components/Chip";
 import { Elapsed } from "../../components/Elapsed";
 import { Who } from "../../components/Who";
@@ -273,10 +273,10 @@ export function Acts({ id, at, onReply, onCopy }: { id: string; at: string; onRe
 
 /** 답글이 가리킨 말. 누르면 그 말로 간다. */
 /** 그 말로 스크롤하고 잠깐 표시한다. 화면에 그 말이 없으면 false. */
-export function jump(id: string): boolean {
+export function jump(id: string, behavior: ScrollBehavior = "smooth"): boolean {
   const el = document.getElementById(`m-${id}`);
   if (!el) return false;
-  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.scrollIntoView({ block: "center", behavior });
   // 다시 눌러도 표시되게 지웠다가 붙인다.
   el.classList.remove("flash");
   void el.offsetWidth;
@@ -298,26 +298,43 @@ export function anchorOf(el: HTMLElement, top: number): { el: Element; off: numb
   return lo < kids.length ? { el: kids[lo], off: kids[lo].getBoundingClientRect().top - top } : null;
 }
 
-export function Quote({ to }: { to: Message }) {
+export function Quote({ to, onGo = jump }: { to: Message; onGo?: (id: string) => void }) {
   return (
-    <button type="button" className="quote" data-quote={to.id} onClick={() => jump(to.id)}>
+    <button type="button" className="quote" data-quote={to.id} onClick={() => onGo(to.id)}>
       <b>{speaker(to)}</b>
       <span>{snippet(to)}</span>
     </button>
   );
 }
 
+const MapRow = memo(function MapRow({ m, n, active, go }: {
+  m: Message; n: number; active: boolean; dayTick: string; go: (id: string) => void;
+}) {
+  return (
+    <li>
+      <button type="button" data-map-row={m.id} aria-current={active} onClick={() => go(m.id)}>
+        <span className="n">{n}</span>
+        <span className="text">{oneLine(m)}</span>
+        <time>{clock(m.createdAt)}</time>
+      </button>
+    </li>
+  );
+});
+
 /**
  * 대화 맵: 대화창 오른쪽 끝에 내 말마다 눈금 하나. 지금 보고 있는 자리의 눈금은 길고 진하다.
  * 눈금에 포인터를 올리거나 키보드로 닿으면 내 말 목록이 뜨고, 찾기로 거를 수 있다. 누르면 그 말로 간다.
  */
-export function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: (id: string) => void }) {
+export const ChatMap = memo(function ChatMap({ users, spot, onGo, dayTick }: { users: Message[]; spot: number; onGo: (id: string) => void; dayTick: string }) {
   const [query, setQuery] = useState("");
-  const rows = filterMap(users, query);
+  const [opened, setOpened] = useState(false);
+  // 긴 방에서는 숨겨진 목록의 줄을 처음 열 때 그린다.
+  const showRows = users.length <= 100 || opened;
+  const rows = useMemo(() => showRows ? filterMap(users, query) : [], [users, query, showRows]);
   const list = useRef<HTMLUListElement>(null);
   // 눈금의 띠는 대화 칸 안에 머문다. 칸의 높이를 재서 위아래로 32px씩 남긴 만큼만 쓴다. 분할이나 작은 창에서는 눈금을 덜 그린다.
   const nav = useRef<HTMLElement>(null);
-  const [room, setRoom] = useState(MAP_TICKS * MAP_PITCH);
+  const [room, setRoom] = useState(0);
   useLayoutEffect(() => {
     const box = nav.current?.parentElement;
     if (!box) return;
@@ -327,18 +344,27 @@ export function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number;
     ro.observe(box);
     return () => ro.disconnect();
   }, []);
-  const max = mapMax(room);
+  const { max, pitch } = mapLayout(room, users.length);
   // 눈금은 지금 위치 둘레의 max개만 그린다. 구간은 지금 위치가 끝에 가까워질 때만 따라 움직인다.
   const [was, setWas] = useState(0);
   const from = mapFrom(users.length, spot, was, max);
   if (from !== was) setWas(from);
   const ticks = users.slice(from, from + max);
   // 목록이 뜨면 지금 위치가 보이게 한다.
-  const show = () => list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
-  const go = (id: string) => {
+  const scrollCurrent = useCallback(() => {
+    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  }, []);
+  useLayoutEffect(() => {
+    if (opened) scrollCurrent();
+  }, [opened, scrollCurrent]);
+  const show = () => {
+    if (showRows) scrollCurrent();
+    else setOpened(true);
+  };
+  const go = useCallback((id: string) => {
     onGo(id);
     (document.activeElement as HTMLElement | null)?.blur();
-  };
+  }, [onGo]);
   return (
     <nav className="map" id="map" ref={nav} aria-label="대화 맵" style={{ "--map-room": `${room}px` } as React.CSSProperties} onMouseEnter={show} onFocus={show} onKeyDown={(e) => { if (e.key === "Escape") (document.activeElement as HTMLElement | null)?.blur(); }}>
       <div className="map-list" id="map-list">
@@ -347,25 +373,17 @@ export function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number;
           <input id="map-find" aria-label="찾기" placeholder="찾기" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
         <ul ref={list}>
-          {rows.map(({ n, m }) => (
-            <li key={m.id}>
-              <button type="button" data-map-row={m.id} aria-current={n - 1 === spot} onClick={() => go(m.id)}>
-                <span className="n">{n}</span>
-                <span className="text">{oneLine(m)}</span>
-                <time>{clock(m.createdAt)}</time>
-              </button>
-            </li>
-          ))}
+          {rows.map(({ n, m }) => <MapRow key={m.id} m={m} n={n} active={n - 1 === spot} dayTick={dayTick} go={go} />)}
         </ul>
       </div>
-      <div className="ticks" style={{ height: ticks.length * MAP_PITCH }}>
+      <div className="ticks" style={{ height: ticks.length * pitch }}>
         {ticks.map((m, k) => (
           <button key={m.id} type="button" className="tick" data-map={m.id} aria-label={`${from + k + 1}`} aria-current={from + k === spot} tabIndex={from + k === spot ? 0 : -1} onClick={() => go(m.id)} />
         ))}
       </div>
     </nav>
   );
-}
+});
 
 export function AiSays({ ai, role, text, attachments, note, took, id, acts, onMenu, working, blocked, cut }: { ai: Ai; role?: Role | null; text: string; attachments?: string[]; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean; blocked?: string | null; cut?: boolean | null }) {
   return (
@@ -400,6 +418,36 @@ export function AiSays({ ai, role, text, attachments, note, took, id, acts, onMe
  * 먼저 보내기, 수정(연필: 쌓인 데서 빼서 입력칸으로 돌려놓는다), 삭제(휴지통).
  */
 /** 차례를 기다리는 작업. 맡을 역할과 맡긴 일의 첫 줄. 누르면 맡긴 일 전체를 펼친다. */
+export type RowHands = {
+  menu: (m: Message, e: React.MouseEvent) => void;
+  reply: (m: Message) => void;
+  copy: (m: Message) => Promise<void>;
+  go: (id: string) => void;
+  refs: (text: string) => React.ReactNode;
+};
+
+export const MessageRow = memo(function MessageRow({ m, quote, sample, h, refsTick }: {
+  m: Message; quote: Message | null; sample: boolean; h: RefObject<RowHands>;
+  refsTick: object | null; dayTick: string;
+}) {
+  if (m.author === "app") return <div className="app-line" id={`m-${m.id}`} data-app-line>{m.body}</div>;
+  const menu = (e: React.MouseEvent) => h.current.menu(m, e);
+  const acts = <Acts id={m.id} at={m.createdAt} onReply={sample ? undefined : () => h.current.reply(m)} onCopy={() => h.current.copy(m)} />;
+  if (m.author === "ai" && m.ai) return (
+    <AiSays ai={m.ai} role={m.role} text={m.body} attachments={m.attachments} id={m.id} blocked={m.blocked} cut={m.cut} onMenu={menu} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={acts} />
+  );
+  return (
+    <div className="line mine" id={`m-${m.id}`} onContextMenu={menu}>
+      <div className="sent">
+        {quote && <Quote to={quote} onGo={(id) => h.current.go(id)} />}
+        {m.attachments.length > 0 && <div className="chips">{m.attachments.map((f) => <Chip key={f} path={f} />)}</div>}
+        {m.body && <p className="bubble">{refsTick ? h.current.refs(m.body) : m.body}</p>}
+        {acts}
+      </div>
+    </div>
+  );
+});
+
 export function JobList({ items, onDelete }: { items: Waiting[]; onDelete: (id: string) => void }) {
   const [open, setOpen] = useState<string | null>(null);
   return (

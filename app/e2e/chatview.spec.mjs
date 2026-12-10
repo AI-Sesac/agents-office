@@ -192,7 +192,9 @@ test('다른 곳에 있는 동안 온 말 앞에 새 메시지 선이 생기고,
 
 test('대화 맵: 내 말마다 눈금, 목록에서 찾고 누르면 그 말로 간다', async ({ tauriPage: p }) => {
   const users = (await inv(p, 'message_list', { roomId: room.id })).ok.filter((m) => m.author === 'user');
-  expect(await p.count('#map .tick')).toBe(users.length);
+  const expectedTicks = `Math.min(${users.length}, Math.floor(Math.max(0, document.querySelector('#part-talk .logwrap').clientHeight - 64) / 5))`;
+  const hasTickCount = `document.querySelectorAll('#map .tick').length === ${expectedTicks}`;
+  await p.waitForFunction(hasTickCount);
   expect(await p.count('#map .tick[aria-current="true"]')).toBe(1);
   // 목록은 평소에 숨어 있다.
   expect(await p.evaluate(`getComputedStyle(document.getElementById('map-list')).display`)).toBe('none');
@@ -210,17 +212,17 @@ test('대화 맵: 내 말마다 눈금, 목록에서 찾고 누르면 그 말로
   await p.waitForFunction(`document.querySelector('#map .tick[aria-current="true"]').dataset.map === '${target.id}'`, 5000);
   await setText(p, '#map-find', '');
   await p.evaluate(`(document.getElementById('map-list').style.display = '', true)`);
-  // 분할로 대화 칸이 낮아지면 눈금을 덜 그려 띠가 대화 칸 안에 머문다. 지금 위치의 눈금은 남는다.
-  const inside = () => p.evaluate(`(() => { const box = document.querySelector('#part-talk .logwrap').getBoundingClientRect(); const t = document.querySelector('#map .ticks').getBoundingClientRect(); return t.top >= box.top && t.bottom <= box.bottom; })()`);
-  expect(await inside()).toBe(true);
+  // 분할로 낮아지면 간격과 눈금 수를 높이에 맞춘다. 지금 위치의 눈금은 남는다.
+  const inside = `(() => { const box = document.querySelector('#part-talk .logwrap').getBoundingClientRect(); const t = document.querySelector('#map .ticks').getBoundingClientRect(); return t.top >= box.top && t.bottom <= box.bottom; })()`;
+  await p.waitForFunction(inside);
   await panes(p, 'split');
-  await p.waitForFunction(`document.querySelectorAll('#map .tick').length < ${users.length}`);
-  expect(await inside()).toBe(true);
+  await p.waitForFunction(hasTickCount);
+  await p.waitForFunction(inside);
   expect(await p.count('#map .tick[aria-current="true"]')).toBe(1);
   // 대화만 보면 다시 전부 그린다.
   await panes(p, 'talk');
-  await p.waitForFunction(`document.querySelectorAll('#map .tick').length === ${users.length}`);
-  expect(await inside()).toBe(true);
+  await p.waitForFunction(hasTickCount);
+  await p.waitForFunction(inside);
 });
 
 test('왼쪽 칸을 접고 펴도 맨 아래와 보던 말을 지킨다', async ({ tauriPage: p }) => {

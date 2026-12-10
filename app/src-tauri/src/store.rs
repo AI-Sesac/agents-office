@@ -1,6 +1,6 @@
 //! 저장: SQLite 파일 하나. 모양은 docs/기술명세.md 5장.
 use rusqlite::{Connection, OptionalExtension, params};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 use tauri::State;
 
@@ -13,6 +13,10 @@ const LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 const SCHEMA: &str = "
 pragma journal_mode = wal;
 pragma foreign_keys = on;
+pragma synchronous = normal;
+pragma busy_timeout = 5000;
+pragma cache_size = -16000;
+pragma temp_store = memory;
 
 create table if not exists rooms (
   id text primary key,
@@ -53,6 +57,7 @@ create table if not exists attachments (
   message_id text not null references messages(id),
   path text not null
 );
+create index if not exists attachments_message on attachments(message_id);
 create table if not exists sessions (
   room_id text not null references rooms(id),
   ai text not null, role text not null,
@@ -87,6 +92,7 @@ create table if not exists confirms (
   result text,
   created_at text not null, decided_at text
 );
+create index if not exists confirms_room on confirms(room_id);
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
@@ -688,12 +694,15 @@ pub fn session_set(db: State<Db>, room_id: String, ai: String, role: String, ses
 
 #[tauri::command]
 pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, String> {
-    let c = db.0.lock().unwrap();
+    messages_in_room(&db.0.lock().unwrap(), &room_id)
+}
+
+fn messages_in_room(c: &Connection, room_id: &str) -> Result<Vec<Message>, String> {
     let mut st = c
         .prepare("select id, room_id, seq, author, ai, role, body, created_at, reply_to, took, blocked, cut from messages where room_id = ?1 order by seq")
         .map_err(err)?;
     let mut list: Vec<Message> = st
-        .query_map([&room_id], |r| {
+        .query_map([room_id], |r| {
             Ok(Message {
                 id: r.get(0)?,
                 room_id: r.get(1)?,
@@ -713,9 +722,20 @@ pub fn message_list(db: State<Db>, room_id: String) -> Result<Vec<Message>, Stri
         .map_err(err)?
         .collect::<Result<_, _>>()
         .map_err(err)?;
-    let mut st = c.prepare("select path from attachments where message_id = ?1 order by rowid").map_err(err)?;
-    for m in &mut list {
-        m.attachments = st.query_map([&m.id], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    let mut st = c.prepare(
+        "select a.message_id, a.path from attachments a
+         join messages m on m.id = a.message_id where m.room_id = ?1 order by a.rowid",
+    ).map_err(err)?;
+    let mut attachments: HashMap<String, Vec<String>> = HashMap::new();
+    let rows = st.query_map([room_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))).map_err(err)?;
+    for row in rows {
+        let (id, path) = row.map_err(err)?;
+        attachments.entry(id).or_default().push(path);
+    }
+    for message in &mut list {
+        if let Some(paths) = attachments.remove(&message.id) {
+            message.attachments = paths;
+        }
     }
     Ok(list)
 }
@@ -949,6 +969,101 @@ pub fn room_folder(c: &Connection, room_id: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn database_pragmas_and_indexes() {
+        struct TempDir(std::path::PathBuf);
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!("office-pragmas-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let dir = TempDir(dir);
+        let path = dir.0.join("office.db");
+        let c = open(&path).unwrap();
+        assert_eq!(c.pragma_query_value(None, "journal_mode", |r| r.get::<_, String>(0)).unwrap(), "wal");
+        for (pragma, expected) in [
+            ("foreign_keys", 1), ("synchronous", 1), ("busy_timeout", 5000),
+            ("cache_size", -16000), ("temp_store", 2), ("user_version", 14),
+        ] {
+            assert_eq!(c.pragma_query_value(None, pragma, |r| r.get::<_, i64>(0)).unwrap(), expected, "{pragma}");
+        }
+        drop(c);
+        let c = open(&path).unwrap();
+        for (index, col) in [("attachments_message", "message_id"), ("confirms_room", "room_id")] {
+            assert_eq!(c.query_row("select name from pragma_index_info(?1)", [index], |r| r.get::<_, String>(0)).unwrap(), col);
+        }
+    }
+
+    #[test]
+    fn messages_in_room_keep_attachment_order() {
+        let c = open(std::path::Path::new(":memory:")).unwrap();
+        c.execute_batch(
+            "insert into rooms(id, topic, folder, created_at) values
+               ('r', '대화', '', '2026-12-10'), ('other', '다른 대화', '', '2026-12-10');
+             insert into messages(id, room_id, seq, author, body, created_at, cut) values
+               ('second', 'r', 2, 'ai', '둘째', '2026-12-10', 1),
+               ('first', 'r', 1, 'user', '첫째', '2026-12-10', null),
+               ('third', 'r', 3, 'app', '셋째', '2026-12-10', null),
+               ('elsewhere', 'other', 1, 'user', '다른 방', '2026-12-10', null);
+             insert into attachments(message_id, path) values
+               ('first', 'z.txt'), ('second', 'q.txt'), ('elsewhere', 'private.txt'),
+               ('first', 'a.txt'), ('second', 'b.txt'), ('first', 'z.txt');",
+        ).unwrap();
+        let messages = messages_in_room(&c, "r").unwrap();
+        let attached: Vec<_> = messages.iter().map(|m| {
+            (m.seq, m.id.as_str(), m.cut, m.attachments.iter().map(String::as_str).collect::<Vec<_>>())
+        }).collect();
+        assert_eq!(attached, [
+            (1, "first", false, vec!["z.txt", "a.txt", "z.txt"]),
+            (2, "second", true, vec!["q.txt", "b.txt"]),
+            (3, "third", false, vec![]),
+        ]);
+        assert!(messages_in_room(&c, "missing").unwrap().is_empty());
+    }
+
+    #[test]
+    fn read_1500_messages_with_attachments() {
+        let mut c = open(std::path::Path::new(":memory:")).unwrap();
+        let tx = c.transaction().unwrap();
+        tx.execute("insert into rooms(id, topic, folder, created_at) values ('r', '긴 대화', '', '2026-12-10')", []).unwrap();
+        let body = "대화 내용을 정리했습니다. ".repeat(60);
+        let mut insert = tx.prepare(
+            "insert into messages(id, room_id, seq, author, body, created_at) values (?1, 'r', ?2, ?3, ?4, '2026-12-10')",
+        ).unwrap();
+        let mut attach = tx.prepare("insert into attachments(message_id, path) values (?1, 'report.txt'), (?1, 'image.png')").unwrap();
+        for seq in 1..=1500 {
+            let id = format!("m{seq}");
+            let author = if seq % 2 == 0 { "ai" } else { "user" };
+            insert.execute(params![id, seq, author, if seq % 2 == 0 { &body } else { "질문" }]).unwrap();
+            if seq % 3 == 0 {
+                attach.execute([id]).unwrap();
+            }
+        }
+        drop((insert, attach));
+        tx.commit().unwrap();
+
+        let mut elapsed = Vec::new();
+        for _ in 0..11 {
+            let start = std::time::Instant::now();
+            let messages = messages_in_room(&c, "r").unwrap();
+            elapsed.push(start.elapsed());
+            assert_eq!(messages.len(), 1500);
+            for (i, m) in messages.iter().enumerate() {
+                assert_eq!(m.seq, (i + 1) as i64);
+                if m.seq % 3 == 0 {
+                    assert_eq!(m.attachments, ["report.txt", "image.png"]);
+                } else {
+                    assert!(m.attachments.is_empty());
+                }
+            }
+        }
+        elapsed.sort_unstable();
+        println!("SQLite 1500 messages / 1000 attachments: median {:?} (11 reads)", elapsed[5]);
+    }
 
     fn sample_seed(id: &str) -> SampleSeed {
         SampleSeed {

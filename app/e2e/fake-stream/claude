@@ -1,0 +1,20 @@
+#!/bin/bash
+if [[ "$1 $2" == "auth status" || "$2" == /usage || "$2" == /model ]]; then
+  exec "$(dirname "$0")/../fake-slow/claude" "$@"
+fi
+cat >/dev/null
+exec node --input-type=module -e '
+const { setTimeout: wait } = await import("node:timers/promises");
+const session_id = "00000000-0000-4000-8000-00000000f00e";
+const emit = (value) => console.log(JSON.stringify({ ...value, session_id }));
+emit({ type: "system", subtype: "init" });
+const piece = "한 줄 ";
+let text = "";
+for (let i = 0; i < Number(process.env.FAKE_DELTAS ?? 150); i++) {
+  await wait(Number(process.env.FAKE_GAP ?? 15));
+  text += piece;
+  emit({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: piece } } });
+}
+emit({ type: "assistant", message: { content: [{ type: "text", text }] } });
+emit({ type: "result", subtype: "success", is_error: false, result: text });
+'

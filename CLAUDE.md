@@ -84,8 +84,8 @@ for c in claude codex agy; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 546건(시험 파일 35개)
-(cd src-tauri && cargo test)          # Rust 시험 76건
+npm test                              # 단위 시험 559건(시험 파일 36개)
+(cd src-tauri && cargo test)          # Rust 시험 79건
 npm run test:scripts                  # 배포 스크립트 시험 6건(가짜 키로 업데이트 서명과 latest.json)
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
 npm run e2e                           # 실제 앱 창을 띄워 205건(시험 파일 43개), 8~9분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
@@ -125,6 +125,7 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 - 시험용 빌드는 시스템 알림을 보내지 않는다. 알림 플러그인을 등록하지 않고, `notify_send`는 `e2e_notices`로 읽는 기록에 적기만 한다(Dock이나 작업 표시줄의 주의 끌기도 하지 않는다). 누름은 `e2e_notice_tap`으로 흉내 내고, 창의 포커스는 시험이 `document.hasFocus`를 바꿔 정한다(`docs/기술명세.md` 4.20).
 - 개발 모드(`tauri dev`)는 시스템 알림을 실제로 보낸다. 맥에서는 Agent Office가 아니라 터미널의 이름과 아이콘으로 뜬다. 앱 이름으로 뜨는지는 배포 빌드에서 본다.
 - `update.spec.mjs`는 `127.0.0.1:8765`에 서버를 띄운다. 그 포트를 쓰는 다른 것이 떠 있으면 실패한다.
+- 긴 대화의 성능 시험 `perf.spec.mjs`는 `e2e/run.sh perf.spec.mjs`로만 돈다(`all.sh`에 없다). 자료를 `/private/tmp/office-perf-e2e.*`에 따로 두고, 가짜 클로드(`e2e/fake-stream`)만 써서 실제 AI를 부르지 않는다. 대화창의 창(80개 넘는 방은 60개만 그림), 스트리밍 묶기, 대화 맵을 고치면 돌린다. 마지막 시험은 창 크기를 1440x900으로 바꾸고, 배율을 0.6으로 바꿨다가 끝에 되돌린다(`docs/기술명세.md` 4.11).
 - `browser.spec.mjs`는 `127.0.0.1:8766`에 서버를 띄우고, 맥에 Chrome이 깔려 있어야 한다(시험용 빌드는 `--headless=new`로 띄워 창이 보이지 않는다). `e2e/run.sh browser.spec.mjs`로만 돈다. 자료는 `e2e/.data`가 아니라 `/private/tmp/office-browser-e2e.*`에 따로 두고 끝나면 지운다. 시험의 끝에서 앱을 `quit`으로 끝내고 AI용 Chrome 프로세스가 0개인지 본다. AI는 `e2e/fake-browser`의 가짜 클로드라 실제 AI를 부르지 않는다.
 - 실제 Chrome과 WebSocket으로 주고받는 Rust 시험(`browser.rs`의 `real_chromium_websocket`)은 평소 `cargo test`에서 무시된다(맥 전용). 리다이렉트 차단, 방 폴더 HTML 열기, 팝업 차단을 볼 때 `(cd src-tauri && cargo test --features e2e -- --ignored real_chromium_websocket)`로 돌린다. Chrome이 깔려 있어야 한다.
 - 개발 모드(`tauri dev`)와 배포 빌드에서 설정의 **제어** 탭으로 브라우저를 켜면 AI용 브라우저 창이 실제로 뜬다(전용 로그인 정보 폴더 `~/Library/Application Support/com.cheng80.agents-office/browser`). 평소 쓰는 Chrome과 따로 돈다. 다 보면 끄거나 **로그인 정보 삭제**로 치운다.

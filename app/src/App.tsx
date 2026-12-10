@@ -1,5 +1,5 @@
 import { CARD_COL, INFO, RAIL, SIDE, cardPlace, colMin } from "./cardcol";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { WEB } from "./markdown";
 import { EMPTY, changedAis, loadCatalog, roleDetail, type Catalog } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
@@ -19,12 +19,12 @@ import { aiBrief, level, readUsage } from "./usage";
 import { createUpdater, savedAuto, scheduleAuto } from "./update";
 import { SIZE_EVENT, THEMES, saveSize, savedMode, savedSize, setMode, sizeKey, sizeScale, stepSize, type SizeId, type ThemeMode } from "./theme";
 import { settingsKey } from "./settings";
-import { doing, firstNew, span, spotOf } from "./chatview";
+import { doing, firstNew, keep, spotOf } from "./chatview";
+import { EDGE, WIN, WIN_MIN, all, around, down, follow, retainVisible, tail, up, type Win } from "./chatwindow";
 import { seedSample } from "./sample";
 import { readTour, shouldSeed, writeTour } from "./tour";
 import { Tour } from "./screens/tour/Tour.tsx";
 import { Bar } from "./components/Bar";
-import { Chip } from "./components/Chip";
 import { Elapsed } from "./components/Elapsed";
 import { Menu, type MenuAt, type MenuItem } from "./components/Menu";
 import { RoleList } from "./components/RoleList";
@@ -35,7 +35,7 @@ import { NewRoom } from "./screens/newroom/NewRoom";
 import { TalkMeter, DeleteRoom, type Pane, Panes, Topic } from "./screens/room/Room";
 import { RoleSheet, SoloSheet } from "./screens/team/Team";
 import { UpdateLine, UpdateAsk } from "./screens/update/Update";
-import { type Draft, Composer, Card, Acts, jump, boxOf, anchorOf, Quote, ChatMap, AiSays, JobList, QueueList } from "./screens/chat/Chat";
+import { type Draft, Composer, Card, jump, boxOf, anchorOf, ChatMap, AiSays, JobList, QueueList, MessageRow, type RowHands } from "./screens/chat/Chat";
 import { Help } from "./screens/help/Help";
 import { Settings } from "./screens/settings/Settings";
 import { Others } from "./screens/status/Others";
@@ -105,6 +105,7 @@ export default function App({ backend }: { backend: Backend }) {
   const [tour, setTour] = useState<"first" | "replay" | null>(null);
   const seedingTour = useRef(false);
   const [, redraw] = useState(0);
+  const [dayTick, setDayTick] = useState(() => new Date().toDateString());
   // 대화 화면과 오피스 화면.
   const [view, setView] = useState<"chat" | "office">("chat");
   // 방의 가운데에 보이는 것(대화, 터미널)과 지금 방의 터미널.
@@ -140,7 +141,10 @@ export default function App({ backend }: { backend: Backend }) {
   const box = useRef("");
   const watch = useRef<ResizeObserver | null>(null);
   // 방마다 마지막으로 보던 자리. 오피스에 다녀오거나 방을 바꿨다 돌아와도 그 자리로 간다. end면 맨 아래에 있었다.
-  const spots = useRef(new Map<string, { top: number; end: boolean }>());
+  const spots = useRef(new Map<string, { top: number; end: boolean; win?: Win; id?: string; off?: number }>());
+  const [win, setWin] = useState(() => all(0));
+  const lastTop = useRef(0);
+  const keepAt = useRef<{ id: string; top: number } | null>(null);
   // 방마다 입력칸에 쓰다 만 것.
   const drafts = useRef(new Map<string, Draft>());
   // 맨 아래에 있는 동안만 새 글을 따라 내려간다. 위로 올려 읽는 중이면 자리를 지킨다.
@@ -177,7 +181,7 @@ export default function App({ backend }: { backend: Backend }) {
   // 글에서 가리킨 다른 방의 말. 아이디(앞 여덟 글자)로 찾아 둔다. 없으면 null.
   const [found, setFound] = useState<Record<string, Message | null>>({});
   // 다른 방의 말로 가려고 방을 바꾼 경우, 그 방의 말이 뜬 뒤에 갈 말.
-  const pending = useRef<string | null>(null);
+  const pending = useRef<{ roomId: string; id: string } | null>(null);
   const current = useRef<string | null>(null);
   current.current = currentId;
 
@@ -187,8 +191,20 @@ export default function App({ backend }: { backend: Backend }) {
     if (id && noticeRooms.current?.some((r) => r.id === id)) setCurrentId(id);
   }), [backend]);
 
-  const talk = useMemo(
+  const { engine: talk, watchLive, forgetLive } = useMemo(
     () => {
+      let frame = 0, timer = 0;
+      let mounted = false;
+      const shown = new Map<string, string>();
+      const cancelLive = () => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+        frame = timer = 0;
+      };
+      const flush = () => {
+        cancelLive();
+        redraw((n) => n + 1);
+      };
       const engine = createTalk(backend, (roomId, what) => {
         if (what === "settled") {
           if (!shouldNotify(savedNotify(), document.hasFocus())) return;
@@ -200,7 +216,20 @@ export default function App({ backend }: { backend: Backend }) {
           }
           return;
         }
-        if (what === "live") return redraw((n) => n + 1);
+        if (what === "live") {
+          if (!mounted) return;
+          const { live, work, problem, who, code } = engine.state(roomId);
+          const flag = JSON.stringify([live?.runId, live?.role, work?.runId, work?.role, problem, who, code]);
+          if (shown.get(roomId) !== flag) {
+            shown.set(roomId, flag);
+            return flush();
+          }
+          if (roomId === current.current && !frame) {
+            frame = requestAnimationFrame(flush);
+            timer = window.setTimeout(flush, 50);
+          }
+          return;
+        }
         if (what === "terms") return void (roomId === current.current && loadTermsFor(roomId));
         if (what === "models") return void reloadCatalog();
         if (what === "usage") {
@@ -209,13 +238,20 @@ export default function App({ backend }: { backend: Backend }) {
         }
         backend.listRooms().then(setRooms);
         if (roomId !== current.current) return;
-        backend.listMessages(roomId).then((list) => roomId === current.current && setMessages(list));
+        backend.listMessages(roomId).then((list) => roomId === current.current && setMessages((prev) => keep(prev, list)));
         backend.listConfirms(roomId).then((list) => roomId === current.current && setCards(list));
       }, () => catalogNow.current ?? Promise.resolve(EMPTY));
-      return engine;
+      return { engine, forgetLive: (id: string) => shown.delete(id), watchLive: () => {
+        mounted = true;
+        return () => {
+          mounted = false;
+          cancelLive();
+        };
+      } };
     },
     [backend, reloadCatalog],
   );
+  useEffect(watchLive, [watchLive]);
 
   // 사용량. 아직 읽지 않은 AI는 없고(undefined), 읽지 못하면 null이다. 다시 읽는 동안에는 앞의 값을 그대로 보인다.
   const [usage, setUsage] = useState<UsageMap>({});
@@ -357,7 +393,7 @@ export default function App({ backend }: { backend: Backend }) {
     setTalkUsage([]);
     if (!currentId) return;
     let stale = false;
-    backend.listMessages(currentId).then((list) => { if (!stale) setMessages(list); });
+    backend.listMessages(currentId).then((list) => { if (!stale) setMessages((prev) => keep(prev, list)); });
     backend.listConfirms(currentId).then((list) => { if (!stale) setCards(list); });
     backend.listUsage(currentId).then((list) => { if (!stale) setTalkUsage(list); });
     return () => { stale = true; };
@@ -499,7 +535,10 @@ export default function App({ backend }: { backend: Backend }) {
   }, [working, okAis, refreshUsage]);
   useEffect(() => {
     const t = setInterval(() => refreshUsage(okAis), 600000);
-    const m = setInterval(() => redraw((n) => n + 1), 60000);
+    const m = setInterval(() => {
+      setDayTick(new Date().toDateString());
+      redraw((n) => n + 1);
+    }, 60000);
     return () => { clearInterval(t); clearInterval(m); };
   }, [okAis, refreshUsage]);
   // 로그인 실패로 끝났으면 그 AI를 로그인 필요로 둔다.
@@ -512,9 +551,17 @@ export default function App({ backend }: { backend: Backend }) {
     const keys = messages.flatMap((m) => (m.author === "user" ? parseRefs(m.body) : [])).filter((r) => r.kind === "msg" && !(r.key in found) && !messages.some((m) => m.id.startsWith(r.key))).map((r) => r.key);
     for (const key of new Set(keys)) backend.findMessage(key).then((m) => setFound((f) => ({ ...f, [key]: m })));
   }, [backend, messages, found]);
+  const goTo = (id: string) => {
+    if (jump(id)) return;
+    const idx = messageIndex.get(id);
+    if (idx === undefined || !currentId) return;
+    pending.current = { roomId: currentId, id };
+    keepAt.current = null;
+    setWin(around(idx, messages.length));
+  };
   const goMsg = (m: Message) => {
-    if (m.roomId === currentId) return void jump(m.id);
-    pending.current = m.id;
+    if (m.roomId === currentId) return goTo(m.id);
+    pending.current = { roomId: m.roomId, id: m.id };
     setCurrentId(m.roomId);
   };
   /** 내 말의 글. 가리킨 말과 방은 누를 수 있게 그린다. 찾지 못한 것은 적힌 그대로 둔다. */
@@ -529,20 +576,85 @@ export default function App({ backend }: { backend: Backend }) {
       return m ? <button key={i} type="button" className="ref" data-ref={part.token} onClick={() => goMsg(m)}>{speaker(m)}: {snippet(m, 30)}</button> : part.token;
     });
   const users = useMemo(() => messages.filter((m) => m.author === "user"), [messages]);
-  const fresh = firstNew(messages, entry.key === entryKey ? entry.seen : null);
+  const fresh = useMemo(() => firstNew(messages, entry.key === entryKey ? entry.seen : null), [messages, entry, entryKey]);
+  const messageIndex = useMemo(() => new Map(messages.map((m, i) => [m.id, i])), [messages]);
+  const len = messages.length;
+  const windowed = len > WIN_MIN;
+  const [windowEntry, setWindowEntry] = useState({ key: "", roomId: currentId, len: 0 });
+  const was = currentId ? spots.current.get(currentId) : undefined;
+  const target = pending.current?.roomId === currentId ? pending.current?.id : undefined;
+  if (windowEntry.key !== entryKey || windowEntry.roomId !== currentId || windowEntry.len !== len) {
+    setWindowEntry({ key: entryKey, roomId: currentId, len });
+    const restoring = windowEntry.key !== entryKey || windowEntry.roomId !== currentId || entering.current;
+    let next = tail(len);
+    if (windowed) {
+      const idx = target ? messageIndex.get(target) : undefined;
+      const first = fresh ? messageIndex.get(fresh) : undefined;
+      if (restoring && idx !== undefined) next = around(idx, len);
+      else if (restoring && was && !was.end) {
+        const at = was.id ? messageIndex.get(was.id) : undefined;
+        next = was.win ? follow(was.win, was.win.to, len, false) : around(at ?? 0, len);
+      } else if (restoring && first !== undefined && first < next.from) {
+        const from = Math.max(0, first - 2);
+        next = { from, to: from + WIN };
+      } else if (!restoring) {
+        const at = was?.id ? messageIndex.get(was.id) : undefined;
+        next = !stick.current && windowEntry.len <= WIN_MIN && at !== undefined
+          ? around(at, len) : follow(win, windowEntry.len, len, stick.current);
+      }
+    }
+    setWin(next);
+  }
   /** 스크롤할 때마다: 맨 아래인지, 대화 맵의 지금 위치, 이 방의 자리를 적어 둔다. */
-  const onScroll = () => {
+  const onScroll = (slide = true, wheel = 0) => {
     const el = log.current;
     if (!el || !currentId || entering.current) return;
-    // 칸의 크기가 바뀌는 사이에 난 스크롤은 사용자가 움직인 것이 아니다. 크기를 지켜보는 쪽이 자리를 맞춘 뒤 다시 부른다.
+    // 칸의 크기가 바뀌는 사이에 난 스크롤은 사용자가 움직인 것이 아니다.
     if (boxOf(el) !== box.current) return;
-    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const y = el.scrollTop;
+    const movement = wheel || y - lastTop.current;
+    lastTop.current = y;
+    const gap = el.scrollHeight - y - el.clientHeight;
+    const bottom = win.to === len && gap < 80;
     stick.current = bottom;
     setAtEnd(bottom);
-    spots.current.set(currentId, { top: el.scrollTop, end: bottom });
-    const top = el.getBoundingClientRect().top;
-    anchor.current = bottom ? null : anchorOf(el, top);
-    setSpot(spotOf(users.map((m) => (document.getElementById(`m-${m.id}`)?.getBoundingClientRect().top ?? 0) - top), el.clientHeight));
+    const { top, bottom: bottomEdge } = el.getBoundingClientRect();
+    const visible = bottom ? null : anchorOf(el, top);
+    anchor.current = visible;
+    const row = visible?.el.id.startsWith("m-") ? visible.el : visible?.el.nextElementSibling;
+    const id = row?.id.startsWith("m-") ? row.id.slice(2) : undefined;
+    const off = id && row ? row.getBoundingClientRect().top - top : undefined;
+    spots.current.set(currentId, { top: y, end: bottom, win: windowed ? win : undefined, id, off });
+
+    const edge = el.clientHeight * EDGE;
+    if (slide && windowed && !keepAt.current) {
+      const next = movement < 0 && win.from > 0 && y < edge ? up(win, len)
+        : movement > 0 && win.to < len && gap < edge ? down(win, len) : null;
+      if (next) {
+        const first = (id ? messageIndex.get(id) : undefined) ?? win.from;
+        const lower = next.to < win.to ? anchorOf(el, bottomEdge)?.el : null;
+        const last = (lower?.id.startsWith("m-") ? messageIndex.get(lower.id.slice(2)) : undefined) ?? win.to - 1;
+        const keep = document.getElementById(`m-${messages[first].id}`);
+        if (keep) {
+          keepAt.current = { id: keep.id, top: keep.getBoundingClientRect().top };
+          setWin(retainVisible(next, { from: first, to: last + 1 }));
+          return;
+        }
+      }
+    }
+    setSpot(spotOf(users.map((m) => {
+      const idx = messageIndex.get(m.id)!;
+      if (idx < win.from) return -Infinity;
+      if (idx >= win.to) return Infinity;
+      return (document.getElementById(`m-${m.id}`)?.getBoundingClientRect().top ?? top) - top;
+    }), el.clientHeight));
+  };
+  // 끝에 닿은 뒤 더 움직이는 휠은 scroll 이벤트를 내지 않는다.
+  const onWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!windowed || e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+    const el = e.currentTarget;
+    if ((e.deltaY < 0 && el.scrollTop <= 0) ||
+        (e.deltaY > 0 && el.scrollHeight - el.scrollTop <= el.clientHeight + 1)) onScroll(true, e.deltaY);
   };
   // 창의 크기나 글자 크기가 바뀌거나 오른쪽 칸을 옆으로 접으면 대화 칸의 크기와 글의 높이가 함께 바뀐다. 맨 아래를 보고 있었으면 맨 아래를, 올려 읽는 중이었으면 보던 말을 지킨다.
   const anchor = useRef<{ el: Element; off: number } | null>(null);
@@ -563,11 +675,20 @@ export default function App({ backend }: { backend: Backend }) {
       else if (stick.current) el.scrollTop = el.scrollHeight;
       // 위로 올려 읽는 중이면 보던 말이 같은 높이에 오게 한다. 칸의 너비가 바뀌면 줄이 다시 나뉘어 위의 글의 높이가 달라진다.
       else if (at?.el.isConnected) el.scrollTop += at.el.getBoundingClientRect().top - el.getBoundingClientRect().top - at.off;
-      scrolled.current();
+      scrolled.current(false);
     });
     watch.current.observe(el);
   }, []);
-  const toEnd = () => log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
+  const followEnd = () => {
+    stick.current = true;
+    if (win.to === len) return;
+    keepAt.current = null;
+    setWin(tail(len));
+  };
+  const toEnd = () => {
+    if (win.to < len) followEnd();
+    else log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
+  };
   // 답의 웹 링크는 브라우저로 연다. 앱 창은 어떤 링크로도 다른 페이지로 넘어가지 않는다.
   useEffect(() => {
     const openLink = (e: MouseEvent) => {
@@ -593,7 +714,7 @@ export default function App({ backend }: { backend: Backend }) {
   }, []);
   // 복사: 그 말 안에서 끌어 고른 글이 있으면 그것만, 없으면 말 전체.
   const deleteItem = (id: string): MenuItem => ({ label: "삭제", icon: "trash", disabled: !!busyOf(id), run: () => askDelete(id) });
-  const msgMenu = (m: Message) => (e: React.MouseEvent) => {
+  const msgMenu = (m: Message, e: React.MouseEvent) => {
     if (sample) {
       openMenu(e, [deleteItem(m.roomId)]);
       return;
@@ -606,13 +727,34 @@ export default function App({ backend }: { backend: Backend }) {
       { label: "메시지 아이디 복사", icon: "copy", run: () => void backend.copyText(msgRef(m.id)) },
     ]);
   };
+  const rowHands: RowHands = { menu: msgMenu, reply: setReply, copy: (m) => backend.copyText(m.body), go: goTo, refs: withRefs };
+  const hands = useRef(rowHands);
+  hands.current = rowHands;
+  const refsTick = useMemo(() => ({}), [rooms, found, messages]);
+  const refsRows = useMemo(() => new Set(users.filter((m) => parseRefs(m.body).length)), [users]);
+  const mapGo = useCallback((id: string) => hands.current.go(id), []);
   // 방을 바꾸거나 오피스, 터미널에서 돌아오면 자리를 다시 맞춘다.
-  useLayoutEffect(() => { entering.current = true; }, [entryKey]);
+  useLayoutEffect(() => {
+    entering.current = true;
+    keepAt.current = null;
+    if (pending.current && pending.current.roomId !== currentId) pending.current = null;
+  }, [entryKey, currentId]);
   // 대화 화면에 떠 있는 방의 말은 본 것으로 친다.
   useEffect(() => {
     const last = messages.at(-1);
     if (entryKey && last) seen.current.set(entryKey, last.seq);
   }, [entryKey, messages]);
+  useLayoutEffect(() => {
+    const at = keepAt.current;
+    keepAt.current = null;
+    const row = at && document.getElementById(at.id);
+    const el = log.current;
+    if (el && row) {
+      el.scrollTop += row.getBoundingClientRect().top - at.top;
+      lastTop.current = el.scrollTop;
+      scrolled.current(false);
+    }
+  }, [win]);
   // 그리기 전에 맞춘다. 그린 뒤에 맞추면 방을 열 때 맨 위가 잠깐 보였다가 내려간다.
   useLayoutEffect(() => {
     const el = log.current;
@@ -620,25 +762,41 @@ export default function App({ backend }: { backend: Backend }) {
     // 여기서 자리를 맞추므로 칸의 크기도 지금 것으로 적는다(분할을 켜고 끄면 높이가, 글이 늘어 스크롤 막대가 생기면 너비가 바뀐다).
     // 적지 않으면 크기를 지켜보는 쪽이 알아채기 전(같은 프레임)에 난 스크롤을 버리고, 뒤늦게 맨 아래로 되돌린다.
     box.current = boxOf(el);
+    const restore = () => {
+      if (!was) return;
+      const row = was.id ? document.getElementById(`m-${was.id}`) : null;
+      if (windowed && row && was.off !== undefined) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
+      else el.scrollTop = was.top;
+    };
     if (entering.current) {
       // 방의 말이 아직 뜨지 않았다.
       if (messages.length === 0 && !live && !problem) return;
       entering.current = false;
-      const was = spots.current.get(currentId);
       // 다른 방의 말을 찾아온 것이면 그 말로 간다.
-      if (pending.current && jump(pending.current)) pending.current = null;
+      if (target && jump(target, windowed ? "instant" : "smooth")) pending.current = null;
       // 위로 올려 읽던 방이면 그 자리로.
-      else if (was && !was.end) el.scrollTop = was.top;
+      else if (was && !was.end) restore();
       // 맨 아래에 있었는데(또는 처음 여는데) 그 뒤에 새 말이 왔으면 새 말의 처음으로.
       else if (fresh) document.getElementById(`m-${fresh}`)?.scrollIntoView({ block: "start" });
       else el.scrollTop = el.scrollHeight;
-      onScroll();
+      onScroll(false);
       return;
     }
-    if (pending.current && jump(pending.current)) return void (pending.current = null);
+    if (target && jump(target, "instant")) {
+      pending.current = null;
+      onScroll(false);
+      return;
+    }
+    if (windowed && was && !was.end && !was.win && !stick.current) {
+      restore();
+      onScroll(false);
+    }
     // 분할을 켜고 끄면 대화 칸의 높이가 바뀐다. 맨 아래를 보고 있었으면 맨 아래를 지킨다.
-    if (stick.current) el.scrollTop = el.scrollHeight;
-  }, [messages, live?.text, !!live, live?.detail, work?.text, !!work, work?.detail, problem, entryKey, pane]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (stick.current) {
+      el.scrollTop = el.scrollHeight;
+      lastTop.current = el.scrollTop;
+    }
+  }, [win, messages, live?.text, !!live, live?.detail, work?.text, !!work, work?.detail, problem, entryKey, pane]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveTopic(topic: string) {
     await backend.setTopic(room!.id, topic);
@@ -767,25 +925,14 @@ export default function App({ backend }: { backend: Backend }) {
             {pane !== "term" && (
             <div className="part part-talk" id="part-talk">
             <div className="logwrap">
-            <div className="log" id="log" ref={setLog} onScroll={onScroll}>
-              {messages.map((m) => [
-                m.id === fresh && <div key="new" className="new-line" id="new-line"><span>새 메시지</span></div>,
-                m.author === "app" ? (
-                  // 앱이 남긴 알림 한 줄. 말풍선이 아니고, 답글이나 복사도 없다.
-                  <div key={m.id} className="app-line" id={`m-${m.id}`} data-app-line>{m.body}</div>
-                ) : m.author === "ai" && m.ai ? (
-                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} attachments={m.attachments} id={m.id} blocked={m.blocked} cut={m.cut} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={sample ? undefined : () => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
-                ) : (
-                  <div key={m.id} className="line mine" id={`m-${m.id}`} onContextMenu={msgMenu(m)}>
-                    <div className="sent">
-                      {m.replyTo && byId.has(m.replyTo) && <Quote to={byId.get(m.replyTo)!} />}
-                      {m.attachments.length > 0 && <div className="chips">{m.attachments.map((f) => <Chip key={f} path={f} />)}</div>}
-                      {m.body && <p className="bubble">{withRefs(m.body)}</p>}
-                      <Acts id={m.id} at={m.createdAt} onReply={sample ? undefined : () => setReply(m)} onCopy={() => backend.copyText(m.body)} />
-                    </div>
-                  </div>
-                ),
-              ])}
+            <div className="log" id="log" ref={setLog} onScroll={() => onScroll()} onWheel={onWheel} style={windowed ? { overflowAnchor: "none" } : undefined}>
+              {messages.slice(win.from, win.to).map((m) => (
+                <Fragment key={m.id}>
+                  {m.id === fresh && <div className="new-line" id="new-line"><span>새 메시지</span></div>}
+                  <MessageRow m={m} quote={byId.get(m.replyTo ?? "") ?? null} sample={sample} h={hands}
+                    refsTick={refsRows.has(m) ? refsTick : null} dayTick={dayTick} />
+                </Fragment>
+              ))}
               {busy && (
                 <div id="live">
                   {[work, live].filter((l): l is Live => !!l).map((l, i, all) => (
@@ -805,7 +952,7 @@ export default function App({ backend }: { backend: Backend }) {
                 </div>
               )}
             </div>
-            {users.length >= 2 && <ChatMap users={users} spot={spot} onGo={(id) => jump(id)} />}
+            {users.length >= 2 && <ChatMap users={users} spot={spot} onGo={mapGo} dayTick={dayTick} />}
             <div className="floaters">
               {!atEnd && (
                 <button type="button" id="to-end" className="icon to-end" aria-label="맨 아래로" onClick={toEnd}>
@@ -816,7 +963,7 @@ export default function App({ backend }: { backend: Backend }) {
             </div>
             {!sample && dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
             {talk.jobs(room.id).length > 0 && <JobList items={talk.jobs(room.id)} onDelete={(id) => void talk.unjob(room.id, id)} />}
-            {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { stick.current = true; void talk.sendNow(room, id); }} onEdit={(id) => {
+            {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { followEnd(); void talk.sendNow(room, id); }} onEdit={(id) => {
               const q = talk.queue(room.id).find((x) => x.id === id);
               if (!q) return;
               talk.unqueue(room.id, id);
@@ -827,7 +974,7 @@ export default function App({ backend }: { backend: Backend }) {
               <div className="sample-actions">
                 <button type="button" id="sample-new" className="primary with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={20} />새 방</button>
               </div>
-            ) : <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!busy} suggest={talk.next(room.id)} since={busy ? Math.min(...[live, work].filter((x) => x !== null).map((x) => x!.began)) : null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { stick.current = true; talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />}
+            ) : <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!busy} suggest={talk.next(room.id)} since={busy ? Math.min(...[live, work].filter((x) => x !== null).map((x) => x!.began)) : null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { followEnd(); talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />}
             </div>
             )}
             {pane !== "talk" && (
@@ -966,6 +1113,7 @@ export default function App({ backend }: { backend: Backend }) {
           onClose={() => setSheet(null)}
           onDelete={async () => {
             await backend.deleteRoom(doomed.id);
+            forgetLive(doomed.id);
             const left = await backend.listRooms();
             setRooms(left);
             // 보던 방을 지웠으면 남은 방 가운데 맨 위의 것을 연다. 다른 방을 지웠으면 보던 방에 그대로 있는다.
