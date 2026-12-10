@@ -1,4 +1,4 @@
-import { test, expect, inv, setText, createRoom, openRoom } from './fixtures.mjs';
+import { test, expect, inv, setText, createRoom, openRoom, openSections, keep } from './fixtures.mjs';
 
 // 고른 모델이 거절됐을 때와 답이 서버 오류로 끊겼을 때. 가짜 claude(e2e/fake-cut)로 띄운다(e2e/all.sh). AI를 부르지 않는다. 방은 스스로 만들고 지운다.
 const TOPIC = '끊김 확인 방';
@@ -7,6 +7,36 @@ const leadModels = (p) => p.evaluate(`[...document.querySelectorAll('#team tr[da
 let room;
 // 거절된 모델의 기록은 기기에 남는다. 시험이 끝나면 처음 값으로 돌려놓는다.
 let refusedWas;
+let restoreRail;
+test.beforeEach(async ({ tauriPage: p }) => {
+  restoreRail = await keep(p, 'office.info.rail');
+});
+test.afterEach(async () => {
+  await restoreRail?.();
+});
+
+const askCard = async (p) => {
+  await setText(p, '#msg', '카드 줘');
+  await p.click('#send');
+  await expect(p.locator('#info:not([data-rail]) #cards .card b')).toHaveText('시험을 돌릴까요?', { timeout: 30000 });
+};
+
+const closeCard = async (p) => {
+  await p.waitForFunction("!document.querySelector('#live')", 30000);
+  await p.click('#info [data-later]');
+  await p.waitForSelector('#info [data-dismiss]');
+  await p.click('#info [data-dismiss]');
+  await p.waitForFunction("!document.querySelector('#cards')");
+};
+
+const resize = async (p, width, height = 900) => {
+  expect(await inv(p, 'e2e_window', { action: 'size', width, height })).toEqual({ ok: true });
+  await p.waitForFunction('innerWidth === ' + width);
+};
+
+const foldRail = async (p) => {
+  if (!await p.count('#info[data-rail]')) await p.click('#info-side');
+};
 
 test('고른 모델이 거절되면 다음 모델로 답하고, 어느 모델로 답했는지 알린다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 30000);
@@ -18,6 +48,7 @@ test('고른 모델이 거절되면 다음 모델로 답하고, 어느 모델로
   room = (await inv(p, 'room_list')).ok.find((r) => r.topic === TOPIC);
   // 앞의 시험이 옆 칸을 접어 두었으면 편다.
   if (await p.evaluate(`document.querySelector('#info').hasAttribute('data-rail')`)) await p.click('#info-side');
+  await openSections(p);
   await expect(p.locator('#room-roles li[data-role="lead"] .detail')).toHaveText('Opus 5.5 (높음)');
   await setText(p, '#msg', '안녕');
   await p.click('#send');
@@ -71,57 +102,60 @@ test('답하다 서버 오류로 끊기면 다시 시도 중임을 알리고, �
   expect(saved.at(-1).body).not.toContain('API Error');
 });
 
-test('1440 창에서 새 카드가 오면 카드 칸이 생기고 띠는 접힌 채로 남는다', async ({ tauriPage: p }) => {
+test('1440 창에서 띠로 접어 둔 동안 새 카드가 오면 띠가 펴지고 역할 아래에 카드가 보인다', async ({ tauriPage: p }) => {
   await openRoom(p, TOPIC);
-  if (!(await p.evaluate("document.querySelector('#info').hasAttribute('data-rail')"))) await p.click('#info-side');
-  await p.waitForSelector('#info[data-rail]');
-  await p.waitForFunction('innerWidth === 1440');
-  await setText(p, '#msg', '카드 줘');
-  await p.click('#send');
-  await expect(p.locator('#card-col .card b')).toHaveText('시험을 돌릴까요?', { timeout: 30000 });
-  expect(await p.count('#info[data-rail]')).toBe(1);
+  await resize(p, 1440);
+  await foldRail(p);
+  await askCard(p);
   expect(await p.count('#rail-cards')).toBe(0);
-  expect(await p.evaluate("localStorage.getItem('office.info.rail')")).toBe('1');
-  await p.waitForFunction("!document.querySelector('#live')", 30000);
-  // 같은 명령의 다음 요청이 새 카드로 저장되도록 첫 카드를 닫는다.
-  await p.click('#card-col [data-later]');
-  await p.waitForSelector('#card-col [data-dismiss]');
-  await p.click('#card-col [data-dismiss]');
-  await p.waitForFunction("!document.querySelector('#card-col')");
+  expect(await p.evaluate("localStorage.getItem('office.info.rail')")).toBe('0');
+  await closeCard(p);
 });
 
 test('1100 창에서 새 카드가 오면 띠가 펼쳐지고 역할 아래에 카드가 보인다', async ({ tauriPage: p }) => {
   await openRoom(p, TOPIC);
-  expect(await inv(p, 'e2e_window', { action: 'size', width: 1100, height: 900 })).toEqual({ ok: true });
-  await p.waitForFunction('innerWidth === 1100');
-  expect(await p.count('#info[data-rail]')).toBe(1);
-  await setText(p, '#msg', '카드 줘');
-  await p.click('#send');
-  await p.waitForFunction("!document.querySelector('#info').hasAttribute('data-rail') && document.querySelector('#info #cards .card b')?.textContent === '시험을 돌릴까요?'", 30000);
-  expect(await p.evaluate("localStorage.getItem('office.info.rail')")).toBe('0');
-  expect(await inv(p, 'e2e_window', { action: 'size', width: 1440, height: 900 })).toEqual({ ok: true });
-  await p.waitForFunction('innerWidth === 1440');
-  await p.waitForFunction("!document.querySelector('#live')", 30000);
-  // 같은 요청을 다시 보내기 전에 카드와 화면을 함께 정리한다.
-  await p.click('#card-col [data-later]');
-  await p.click('#card-col [data-dismiss]');
-  await p.waitForFunction("!document.querySelector('#cards')");
+  await resize(p, 1100);
+  try {
+    await foldRail(p);
+    await askCard(p);
+    expect(await p.evaluate("localStorage.getItem('office.info.rail')")).toBe('0');
+    await closeCard(p);
+  } finally {
+    await resize(p, 1440);
+  }
 });
 
-test('1100 창에서 좌우를 접으면 새 카드가 카드 칸에 뜨고 오른쪽 띠가 유지된다', async ({ tauriPage: p }) => {
-  if (!(await p.count('#info[data-rail]'))) await p.click('#info-side');
+test('1100 창에서 좌우를 접은 뒤 새 카드가 오면 오른쪽 띠만 펴진다', async ({ tauriPage: p }) => {
+  await foldRail(p);
   await p.click('#side-rail');
   try {
-    expect(await inv(p, 'e2e_window', { action: 'size', width: 1100, height: 900 })).toEqual({ ok: true });
-    await p.waitForFunction('innerWidth === 1100');
-    await setText(p, '#msg', '카드 줘');
-    await p.click('#send');
-    await p.waitForFunction("document.querySelector('#card-col #cards .card:has([data-later]) b')?.textContent === '시험을 돌릴까요?'", 30000);
-    expect(await p.count('#info[data-rail], nav.side[data-rail]')).toBe(2);
-    expect(await p.evaluate("localStorage.getItem('office.info.rail')")).toBe('1');
+    await resize(p, 1100);
+    await askCard(p);
+    expect(await p.count('nav.side[data-rail]')).toBe(1);
+    expect(await p.count('#info[data-rail]')).toBe(0);
+    expect(await p.evaluate("localStorage.getItem('office.info.rail')")).toBe('0');
+    await closeCard(p);
   } finally {
-    await inv(p, 'e2e_window', { action: 'size', width: 1440, height: 900 });
-    if (await p.count('#info[data-rail]')) await p.click('#info-side');
+    await resize(p, 1440);
+  }
+});
+
+test('짧은 창에서는 새 카드가 보이도록 오른쪽 칸을 내린다', async ({ tauriPage: p }) => {
+  await openRoom(p, TOPIC);
+  await resize(p, 1100, 640);
+  try {
+    await openSections(p);
+    await p.waitForSelector('#office-mini[data-ready]');
+    await p.evaluate("(document.querySelector('#info').scrollTop = 0, true)");
+    await askCard(p);
+    await p.waitForFunction(`(() => {
+      const info = document.querySelector('#info');
+      const bounds = info.getBoundingClientRect();
+      const top = document.querySelector('#cards').getBoundingClientRect().top;
+      return info.scrollTop > 0 && top >= bounds.top && top < bounds.bottom;
+    })()`);
+  } finally {
+    await resize(p, 1440);
   }
 });
 

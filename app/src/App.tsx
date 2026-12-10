@@ -1,4 +1,4 @@
-import { CARD_COL, INFO, RAIL, SIDE, cardPlace, colMin } from "./cardcol";
+import { HEAD, minChatWidth, savedFold, widthQueries, cardArrived } from "./columns";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { WEB } from "./markdown";
 import { EMPTY, changedAis, loadCatalog, roleDetail, type Catalog } from "./models";
@@ -47,8 +47,8 @@ const Office = lazy(() => import("./office/Office"));
 const Terminals = lazy(() => import("./screens/terminal/Terminals"));
 
 /** 접힘 상태 하나. 누를 때만 바뀌고, 이 기기에 남는다. */
-function useFold(key: string): [boolean, () => void, (f: boolean) => void] {
-  const [folded, setFolded] = useState(() => { try { return localStorage.getItem(key) === "1"; } catch { return false; } });
+function useFold(key: string, initial = false): [boolean, () => void, (f: boolean) => void] {
+  const [folded, setFolded] = useState(() => savedFold(key, initial));
   const set = (f: boolean) => { try { localStorage.setItem(key, f ? "1" : "0"); } catch { /* 남기지 못해도 이번 실행에서는 바뀐다. */ } setFolded(f); };
   const toggle = () => set(!folded);
   return [folded, toggle, set];
@@ -59,7 +59,7 @@ function useWidth(): number {
   useEffect(() => {
     const read = () => setWidth(window.innerWidth);
     // 웹뷰 배율 변경은 resize가 오지 않을 수 있어 기준 너비의 미디어 질의도 듣는다.
-    const queries = [colMin(false, false), colMin(false, true), colMin(true, false), colMin(true, true)].map((n) => window.matchMedia(`(min-width: ${n}px)`));
+    const queries = widthQueries().map((n) => window.matchMedia(`(min-width: ${n}px)`));
     const viewport = new ResizeObserver(read);
     viewport.observe(document.documentElement);
     window.addEventListener("resize", read);
@@ -118,6 +118,7 @@ export default function App({ backend }: { backend: Backend }) {
   // 창 위로 파일을 끌고 들어온 동안에는 대화 영역 전체가 놓는 곳이 된다.
   const [dragging, setDragging] = useState(false);
   const [allCards, setCards] = useState<Confirm[]>([]);
+  const lastWaiting = useRef<{ room: string | null; n: number }>({ room: null, n: 0 });
   const cards = useMemo(() => allCards.filter((c) => c.roomId === currentId), [allCards, currentId]);
   // 각 AI에서 고를 수 있는 모델. 한 번만 묻는다. 대화를 띄울 때의 추천과 역할 화면이 같은 목록을 쓴다.
   // 목록은 앱을 켤 때, 역할을 고르는 창을 열 때, 고른 모델이 거절됐을 때 다시 읽는다. 로그인하거나 다시 찾을 때, 다른 곳에 다녀와 앱으로 돌아왔을 때도
@@ -167,6 +168,8 @@ export default function App({ backend }: { backend: Backend }) {
   const [aisFolded, toggleAis] = useFold("office.ais.folded");
   // 오른쪽 칸을 옆으로 접은 것. 접으면 좁은 띠(역할의 그림과 상태 점, 카드의 수)만 남고 대화 칸이 넓어진다.
   const [railed, toggleRail, setRailed] = useFold("office.info.rail");
+  const [rolesFolded, toggleRoles] = useFold("office.roles.folded", true);
+  const [officeFolded, toggleOffice] = useFold("office.mini.folded");
   const width = useWidth();
   // 테마: 시스템을 따르거나 색 구성 하나로 고정한다. 창의 제목줄도 그 구성의 밝기에 맞춘다.
   const [mode, setModeState] = useState<ThemeMode>(savedMode);
@@ -394,7 +397,12 @@ export default function App({ backend }: { backend: Backend }) {
     if (!currentId) return;
     let stale = false;
     backend.listMessages(currentId).then((list) => { if (!stale) setMessages((prev) => keep(prev, list)); });
-    backend.listConfirms(currentId).then((list) => { if (!stale) setCards(list); });
+    backend.listConfirms(currentId).then((list) => {
+      if (stale) return;
+      // 방을 열며 읽어 온 카드는 새 카드 도착의 기준으로 삼는다.
+      lastWaiting.current = { room: currentId, n: list.filter((card) => card.status === "pending").length };
+      setCards(list);
+    });
     backend.listUsage(currentId).then((list) => { if (!stale) setTalkUsage(list); });
     return () => { stale = true; };
   }, [backend, currentId]);
@@ -472,6 +480,9 @@ export default function App({ backend }: { backend: Backend }) {
   const updater = useMemo(() => createUpdater(backend), [backend]);
   const update = useSyncExternalStore(updater.subscribe, updater.state);
   const modalOpen = !!sheet || update.kind === "ask";
+  const guided = !!tour && sample && !modalOpen;
+  const rolesShut = rolesFolded && !guided;
+  const officeShut = officeFolded && !guided;
   useLayoutEffect(() => {
     if (tour && (modalOpen || !sample)) setTour(null);
     if (welcome && connectionChecked && !modalOpen && sample && !tour) {
@@ -803,24 +814,33 @@ export default function App({ backend }: { backend: Backend }) {
     setRooms((list) => list!.map((r) => (r.id === room!.id ? { ...r, topic } : r)));
   }
 
-  // 좁은 창에서 띠로 접어 둔 동안 이 방에 새 확인 카드가 오면 펼친다. 카드는 사용자가 답해야 일이 이어진다. 방을 바꿔 생긴 차이는 새 카드로 치지 않는다.
+  // 띠로 접어 둔 동안 이 방에 새 확인 카드가 오면 펼친다. 카드는 사용자가 답해야 일이 이어진다. 방을 바꿔 생긴 차이는 새 카드로 치지 않는다.
   const waitingCards = cards.filter((c) => c.status === "pending").length;
   const brief = roomBrief({ room: room ? { solo: room.mode === "solo", sample } : null, busy, problem, waiting: waitingCards });
-  const lastWaiting = useRef<{ room: string | null; n: number }>({ room: null, n: 0 });
+  const [reveal, setReveal] = useState(0);
   useEffect(() => {
     const was = lastWaiting.current;
-    lastWaiting.current = { room: currentId, n: waitingCards };
-    if (was.room === currentId && waitingCards > was.n && railed && cardPlace(width, true, true, sideRailed) === "rail") setRailed(false);
+    const now = { room: currentId, n: waitingCards };
+    lastWaiting.current = now;
+    if (cardArrived(was, now)) {
+      if (railed) setRailed(false);
+      setReveal((n) => n + 1);
+    }
   }, [currentId, waitingCards]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useLayoutEffect(() => {
+    if (!reveal) return;
+    const info = document.getElementById("info");
+    const list = document.getElementById("cards");
+    if (!info || !list) return;
+    const bounds = info.getBoundingClientRect();
+    const cardsTop = list.getBoundingClientRect().top;
+    if (cardsTop >= bounds.bottom) info.scrollTop += cardsTop - bounds.top - 22;
+  }, [reveal]);
+
   const infoRailed = railed && !!room;
-  const hasCards = view === "chat" && !!room && cards.length > 0;
-  const place = cardPlace(width, infoRailed, hasCards, sideRailed);
   // 좌측 칸을 접고 펴도 방 머리와 첨부 파일 줄의 높이는 좁은 쪽을 기준으로 유지한다.
-  const chatWidth = (folded: boolean) => width - (folded ? RAIL : SIDE) - (infoRailed ? RAIL : INFO)
-    - (cardPlace(width, infoRailed, hasCards, folded) === "col" ? CARD_COL : 0);
-  const minChatWidth = Math.min(chatWidth(false), chatWidth(true));
-  // 넓은 창에서는 카드 칸, 좁은 창에서는 역할 아래, 좁은 창의 띠에서는 수만 보인다.
+  const headWidth = minChatWidth(width, infoRailed);
   const cardList = room && cards.length > 0 && (
             <ul className="cards" id="cards">
             {cards.map((card) => (
@@ -844,8 +864,9 @@ export default function App({ backend }: { backend: Backend }) {
     setUsageOpen(!usageOpen);
   };
 
+  const rolesTitle = <h2><button type="button" id="roles-fold" className="fold-title" aria-expanded={!rolesShut} title={rolesShut ? "펼치기" : "접기"} onClick={toggleRoles}>역할<Glyph name={rolesShut ? "chevDown" : "chevUp"} size={18} /></button></h2>;
   const layout = (
-    <div className="app" data-side-rail={sideRailed || undefined} data-rail={(railed && !!room) || undefined} data-cardcol={place === "col" || undefined}>
+    <div className="app" data-side-rail={sideRailed || undefined} data-rail={infoRailed || undefined}>
       <nav className="side" data-rail={sideRailed || undefined} onClick={sideRailed ? (e) => {
         if (!(e.target as Element).closest("button, a, input, [role=dialog]")) setSideRailed(false);
       } : undefined}>
@@ -896,11 +917,11 @@ export default function App({ backend }: { backend: Backend }) {
       ) : (
         <>
       <main className="chat" data-pane={pane}
-        data-head-wrap={minChatWidth <= 620 || undefined}
-        data-head-tight={minChatWidth <= 400 || undefined}
-        data-head-icons={minChatWidth <= 700 || undefined} style={{
-        "--min-chat-width": `${minChatWidth}px`,
-        "--head-width": minChatWidth <= 620 ? `${minChatWidth}px` : "100%",
+        data-head-wrap={headWidth <= HEAD.wrap || undefined}
+        data-head-tight={headWidth <= HEAD.tight || undefined}
+        data-head-icons={headWidth <= HEAD.icons || undefined} style={{
+        "--min-chat-width": `${headWidth}px`,
+        "--head-width": headWidth <= HEAD.wrap ? `${headWidth}px` : "100%",
       } as CSSProperties}>
         {loadFailed && (
           <div className="fail" id="load-failed">
@@ -988,11 +1009,11 @@ export default function App({ backend }: { backend: Backend }) {
         )}
       </main>
 
-      {place === "col" && <aside className="cardcol" id="card-col" aria-label="확인 카드">{cardList}</aside>}
-      <aside className="info" id="info" data-rail={(railed && !!room) || undefined} onClick={railed && room ? toggleRail : undefined}>
+      <aside className="info" id="info" data-rail={infoRailed || undefined} onClick={railed && room ? toggleRail : undefined}>
         {/* 옆으로 접는 단추: 칸의 맨 위, 작은 오피스 위에 자리를 두고 오른쪽 끝에 둔다. 접어도 같은 자리에 있고, 방 머리줄의 단추들과 높이가 같다. */}
         {room && (
           <div className="info-top">
+            {!railed && <h2><button type="button" id="office-fold" className="fold-title" aria-expanded={!officeShut} title={officeShut ? "펼치기" : "접기"} onClick={toggleOffice}>오피스<Glyph name={officeShut ? "chevDown" : "chevUp"} size={18} /></button></h2>}
             <button type="button" id="info-side" className="icon" aria-label={railed ? "오른쪽 칸 펼치기" : "오른쪽 칸 접기"} title={railed ? "펼치기" : "접기"} aria-expanded={!railed} onClick={(e) => { e.stopPropagation(); toggleRail(); }}><Glyph name={railed ? "panelRight" : "panelRightOpen"} size={20} /></button>
           </div>
         )}
@@ -1009,43 +1030,43 @@ export default function App({ backend }: { backend: Backend }) {
                 ))}
               </ul>
             )}
-            {place === "rail" && <button type="button" id="rail-cards" className="rail-cards" aria-label={`확인 카드 ${cards.length}`} title="확인 카드"><Glyph name="cards" />{cards.length}</button>}
+            {cards.length > 0 && <button type="button" id="rail-cards" className="rail-cards" aria-label={`확인 카드 ${cards.length}`} title="확인 카드"><Glyph name="cards" />{cards.length}</button>}
           </>
         )}
         {!(railed && room) && (
           <>
-        {room && (
+        {room && !officeShut && (
           <Suspense fallback={<div className="office mini" />}>
             <Office roomId={room.id} seats={states ? seatsOf(room, states) : []} look={lookOf(room.id)} solo={room.mode === "solo"} onOpen={() => setView("office")} />
           </Suspense>
         )}
         {room && room.mode === "solo" && (
-          <section id="room-solo">
+          <section id="room-solo" data-folded={rolesShut}>
             <div className="row between">
-              <h2>역할</h2>
+              {rolesTitle}
               <div className="row">
-                <button id="to-team" className="small with-icon" disabled={!!live} onClick={() => setSheet("toteam")}><Glyph name="team" size={16} />팀으로</button>
+                {!rolesShut && <button id="to-team" className="small with-icon" disabled={!!live} onClick={() => setSheet("toteam")}><Glyph name="team" size={16} />팀으로</button>}
                 <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("solo")}>바꾸기</button>
               </div>
             </div>
             {/* 1:1 방의 역할은 팀장 하나다. 팀 방의 역할 줄과 같은 모양으로 보인다. */}
-            <ul className="roles detailed">
+            {!rolesShut && <ul className="roles detailed">
               <RoleRow role="lead" ai={room.roles.lead} state={states?.lead} detail={roleDetail(room, "lead", catalog)}>
                 {meter}
               </RoleRow>
-            </ul>
+            </ul>}
           </section>
         )}
         {room && room.mode !== "solo" && (
-          <section id="room-roles">
+          <section id="room-roles" data-folded={rolesShut}>
             <div className="row between">
-              <h2>역할</h2>
+              {rolesTitle}
               {!sample && <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("roles")}>바꾸기</button>}
             </div>
-            <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />
+            {!rolesShut && <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />}
           </section>
         )}
-        {place === "info" && cardList}
+        {cardList}
           </>
         )}
       </aside>
@@ -1129,7 +1150,7 @@ export default function App({ backend }: { backend: Backend }) {
         onAuto={(next) => autoTimer.current?.setMode(next)} check={checkUpdate} checkDisabled={checkDisabled} backend={backend}
         updateLine={<UpdateLine {...updateLineProps} prefix="settings-" />} />}
       {update.kind === "ask" && <UpdateAsk state={update} working={working} onConfirm={() => void updater.confirm(isWorking())} onClose={updater.cancel} />}
-      {tour && sample && !modalOpen && <Tour first={tour === "first"} onExit={(done) => {
+      {guided && <Tour first={tour === "first"} onExit={(done) => {
         if (done || tour === "first") writeTour(done ? "done" : "skipped");
         setTour(null);
         document.getElementById("help")?.focus();

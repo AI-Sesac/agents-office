@@ -1,61 +1,105 @@
-import { test, expect, setText, openRoom, aiReady, keep, keepSize, inv, shortcut, openTour, tourStep, nextTour, deleteSample } from './fixtures.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test, expect, setText, openRoom, createRoom, openSections, aiReady, keep, keepMyAisExpanded, keepSize, inv, shortcut, openTour, tourStep, nextTour, deleteSample } from './fixtures.mjs';
 // 화면 모양을 그림으로 남긴다(e2e/shot-*.png). 통과 여부를 따지는 시험이 아니다. AI를 부르지 않는다.
-// 다른 시험이 만든 자료가 있어야 한다: npm run e2e 다음에 e2e/run.sh shot.spec.mjs
+// 앞 시험에서 캡처할 방이 만들어지지 않았으면 AI 없이 예시 방을 준비한다.
 // 화면이 바뀐 직후에 찍으면 바뀌기 전 모습이 찍힌다. 잠깐 기다린다.
 const settle = () => new Promise((r) => setTimeout(r, 400));
 
 test('화면 캡처', async ({ tauriPage: p }) => {
-  await p.waitForSelector('#rooms .room');
-  await p.waitForSelector('#my-ais [data-status]:not([data-status=""])');
-  await openRoom(p, '인사 파일');
-  await p.waitForSelector('#log .bubble');
-  await settle();
-  await p.screenshot({ path: 'e2e/shot-main.png' });
-  await p.waitForSelector('#office-mini[data-ready]', 30000);
-  await p.click('#office-mini');
-  await p.waitForSelector('#office[data-ready]', 30000);
-  await new Promise((r) => setTimeout(r, 1500));
-  await p.screenshot({ path: 'e2e/shot-office.png' });
-  await p.click('#view-chat');
-  await p.click('#ai-manage');
-  await settle();
-  await p.screenshot({ path: 'e2e/shot-ai.png' });
-  await p.click('#ai-close');
-  await p.click('#roles-edit');
-  await p.waitForFunction(`document.querySelectorAll('#team tr[data-role="build"] select[data-model] option').length > 2`, 30000);
-  await p.evaluate(`(document.querySelector('#team tr[data-role="review"] input[data-ai="codex"]').click(), true)`);
-  await settle();
-  await p.screenshot({ path: 'e2e/shot-roles.png' });
-  await p.click('#team-cancel');
-  await openRoom(p, '인사 파일');
-  await p.click('#room-delete');
-  await settle();
-  await p.screenshot({ path: 'e2e/shot-delete.png' });
-  await p.click('#delete-cancel');
-  await openRoom(p, '카드 방');
-  await p.waitForSelector('#cards .card');
-  await settle();
-  await p.screenshot({ path: 'e2e/shot-card.png' });
-  await openRoom(p, '색 묻기');
-  await p.waitForSelector('#log .bubble');
-  await setText(p, '#msg', '이것도 봐 줘 @영');
-  await p.waitForSelector('#at-list li');
-  await settle();
-  await p.screenshot({ path: 'e2e/shot-at.png' });
-  await setText(p, '#msg', '');
-  await p.evaluate(`window.__TAURI__.event.emit('tauri://drag-enter', { paths: [], position: { x: 1, y: 1 } }).then(() => true)`);
-  await settle();
-  await p.screenshot({ path: 'e2e/shot-drop.png' });
-  await p.evaluate(`window.__TAURI__.event.emit('tauri://drag-leave', {}).then(() => true)`);
-  await p.click('#new-room');
-  await aiReady(p);
-  await setText(p, '#new-topic', '블로그 글');
-  await settle();
-  await p.screenshot({ path: 'e2e/shot-new.png' });
-  await setText(p, '#new-folder-name', '블로그');
-  await settle();
-  await p.screenshot({ path: 'e2e/shot-new-hangul.png' });
-  await p.click('#new-cancel');
+  const before = (await inv(p, 'room_list')).ok;
+  const topics = before.map((room) => room.topic);
+  let example;
+  const mainRoom = '인사 파일';
+  const cardRoom = '카드 방';
+  const filesRoom = '색 묻기';
+  const complete = [mainRoom, cardRoom, filesRoom].every((topic) => topics.includes(topic));
+  const fallback = '화면 확인 방';
+  const restoreRail = await keep(p, 'office.info.rail');
+  const restoreAis = await keepMyAisExpanded(p);
+  const wasRailed = !!await p.count('#info[data-rail]');
+  try {
+    if (wasRailed) await p.click('#info-side');
+    if (!complete) {
+      await p.waitForSelector('#rooms .room');
+      await createRoom(p, fallback);
+      example = (await inv(p, 'room_list')).ok.find((room) => room.topic === fallback);
+      const createdAt = new Date().toISOString();
+      expect(await inv(p, 'message_add', { message: {
+        id: crypto.randomUUID(), roomId: example.id, author: 'user', body: '작업 내용을 확인해 주세요.', createdAt, attachments: [],
+      } })).toEqual({ ok: 1 });
+      expect(await inv(p, 'confirm_add', { confirm: {
+        id: crypto.randomUUID(), roomId: example.id, kind: 'run', summary: '시험을 돌릴까요?', detail: 'echo 확인', createdAt,
+      } })).toEqual({ ok: null });
+      fs.writeFileSync(path.join(example.folder, '영업시간.txt'), '평일 9시~18시');
+      await openRoom(p, before[0].topic);
+    }
+    await p.waitForSelector('#my-ais [data-status]:not([data-status=""])');
+    await openRoom(p, complete ? mainRoom : fallback);
+    await p.waitForSelector('#log .bubble');
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-main.png' });
+    await p.waitForSelector('#office-mini[data-ready]', 30000);
+    await p.click('#office-mini');
+    await p.waitForSelector('#office[data-ready]', 30000);
+    await new Promise((r) => setTimeout(r, 1500));
+    await p.screenshot({ path: 'e2e/shot-office.png' });
+    await p.click('#view-chat');
+    await p.click('#ai-manage');
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-ai.png' });
+    await p.click('#ai-close');
+    await p.click('#roles-edit');
+    await p.waitForFunction(`document.querySelectorAll('#team tr[data-role="build"] select[data-model] option').length > 2`, 30000);
+    await p.evaluate(`(document.querySelector('#team tr[data-role="review"] input[data-ai="codex"]').click(), true)`);
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-roles.png' });
+    await p.click('#team-cancel');
+    await openRoom(p, complete ? mainRoom : fallback);
+    await p.click('#room-delete');
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-delete.png' });
+    await p.click('#delete-cancel');
+    await openRoom(p, complete ? cardRoom : fallback);
+    await p.waitForSelector('#cards .card');
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-card.png' });
+    await p.click('#office-fold');
+    await p.click('#roles-fold');
+    await expect(p.locator('#office-fold')).toHaveAttribute('aria-expanded', 'false');
+    await expect(p.locator('#roles-fold')).toHaveAttribute('aria-expanded', 'false');
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-right-folded.png' });
+    await openSections(p);
+    await openRoom(p, complete ? filesRoom : fallback);
+    await p.waitForSelector('#log .bubble');
+    await setText(p, '#msg', '이것도 봐 줘 @영');
+    await p.waitForSelector('#at-list li');
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-at.png' });
+    await setText(p, '#msg', '');
+    await p.evaluate(`window.__TAURI__.event.emit('tauri://drag-enter', { paths: [], position: { x: 1, y: 1 } }).then(() => true)`);
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-drop.png' });
+    await p.evaluate(`window.__TAURI__.event.emit('tauri://drag-leave', {}).then(() => true)`);
+    await p.click('#new-room');
+    await aiReady(p);
+    await setText(p, '#new-topic', '블로그 글');
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-new.png' });
+    await setText(p, '#new-folder-name', '블로그');
+    await settle();
+    await p.screenshot({ path: 'e2e/shot-new-hangul.png' });
+    await p.click('#new-cancel');
+  } finally {
+    if (example) {
+      await inv(p, 'room_delete', { id: example.id });
+      await openRoom(p, before[0].topic);
+    }
+    if (wasRailed && await p.count('#info-side[aria-expanded="true"]')) await p.click('#info-side');
+    await restoreRail();
+    await restoreAis();
+  }
 });
 
 test('설정 창 캡처', async ({ tauriPage: p }) => {
@@ -141,6 +185,7 @@ test('라이트 테마 샘플 방과 시작 가이드 캡처', async ({ tauriPag
     await openTour(p);
     await shortcut(p, 'Escape', 'Escape', false);
     await p.waitForSelector('#log [data-role="review"]');
+    await openSections(p);
     await p.waitForSelector('#office-mini[data-ready]', 30000);
     await settle();
     await p.screenshot({ path: 'e2e/shot-tour-sample-room.png' });

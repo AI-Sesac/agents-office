@@ -175,13 +175,15 @@ form.head .grow { display: none; }
 /* 20px 패널 아이콘은 38px 단추의 가운데에 둔다. 접으면 띠 너비는 테두리 1px + 여백 10px씩 + 단추 38px이다.
    펼쳐도 오른쪽 여백이 10px(22px - 12px)이므로 단추 자리가 같다. */
 .app[data-rail] { --col-info: 59px; }
-/* 넓은 창의 확인 카드 칸은 대화 칸과 오른쪽 칸 사이에 둔다(cardcol.ts의 colMin). */
-.app[data-cardcol] { grid-template-columns: var(--col-side) minmax(0, 1fr) 340px var(--col-info); }
-.cardcol { border-left: 1px solid var(--line); padding: 22px; min-width: 0; min-height: 0; overflow-y: auto; }
-.cardcol .cards { margin-top: 0; padding-top: 0; border-top: 0; }
 .info[data-rail] { padding: 22px 10px; overflow: hidden; cursor: pointer; }
-.info-top { height: 38px; margin: -7px -12px 16px 0; display: flex; justify-content: flex-end; }
-.info[data-rail] .info-top { margin-right: 0; }
+.info-top { height: 38px; margin: -7px -12px 16px 0; display: flex; justify-content: space-between; align-items: center; }
+.info-top h2 { margin: 0; }
+button.fold-title { font: inherit; height: 38px; padding: 0; border: 0; background: none; display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+button.fold-title svg { color: var(--muted); flex: none; }
+button.fold-title:hover svg { color: var(--ink); }
+button.fold-title:not(:disabled):active { background: none; }
+.info section[data-folded="true"] > .row.between { margin-bottom: 0; }
+.info[data-rail] .info-top { margin-right: 0; justify-content: flex-end; }
 .info-top button.icon { width: 38px; height: 38px; color: var(--muted); border-color: transparent; background: transparent; }
 .info-top button.icon:hover { color: var(--ink); }
 .rail { display: flex; flex-direction: column; align-items: center; gap: 22px; margin-top: 12px; color: var(--muted); }
@@ -544,13 +546,13 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .dot.s-working { animation: none; } }
 
 /* 스크롤 막대. 넘칠 때만 얇은 막대가 항상 보인다. 대화, 입력창, 목록이 같은 모양을 쓴다. */
-.log, .rooms, .info, .cardcol, .sheet, .inbox textarea { scrollbar-gutter: auto; }
+.log, .rooms, .info, .sheet, .inbox textarea { scrollbar-gutter: auto; }
 /* 글은 칸의 너비에서 줄이 바뀌므로 가로로는 스크롤할 것이 없다. 글자 크기를 바꾸면 너비가 소수점으로 떨어져 가로로 1px쯤 밀리는 것을 막는다. */
 .inbox textarea { overflow-x: hidden; overflow-y: auto; }
-.log::-webkit-scrollbar, .rooms::-webkit-scrollbar, .info::-webkit-scrollbar, .cardcol::-webkit-scrollbar, .sheet::-webkit-scrollbar, .inbox textarea::-webkit-scrollbar { width: 12px; }
-.log::-webkit-scrollbar-thumb, .rooms::-webkit-scrollbar-thumb, .info::-webkit-scrollbar-thumb, .cardcol::-webkit-scrollbar-thumb, .sheet::-webkit-scrollbar-thumb, .inbox textarea::-webkit-scrollbar-thumb { background: var(--off); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; min-height: 36px; }
-.log::-webkit-scrollbar-thumb:hover, .rooms::-webkit-scrollbar-thumb:hover, .info::-webkit-scrollbar-thumb:hover, .cardcol::-webkit-scrollbar-thumb:hover, .sheet::-webkit-scrollbar-thumb:hover, .inbox textarea::-webkit-scrollbar-thumb:hover { background-color: var(--border); }
-.log::-webkit-scrollbar-track, .rooms::-webkit-scrollbar-track, .info::-webkit-scrollbar-track, .cardcol::-webkit-scrollbar-track, .sheet::-webkit-scrollbar-track, .inbox textarea::-webkit-scrollbar-track { background: transparent; }
+.log::-webkit-scrollbar, .rooms::-webkit-scrollbar, .info::-webkit-scrollbar, .sheet::-webkit-scrollbar, .inbox textarea::-webkit-scrollbar { width: 12px; }
+.log::-webkit-scrollbar-thumb, .rooms::-webkit-scrollbar-thumb, .info::-webkit-scrollbar-thumb, .sheet::-webkit-scrollbar-thumb, .inbox textarea::-webkit-scrollbar-thumb { background: var(--off); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; min-height: 36px; }
+.log::-webkit-scrollbar-thumb:hover, .rooms::-webkit-scrollbar-thumb:hover, .info::-webkit-scrollbar-thumb:hover, .sheet::-webkit-scrollbar-thumb:hover, .inbox textarea::-webkit-scrollbar-thumb:hover { background-color: var(--border); }
+.log::-webkit-scrollbar-track, .rooms::-webkit-scrollbar-track, .info::-webkit-scrollbar-track, .sheet::-webkit-scrollbar-track, .inbox textarea::-webkit-scrollbar-track { background: transparent; }
 .chip-tag:has(> .dot:only-child) { padding: 0 6px; }
 
 /* 걸린 시간 */

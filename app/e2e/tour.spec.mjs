@@ -10,10 +10,17 @@ test('기존 방 위에서 다시 보기, 클릭 차단, 배율 추적과 접힌
   const restore = await keep(p, 'office.tour');
   const restoreRail = await keep(p, 'office.info.rail');
   const restoreSize = await keepSize(p);
+  const restoreRoles = await keep(p, 'office.roles.folded');
+  const restoreOffice = await keep(p, 'office.mini.folded');
   const railed = () => p.count('#info[data-rail]');
   const wasRailed = await railed();
   try {
     if (wasRailed) await p.click('#info-side');
+    for (const id of ['roles-fold', 'office-fold']) {
+      if (await p.count(`#${id}[aria-expanded="true"]`)) await p.click(`#${id}`);
+    }
+    const stored = () => p.evaluate("['office.roles.folded', 'office.mini.folded'].map(key => localStorage.getItem(key))");
+    const folded = await stored();
     await openTour(p);
     expect(await p.count('#help-sheet')).toBe(0);
     expect(await p.getAttribute('#rooms li:first-child .room', 'aria-current')).toBe('true');
@@ -34,6 +41,11 @@ test('기존 방 위에서 다시 보기, 클릭 차단, 배율 추적과 접힌
     for (const [i, target] of stepTargets.entries()) {
       if (i) await nextTour(p);
       await tourStep(p, i + 1, target);
+      if (i === 2) {
+        expect(await p.count('#room-roles .roles li')).toBe(4);
+        expect(await p.getAttribute('#roles-fold', 'aria-expanded')).toBe('true');
+      }
+      if (i === 3) expect(await p.count('#office-mini')).toBe(1);
     }
     expect(await size(p, 900, 640)).toEqual({ ok: true });
     await shortcut(p, 'Digit0', '0');
@@ -48,6 +60,9 @@ test('기존 방 위에서 다시 보기, 클릭 차단, 배율 추적과 접힌
     }
     await p.click('.tour-actions button:first-child');
     expect(await p.evaluate('document.activeElement.id')).toBe('help');
+    expect(await p.getAttribute('#roles-fold', 'aria-expanded')).toBe('false');
+    expect(await p.count('#office-mini')).toBe(0);
+    expect(await stored()).toEqual(folded);
 
     await shortcut(p, 'Digit0', '0');
     await size(p, 1440, 900);
@@ -71,6 +86,8 @@ test('기존 방 위에서 다시 보기, 클릭 차단, 배율 추적과 접힌
     await restoreRail();
     await restore();
     await restoreSize();
+    await restoreRoles();
+    await restoreOffice();
     await size(p, 1440, 900);
   }
   expect((await inv(p, 'room_list')).ok).toEqual(before);

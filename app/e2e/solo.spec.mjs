@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, inv, setText, aiReady, makeFast, DATA } from './fixtures.mjs';
+import { test, expect, inv, setText, aiReady, openSections, makeFast, DATA } from './fixtures.mjs';
 
 // 1:1 방: 역할을 나누지 않고 AI 하나와 바로 대화한다. 실제 클로드를 여섯 번 부른다(가벼운 모델과 낮은 추론 수준).
 const TOPIC = '혼자 묻는 방';
@@ -34,6 +34,7 @@ test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 팀장 �
   await setText(p, '#new-topic', TOPIC);
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText(TOPIC);
+  await openSections(p);
 
   room = await find(p);
   expect([room.mode, room.ais, room.roles]).toEqual(['solo', ['claude'], { lead: 'claude', design: 'claude', build: 'claude', review: 'claude' }]);

@@ -88,6 +88,13 @@ export const lines = (p, id) => p.evaluate(`(window.__lines[${JSON.stringify(id)
 export const setText = (p, sel, v) =>
   p.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true })); return el.value; })()`);
 
+/** 오른쪽 칸 안의 오피스와 역할을 편다. */
+export async function openSections(p) {
+  for (const id of ['office-fold', 'roles-fold']) {
+    if (await p.count(`#${id}[aria-expanded="false"]`)) await p.click(`#${id}`);
+  }
+}
+
 /** 주제가 같은 첫 방을 연다. */
 export const openRoom = async (p, topic) => {
   const find = `[...document.querySelectorAll('#rooms .room')].find((el) => el.querySelector('b').textContent === ${JSON.stringify(topic)})`;
@@ -95,6 +102,7 @@ export const openRoom = async (p, topic) => {
   await p.waitForFunction(`!!${find}`, 15000);
   await p.evaluate(`(${find}.click(), true)`);
   await expect(p.locator('#topic')).toHaveText(topic);
+  await openSections(p);
 };
 /** 새 방 화면에서 AI 상태 확인이 끝나 켤 수 있는 AI가 생길 때까지 기다린다. 체크박스는 숨겨져 있어 waitForSelector가 기다리지 못한다. */
 export const aiReady = (p) => p.waitForFunction(`!!document.querySelector('.sheet [data-ai]:checked')`, 30000);
@@ -108,6 +116,7 @@ export const createRoom = async (p, topic, ais) => {
   await setText(p, '#new-topic', topic);
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText(topic);
+  await openSections(p);
 };
 // 시험에서 구독 사용량을 아끼려고 쓰는 가벼운 모델. 앱은 이 줄을 추천하지 않으므로 직접 골라 준다.
 // 제미나이는 2026-12-01에 Flash가 목록에서 빠져 Hydrogen의 낮음 단계를 쓴다.
@@ -171,11 +180,18 @@ const sideState = new WeakMap();
 test.beforeEach(async ({ tauriPage: p }) => {
   await p.waitForSelector('#side-rail');
   const folded = !!await p.count(leftRail);
-  sideState.set(p, { folded, restore: await keep(p, 'office.side.rail') });
+  sideState.set(p, {
+    folded,
+    restore: await keep(p, 'office.side.rail'),
+    restoreOffice: await keep(p, 'office.mini.folded'),
+    restoreRoles: await keep(p, 'office.roles.folded'),
+  });
   if (folded) await p.evaluate("(document.getElementById('side-rail').click(), true)");
+  await openSections(p);
 });
 
-test.afterEach(async ({ tauriPage: p }) => {
+/** 앱을 직접 종료하는 시험에서는 종료 전에 복구한다. */
+export async function restorePaneState(p) {
   const saved = sideState.get(p);
   if (!saved) return;
   try {
@@ -184,6 +200,10 @@ test.afterEach(async ({ tauriPage: p }) => {
     }
   } finally {
     await saved.restore();
+    await saved.restoreOffice();
+    await saved.restoreRoles();
     sideState.delete(p);
   }
-});
+}
+
+test.afterEach(async ({ tauriPage: p }) => restorePaneState(p));

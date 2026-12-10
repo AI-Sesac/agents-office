@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, inv, setText, createRoom, DATA, aiReady } from './fixtures.mjs';
+import { test, expect, inv, setText, createRoom, DATA, aiReady, openSections } from './fixtures.mjs';
 
 // 방 만들기, 주제 고치기, 방 전환. 빈 자료에서 시작한다(e2e/all.sh가 비운다).
 // 여기서 만든 것이 재시작 뒤에도 남는지는 persist.spec.mjs가 본다.
@@ -58,9 +58,12 @@ test('방을 만들면 목록과 제목에 뜨고 폴더가 생긴다', async ({
   // 주제에 한글이 있으면 폴더 이름은 room으로 잡힌다.
   expect(shown.endsWith('/rooms/room')).toBe(true);
   expect(await p.count('.sheet .roles li')).toBe(4);
+  // 메시지 시험에서 쓰는 팀장은 e2e의 가짜 클로드로 바꿔 실행할 수 있다.
+  await p.evaluate(`document.querySelectorAll('.sheet [data-ai]:checked:not([data-ai="claude"])').forEach(el => el.click())`);
   await p.click('#new-create');
 
   await expect(p.locator('#topic')).toHaveText('가게 홈페이지');
+  await openSections(p);
   expect(await topics(p)).toEqual(['가게 홈페이지']);
   expect(await p.count('#room-roles .roles li')).toBe(4);
   // 역할마다 모델과 추론 수준이 한 줄로 보인다.
@@ -107,16 +110,21 @@ test('주제를 고치는 동안에도 방 머리의 높이가 같다. 대화 �
   expect(wide[1]).toBe(wide[0]);
   expect(wide[2]).toBe(wide[0]);
   // 대화 칸을 좁히면 방 머리가 두 줄이 된다.
-  await p.evaluate(`(document.querySelector('.chat').style.width = '500px', true)`);
-  await p.waitForFunction(`document.querySelector('.head').getBoundingClientRect().height > ${wide[0]} + 20`);
-  const narrow = await both();
-  expect(narrow[1]).toBe(narrow[0]);
-  expect(narrow[2]).toBe(narrow[0]);
-  await p.evaluate(`(document.querySelector('.chat').style.width = '', true)`);
+  const [width, height] = await p.evaluate('[innerWidth, innerHeight]');
+  const resize = (width) => inv(p, 'e2e_window', { action: 'size', width, height });
+  try {
+    expect(await resize(1100)).toEqual({ ok: true });
+    await p.waitForSelector('main.chat[data-head-wrap]');
+    const narrow = await both();
+    expect(narrow[1]).toBe(narrow[0]);
+    expect(narrow[2]).toBe(narrow[0]);
+  } finally {
+    await resize(width);
+  }
   await p.waitForFunction(`Math.round(document.querySelector('.head').getBoundingClientRect().height) === ${wide[0]}`);
 });
 
-// 이 방의 팀장은 로그인 안 된 AI가 아니므로 실제로 답한다. 답은 chat.spec.mjs가 본다. 여기서는 멈춰 두고 내 말만 본다.
+// 답은 chat.spec.mjs가 본다. 여기서는 바로 멈추고 내 말만 본다.
 test('말을 하면 손실 없이 남는다', async ({ tauriPage: p }) => {
   await say(p, TRICKY);
   await expect(p.locator('#log .mine .bubble')).toHaveText(TRICKY);
@@ -126,7 +134,7 @@ test('말을 하면 손실 없이 남는다', async ({ tauriPage: p }) => {
 });
 
 test('방을 바꾸면 그 방의 대화가 보인다', async ({ tauriPage: p }) => {
-  await createRoom(p, '여행 계획');
+  await createRoom(p, '여행 계획', ['claude']);
   expect(await topics(p)).toEqual(['여행 계획', '우리 가게 홈페이지']);
   expect(await p.count('#log .bubble')).toBe(0);
   await say(p, '제주 2박 3일');
@@ -139,7 +147,7 @@ test('방을 바꾸면 그 방의 대화가 보인다', async ({ tauriPage: p })
 });
 
 test('주제가 같은 방은 폴더가 겹치지 않는다', async ({ tauriPage: p }) => {
-  await createRoom(p, '여행 계획');
+  await createRoom(p, '여행 계획', ['claude']);
   expect(await topics(p)).toEqual(['여행 계획', '여행 계획', '우리 가게 홈페이지']);
   // 주제에 한글이 있으면 모두 room이고, 겹치면 뒤에 2, 3이 붙는다.
   expect(folders()).toEqual(['room', 'room 2', 'room 3']);

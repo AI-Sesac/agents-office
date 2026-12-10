@@ -1,4 +1,4 @@
-import { test, expect, inv, setText, aiReady } from './fixtures.mjs';
+import { test, expect, inv, setText, aiReady, openSections } from './fixtures.mjs';
 
 // 새 방 창에서 역할 바꾸기. 처음에는 추천이 채워져 있고, 바꾸기를 누르면 역할 창과 같은 표로 고친다. AI를 부르지 않는다.
 const picked = (p, role) => p.evaluate(`document.querySelector('#new-team tr[data-role="${role}"] input:checked').dataset.ai`);
@@ -48,6 +48,7 @@ test('새 방 창에는 추천 역할이 모델과 추론 수준과 함께 보�
   await setText(p, '#new-topic', '역할 고른 방');
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText('역할 고른 방');
+  await openSections(p);
   const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === '역할 고른 방');
   expect(room.roles).toEqual({ lead: 'claude', design: 'claude', build: 'claude', review: 'claude' });
   expect(room.levels.design).toBe('xhigh');
@@ -97,6 +98,7 @@ test('1:1도 역할이 있다: 팀장 하나를 그 AI가 맡고, 바꾸기로 �
   await setText(p, '#new-topic', TOPIC);
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText(TOPIC);
+  await openSections(p);
   const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === TOPIC);
   expect(room.mode).toBe('solo');
   expect(room.ais).toEqual(['claude']);

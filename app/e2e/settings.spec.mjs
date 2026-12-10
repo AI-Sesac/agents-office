@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { cardPlace } from '../src/cardcol.ts';
 import { test, expect, inv, keep, keepSize, shortcut, DATA, setText, createRoom, openRoom } from './fixtures.mjs';
 
 const tabs = [['theme', '테마'], ['size', '글자 크기'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림'], ['control', '제어'], ['privacy', '개인정보']];
@@ -462,9 +461,7 @@ test('배율 다섯과 창 너비 둘에서 오른쪽 칸을 펴고 접어도 �
         await zoom(p, width, percent);
         for (const railed of [false, true]) {
           if ((await p.count('#info[data-rail]') > 0) !== railed) await p.click('#info-side');
-          const inner = await p.evaluate('innerWidth');
-          const place = cardPlace(inner, railed, true);
-          const where = place === 'col' ? '#card-col #cards' : place === 'rail' ? '#rail-cards' : '#info #cards';
+          const where = railed ? '#rail-cards' : '#info #cards';
           await p.waitForSelector(where);
           const label = `${width}px / ${percent}% / ${railed ? '접힘' : '펼침'}`;
           await p.waitForFunction(`(() => {
@@ -479,7 +476,7 @@ test('배율 다섯과 창 너비 둘에서 오른쪽 칸을 펴고 접어도 �
             const box = (selector) => document.querySelector(selector).getBoundingClientRect();
             const chat = document.querySelector('main.chat');
             const main = box('main.chat');
-            const head = [...document.querySelectorAll('.head button')].map(el => el.getBoundingClientRect()).filter(r => r.width > 0);
+            const head = [...document.querySelectorAll('.head button')].filter(el => el.getBoundingClientRect().width > 0);
             const card = document.querySelector('#cards')?.closest('aside');
             const columns = getComputedStyle(document.querySelector('.app')).gridTemplateColumns.split(' ').length;
             const within = (r, parent) => r.left >= parent.left - 1 && r.right <= parent.right + 1;
@@ -492,17 +489,24 @@ test('배율 다섯과 창 너비 둘에서 오른쪽 칸을 펴고 접어도 �
               overflow: html.scrollWidth > viewport || chat.scrollWidth > chatWidth,
               side: ['.brand', '.version-area', '#new-room', '#my-ais'].every(sel => within(box(sel), box('nav.side'))),
               brand: Math.round(box('.brand').height),
-              head: head.every((a, i) => within(a, main) && head.slice(i + 1).every(b => !sameLine(a, b) || a.right <= b.left + 1 || b.right <= a.left + 1)),
+              head: head.every((el, i) => {
+                const a = el.getBoundingClientRect();
+                return within(a, main) && head.slice(i + 1).every(next => {
+                  const b = next.getBoundingClientRect();
+                  // 전환 단추는 1px 테두리를 공유하며 WebKit 배율에서 소수 오차가 생긴다.
+                  const shared = el.matches('.panes button') && next.matches('.panes button') ? 1.1 : 1;
+                  return !sameLine(a, b) || a.right <= b.left + shared || b.right <= a.left + shared;
+                });
+              }),
               topic: box('#topic').width,
               send: within(box('#send'), main),
               columns,
-              cardWidth: document.querySelector('#card-col') ? Math.round(box('#card-col').width) : null,
               cardButtons: !card || [...card.querySelectorAll('#cards button')].every(el => within(el.getBoundingClientRect(), card.getBoundingClientRect())),
             };
           })()`);
           expect(layout, label).toEqual({
             overflow: false, side: true, brand: brandHeight, head: true, topic: expect.any(Number), send: true,
-            columns: place === 'col' ? 4 : 3, cardWidth: place === 'col' ? 340 : null, cardButtons: true,
+            columns: 3, cardButtons: true,
           });
           expect(layout.topic, label).toBeGreaterThanOrEqual(60);
           await open(p);

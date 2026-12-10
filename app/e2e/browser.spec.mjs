@@ -3,7 +3,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { PluginClient, TauriPage } from '@srsholmes/tauri-playwright';
-import { test as appTest, expect, inv, setText, createRoom } from './fixtures.mjs';
+import { test as appTest, expect, inv, setText, createRoom, restorePaneState } from './fixtures.mjs';
 
 // The normal fixture tries to stop recording after the app has quit.
 const test = appTest.extend({
@@ -221,6 +221,7 @@ test('기본 켬, 끔 전환, 브라우저 조작, 사이트 승인, 탭과 로�
       expect(processes().length).toBeGreaterThan(0);
       await restore();
       expect(Object.fromEntries(await p.evaluate('Object.entries(localStorage)'))).toEqual(Object.fromEntries(saved));
+      await restorePaneState(p);
       await p.evaluate("(setTimeout(() => window.__TAURI__.core.invoke('quit'), 50), true)");
       await expect.poll(processes, { timeout: 10000 }).toEqual([]);
       exited = true;
