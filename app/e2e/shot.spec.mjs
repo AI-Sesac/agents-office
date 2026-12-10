@@ -93,6 +93,10 @@ test('설정 창 캡처', async ({ tauriPage: p }) => {
       await expect(p.locator('#settings-tab-notify')).toHaveText('알림');
       await settle();
       await p.screenshot({ path: `/tmp/settings-tab-notify-${theme}.png` });
+      await p.click('#settings-tab-control');
+      await p.waitForFunction("!document.querySelector('#settings-browser-on').disabled");
+      await settle();
+      await p.screenshot({ path: `/tmp/settings-tab-control-${theme}.png` });
     }
   } finally {
     try {

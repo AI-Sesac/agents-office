@@ -443,3 +443,70 @@ mod tests {
         assert_eq!(got, vec![root.join("2.1.321").join("h1")]);
     }
 }
+
+#[derive(Clone, serde::Serialize)]
+pub struct BrowserApp {
+    pub id: &'static str,
+    pub name: &'static str,
+    #[serde(skip)]
+    pub executable: PathBuf,
+}
+
+fn browser_candidates(
+    mac_roots: &[PathBuf],
+    windows_roots: &[Option<PathBuf>; 3],
+    windows: bool,
+) -> Vec<BrowserApp> {
+    let mut candidates = Vec::new();
+    for (id, name, windows_path, order) in [
+        ("chrome", "Chrome", r"Google\Chrome\Application\chrome.exe", [0, 1, 2]),
+        ("edge", "Edge", r"Microsoft\Edge\Application\msedge.exe", [1, 0, 2]),
+        ("brave", "Brave", r"BraveSoftware\Brave-Browser\Application\brave.exe", [0, 1, 2]),
+    ] {
+        let paths: Vec<_> = if windows {
+            order.iter()
+                .filter_map(|i| windows_roots[*i].as_ref())
+                .map(|root| root.join(windows_path))
+                .collect()
+        } else {
+            let app = match id {
+                "chrome" => "Google Chrome",
+                "edge" => "Microsoft Edge",
+                _ => "Brave Browser",
+            };
+            mac_roots.iter()
+                .map(|root| root.join(format!("{app}.app/Contents/MacOS/{app}")))
+                .collect()
+        };
+        candidates.extend(paths.into_iter().map(|executable| BrowserApp { id, name, executable }));
+    }
+    candidates
+}
+
+pub fn browsers() -> Vec<BrowserApp> {
+    let roots = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+        .map(|key| std::env::var_os(key).filter(|path| !path.is_empty()).map(PathBuf::from));
+    let mut mac_roots = vec![PathBuf::from("/Applications")];
+    let user = home();
+    if user.is_absolute() {
+        mac_roots.push(user.join("Applications"));
+    }
+    let mut apps = Vec::<BrowserApp>::new();
+    for candidate in browser_candidates(&mac_roots, &roots, cfg!(windows)) {
+        if candidate.executable.is_file() && !apps.iter().any(|app| app.id == candidate.id) {
+            apps.push(candidate);
+        }
+    }
+    apps
+}
+
+#[test]
+fn browser_paths_follow_platform_install_order() {
+    let mac = browser_candidates(&["/Applications".into(), "/user/Applications".into()], &[None, None, None], false);
+    assert_eq!(mac.iter().map(|app| app.id).collect::<Vec<_>>(), ["chrome", "chrome", "edge", "edge", "brave", "brave"]);
+    assert_eq!(mac[1].executable, Path::new("/user/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"));
+    let windows = browser_candidates(&[], &[Some("pf".into()), Some("pf86".into()), Some("local".into())], true);
+    assert_eq!(windows[2].executable, Path::new("local").join(r"Google\Chrome\Application\chrome.exe"));
+    assert_eq!(windows[3].executable, Path::new("pf86").join(r"Microsoft\Edge\Application\msedge.exe"));
+    assert_eq!(windows[8].executable, Path::new("local").join(r"BraveSoftware\Brave-Browser\Application\brave.exe"));
+}

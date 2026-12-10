@@ -44,3 +44,13 @@ describe("확인 요청 읽기", () => {
     expect(allowKey({ kind: "install", detail: "npm install" })).toBeNull();
   });
 });
+
+it("외부 사이트 카드의 허용은 호스트 단위이고 브라우저 요청에서만 만든다", () => {
+  const key = (detail: string) => allowKey({ kind: "browse", detail });
+  expect([ACTION.browse, EFFECT.browse]).toEqual(["열기", "AI가 이 사이트를 엽니다."]);
+  expect(key("HTTPS://Example.COM.:8443/path?q=1")).toBe("site:example.com");
+  expect(key("https://example.com/other")).toBe("site:example.com");
+  expect(key("http://localhost@evil.com")).toBeNull();
+  expect(key("http://localhost:5173")).toBeNull();
+  expect(parseConfirms('<confirm kind="browse" summary="열까요?">https://example.com</confirm>')).toEqual([]);
+});

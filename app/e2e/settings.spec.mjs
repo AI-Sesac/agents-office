@@ -3,6 +3,8 @@ import path from 'node:path';
 import { cardPlace } from '../src/cardcol.ts';
 import { test, expect, inv, keep, keepSize, shortcut, DATA, setText, createRoom, openRoom } from './fixtures.mjs';
 
+const tabs = [['theme', '테마'], ['size', '글자 크기'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림'], ['control', '제어']];
+
 const open = async (p) => {
   await p.click('#settings');
   await p.waitForSelector('#settings-sheet');
@@ -24,7 +26,10 @@ const resizeContent = async (p, height) => {
   if (actual !== height) await resize(p, 1440, height + (height - actual));
   await p.waitForFunction(`innerWidth === 1440 && innerHeight === ${height}`);
 };
-const noScroll = async (p, label) => {
+const noScroll = async (p, label, tab) => {
+  if (tab === 'control') await p.waitForFunction("!document.querySelector('#settings-browser-on').disabled");
+  if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
+  if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
   for (const selector of ['#settings-body', '.settings-tabs']) {
     const { scroll, client, moved, fits } = await p.evaluate(`(() => {
       const el = document.querySelector('${selector}');
@@ -36,8 +41,8 @@ const noScroll = async (p, label) => {
         fits: el.lastElementChild.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom,
       };
     })()`);
-    // WebKit은 배율에 따라 움직일 수 없는 영역도 1 CSS px 차이로 보고한다.
-    expect(scroll - client, `${label} ${selector}`).toBeLessThanOrEqual(1);
+    if (label.startsWith('640px 125%')) console.log(`${label} ${selector} ${scroll}/${client}px`);
+    expect(scroll, `${label} ${selector}`).toBeLessThanOrEqual(client);
     expect({ moved, fits }, `${label} ${selector}`).toEqual({ moved: false, fits: true });
   }
 };
@@ -66,10 +71,9 @@ test('설정은 단추와 단축키로 열리고 닫기, Esc, 바깥 누르기�
   await p.click('#help-close');
 });
 
-test('설정의 여섯 탭이 같은 크기로 열리고 100%에서 스크롤이 없다', async ({ tauriPage: p }) => {
+test('설정의 일곱 탭이 같은 크기로 열리고 100%에서 스크롤이 없다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
-  const tabs = [['theme', '테마'], ['size', '글자 크기'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림']];
   const bounds = () => p.evaluate("document.querySelector('#settings-sheet').getBoundingClientRect().toJSON()");
   try {
     await shortcut(p, 'Digit0', '0');
@@ -86,10 +90,8 @@ test('설정의 여섯 탭이 같은 크기로 열리고 100%에서 스크롤이
       expect(await p.getAttribute(id, 'aria-pressed')).toBe('true');
       expect(await p.count('.settings-tabs [aria-pressed="true"]')).toBe(1);
       expect(await p.getAttribute('#settings-sheet', 'data-tab')).toBe(tab);
-      if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
-      if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
       expect(await bounds()).toEqual(before);
-      await noScroll(p, label);
+      await noScroll(p, label, tab);
       if (tab === 'theme') {
         expect(await p.evaluate("[...document.querySelectorAll('#settings-theme [role=radio]')].every(button => parseFloat(getComputedStyle(button).fontSize) >= 15)")).toBe(true);
       }
@@ -101,7 +103,7 @@ test('설정의 여섯 탭이 같은 크기로 열리고 100%에서 스크롤이
   }
 });
 
-test('높이 640px에서 알림 탭은 다섯 배율 모두 스크롤이 없다', async ({ tauriPage: p }) => {
+test('높이 640px에서 일곱 탭은 다섯 배율 모두 스크롤이 없다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
   try {
@@ -112,8 +114,10 @@ test('높이 640px에서 알림 탭은 다섯 배율 모두 스크롤이 없다'
     for (const percent of [85, 90, 100, 115, 125]) {
       await zoom(p, 1440, percent);
       await open(p);
-      await p.click('#settings-tab-notify');
-      await noScroll(p, percent + '%');
+      for (const [tab, label] of tabs) {
+        await p.click('#settings-tab-' + tab);
+        await noScroll(p, `640px ${percent}% ${label}`, tab);
+      }
       await p.click('#settings-close');
       await closed(p);
       if (percent < 125) await shortcut(p, 'Equal', '=');

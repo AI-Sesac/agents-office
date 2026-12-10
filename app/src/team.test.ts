@@ -1,3 +1,5 @@
+import { BROWSER_RULE } from "./browser";
+import { stamp } from "./talk";
 import { describe, expect, it } from "vitest";
 import { BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, REPORT_RULE, SOLO_INSTRUCTION, changeNote, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible } from "./team";
 
@@ -54,25 +56,25 @@ describe("넘긴다고 말만 한 답", () => {
 
 describe("권한 규칙", () => {
   it("모든 역할과 1:1 방이 권한을 풀어 달라고 하지 않게 한다", () => {
-    for (const text of [SOLO_INSTRUCTION, ...Object.values(INSTRUCTIONS)]) expect(text).toContain(PERMISSION_RULE);
+    for (const text of [SOLO_INSTRUCTION(), ...(["lead", "design", "build", "review"] as const).map((role) => INSTRUCTIONS(role))]) expect(text).toContain(PERMISSION_RULE);
   });
   it("사용자와 직접 말하는 쪽만 막힌 까닭을 늘어놓지 않고 실행 카드로 구하게 한다", () => {
-    for (const text of [SOLO_INSTRUCTION, INSTRUCTIONS.lead]) expect(text).toContain(BLOCKED_RULE);
-    for (const role of ["design", "build", "review"] as const) expect(INSTRUCTIONS[role]).not.toContain(BLOCKED_RULE);
+    for (const text of [SOLO_INSTRUCTION(), INSTRUCTIONS("lead")]) expect(text).toContain(BLOCKED_RULE);
+    for (const role of ["design", "build", "review"] as const) expect(INSTRUCTIONS(role)).not.toContain(BLOCKED_RULE);
   });
   it("팀장은 넘길 때 자기 권한을 까닭으로 말하지 않는다", () => {
-    expect(INSTRUCTIONS.lead).toContain("맡기는 까닭으로 네 권한이나 네가 할 수 없다는 것을 말하지 않는다");
+    expect(INSTRUCTIONS("lead")).toContain("맡기는 까닭으로 네 권한이나 네가 할 수 없다는 것을 말하지 않는다");
   });
   it("팀장 구체화는 제목/추천 틀을 드러내지 않고 자연스럽게 묻게 한다", () => {
-    expect(INSTRUCTIONS.lead).not.toContain("제목: 질문");
-    expect(INSTRUCTIONS.lead).not.toContain("추천: 네 추천");
-    expect(INSTRUCTIONS.lead).toContain('"제목:", "추천:" 같은 라벨이나 번호를 붙이지 않는다');
-    expect(SOLO_INSTRUCTION).toContain("<next>");
-    expect(SOLO_INSTRUCTION).toContain("next 같은 형식");
+    expect(INSTRUCTIONS("lead")).not.toContain("제목: 질문");
+    expect(INSTRUCTIONS("lead")).not.toContain("추천: 네 추천");
+    expect(INSTRUCTIONS("lead")).toContain('"제목:", "추천:" 같은 라벨이나 번호를 붙이지 않는다');
+    expect(SOLO_INSTRUCTION()).toContain("<next>");
+    expect(SOLO_INSTRUCTION()).toContain("next 같은 형식");
   });
   it("만들기와 검토는 막힌 것을 보고할 때 거부 문구의 원문을 옮기지 않는다", () => {
-    for (const role of ["build", "review"] as const) expect(INSTRUCTIONS[role]).toContain(REPORT_RULE);
-    for (const text of [SOLO_INSTRUCTION, INSTRUCTIONS.lead, INSTRUCTIONS.design]) expect(text).not.toContain(REPORT_RULE);
+    for (const role of ["build", "review"] as const) expect(INSTRUCTIONS(role)).toContain(REPORT_RULE);
+    for (const text of [SOLO_INSTRUCTION(), INSTRUCTIONS("lead"), INSTRUCTIONS("design")]) expect(text).not.toContain(REPORT_RULE);
     expect(PERMISSION_RULE).not.toContain("그대로 적는다");
   });
 });
@@ -88,4 +90,23 @@ describe("만들기가 바꾼 파일", () => {
     expect(note.split("\n").filter((l) => l.startsWith("- f")).length).toBe(100);
     expect(note.endsWith("- 그 밖에 3개")).toBe(true);
   });
+});
+
+it("브라우저를 켠 역할만 새로운 지시문과 판을 받는다", () => {
+  for (const role of ["lead", "build", "review"] as const) {
+    expect(INSTRUCTIONS(role, true)).toContain(BROWSER_RULE);
+    expect(INSTRUCTIONS(role, false)).not.toContain(BROWSER_RULE);
+    expect(stamp(INSTRUCTIONS(role, true))).not.toBe(stamp(INSTRUCTIONS(role, false)));
+  }
+  expect(SOLO_INSTRUCTION(true)).toContain(BROWSER_RULE);
+  expect(SOLO_INSTRUCTION(false)).not.toContain(BROWSER_RULE);
+  expect(stamp(SOLO_INSTRUCTION(true))).not.toBe(stamp(SOLO_INSTRUCTION(false)));
+  expect(INSTRUCTIONS("design", true)).toBe(INSTRUCTIONS("design", false));
+  expect(INSTRUCTIONS("review", true)).toContain("브라우저로 화면을 여는 것은 된다");
+});
+
+it("브라우저 명령을 표시하는 글에서 숨긴다", () => {
+  expect(visible("확인합니다. <browser>look</browser> 완료했습니다.")).toBe("확인합니다.  완료했습니다.");
+  expect(visible("확인합니다. <browser>type 1 비밀")).toBe("확인합니다.");
+  expect(visible("확인합니다. <brow")).toBe("확인합니다.");
 });

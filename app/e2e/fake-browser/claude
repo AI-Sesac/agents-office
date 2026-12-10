@@ -1,0 +1,27 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+const args = process.argv.slice(2);
+if (args[0] === 'auth' || ['/usage', '/model'].includes(args[1])) {
+  process.stdout.write(execFileSync(fileURLToPath(new URL('../fake-slow/claude', import.meta.url)), args));
+  process.exit();
+}
+
+const input = fs.readFileSync(0, 'utf8').trim();
+const result = input.indexOf('[브라우저 결과:');
+const request = /^브라우저 시험:\n([\s\S]+)/m.exec(input);
+const confirm = input.endsWith('"지울 것.txt" 파일을 지워 줘.')
+  ? '<confirm kind="delete" summary="파일을 지울까요?">지울 것.txt</confirm>'
+  : input.endsWith('check.sh를 sh로 실행해서 결과를 알려 줘.')
+    ? '<confirm kind="run" summary="스크립트를 실행할까요?">sh check.sh</confirm>'
+    : null;
+const text = result >= 0 ? input.slice(result)
+  : request ? `브라우저 시험 응답\n<browser>\n${request[1]}\n</browser>`
+  : confirm ?? '확인 결과를 받았습니다.';
+const session_id = '00000000-0000-4000-8000-00000000b001';
+for (const event of [
+  { type: 'system', subtype: 'init' },
+  { type: 'assistant', message: { content: [{ type: 'text', text }] } },
+  { type: 'result', subtype: 'success', is_error: false, result: text },
+]) console.log(JSON.stringify({ ...event, session_id }));

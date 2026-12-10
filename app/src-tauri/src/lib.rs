@@ -1,3 +1,4 @@
+mod browser;
 mod plat;
 mod rules;
 mod state;
@@ -950,11 +951,13 @@ fn e2e_window(app: AppHandle, action: String, width: Option<f64>, height: Option
 
 /// 상태와 사용량을 읽는 실행은 AI의 작업이 아니다.
 pub(crate) fn working(app: &AppHandle) -> bool {
-    app.state::<Runs>().0.lock().unwrap().keys().any(|k| !k.starts_with("status-") && !k.starts_with("usage-"))
+    browser::working(app)
+        || app.state::<Runs>().0.lock().unwrap().keys().any(|k| !k.starts_with("status-") && !k.starts_with("usage-"))
 }
 
-/// 앱 종료와 업데이트 때 돌던 CLI와 방의 터미널을 모두 끝낸다.
+/// 앱 종료와 업데이트 때 돌던 CLI, 방의 터미널, 전용 브라우저를 끝낸다.
 pub(crate) fn stop_children(app: &AppHandle) {
+    browser::stop(app);
     for (_, pid) in app.state::<Runs>().0.lock().unwrap().drain() {
         plat::kill_group(pid);
     }
@@ -1013,6 +1016,7 @@ pub fn run() {
             println!("orphans_swept={n}");
             let conn = store::open(&data_dir(app.handle())?.join("office.db"))?;
             app.manage(store::Db(Mutex::new(conn)));
+            app.manage(browser::BrowserManager::start(app.handle()).map_err(std::io::Error::other)?);
             app.manage(term::Terms::default());
             app.manage(update::Pending::default());
             // 시험 창은 숨긴 채 만들어(tauri.e2e.conf.json) 기억한 자리로 옮긴 뒤 보인다.
@@ -1031,6 +1035,14 @@ pub fn run() {
             cli_input,
             open_login_url,
             open_web_url,
+            browser::browser_status,
+            browser::browser_set,
+            browser::browser_open,
+            browser::browser_do,
+            browser::browser_look,
+            browser::browser_close_room,
+            browser::browser_clear,
+            browser::browser_download_open,
             web::fetch_page,
             list_skills,
             cancel,

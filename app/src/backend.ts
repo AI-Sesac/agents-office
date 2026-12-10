@@ -1,3 +1,4 @@
+import { browserOpenAddress, classifyBrowserAddress, type BrowserLook, type BrowserStatus, type BrowserStepResult } from "./browser";
 import type { Confirm } from "./confirm";
 import type { Ai, Level, Role, Team } from "./roles";
 import type { Message, Room } from "./rooms";
@@ -127,6 +128,14 @@ export type Backend = {
   openLoginUrl(url: string): Promise<void>;
   /** 답에 적힌 웹 링크(http, https)를 기본 브라우저로 연다. */
   openWebUrl(url: string): Promise<void>;
+  browserStatus(): Promise<BrowserStatus>;
+  browserSet(on?: boolean, app?: string): Promise<BrowserStatus>;
+  browserOpen(): Promise<void>;
+  browserDo(roomId: string, step: string, allowed?: string): Promise<BrowserStepResult>;
+  browserLook(roomId: string, shot: boolean): Promise<BrowserLook>;
+  browserCloseRoom(roomId: string): Promise<void>;
+  browserClear(): Promise<void>;
+  browserDownloadOpen(): Promise<void>;
   checkUpdate(): Promise<UpdateOffer | null>;
   updateBlockers(): Promise<UpdateBlockers>;
   installUpdate(onProgress: (p: UpdateProgress) => void): Promise<void>;
@@ -158,6 +167,7 @@ export async function tauriBackend(): Promise<Backend> {
   await listen<string>("term-exit", (e) => termTaps.forEach((f) => f({ id: e.payload, exit: true })));
   const noticeTaps = new Set<(roomId: string | null) => void>();
   await listen<string | null>("notice-open", ({ payload }) => noticeTaps.forEach((cb) => cb(payload)));
+  const browserCloseRoom = (roomId: string) => invoke<void>("browser_close_room", { roomId });
   return {
     fetchPage: (url) => invoke<FetchedPage | null>("fetch_page", { url }).catch(() => null),
     listRooms: () => invoke("room_list"),
@@ -168,7 +178,7 @@ export async function tauriBackend(): Promise<Backend> {
     // 방을 지우면 그 방의 터미널도 끝낸다.
     deleteRoom: async (id) => {
       await invoke("room_delete", { id });
-      await invoke("term_close_room", { roomId: id });
+      await Promise.all([invoke("term_close_room", { roomId: id }), browserCloseRoom(id).catch(() => {})]);
     },
     toTeam: (id) => invoke("room_to_team", { id }),
     openFolder: (id) => invoke("room_open_folder", { id }),
@@ -246,6 +256,14 @@ export async function tauriBackend(): Promise<Backend> {
     cliInput: (runId, text) => invoke("cli_input", { runId, text }),
     openLoginUrl: (url) => invoke("open_login_url", { url }),
     openWebUrl: (url) => invoke("open_web_url", { url }),
+    browserStatus: () => invoke("browser_status"),
+    browserSet: (on, app) => invoke("browser_set", { on, app }),
+    browserOpen: () => invoke("browser_open"),
+    browserDo: (roomId, step, allowed) => invoke("browser_do", { roomId, step, allowed }),
+    browserLook: (roomId, shot) => invoke("browser_look", { roomId, shot }),
+    browserCloseRoom,
+    browserClear: () => invoke("browser_clear"),
+    browserDownloadOpen: () => invoke("browser_download_open"),
     checkUpdate: () => invoke("update_check"),
     updateBlockers: () => invoke("update_blockers"),
     installUpdate: async (onProgress) => {
@@ -304,6 +322,8 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
   const fixed: { folder: string; sinceMs: number }[] = [];
   const confirms: Confirm[] = [];
   const allows = new Map<string, Set<string>>();
+  let browser: BrowserStatus = { on: false, apps: [{ id: "chrome", name: "Chrome" }], app: "chrome", running: false };
+  const tabs = new Map<string, string>();
   const defaultBase = "/Documents/agent_office";
   let baseFolder = defaultBase;
   // 가짜 터미널. out은 시험이 채우는 출력, written은 들어온 키.
@@ -343,6 +363,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
       room(id);
       rooms.splice(rooms.findIndex((r) => r.id === id), 1);
       allows.delete(id);
+      await backend.browserCloseRoom(id).catch(() => {});
       for (let i = messages.length - 1; i >= 0; i--) if (messages[i].roomId === id) messages.splice(i, 1);
       for (const k of [...sessions.keys()]) if (k.startsWith(`${id}|`)) sessions.delete(k);
       for (let i = confirms.length - 1; i >= 0; i--) if (confirms[i].roomId === id) confirms.splice(i, 1);
@@ -515,6 +536,45 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
       if (!/^https?:\/\/\S+$/i.test(url)) throw "bad_url";
       opened.push(url);
     },
+    browserStatus: async () => ({ ...browser }),
+    browserSet: async (on, app) => {
+      if (app !== undefined && !browser.apps.some((item) => item.id === app)) throw "no_app";
+      if (on === false || (app !== undefined && app !== browser.app)) await backend.browserClear();
+      browser = { ...browser, on: on ?? browser.on, app: app ?? browser.app };
+      return backend.browserStatus();
+    },
+    browserOpen: async () => {
+      if (!browser.on) throw "off";
+      browser.running = true;
+    },
+    browserDo: async (roomId, step, allowed) => {
+      if (!browser.on) return { ok: false, note: "off" };
+      if (!rooms.some((r) => r.id === roomId && r.kind !== "sample" && r.folder)) return { ok: false, note: "no_folder" };
+      const address = browserOpenAddress(step);
+      if (address !== null) {
+        const target = classifyBrowserAddress(address);
+        if (!target) return { ok: false, note: "bad_url" };
+        if (target.kind === "external") {
+          const approved = confirms.find((c) => c.id === allowed && c.roomId === roomId && c.kind === "browse" && c.detail === address && c.status === "approved");
+          if (approved) approved.status = "running";
+          else if (!allows.get(roomId)?.has(`site:${target.host}`)) return { ok: false, note: `need_allow:${target.host}` };
+        }
+        tabs.set(roomId, address);
+        browser.running = true;
+      } else if (step === "close") {
+        tabs.delete(roomId);
+      } else if (!tabs.has(roomId)) {
+        return { ok: false, note: "no_tab" };
+      }
+      return { ok: true, note: "실행했습니다." };
+    },
+    browserLook: async (roomId) => ({ url: tabs.get(roomId) ?? "", title: "", outline: "", console: [] }),
+    browserCloseRoom: async (roomId) => { tabs.delete(roomId); },
+    browserClear: async () => {
+      browser.running = false;
+      tabs.clear();
+    },
+    browserDownloadOpen: async () => { await backend.openWebUrl("https://www.google.com/chrome/"); },
     update: null,
     blockers: null,
     installResult: async (onProgress) => onProgress({ installing: true }),

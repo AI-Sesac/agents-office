@@ -27,6 +27,7 @@ const DEV = [
 /** 홈 아래의 로그인 정보. 셸로 읽지도 못하게 한다. */
 const SECRETS = [
   ".ssh", ".aws", ".gnupg", ".netrc", ".npmrc", ".docker", ".kube", ".azure",
+  "Library/Application Support/com.cheng80.agents-office/browser",
   ".config/gh", ".config/gcloud", "Library/Keychains",
   ".claude", ".claude.json", ".codex/auth.json", ".gemini",
 ];

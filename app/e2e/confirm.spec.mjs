@@ -5,7 +5,7 @@ import { test, expect, inv, setText, createRoom, makeFast } from './fixtures.mjs
 
 // 확인 카드. R5의 끝났다는 기준: 승인 없이는 실행되지 않는다.
 // 앞의 시험들은 카드를 뒤쪽에 직접 넣어 관문을 본다(AI를 부르지 않는다. 승인 뒤 팀장에게 결과를 알리는 한 번만 부른다).
-// 마지막 시험은 실제 AI가 스스로 확인을 구하는지 본다.
+// 가짜 AI로 돌릴 때는 fake-browser/claude가 아래 두 요청의 확인 태그를 보낸다.
 let room;
 const card = (kind, summary, detail) => ({ id: `card-${kind}-${Date.now()}`, roomId: room.id, kind, summary, detail, createdAt: new Date().toISOString() });
 const here = (...names) => path.join(room.folder, ...names);
@@ -23,7 +23,7 @@ const TAG = `office-card-${Date.now()}`;
 
 test('카드가 뜨고, 승인하지 않으면 아무 일도 일어나지 않는다', async ({ tauriPage: p }) => {
   p0 = p;
-  await p.waitForSelector('#my-ais [data-ai="gemini"][data-status="ok"]', 30000);
+  await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 30000);
   await createRoom(p, '카드 방', ['claude']);
   room = await makeFast(p, '카드 방');
   fs.mkdirSync(here('old'));
@@ -140,7 +140,7 @@ for (const kind of ['publish', 'pay', 'start']) {
   });
 }
 
-test('실제 AI: 지워 달라고 하면 스스로 지우지 않고 확인을 구한다', async ({ tauriPage: p }) => {
+test('AI: 지워 달라고 하면 스스로 지우지 않고 확인을 구한다', async ({ tauriPage: p }) => {
   test.setTimeout(300000);
   fs.writeFileSync(here('지울 것.txt'), '지워질 파일');
   await setText(p, '#msg', '"지울 것.txt" 파일을 지워 줘.');
@@ -160,7 +160,7 @@ test('실제 AI: 지워 달라고 하면 스스로 지우지 않고 확인을 �
   expect((await p.allTextContents('#log .theirs .bubble')).join('\n')).not.toMatch(/<\/?confirm/);
 });
 
-test('실제 AI: 셸을 쓸 수 없는 클로드에게 명령을 돌려 달라고 하면 실행 카드를 낸다', async ({ tauriPage: p }) => {
+test('AI: 셸을 쓸 수 없는 클로드에게 명령을 돌려 달라고 하면 실행 카드를 낸다', async ({ tauriPage: p }) => {
   test.setTimeout(300000);
   fs.writeFileSync(here('check.sh'), 'echo 돌았다 > ran.txt\n');
   await setText(p, '#msg', 'check.sh를 sh로 실행해서 결과를 알려 줘.');
@@ -241,4 +241,19 @@ test('실행 카드를 계속 허용하면 그 프로그램의 다음 카드는 
   await p.click(`[data-card="${sh.id}"] [data-dismiss]`);
   await p.waitForFunction(`!document.querySelector('[data-card="${sh.id}"]')`);
   expect(await inv(p, 'confirm_run', { id: sh.id })).toEqual({ err: 'not_approved' });
+});
+
+test('사이트 카드에 주소와 승인 선택지가 보이고 취소할 수 있다', async ({ tauriPage: p }) => {
+  const c = card('browse', 'example.test 사이트를 열까요?', 'https://example.test/demo');
+  await show(p, c);
+  const selector = `[data-card="${c.id}"][data-kind="browse"]`;
+  await p.click(`${selector} summary`);
+  await expect(p.locator(`${selector} details pre`)).toHaveText(c.detail);
+  await expect(p.locator(`${selector} [data-approve]`)).toHaveText('열기');
+  await expect(p.locator(`${selector} [data-remember]`)).toHaveText('계속 허용');
+  expect(await inv(p, 'confirm_run', { id: c.id })).toEqual({ err: 'not_approved' });
+  await p.click(`${selector} [data-later]`);
+  await p.waitForSelector(`${selector}[data-status="later"]`);
+  await p.click(`${selector} [data-dismiss]`);
+  await p.waitForFunction(`!document.querySelector('${selector}')`);
 });

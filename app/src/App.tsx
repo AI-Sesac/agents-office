@@ -5,6 +5,7 @@ import { Doc, Md, WEB } from "./markdown";
 import { HELP_FAQ, HELP_MANUAL, HELP_TABS, helpDocs, helpKeys, searchHelp, type HelpTab } from "./help";
 import { EMPTY, changedAis, levelOf, loadCatalog, modelName, resolveModel, roleDetail, shownModel, type Catalog } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
+import type { BrowserStatus } from "./browser";
 import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm, type ConfirmKind } from "./confirm";
 import { Glyph, RoleIcon, type GlyphName } from "./icons";
 import { AIS, AI_CMD, AI_NAME, LEVELS, LEVEL_NAME, READY, ROLES, ROLE_NAME, otherReviewer, recommendLevels, recommendRoles, turnOff, type Ai, type Level, type Role, type Models, type Roles, type Team } from "./roles";
@@ -20,7 +21,7 @@ import { createTalk, type Live, type Problem, type Queued, type Waiting } from "
 import { readUsage, topWindow, untilReset, type Usage } from "./usage";
 import { askCopy, createUpdater, DOWNLOAD_URL, line, saveAuto, savedAuto, scheduleAuto, type AutoCheck, type UpdateState } from "./update";
 import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, saveSize, savedMode, savedSize, setMode, sizeKey, sizeScale, stepSize, type SizeId, type ThemeMode } from "./theme";
-import { groupAllows, parseRoomMode, ROOM_MODE_KEY, settingsKey } from "./settings";
+import { allowLabel, groupAllows, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS, settingsKey } from "./settings";
 import { MAP_PITCH, MAP_TICKS, clock, doing, filterMap, firstNew, mapFrom, mapMax, oneLine, span, spotOf } from "./chatview";
 import { seedSample } from "./sample";
 import { readTour, shouldSeed, writeTour } from "./tour";
@@ -912,7 +913,7 @@ function Composer({ backend, room, drafts, busy, since, suggest, pull, reply, on
 
 const CARD_GLYPH: Record<Exclude<ConfirmKind, "plan">, GlyphName> = {
   delete: "trash", export: "external", install: "download", uninstall: "trash",
-  publish: "upgrade", pay: "alert", run: "terminal", start: "terminal", halt: "stop",
+  publish: "upgrade", pay: "alert", run: "terminal", start: "terminal", halt: "stop", browse: "external",
 };
 
 /** 확인 카드 하나. 무엇을 하는지, 하면 어떻게 되는지, 실행과 나중에. 나중에로 둔 카드는 삭제할 수 있다. (docs/기획서.md 6.5) */
@@ -927,9 +928,9 @@ function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (approve
       <span className="effect">{EFFECT[kind]}</span>
       {takesFiles(card.kind) ? (
         <ul className="files">{card.detail.split("\n").map((f) => <li key={f}>{fileName(f)}</li>)}</ul>
-      ) : card.kind === "plan" || card.kind === "halt" ? (
+      ) : card.kind === "plan" || card.kind === "halt" || card.kind === "browse" ? (
         <details>
-          <summary>자세히</summary>
+          <summary>{kind === "browse" ? "주소" : "자세히"}</summary>
           <pre>{card.detail}</pre>
         </details>
       ) : (
@@ -938,7 +939,7 @@ function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (approve
       {waiting ? (
         <div className="row">
           <button className="primary grow" data-approve onClick={() => onDecide(true)}>{ACTION[kind]}</button>
-          {key && <button data-remember onClick={() => onDecide(true, true)}>{key} 계속 허용</button>}
+          {key && <button data-remember onClick={() => onDecide(true, true)}>{kind === "browse" ? "계속 허용" : `${key} 계속 허용`}</button>}
           {card.status === "pending" && <button data-later onClick={() => onDecide(false)}>나중에</button>}
           {card.status === "later" && <button data-dismiss onClick={onDismiss}>삭제</button>}
         </div>
@@ -1101,7 +1102,6 @@ function jump(id: string): boolean {
   return true;
 }
 
-const SETTINGS_TABS = { theme: "테마", size: "글자 크기", update: "업데이트", newroom: "새 방", allow: "권한", notify: "알림" } as const;
 const SETTINGS_THEME_MODES: ThemeMode[] = ["system", ...THEME_IDS];
 const SETTINGS_THEME_ICONS: Partial<Record<ThemeMode, GlyphName>> = { system: "monitor", light: "sun", dark: "moon" };
 const MOD_KEY = ON_WINDOWS ? "Ctrl" : "⌘";
@@ -1194,7 +1194,7 @@ function AllowSettings({ backend }: { backend: Backend }) {
       <div className="row settings-allow-head">
         <div>
           <h3 id="allow-title">계속 허용</h3>
-          <p className="settings-desc">확인 카드에서 계속 허용한 명령입니다. 해제하면 다음부터 다시 묻습니다.</p>
+          <p className="settings-desc">확인 카드에서 계속 허용한 명령과 사이트입니다. 해제하면 다음부터 다시 묻습니다.</p>
         </div>
         <button type="button" id="allow-clear" disabled={busy || !groups?.length} onClick={() => void revoke()}>모두 해제</button>
       </div>
@@ -1206,8 +1206,8 @@ function AllowSettings({ backend }: { backend: Backend }) {
             <ul>
               {programs.map((program) => (
                 <li key={program} data-allow={program} className="row settings-allow-row">
-                  <span>{program}</span>
-                  <button type="button" data-allow-remove={program} aria-label={`${topic}: ${program} 해제`} disabled={busy} onClick={() => void revoke(roomId, program)}>해제</button>
+                  <span>{allowLabel(program)}</span>
+                  <button type="button" data-allow-remove={program} aria-label={`${topic}: ${allowLabel(program)} 해제`} disabled={busy} onClick={() => void revoke(roomId, program)}>해제</button>
                 </li>
               ))}
             </ul>
@@ -1216,6 +1216,78 @@ function AllowSettings({ backend }: { backend: Backend }) {
       </ul>
       {groups?.length === 0 && <p id="allow-empty">없음</p>}
     </section>
+  );
+}
+
+function ControlSettings({ backend }: { backend: Backend }) {
+  const [status, setStatus] = useState<BrowserStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [line, setLine] = useState({ text: "", failed: false });
+  const confirmClear = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    backend.browserStatus().then(setStatus).catch(() => setLine({ text: "브라우저 설정을 불러오지 못했습니다.", failed: true }));
+  }, [backend]);
+
+  async function change(action: () => Promise<void>, failure: string, success = "") {
+    setBusy(true);
+    setLine({ text: "", failed: false });
+    try {
+      await action();
+      setLine({ text: success, failed: false });
+    } catch {
+      setLine({ text: failure, failed: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+  const pick = (on?: boolean, app?: string) => change(async () => {
+    setStatus(await backend.browserSet(on, app));
+  }, "브라우저 설정을 저장하지 못했습니다.");
+  const clear = () => {
+    confirmClear.current?.close();
+    void change(() => backend.browserClear(), "로그인 정보를 삭제하지 못했습니다.", "로그인 정보를 삭제했습니다.");
+  };
+
+  return (
+    <>
+      <section>
+        <h3 id="settings-browser-title">브라우저</h3>
+        <p className="settings-desc">AI가 웹 화면을 직접 열어 확인합니다.</p>
+        <div className="views" role="group" aria-labelledby="settings-browser-title">
+          <button type="button" id="settings-browser-on" aria-pressed={status?.on === true} disabled={!status || busy} onClick={() => void pick(true)}>켬</button>
+          <button type="button" id="settings-browser-off" aria-pressed={status?.on === false} disabled={!status || busy} onClick={() => void pick(false)}>끔</button>
+        </div>
+        {status && (
+          <div className="row settings-row settings-browser-row">
+            {status.apps.length === 0 ? <>
+              <span id="settings-browser-none">Chrome 또는 Edge가 필요합니다.</span>
+              <button type="button" id="settings-browser-get" disabled={busy} onClick={() => void change(() => backend.browserDownloadOpen(), "Chrome 다운로드 페이지를 열지 못했습니다.")}>Chrome 받기</button>
+            </> : <>
+              {status.apps.length > 1 ? (
+                <select aria-label="브라우저 선택" id="settings-browser-app" value={status.app ?? ""} disabled={busy} onChange={(e) => void pick(undefined, e.target.value)}>
+                  {status.apps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                </select>
+              ) : <span>{status.apps[0].name}</span>}
+              <button type="button" id="settings-browser-open" disabled={!status.on || busy} onClick={() => void change(() => backend.browserOpen(), "브라우저를 열지 못했습니다.", "열었습니다.")}>창 열기</button>
+            </>}
+          </div>
+        )}
+        <p id="settings-browser-line" className={line.failed ? "fail" : undefined} role={line.failed ? "alert" : "status"}>{line.text}</p>
+      </section>
+      <section>
+        <h3 id="settings-browser-login">로그인 정보</h3>
+        <p className="settings-desc">AI용 창의 로그인 정보는 따로 저장됩니다.</p>
+        <button type="button" id="settings-browser-clear" disabled={busy} onClick={() => confirmClear.current?.showModal()}>삭제</button>
+        <dialog ref={confirmClear} id="settings-browser-confirm" className="sheet narrow" role="alertdialog" aria-labelledby="settings-browser-confirm-title" aria-describedby="settings-browser-confirm-effect" onKeyDown={(e) => e.stopPropagation()}>
+          <h2 id="settings-browser-confirm-title">로그인 정보 삭제</h2>
+          <p id="settings-browser-confirm-effect">삭제하면 다시 로그인해야 합니다.</p>
+          <div className="actions">
+            <button type="button" onClick={() => confirmClear.current?.close()}>취소</button>
+            <button type="button" className="primary" onClick={clear}>삭제</button>
+          </div>
+        </dialog>
+      </section>
+    </>
   );
 }
 
@@ -1343,6 +1415,7 @@ function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled,
             )}
             {tab === "newroom" && <RoomSettings backend={backend} />}
             {tab === "allow" && <AllowSettings backend={backend} />}
+            {tab === "control" && <ControlSettings backend={backend} />}
             {tab === "notify" && (
               <>
                 <section>
@@ -1486,7 +1559,7 @@ function ChatMap({ users, spot, onGo }: { users: Message[]; spot: number; onGo: 
   );
 }
 
-function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked, cut }: { ai: Ai; role?: Role | null; text: string; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean; blocked?: string | null; cut?: boolean | null }) {
+function AiSays({ ai, role, text, attachments, note, took, id, acts, onMenu, working, blocked, cut }: { ai: Ai; role?: Role | null; text: string; attachments?: string[]; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean; blocked?: string | null; cut?: boolean | null }) {
   return (
     <div className="line theirs" data-role={role} id={id && `m-${id}`} onContextMenu={onMenu}>
       <div className="said">
@@ -1500,6 +1573,7 @@ function AiSays({ ai, role, text, note, took, id, acts, onMenu, working, blocked
           {cut && <span className="cut icon-label" data-cut={id}><Glyph name="alert" size={14} />끊김</span>}
         </div>
         {text && <Md text={text} />}
+        {!!attachments?.length && <div className="chips">{attachments.map((f) => <Chip key={f} path={f} />)}</div>}
         {/* 그 턴에 막힌 것의 원문. 말에는 짧게만 쓰게 했으므로 원인을 찾을 때 연다. 확인 카드의 "자세히"와 같은 예외다. */}
         {blocked && (
           <details className="blocked" data-blocked={id}>
@@ -2206,13 +2280,13 @@ export default function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (settingsKey(e, ON_WINDOWS)) {
-        if (document.getElementById("update-ask")) return;
+        if (document.querySelector("#update-ask, #settings-browser-confirm[open]")) return;
         if (sheet !== "settings" && (sheet || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]'))) return;
         e.preventDefault();
         if (!e.repeat) setSheet(sheet === "settings" ? null : "settings");
         return;
       }
-      if (sheet === "settings" && !document.getElementById("update-ask") && e.key === "Escape" && !e.isComposing && e.keyCode !== 229) {
+      if (sheet === "settings" && !document.querySelector("#update-ask, #settings-browser-confirm[open]") && e.key === "Escape" && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
         setSheet(null);
         return;
@@ -2571,7 +2645,7 @@ export default function App({ backend }: { backend: Backend }) {
                   // 앱이 남긴 알림 한 줄. 말풍선이 아니고, 답글이나 복사도 없다.
                   <div key={m.id} className="app-line" id={`m-${m.id}`} data-app-line>{m.body}</div>
                 ) : m.author === "ai" && m.ai ? (
-                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} id={m.id} blocked={m.blocked} cut={m.cut} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={sample ? undefined : () => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
+                  <AiSays key={m.id} ai={m.ai} role={m.role} text={m.body} attachments={m.attachments} id={m.id} blocked={m.blocked} cut={m.cut} onMenu={msgMenu(m)} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={<Acts id={m.id} at={m.createdAt} onReply={sample ? undefined : () => setReply(m)} onCopy={() => backend.copyText(m.body)} />} />
                 ) : (
                   <div key={m.id} className="line mine" id={`m-${m.id}`} onContextMenu={msgMenu(m)}>
                     <div className="sent">

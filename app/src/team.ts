@@ -1,3 +1,4 @@
+import { BROWSER_RULE, stripBrowser } from "./browser";
 import { CONFIRM_RULE } from "./confirm";
 import { TERMINAL_RULE } from "./terminal";
 import type { Role } from "./roles";
@@ -39,7 +40,7 @@ export const NEXT_RULE = `다음 말 추천
 
 - 다음에 보낼 말이 분명하지 않으면 쓰지 않는다.`;
 
-export const SOLO_INSTRUCTION = `너는 이 대화방에서 사용자와 1:1로 일한다. 다른 AI에게 넘기지 않고 네가 직접 답하고 직접 한다.
+const SOLO = `너는 이 대화방에서 사용자와 1:1로 일한다. 다른 AI에게 넘기지 않고 네가 직접 답하고 직접 한다.
 
 할 일
 - 묻는 말에는 바로 답한다. 이 폴더의 파일을 읽어야 하면 읽는다.
@@ -69,7 +70,7 @@ ${NEXT_RULE}
  * 검토의 두 칸(요청 대조, 기준 대조)은 code-review를,
  * 설계의 구조, 시험 지점, 조각은 codebase-design, tdd, to-tickets를, 만들기의 시험과 버그 고치기는 tdd, diagnosing-bugs를 줄여 옮겼다.
  */
-export const INSTRUCTIONS: Record<Role, string> = {
+const TEAM: Record<Role, string> = {
   lead: `너는 이 대화방의 팀장이다. 사용자와 직접 말하는 것은 너뿐이다.
 
 팀
@@ -202,6 +203,16 @@ ${REPORT_RULE}
 말투: 한국어, 존댓말, 짧게.`,
 };
 
+export const SOLO_INSTRUCTION = (browser = false) => browser ? `${SOLO}\n\n${BROWSER_RULE}` : SOLO;
+
+export function INSTRUCTIONS(role: Role, browser = false): string {
+  if (!browser || role === "design") return TEAM[role];
+  const text = role === "review"
+    ? TEAM.review.replace("실행해 보는 일은 하지 않는다.", "실행해 보는 일은 하지 않는다. 브라우저로 화면을 여는 것은 된다.")
+    : TEAM[role];
+  return `${text}\n\n${BROWSER_RULE}`;
+}
+
 /** 한 번 말했을 때 팀장이 넘길 수 있는 횟수. 한도를 지키려고 둔다. (docs/기획서.md 6.6) */
 export const MAX_HANDOFFS = 3;
 /** 검토가 고치라고 했을 때 만들기가 고치는 횟수. 고친 뒤에는 한 번 더 검토한다. */
@@ -248,14 +259,14 @@ export function parseVerdict(text: string): "pass" | "fix" {
 
 /** 화면에 보이고 저장되는 글. 넘기기, 판정, 확인 요청, 터미널 키, 다음 말 추천은 앱이 읽는 것이라 뺀다. 쓰는 중이라 덜 닫힌 것도 뺀다. */
 export function visible(text: string): string {
-  return text
+  return stripBrowser(text)
     .replace(/<handoff\b[\s\S]*?<\/handoff>/gi, "")
     .replace(/<verdict>[\s\S]*?<\/verdict>/gi, "")
     .replace(/<confirm\b[\s\S]*?<\/confirm>/gi, "")
     .replace(/<keys\b[\s\S]*?<\/keys>/gi, "")
     .replace(/<next>[\s\S]*?<\/next>/gi, "")
     .replace(/<(handoff|verdict|confirm|keys|next)\b[\s\S]*$/i, "")
-    .replace(/<(h(a(n(d(o(f(f)?)?)?)?)?)?|v(e(r(d(i(c(t)?)?)?)?)?)?|c(o(n(f(i(r(m)?)?)?)?)?)?|k(e(y(s)?)?)?|n(e(x(t)?)?)?)?$/i, "")
+    .replace(/<(h(a(n(d(o(f(f)?)?)?)?)?)?|v(e(r(d(i(c(t)?)?)?)?)?)?|c(o(n(f(i(r(m)?)?)?)?)?)?|k(e(y(s)?)?)?|n(e(x(t)?)?)?|b(r(o(w(s(e(r)?)?)?)?)?)?)?$/i, "")
     .trim();
 }
 

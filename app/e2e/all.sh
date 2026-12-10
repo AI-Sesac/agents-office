@@ -20,6 +20,7 @@ e2e/run.sh queue.spec.mjs env PATH=$PWD/e2e/fake-slow:$PATH OFFICE_NO_PATHFIX=1 
 e2e/run.sh rules.spec.mjs env FAKE_SLOW=1 PATH=$PWD/e2e/fake-slow:$PATH OFFICE_NO_PATHFIX=1 || exit 1
 e2e/run.sh cut.spec.mjs env PATH=$PWD/e2e/fake-cut:$PATH OFFICE_NO_PATHFIX=1 || exit 1
 e2e/run.sh update.spec.mjs env OFFICE_UPDATE_URL=http://127.0.0.1:8765/latest.json PATH=$PWD/e2e/fake-slow:$PWD/e2e/fake:$PATH OFFICE_NO_PATHFIX=1 || exit 1
+e2e/run.sh browser.spec.mjs || exit 1
 # 검토의 두 칸: 일부러 문제를 남기는 가짜 codex가 만들기를 맡는다. 팀장과 검토는 실제 클로드다(네 번 안팎).
 e2e/run.sh review.spec.mjs env PATH=$PWD/e2e/fake-codex:$PATH OFFICE_NO_PATHFIX=1 || exit 1
 e2e/run.sh change.spec.mjs env PATH=$PWD/e2e/fake-slow-codex:$PATH OFFICE_NO_PATHFIX=1 || exit 1

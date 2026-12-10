@@ -6,9 +6,17 @@ SPEC=${1:-rooms.spec.mjs}; shift 2>/dev/null
 SOCK=/tmp/tauri-playwright.sock
 BIN=$PWD/src-tauri/target/debug/agents-office
 [ -x $BIN ] || { echo "시험용 빌드가 없다: npm run e2e:build"; exit 2; }
+DATA_DIR=$PWD/e2e/.data
+if [[ $SPEC == browser.spec.mjs ]]; then
+  BROWSER_TMP=$(mktemp -d /private/tmp/office-browser-e2e.XXXXXX) || exit 2
+  trap 'rm -rf -- "$BROWSER_TMP"' EXIT
+  DATA_DIR=$BROWSER_TMP/data
+  export OFFICE_BROWSER_E2E_DATA=$DATA_DIR
+  set -- env PATH="$PWD/e2e/fake-browser:$PWD/e2e/fake-claude:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1
+fi
 pkill -f "^$BIN$" 2>/dev/null; rm -f $SOCK
 # 자료 폴더는 맨 뒤에서 넣는다. 앞의 env -i 가 지우지 못하게.
-"$@" env OFFICE_DATA_DIR=$PWD/e2e/.data $BIN > e2e/app.log 2>&1 &
+"$@" env OFFICE_DATA_DIR=$DATA_DIR $BIN > e2e/app.log 2>&1 &
 APP=$!
 for i in {1..100}; do [ -S $SOCK ] && break; sleep 0.3; done
 [ -S $SOCK ] || { echo "앱이 뜨지 않았다"; cat e2e/app.log; kill $APP 2>/dev/null; exit 2; }

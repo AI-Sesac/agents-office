@@ -423,6 +423,13 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .settings-tabs { display: flex; flex-direction: column; gap: 4px; scroll-padding-block: 6px; border-right: 1px solid var(--line); padding-right: 12px; overflow-y: auto; }
 .settings-tabs h2 { margin-bottom: 8px; }
 .settings-tabs button { flex: none; height: auto; min-height: 40px; padding-block: 6px; white-space: normal; }
+@media (max-height: 560px) {
+  .settings-tabs { gap: 2px; }
+  .settings-tabs h2 { margin-bottom: 4px; }
+  .settings-tabs button { min-height: 36px; }
+  /* 고배율에서 WebKit이 스크롤 높이를 다르게 반올림할 여유를 둔다. */
+  #settings-sheet .settings-tabs, #settings-body { height: calc(100% - 1px); }
+}
 .settings-tabs button[aria-pressed="true"], #settings-theme .theme-head { font-weight: 600; }
 #settings-body { overflow-y: auto; padding: 2px 4px; }
 /* 창의 왼쪽 위에서 스테퍼 가운데까지의 거리와 창 크기 변화를 함께 보정한다. */
@@ -441,8 +448,12 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .settings-desc { margin: 0 0 8px; color: var(--muted); font-size: 15px; }
 #settings-body section + section { margin-top: 24px; }
 .settings-row { flex-wrap: wrap; }
-#settings-notify-line { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: 15px; }
-#settings-notify-line.fail { display: block; color: var(--error); }
+#settings-notify-line, #settings-browser-line { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: 15px; }
+#settings-notify-line.fail, #settings-browser-line.fail { display: block; color: var(--error); }
+.settings-browser-row { margin-top: 8px; }
+#settings-browser-confirm { margin: auto; border: 1px solid var(--line); color: var(--ink); }
+#settings-browser-confirm:not([open]) { display: none; }
+#settings-browser-confirm::backdrop { background: var(--tour-scrim); }
 #settings-base { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .settings-allow-head, .settings-allow-row { justify-content: space-between; }
 #allow-list > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -459,6 +470,11 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 #settings-theme .theme-sub { padding-left: 44px; }
 #settings-theme .theme-check { margin-left: auto; }
 #settings-theme [aria-checked="false"] .theme-check { visibility: hidden; }
+@media (max-height: 640px) {
+  #settings-theme { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #settings-theme li[role="separator"] { grid-column: 1 / -1; }
+  #settings-theme .theme-sub { padding-left: 12px; }
+}
 .size-stepper { display: flex; align-items: center; gap: 4px; }
 .size-stepper button { width: 56px; height: 46px; padding: 0; display: grid; place-items: center; }
 #size-now { width: 48px; text-align: center; font-variant-numeric: tabular-nums; }

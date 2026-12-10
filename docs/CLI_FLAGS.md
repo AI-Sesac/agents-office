@@ -457,6 +457,29 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 
 앱은 `agy models`로 본다(`status.ts`의 `checkAi`). 로그인돼 있으면 `gemini-`로 시작하는 모델 줄을 낸다. 사용량(`agy -p "/usage"`)은 연결됨인 AI만 읽는다.
 
+## 21. 읽기 역할의 웹 읽기 (2026-12-10, 맥 미니, claude 2.1.340, codex 0.175.0, agy 1.5.27)
+
+앱과 같은 읽기 전용 옵션으로 가벼운 모델을 띄워 `https://example.com` 읽기와 웹 검색 한 번을 시켰다(클로드 5회, 코덱스 1회, 제미나이 3회). 윈도우는 재지 않았다.
+
+| AI | 앱의 읽기 옵션 | 웹 검색 | 페이지 읽기 | 셸 `curl` |
+| --- | --- | --- | --- | --- |
+| claude | `--permission-mode manual --permission-prompts none` | 막힘(`WebSearch`가 `permission_denied`) | 막힘(`WebFetch`가 `permission_denied`) | 막힘 |
+| claude (0.1.20부터) | 위에 `--allowedTools WebFetch,WebSearch` | **됨**(검색 결과) | **됨**("Example Domain") | 그대로 막힘 |
+| codex | `exec --ignore-user-config`, 읽기 프로필(`network={enabled=false}`) 또는 `-s read-only` | 됨(`web_search` 항목) | 됨(`web.run`의 `open`) | 막힘(네트워크 꺼짐) |
+| agy | `--mode accept-edits`, `--settings`의 `write_file(*)`, `command(*)` 거부 | 됨(`search_web`, 검색 요약만) | 없음 | 막힘(`command(*)` 거부 규칙) |
+
+- claude: `manual`에서는 `WebFetch`, `WebSearch`, `Artifact`가 모두 승인을 묻는데 `--permission-prompts none`이라 물을 곳이 없어 자동 거부된다("no approval surface in this session"). `--allowedTools "WebFetch,WebSearch"`로 둘만 열었다. 이 판은 본 에이전트에 `WebFetch`가 없고 `web-fetch` 하위 에이전트(Agent 도구)로 읽는데, 허용 규칙이 하위 에이전트에도 먹었다. `Artifact`는 쓰기와 지우기까지 함께 열려 열지 않았다. 앱은 고치는 역할(`acceptEdits`)에는 이 옵션을 주지 않는다(`claude.test.ts`).
+- codex: 웹 도구가 OpenAI 서버 쪽에서 돌아 로컬 샌드박스의 네트워크 끄기와 상관없다. 앱은 바꾸지 않았다.
+- agy: init의 도구 목록에 `read_url_content`가 있어도 머리 없는 실행에서는 모델에게 주지 않는다(carbon-low, neon-low 같음). `--settings`로 여는 키도 없다(`disableReadURLContent`, `allowBrowserUse`, `disableWebFetch` 모두 `unknown setting`). 그래서 세 AI가 같게 읽도록 앱이 공개 페이지를 대신 읽어 붙인다(`기술명세.md` 4.22).
+- 위험: `WebFetch`는 GET만이지만 읽은 페이지의 숨은 지시(프롬프트 주입)로 주소의 쿼리에 정보를 실어 보낼 수 있다. 읽기 역할은 파일을 고치지 못하고 셸이 막혀 있으며, 로그인 정보는 샌드박스가 막는다(16번).
+- claude.ai 아티팩트 같은 자바스크립트로 그리는 페이지는 `curl`로 받으면 껍데기뿐이라 앱의 페이지 읽기로도 읽히지 않는다. 브라우저 제어(`기술명세.md` 4.21)의 몫이다.
+
+## 22. 브라우저 제어와 AI의 권한 (2026-12-10)
+
+- 브라우저 제어(`기술명세.md` 4.21)는 AI CLI의 권한 옵션을 하나도 바꾸지 않았다. AI는 브라우저에 직접 닿지 않고, 답의 끝에 `<browser>` 블록을 적으면 앱이 실행한 뒤 결과를 다음 턴의 프롬프트로 건넨다. 지시문에 "네 도구로 브라우저를 직접 띄우지 않는다"를 넣었다.
+- 브라우저의 화면 저장(`shot`)은 방 폴더의 `첨부/브라우저/화면-NNN.png`에 쓰고, 사용자가 붙인 이미지와 같은 길(9번)로 다음 턴에 건넨다: claude와 agy는 프롬프트에 경로를 적고, codex는 `-i <절대 경로>`로도 준다. 새 옵션은 없다.
+- AI용 브라우저의 로그인 정보 폴더(`~/Library/Application Support/com.cheng80.agents-office/browser`)는 16번의 셸 읽기 금지 목록(`reach.ts`의 `SECRETS`)에 넣었다.
+
 ## agy (Antigravity CLI) 1.5.19
 
 측정일 2026-11-29, macOS (Darwin 25.6.0, arm64). 전부 이 맥에서 실제로 실행해 관찰한 내용이다. 실행하지 못한 것은 "미확인"으로 적었다.

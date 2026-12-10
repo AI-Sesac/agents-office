@@ -64,7 +64,7 @@ function runAi(ai: Ai, role: Role, cwd: string, prompt: string, resume: string |
 }
 
 const score = async (task: Task, dir: string) => (task.grade ? task.grade(dir) : task.checks.map((c) => { try { return c.pass(dir); } catch { return false; } }));
-const first = (role: Role, text: string) => `${INSTRUCTIONS[role]}\n\n---\n\n${text}`;
+const first = (role: Role, text: string) => `${INSTRUCTIONS(role)}\n\n---\n\n${text}`;
 
 type Row = {
   task: string; build: Ai; review: Ai; rep: number; ok: boolean;

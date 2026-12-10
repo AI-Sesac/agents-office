@@ -716,7 +716,7 @@ describe("구체화와 합의안", () => {
   });
 
   it("설계와 검토가 확인을 구해도 카드가 생기지 않고, 팀장과 만들기는 카드를 낼 수 있다", async () => {
-    const kinds = KINDS.filter((kind) => kind !== "plan" && kind !== "halt");
+    const kinds = KINDS.filter((kind) => kind !== "plan" && kind !== "halt" && kind !== "browse");
     const cards = (role: string) => kinds.map((kind) =>
       `<confirm kind="${kind}" summary="${role} ${kind}?">${role}-${kind}</confirm>`).join("\n");
     const { backend, talk, log } = await setupPlan([
@@ -1325,8 +1325,8 @@ describe("지시문의 판", () => {
     await talk.say(room, "또 안녕");
     const [a, b] = backend.runs;
     expect(a.prompt).toContain("[앱의 알림: 지시문이 바뀌었다.");
-    expect(a.prompt).toContain(INSTRUCTIONS.lead);
-    expect(b.prompt).not.toContain(INSTRUCTIONS.lead);
+    expect(a.prompt).toContain(INSTRUCTIONS("lead"));
+    expect(b.prompt).not.toContain(INSTRUCTIONS("lead"));
   });
 });
 
@@ -1739,5 +1739,184 @@ describe("방 흐름 종료", () => {
     expect(await backend.getSession(room.id, "gemini", "lead")).toBe("g-1");
     expect(changes.filter((what) => what === "usage")).toHaveLength(1);
     expect(await backend.listUsage(room.id)).toEqual([]);
+  });
+});
+
+describe("브라우저 왕복", () => {
+  const open = "<browser>\nopen http://localhost:5173\n</browser>";
+
+  it("같은 세션으로 화면과 이미지를 보내고 보이는 말과 마지막 이미지를 함께 남긴다", async () => {
+    const target: Room = { ...room, mode: "solo", ais: ["codex"], roles: recommendRoles(["codex"]) };
+    const { backend, bodies } = await setup(scripted([
+      "열겠습니다.\n<browser>\nopen http://localhost:5173\nshot\n</browser>",
+      "홈 화면입니다.",
+    ]), target);
+    const shot = target.folder + "/첨부/브라우저/화면-001.png";
+    await backend.browserSet(true);
+    vi.spyOn(backend, "browserLook").mockResolvedValue({
+      url: "http://localhost:5173", title: "홈", outline: "환영합니다", console: ["TypeError"], shot,
+    });
+    const events: string[] = [];
+    const talk = createTalk(backend, (_, event) => events.push(event));
+    await talk.say(target, "홈 확인");
+    expect(backend.runs[1].args.slice(0, 3)).toEqual(["exec", "resume", "codex-1"]);
+    expect(backend.runs[1].args).toContain(shot);
+    expect(backend.runs[1].prompt).toContain("TypeError");
+    expect(backend.runs[1].prompt).toContain("[붙인 파일]\n- 첨부/브라우저/화면-001.png");
+    expect(await bodies()).toEqual(["user:홈 확인", "ai:열겠습니다.\n\n홈 화면입니다."]);
+    expect((await backend.listMessages("r")).at(-1)?.attachments).toEqual(["첨부/브라우저/화면-001.png"]);
+    expect(events.filter((event) => event === "settled")).toHaveLength(1);
+  });
+
+  it("여섯 번째 결과에서 상한을 알리고 추가 실행을 막는다", async () => {
+    const { backend, talk } = await setup(scripted(Array(8).fill(`확인합니다.\n${open}`)));
+    await backend.browserSet(true);
+    const run = vi.spyOn(backend, "browserDo");
+    await talk.say(room, "열어 주세요");
+    expect(run).toHaveBeenCalledTimes(6);
+    expect(backend.runs).toHaveLength(7);
+    expect(backend.runs[6].prompt).toContain("더 조작하지 못한다. 지금까지 본 것으로 답한다.");
+  });
+
+  it("명령 도중 멈추면 나머지 명령과 다음 턴을 실행하지 않는다", async () => {
+    const { backend, talk, bodies } = await setup(scripted(["첫 조작입니다.\n<browser>\nlook\nclose\n</browser>"]));
+    await backend.browserSet(true);
+    let unblock!: () => void;
+    const gate = new Promise<void>((resolve) => { unblock = resolve; });
+    const run = vi.spyOn(backend, "browserDo").mockImplementation(async () => {
+      await gate;
+      return { ok: true, note: "" };
+    });
+    const look = vi.spyOn(backend, "browserLook");
+    const sending = talk.say(room, "확인");
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    const stopped = talk.stop(room.id);
+    unblock();
+    await Promise.all([sending, stopped]);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(look).not.toHaveBeenCalled();
+    expect(backend.runs).toHaveLength(1);
+    expect(await bodies()).toContain("ai:첫 조작입니다.");
+  });
+
+  it("꺼져 있으면 태그만 숨기고, 켜진 방의 설계 역할은 실행하지 않는다", async () => {
+    const handoff = '<handoff to="design">설계</handoff>';
+    const { backend, talk, bodies } = await setup(scripted([`답합니다.\n${open}`, handoff, `설계했습니다.\n${open}`, "요약했습니다."]));
+    const run = vi.spyOn(backend, "browserDo");
+    await talk.say(room, "확인");
+    expect(await bodies()).toContain("ai:답합니다.");
+    await backend.browserSet(true);
+    await talk.say(room, "설계");
+    expect(run).not.toHaveBeenCalled();
+    expect(await bodies()).toContain("ai:설계했습니다.");
+  });
+
+  it("왕복 뒤 마지막 넘기기와 판정만 반영하고 검토에 터미널 상황을 붙인다", async () => {
+    const more = '<handoff to="design">잘못된 넘기기</handoff>';
+    const { backend, talk, bodies } = await setup(scripted([
+      `확인합니다.\n${more}\n${open}`,
+      '<handoff to="build">만들기 요청</handoff>',
+      "만들었습니다.",
+      `<verdict>fix</verdict>\n${open}`,
+      "<verdict>pass</verdict>",
+      "완료했습니다.",
+    ]));
+    await backend.browserSet(true);
+    await backend.openTerm(room.id, room.folder, "npm run dev");
+    backend.terms[0].out = "http://localhost:5173";
+    await talk.say(room, "화면 확인하고 만들기");
+    expect(backend.runs).toHaveLength(6);
+    expect(backend.runs[2].prompt).toContain("만들기 요청");
+    expect(backend.runs[3].prompt).toContain("http://localhost:5173");
+    expect(backend.runs[3].prompt).toContain("브라우저로 화면을 여는 것은 된다");
+    expect(backend.runs[5].prompt).not.toContain("잘못된 넘기기");
+    expect(await bodies()).toContain("ai:고칠 것이 없습니다.");
+  });
+
+  it("이어 갈 대화가 사라지면 새 세션에 원래 요청과 브라우저 결과를 보낸다", async () => {
+    const answer = scripted([open, "다시 읽었습니다."]);
+    let calls = 0;
+    const { backend, talk } = await setup(async (run, out, wait, input) => {
+      if (++calls === 2) throw "No conversation found with session ID: claude-1";
+      await answer(run, out, wait, input);
+    });
+    await backend.browserSet(true);
+    await talk.say(room, "원래 질문");
+    expect(backend.runs).toHaveLength(3);
+    expect(backend.runs[1].args).toContain("--resume");
+    expect(backend.runs[2].args).not.toContain("--resume");
+    expect(backend.runs[2].prompt).toContain("원래 질문");
+    expect(backend.runs[2].prompt).toContain("[브라우저 결과:");
+    expect(await backend.getSession("r", "claude", "lead")).toBe("claude-2");
+  });
+
+  it("만들기가 탭을 사용하면 팀장에게 거절을 돌려주고 그 명령은 실행하지 않는다", async () => {
+    let entered!: () => void;
+    let unblock!: () => void;
+    const buildTurn = new Promise<void>((resolve) => { entered = resolve; });
+    const done = new Promise<void>((resolve) => { unblock = resolve; });
+    const { backend, talk } = await setup(scripted([
+      '<handoff to="build">만들기</handoff>', open,
+      "<browser>close</browser>", "만들기가 쓰고 있습니다.", "만들었습니다.",
+      "<verdict>pass</verdict>", "완료했습니다.",
+    ]));
+    await backend.browserSet(true);
+    const fakeDo = backend.browserDo;
+    const run = vi.spyOn(backend, "browserDo").mockImplementation(async (...args) => {
+      entered();
+      await done;
+      return fakeDo(...args);
+    });
+    const building = talk.say(room, "만들어 주세요");
+    try {
+      await buildTurn;
+      const checking = talk.say(room, "팀장도 확인해 주세요");
+      await vi.waitFor(() => expect(backend.runs[3]?.prompt).toContain("지금 만들기 작업에서 브라우저를 쓰고 있습니다."));
+      expect(run).toHaveBeenCalledTimes(1);
+      unblock();
+      await checking;
+    } finally {
+      unblock();
+      await building;
+    }
+  });
+
+  it("검토는 외부 사이트 카드 없이 계속 허용된 사이트만 연다", async () => {
+    const { backend, talk } = await setup(scripted([
+      '<handoff to="build">만들기</handoff>', "만들었습니다.",
+      "<browser>open https://example.test</browser>",
+      "<browser>open https://allowed.test</browser>",
+      "<verdict>pass</verdict>", "완료했습니다.",
+    ]));
+    await backend.browserSet(true);
+    await backend.addAllow("r", "site:allowed.test");
+    await talk.say(room, "만들어 주세요");
+    expect(backend.runs[3].prompt).toContain("검토는 계속 허용된 사이트만 열 수 있습니다.");
+    expect(backend.runs[4].prompt).toContain("주소: https://allowed.test");
+    expect(await backend.listConfirms("r")).toEqual([]);
+  });
+
+  it.each([false, true])("외부 사이트 카드의 승인과 계속 허용이 동작한다 (%s)", async (remember) => {
+    const url = "https://example.test/page";
+    const { backend } = await setup(scripted([
+      `<browser>\nopen "${url}"\n</browser>`, "확인을 기다립니다.", "열었습니다.",
+      `<browser>open https://example.test/other</browser>`, "확인했습니다.",
+    ]));
+    await backend.browserSet(true);
+    const run = vi.spyOn(backend, "browserDo");
+    const events: string[] = [];
+    const talk = createTalk(backend, (_, event) => events.push(event));
+    await talk.say(room, "사이트 열기");
+    const [card] = await backend.listConfirms("r");
+    expect(card).toMatchObject({ kind: "browse", detail: url, status: "pending" });
+    await vi.waitFor(() => expect(talk.ended(room.id)?.cards).toBe(1));
+    expect(events.filter((event) => event === "settled")).toHaveLength(1);
+    await talk.decide(room, card, true, undefined, remember);
+    expect(run).toHaveBeenLastCalledWith("r", `open ${url}`, card.id);
+    expect(await backend.listConfirms("r")).toEqual([]);
+    expect(await backend.listAllows("r")).toEqual(remember ? ["site:example.test"] : []);
+    expect(backend.runs[2].prompt).toContain("[확인 카드 결과: 사용자가 승인했고 실행됐다]");
+    await talk.say(room, "다른 페이지 열기");
+    expect((await backend.listConfirms("r")).length).toBe(remember ? 0 : 1);
   });
 });

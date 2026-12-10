@@ -1,7 +1,9 @@
+import { classifyBrowserAddress } from "./browser";
+
 /**
  * 확인 카드. 되돌리기 어려운 일은 AI가 하지 못하고, 사용자가 승인하면 앱이 실행한다. (docs/기획서.md 6.5, docs/기술명세.md 4.6)
  */
-export type ConfirmKind = "delete" | "export" | "install" | "uninstall" | "publish" | "pay" | "run" | "start" | "plan" | "halt";
+export type ConfirmKind = "delete" | "export" | "install" | "uninstall" | "publish" | "pay" | "run" | "start" | "plan" | "halt" | "browse";
 export type ConfirmStatus = "pending" | "later" | "approved" | "running" | "done" | "failed" | "dismissed";
 
 export type Confirm = {
@@ -10,7 +12,7 @@ export type Confirm = {
   kind: ConfirmKind;
   /** 카드의 제목. AI가 쓴 한 줄의 물음. */
   summary: string;
-  /** delete, export는 방의 폴더에서 본 파일 경로(줄마다 하나). plan은 팀장이 사용자와 합의한 내용(설계에게 그대로 간다), halt는 작업을 멈추는 까닭. 나머지는 승인 뒤 방의 폴더에서 실행할 명령. */
+  /** delete, export는 방의 폴더에서 본 파일 경로(줄마다 하나). plan은 팀장이 사용자와 합의한 내용(설계에게 그대로 간다), halt는 작업을 멈추는 까닭. browse는 열 주소. 나머지는 승인 뒤 방의 폴더에서 실행할 명령. */
   detail: string;
   status: ConfirmStatus;
   result: string | null;
@@ -18,9 +20,9 @@ export type Confirm = {
   decidedAt: string | null;
 };
 
-export const KINDS: ConfirmKind[] = ["delete", "export", "install", "uninstall", "publish", "pay", "run", "start", "plan", "halt"];
+export const KINDS: ConfirmKind[] = ["delete", "export", "install", "uninstall", "publish", "pay", "run", "start", "plan", "halt", "browse"];
 /** 실행 버튼의 이름. */
-export const ACTION: Record<ConfirmKind, string> = { delete: "삭제", export: "내보내기", install: "설치", uninstall: "제거", publish: "올리기", pay: "결제", run: "실행", start: "실행", plan: "진행", halt: "멈추기" };
+export const ACTION: Record<ConfirmKind, string> = { delete: "삭제", export: "내보내기", install: "설치", uninstall: "제거", publish: "올리기", pay: "결제", run: "실행", start: "실행", plan: "진행", halt: "멈추기", browse: "열기" };
 /** 하면 어떻게 되는지 한 줄. */
 export const EFFECT: Record<ConfirmKind, string> = {
   delete: "휴지통으로 이동합니다.",
@@ -32,6 +34,7 @@ export const EFFECT: Record<ConfirmKind, string> = {
   run: "제한 없이 이 컴퓨터에서 실행됩니다.",
   start: "제한 없이 터미널에서 계속 실행됩니다.",
   plan: "설계, 만들기, 검토를 이어서 진행합니다.",
+  browse: "AI가 이 사이트를 엽니다.",
   halt: "지금 하는 작업을 멈추고, 기다리는 작업도 버립니다.",
 };
 /**
@@ -51,6 +54,10 @@ const OPEN_ENDED = new Set(["sh", "bash", "zsh", "fish", "dash", "env", "sudo", 
  * 무엇이든 돌릴 수 있는 프로그램(셸, 언어 실행기, sudo 등)과 지우기, 내려받기 같은 것은 기억하지 않는다. 안 되면 null.
  */
 export function allowKey(card: Pick<Confirm, "kind" | "detail">): string | null {
+  if (card.kind === "browse") {
+    const target = classifyBrowserAddress(card.detail);
+    return target?.kind === "external" ? `site:${target.host}` : null;
+  }
   if (card.kind !== "run") return null;
   const line = card.detail.trim();
   if (!line || /[\n;&|`$<>(){}\\]/.test(line)) return null;
@@ -73,7 +80,7 @@ export function parseConfirms(text: string): Pick<Confirm, "kind" | "summary" | 
     const kind = attr(m[1], "kind").toLowerCase() as ConfirmKind;
     const summary = attr(m[1], "summary").trim();
     const detail = m[2].split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
-    if (KINDS.includes(kind) && summary && detail) out.push({ kind, summary, detail });
+    if (kind !== "browse" && KINDS.includes(kind) && summary && detail) out.push({ kind, summary, detail });
   }
   return out;
 }

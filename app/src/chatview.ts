@@ -34,6 +34,7 @@ export function doing(live: Pick<Live, "text" | "tool" | "detail" | "retry">): s
     /^(Read|Grep|Glob|LS)$/.test(live.tool) ? "읽는 중"
     : /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(live.tool) ? "고치는 중"
     : /^Web/.test(live.tool) ? "찾는 중"
+    : live.tool === "브라우저" ? "브라우저 조작 중"
     : live.tool === "Bash" ? "명령 실행 중"
     : "작업 중";
   return live.detail ? `${what}: ${live.detail}` : what;

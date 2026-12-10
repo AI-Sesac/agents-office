@@ -16,7 +16,7 @@ describe("도움말", () => {
     expect(new Set(docs.map(({ id }) => id)).size).toBe(docs.length);
   });
 
-  it("질문 31개를 일곱 묶음 안에 담는다", () => {
+  it("질문 34개를 일곱 묶음 안에 담는다", () => {
     expect(HELP_FAQ.map(({ title }) => title)).toEqual([
       "요금과 AI", "연결과 로그인", "오류와 답", "방과 파일", "화면과 설정", "업데이트", "오피스",
     ]);
@@ -25,7 +25,7 @@ describe("도움말", () => {
     expect(HELP_FAQ.every(({ questions }) => questions.length >= 2 && questions.length <= 7)).toBe(true);
     const titles = HELP_FAQ.flatMap(({ questions }) => questions.map(({ title }) => title));
     expect(titles).toEqual([...faq.matchAll(/^## (.+)$/gm)].map((match) => match[1]));
-    expect(new Set(titles).size).toBe(31);
+    expect(new Set(titles).size).toBe(34);
   });
 
   it("띄어쓰기와 대소문자, 마크다운 기호를 무시한다", () => {
