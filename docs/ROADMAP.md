@@ -22,8 +22,13 @@
 
 새 세션은 여기부터 본다. 세션을 넘길 때마다 이 칸을 새로 쓴다.
 
-- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). 공개 릴리스는 **`v0.1.23`**(`1f33506`)까지 올렸다(`https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.23`). 맥 미니(`/Applications/Agent Office.app`)와 오멘(NSIS)에 직접 설치·실기 검증을 마쳤고, 맥북에어는 앱 안 자동 업데이트로 올릴 수 있다. 변경 사항은 `docs/릴리스/v0.1.23.md`.
-- **`v0.1.23` 실기 검증 및 배포(2026-12-11)**:
+- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). 공개 릴리스는 **`v0.1.24`**(`d22db3e`)까지 올렸다(`https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.24`). 맥 미니(`/Applications/Agent Office.app`)와 오멘(NSIS)에 직접 설치·실기 검증을 마쳤고, 맥북에어는 앱 안 자동 업데이트로 올릴 수 있다. 변경 사항은 `docs/릴리스/v0.1.24.md`. (참고: 제미나이 주간 한도가 29%로 내려와 규칙대로 다음 세션부터는 클로드 Opus 지휘로 인계한다.)
+- **`v0.1.24` 실기 검증 및 배포(2026-12-11, `d22db3e`)**:
+  - 맥 미니 공증 `v0.1.24` 설치·실증(Apple 공증 Accepted `27e5e986-b3b5-4474-8334-fabe5646cd41`, `spctl` `Notarized Developer ID`, DMG `10,655,972 B`, 기존 DB 6방/90메시지 무결성 `ok`·논리/파일 SHA-256 일치, 종료 후 잔여 프로세스 0개) 및 오멘 NSIS `v0.1.24` 설치·실증(Windows Rust 78 통과·1 무시, NSIS `4,152,898 B` SHA-256/`cmp` 일치, `/S` 설치 후 접힌 팀 역할 4개 가로 상태 줄, 제어 탭 새로 고침 아이콘 3개 동작 — 사용자 훅 280ms·코덱스 MCP 285ms·클로드 MCP 1,986ms, 코덱스 MCP 4종 유지, 오류·충돌·잔여 프로세스 0건, DB 무결성 `ok`·SHA-256 일치) 통과. `sign windows`·`manifest`·`npm run publish` 완료.
+- **접힌 역할 가로 상태 줄, 새로 고침 아이콘 통일, MCP 문제 3단계 빨간 점 경고(2026-12-11, `eae6e49`~`e0d68c9`, `v0.1.24` 포함)**:
+  - 클로드 Opus(`high`) 설계 → 코덱스 Sol(`medium`) 구현·검증 → 클로드 Opus(`high`) 교차 검토(각 필수 1건 수정 후 재검토 최종 **통과**, 필수 0건) 및 문서·도움말 동기화.
+  - 주요 변경: `RoleStates.tsx`(`#info-rail`과 `#roles-strip` 공용화, 팀 4개 가로 균등·1:1 1개), `RefreshButton.tsx`(사용량·사용자 훅·MCP 클로드/코덱스 20px 회전 화살표 통일, `hooksWatch.refresh()` 강제 재조회), `mcpWatch.ts` + `lib.rs` `skip_mcp_watch` 가드(연결된 AI·훅 켬·켠 서버 `needs_auth`/`failed` 또는 목록 실패 시 톱니바퀴·제어 탭 빨간 점 및 서버 줄 경고 색, 클로드 `probedAt` 60초 간격, 스위치 끔·새로 고침 복구 시 즉시 해제). 검증: 단위 **612건**(38파일), Rust **87건**(1 무시), `cargo xwin check --tests`, `settings` 15건, `panes` 15건 통과, 계약 스냅숏 0줄(MCP 경고).
+- **`v0.1.23` 실기 검증 및 배포(2026-12-11, `1f33506`)**:
   - 맥 미니 공증 `v0.1.23` 설치·실증(Apple 공증 Accepted `7e1e09bb-2268-4203-9b9b-4118c1eaa10f`, `spctl` `Notarized Developer ID`, DMG `10,648,345 B`, 기존 DB 6방/90메시지 무결성 `ok`·논리/파일 SHA-256 일치, 종료 후 잔여 프로세스 0개) 및 오멘 NSIS `v0.1.23` 설치·실증(Windows Rust 77 통과·1 무시, NSIS `4,150,725 B` SHA-256/`cmp` 일치, `/S` 설치 후 **설정 > 제어 탭 코덱스 MCP 목록 4종 `caveman`, `node_repl`, `pencil`, `cua_repl` 308~496ms 즉시 표시**, **코덱스 `새로 고침` 254~274ms·클로드 `새로 고침` 1.81~1.82초 정상 재조회**, 거짓 빨간 점·경고·충돌·잔여 프로세스 각 0건, DB 무결성 `ok`·SHA-256 일치) 통과. `sign windows`·`manifest`·`npm run publish` 완료.
 - **코덱스 MCP 원격 멈춤 수정, 에이전트별 `새로 고침`, 훅 미승인 3단계 경고(2026-12-11, `1f33506`, `v0.1.23` 포함)**:
   - 코덱스 Astra(`high`) 오멘 실측으로 원인 확정(`codex mcp list`는 0.22초 만에 성공하나 표시 이름용 `codex plugin list --json`이 ChatGPT 원격 카탈로그 대기로 130초 무출력 → 10초 제한에 걸려 전체 목록 폐기) → 클로드 Fable 5.2(`high`) 통합 설계 → 코덱스 Sol(`medium`) 구현·검증 → 클로드 Fable 5.2(`high`) 교차 검토 통과(필수 0건) 및 문서 5종 동기화.
