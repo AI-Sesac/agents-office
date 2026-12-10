@@ -223,6 +223,29 @@ test('대화 맵: 내 말마다 눈금, 목록에서 찾고 누르면 그 말로
   expect(await inside()).toBe(true);
 });
 
+test('왼쪽 칸을 접고 펴도 맨 아래와 보던 말을 지킨다', async ({ tauriPage: p }) => {
+  await scrollTo(p, 'document.getElementById("log").scrollHeight');
+  const bottomGap = "(() => { const log = document.getElementById('log'); return log.scrollHeight - log.scrollTop - log.clientHeight; })()";
+  for (const expanded of [false, true]) {
+    await p.click('#side-rail');
+    await p.waitForFunction(`document.querySelector('#side-rail').getAttribute('aria-expanded') === '${expanded}' && Math.abs(${bottomGap}) <= 2`);
+  }
+
+  await scrollTo(p, 'document.getElementById("log").scrollHeight / 2');
+  const { id, offset } = await p.evaluate(`(() => {
+    const log = document.getElementById('log');
+    const top = log.getBoundingClientRect().top;
+    const line = [...log.querySelectorAll('.line')].find(el => el.getBoundingClientRect().bottom > top);
+    return { id: line.id, offset: line.getBoundingClientRect().top - top };
+  })()`);
+  for (const expanded of [false, true]) {
+    await p.click('#side-rail');
+    await p.waitForFunction(`document.querySelector('#side-rail').getAttribute('aria-expanded') === '${expanded}'
+      && Math.abs(document.getElementById(${JSON.stringify(id)}).getBoundingClientRect().top
+        - document.getElementById('log').getBoundingClientRect().top - (${offset})) <= 2`);
+  }
+});
+
 test('답하는 동안 올려 읽으면 새 말이 와도 자리를 지키고, 흐르는 시간이 보인다', async ({ tauriPage: p }) => {
   await makeFast(p, A);
   await setText(p, '#msg', '"네" 한 글자로만 답해.');

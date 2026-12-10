@@ -10,8 +10,8 @@ const size = async (p, width) => {
 const cardParent = "document.querySelector('#cards')?.closest('aside')?.id ?? null";
 const waitPlace = (p, id) => p.waitForFunction('(' + cardParent + ') === ' + JSON.stringify(id));
 const colWidths = (p) => p.evaluate("getComputedStyle(document.querySelector('.app')).gridTemplateColumns.split(' ').map((v) => Math.round(parseFloat(v)))");
-const addCard = (p, n) => inv(p, 'confirm_add', { confirm: {
-  id: crypto.randomUUID(), roomId: room.id, kind: 'run', summary: n + '번째 시험을 돌릴까요?',
+const addCard = (p, n, roomId = room.id) => inv(p, 'confirm_add', { confirm: {
+  id: crypto.randomUUID(), roomId, kind: 'run', summary: n + '번째 시험을 돌릴까요?',
   detail: 'echo ' + n, status: 'pending', result: null, createdAt: new Date(Date.now() + n).toISOString(), decidedAt: null,
 } });
 const reread = async (p) => {
@@ -59,9 +59,10 @@ test('오른쪽 칸을 옆으로 접으면 좁은 띠만 남고 대화 칸이 �
   expect(await p.count('#info-strip')).toBe(0);
   expect(await infoWidth(p)).toBe(340);
   const wide = { side: await rect(p, '#info-side'), chat: (await rect(p, 'main.chat'))[2] };
-  // 접는 단추는 칸 맨 위, 작은 오피스 위에 있다. 세 줄의 오른쪽 끝이 아래 줄(바꾸기)의 오른쪽 끝과 맞는다.
+  // 접는 단추는 칸 맨 위, 작은 오피스 위에 있다.
   expect(wide.side[1] + wide.side[3]).toBeLessThanOrEqual((await rect(p, '#office-mini'))[1]);
-  expect(await p.evaluate(`(() => { const s = document.querySelector('#info-side svg').getBoundingClientRect(); const e = document.querySelector('#roles-edit').getBoundingClientRect(); return Math.round(s.right - s.width * 5 / 24 - e.right); })()`)).toBe(0);
+  expect(wide.side.slice(2)).toEqual([38, 38]);
+  expect(await p.count('#info-side svg.lucide-panel-right [fill="currentColor"]')).toBe(1);
   expect(await p.getAttribute('#info-side', 'aria-expanded')).toBe('true');
 
   await p.click('#info-side');
@@ -72,6 +73,8 @@ test('오른쪽 칸을 옆으로 접으면 좁은 띠만 남고 대화 칸이 �
   expect(await p.evaluate(`[...document.querySelectorAll('#info-rail li')].map((li) => li.dataset.role + ':' + !!li.querySelector('svg') + ':' + !!li.querySelector('.dot'))`)).toEqual(['lead:true:true', 'design:true:true', 'build:true:true', 'review:true:true']);
   expect(await p.evaluate(`new Set([...document.querySelectorAll('#info-rail li')].map((li) => Math.round(li.getBoundingClientRect().top))).size`)).toBe(4);
   expect(await p.getAttribute('#info-side', 'aria-expanded')).toBe('false');
+  expect(await p.count('#info-side svg.lucide-panel-right')).toBe(1);
+  expect(await p.count('#info-side svg [fill="currentColor"]')).toBe(0);
   expect(await p.evaluate(`localStorage.getItem('office.info.rail')`)).toBe('1');
   // 칸은 그대로 셋이고, 오른쪽 칸이 줄어든 만큼 대화 칸이 넓어진다.
   expect(await cols(p)).toBe(3);
@@ -89,6 +92,87 @@ test('오른쪽 칸을 옆으로 접으면 좁은 띠만 남고 대화 칸이 �
   expect(await railed(p)).toBe(false);
   expect(await infoWidth(p)).toBe(340);
   expect(await p.evaluate(`localStorage.getItem('office.info.rail')`)).toBe('0');
+});
+
+const railButtons = "[...document.querySelectorAll('nav.side button')].filter(b => b.offsetWidth).map(b => b.id)";
+const leftRail = 'nav.side[data-rail]';
+
+test('왼쪽 칸을 접으면 세 버튼과 하단 상태 줄이 보인다', async ({ tauriPage: p }) => {
+  await size(p, 1440);
+  if (await railed(p)) await p.click('#info-side');
+  const buttonRect = () => p.evaluate("document.getElementById('side-rail').getBoundingClientRect().toJSON()");
+  const before = await buttonRect();
+  expect([before.width, before.height]).toEqual([38, 38]);
+  expect(await p.count('#side-rail svg.lucide-panel-left [fill="currentColor"]')).toBe(1);
+  const chat = (await rect(p, 'main.chat'))[2];
+  expect(await p.getAttribute('#side-rail', 'aria-expanded')).toBe('true');
+  const height = async (sel) => (await rect(p, sel))[3];
+  const chatHeights = () => p.evaluate("['.app', 'main.chat', '#log'].map(sel => document.querySelector(sel).getBoundingClientRect().height)");
+  const tall = await chatHeights();
+  expect(await p.count('#statusbar')).toBe(1);
+  expect(await height('#statusbar')).toBe(32);
+  expect(await p.count('#bar-room')).toBe(1);
+  expect(await p.count('#rail-ais')).toBe(0);
+  await p.click('#side-rail');
+  await p.waitForSelector(leftRail);
+  expect(await buttonRect()).toEqual(before);
+  expect((await rect(p, 'nav.side'))[2]).toBe(59);
+  expect((await rect(p, 'main.chat'))[2]).toBe(chat + 241);
+  expect(await p.getAttribute('#side-rail', 'aria-expanded')).toBe('false');
+  expect(await p.count('#side-rail svg.lucide-panel-left')).toBe(1);
+  expect(await p.count('#side-rail svg [fill="currentColor"]')).toBe(0);
+  expect(await p.evaluate("localStorage.getItem('office.side.rail')")).toBe('1');
+  expect(await p.evaluate(railButtons)).toEqual(['side-rail', 'settings', 'help']);
+  expect(await p.evaluate(`['.version-area', '#new-room', '#rooms', '.fold-line', '#my-ais', '.brand-name']
+    .map(sel => document.querySelector(sel).offsetWidth)`)).toEqual([0, 0, 0, 0, 0, 0]);
+  expect(await rect(p, '#statusbar')).toEqual([0, (await p.evaluate('innerHeight')) - 32, 1440, 32]);
+  expect(await p.count('#statusbar #rail-ais')).toBe(1);
+  expect(await chatHeights()).toEqual(tall);
+  await p.click('#settings');
+  await p.waitForSelector('#settings-sheet');
+  expect(await p.count(leftRail)).toBe(1);
+  await p.click('#settings-close');
+
+  await p.click('#office-mini');
+  await p.waitForSelector('.office:not(.mini)');
+  expect((await rect(p, '.office:not(.mini)'))[2]).toBe(1440 - 59);
+  expect(await p.count('#rail-ais')).toBe(1);
+  const officeHeight = await height('.office:not(.mini)');
+  for (const folded of [false, true]) {
+    await p.click('#side-rail');
+    expect(await p.count(leftRail)).toBe(Number(folded));
+    expect(await height('.office:not(.mini)')).toBe(officeHeight);
+    expect(await height('.app')).toBe(tall[0]);
+  }
+  await p.click('#view-chat');
+  await p.click('#pane-split');
+  const split = await chatHeights();
+  for (const folded of [false, true]) {
+    await p.click('#side-rail');
+    expect(await p.count(leftRail)).toBe(Number(folded));
+    expect(await chatHeights()).toEqual(split);
+  }
+  await p.click('#pane-talk');
+  await p.click('#info-side');
+  expect(await colWidths(p)).toEqual([59, 1322, 59]);
+  await p.click('#info-side');
+  await p.click(leftRail);
+  await p.waitForFunction("!document.querySelector('#rail-ais')");
+  expect(await p.count('#statusbar #bar-room')).toBe(1);
+  expect(await chatHeights()).toEqual(tall);
+  expect(await p.evaluate("localStorage.getItem('office.side.rail')")).toBe('0');
+  expect(await p.getAttribute('#side-rail', 'aria-expanded')).toBe('true');
+  await size(p, 1100);
+  try {
+    const narrow = await chatHeights();
+    for (const folded of [true, false]) {
+      await p.click('#side-rail');
+      expect(await p.count(leftRail)).toBe(Number(folded));
+      expect(await chatHeights()).toEqual(narrow);
+    }
+  } finally {
+    await size(p, 1440);
+  }
 });
 
 test('넓은 창에서는 카드 칸이 따로 생기고, 좁은 창에서는 역할 아래에, 좁은 창의 띠에서는 수만 남는다', async ({ tauriPage: p }) => {
@@ -284,6 +368,100 @@ test('분할을 고르면 위에 대화, 아래에 터미널이 함께 보인다
   await p.click('#pane-talk');
   await p.waitForFunction(`!document.querySelector('#part-term')`);
   expect(await box('#part-talk')).toEqual(whole);
+});
+
+test('왼쪽 띠를 포함한 카드 칸 경계는 확대해도 맞는다', async ({ tauriPage: p }) => {
+  if (await railed(p)) await p.click('#info-side');
+  await size(p, 1200);
+  await p.click('#side-rail');
+  await waitPlace(p, 'card-col');
+  expect(await colWidths(p)).toEqual([59, 461, 340, 340]);
+  try {
+    await size(p, 1100);
+    await waitPlace(p, 'info');
+    await p.click('#info-side');
+    await waitPlace(p, 'card-col');
+    expect(await colWidths(p)).toEqual([59, 642, 340, 59]);
+    for (const key of ['Equal', 'Equal']) await shortcut(p, key, '+');
+    await p.waitForFunction('innerWidth === 880');
+    await waitPlace(p, 'card-col');
+    expect((await rect(p, 'main.chat'))[2]).toBeGreaterThanOrEqual(420);
+  } finally {
+    await shortcut(p, 'Digit0', '0');
+    if (await railed(p)) await p.click('#info-side');
+    await size(p, 1440);
+  }
+});
+
+test('펼친 상태 줄에 답을 기다리는 카드 수가 보인다', async ({ tauriPage: p }) => {
+  const other = (await inv(p, 'room_list')).ok.find(r => r.topic === OTHER);
+  const rereadOther = async () => {
+    await openRoom(p, TOPIC);
+    await openRoom(p, OTHER);
+  };
+  await openRoom(p, OTHER);
+  await expect(p.locator('#bar-room')).toHaveText('');
+  for (const n of [4, 5]) expect(await addCard(p, n, other.id)).toEqual({ ok: null });
+  await rereadOther();
+  await expect(p.locator('#bar-room .bar-cards')).toHaveText('확인 대기 2');
+  const list = (await inv(p, 'confirm_list', { roomId: other.id })).ok;
+  for (const card of list) {
+    expect(await inv(p, 'confirm_decide', { id: card.id, approve: false, at: new Date().toISOString() })).toEqual({ ok: null });
+  }
+  await rereadOther();
+  await expect(p.locator('#bar-room')).toHaveText('');
+  await p.click('#side-rail');
+  expect(await p.count('#bar-room')).toBe(0);
+});
+
+test('왼쪽 띠와 상태 줄은 두 너비, 두 높이, 다섯 배율에서 넘치지 않는다', async ({ tauriPage: p }) => {
+  await p.waitForSelector('#my-ais [data-status="ok"][data-used]', 30000);
+  await openRoom(p, TOPIC);
+  await expect(p.locator('#bar-room .bar-cards')).toHaveText('확인 대기 1');
+  try {
+    for (const width of [1100, 1440]) {
+      for (const height of [640, 900]) {
+        expect(await inv(p, 'e2e_window', { action: 'size', width, height })).toEqual({ ok: true });
+        for (const percent of [100, 90, 85, 115, 125]) {
+          await shortcut(p, 'Digit0', '0');
+          for (let n = 0; n < ({ 85: 2, 90: 1, 100: 0, 115: 1, 125: 2 }[percent]); n++) {
+            await shortcut(p, percent < 100 ? 'Minus' : 'Equal', percent < 100 ? '-' : '+');
+          }
+          await p.waitForFunction(`Math.abs(innerWidth - ${width * 100 / percent}) <= 1`);
+          expect(await p.evaluate(`(() => {
+            const brand = document.querySelector('.brand');
+            return brand.lastElementChild.getBoundingClientRect().right <= brand.getBoundingClientRect().right + 1;
+          })()`), `브랜드 ${width} × ${height} ${percent}%`).toBe(true);
+          const heights = () => p.evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+            resolve(['.app', 'main.chat', '#log'].map(sel => document.querySelector(sel).getBoundingClientRect().height));
+          })))`);
+          const before = await heights();
+          for (const folded of [false, true]) {
+            if (folded) {
+              await p.click('#side-rail');
+              expect(await p.evaluate(railButtons)).toEqual(['side-rail', 'settings', 'help']);
+            }
+            expect(await p.evaluate(`(() => {
+              const bounds = sel => document.querySelector(sel).getBoundingClientRect();
+              const fits = (r, b) => r.left >= b.left - 1 && r.top >= b.top - 1 && r.right <= b.right + 1 && r.bottom <= b.bottom + 1;
+              const rail = bounds('nav.side'), bar = bounds('#statusbar');
+              const parts = [...document.querySelectorAll('#bar-global button, #bar-room > span, .rail-ai, .rail-ai > *, #rail-ai-manage')]
+                .filter(el => el.getClientRects().length);
+              return fits(bar, { left: 0, top: 0, right: innerWidth, bottom: innerHeight })
+                && ['#side-rail', '#settings', '#help'].every(sel => fits(bounds(sel), rail))
+                && parts.every(el => fits(el.getBoundingClientRect(), bar))
+                && fits(bounds('#send'), bounds('main.chat'));
+            })()`), `${width} × ${height} ${percent}% / 접힘 ${folded}`).toBe(true);
+            expect(await heights(), `${width} × ${height} ${percent}% / 접힘 ${folded}`).toEqual(before);
+          }
+          await p.click('#side-rail');
+        }
+      }
+    }
+  } finally {
+    await shortcut(p, 'Digit0', '0');
+    await size(p, 1440);
+  }
 });
 
 test('만든 방 둘을 지운다', async ({ tauriPage: p }) => {

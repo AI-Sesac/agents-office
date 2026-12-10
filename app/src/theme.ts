@@ -113,6 +113,9 @@ export function cssVars(id: ThemeId): Record<string, string> {
   return {
     "--bg": t.bg, "--side": t.side, "--sel": t.sel, "--ink": t.ink, "--muted": t.muted, "--line": t.line, "--border": t.border, "--off": t.off,
     "--idle": t.border, "--ok": t.ok ?? s.ok, "--warn": s.warn, "--run": s.run, "--wait": s.wait, "--error": s.error,
+    "--claude-mark": t.kind === "dark" ? "#d17149" : "#c2410c",
+    "--codex-mark": t.kind === "dark" ? "#5c8af0" : "#2563eb",
+    "--gemini-mark": t.kind === "dark" ? "#9d6bf2" : "#7c3aed",
     "--note": t.note ?? `color-mix(in srgb, ${s.wait} 20%, ${t.bg})`,
     "--office-in": office[0], "--office-out": office[1],
     "--tour-scrim": t.kind === "dark" ? "rgb(0 0 0 / 60%)" : "rgb(0 0 0 / 45%)",

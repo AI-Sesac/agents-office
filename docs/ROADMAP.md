@@ -22,7 +22,12 @@
 
 새 세션은 여기부터 본다. 세션을 넘길 때마다 이 칸을 새로 쓴다.
 
-- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). main은 `origin`과 같고(`1a738b4`), 공개 릴리스 **`v0.1.20`**까지 올렸다.
+- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). 공개 릴리스는 **`v0.1.20`**(`1a738b4`)까지 올렸고, 그 위에 **좌측 방 목록 칸 접기 + 항시 32px 하단 상태 줄 + 양쪽 사이드바 패널 아이콘**을 로컬 커밋으로 쌓았다(미푸시·미릴리스).
+- **좌측 방 목록 칸 접기 + 항시 32px 하단 상태 줄 + 양쪽 사이드바 패널 아이콘(2026-12-10, 미릴리스)**:
+  - 클로드 Opus(`high`) 설계 → 대표님 확정(접힘 띠는 접기·설정·도움말 셋만 유지, 새 방과 버전·업데이트는 펼쳤을 때만 표시, 오프라인 AI는 식별색 `Ban` 중지 아이콘, 하단 상태 줄은 들썩임 없이 항상 32px 고정하는 후보 3, 양쪽 접기 아이콘은 햄버거 대신 사이드바 패널 아이콘) → 코덱스 Sol(`medium`) 구현·검증 → 클로드 Opus(`high`) 교차 검토 통과(필수 0건, 권장 1~3번 CSS 정리 반영 및 재확인) 및 도움말(`start.md`, `rooms.md`, `settings.md`, `faq.md`)·`기획서.md`·`기술명세.md` 갱신.
+  - 주요 변경: `nav.side[data-rail]` 59px 띠(`office.side.rail`), `footer#statusbar` 항시 32px(펼침 왼쪽 `#bar-room` 현재 방 작업·확인 대기·까닭 / 접힘 왼쪽 `#rail-ais` AI 사용률·오프라인 `--<ai>-mark` `Ban`·`관리` / 오른쪽 `#bar-global` `Others` 칩 이동으로 오피스·터미널에서도 표시), 양쪽 20px 패널 아이콘(펼침 채움·접힘 윤곽선), `cardcol.ts` `colMin` 4기준값(`1400/1119/1159/878`), `theme.ts` 어두운 테마 WCAG 3:1+ `--<ai>-mark`, `tour-steps.ts` 5단계 `["#my-ais", "#rail-ais"]`, `statusbar.ts` 순수 함수.
+  - 검증: 단위 **517건**(32파일), `tsc --noEmit`, `npm run build`, `npm run e2e:build`, 실제 앱 e2e **66건**(`panes` 11, `others` 2, `usage` 5, `chatview` 10, `cut` 6, `settings` 9, `tour` 2, `login` 7, `missing` 2, `theme` 6, `help` 6) 통과 + CSS 정리 뒤 `panes`/`usage`/`others`/`help` 24건 및 79·80·100% 막대 색 재확인 통과.
+  - 남겨 둔 참고 사항(교차 검토 권장 4·5번): 두 줄 방 머리의 `--head-width`는 높이 불변을 위한 의도된 절충이며, `fake-cut/claude`의 `sleep 0.2`는 기존 `backend.runCli`의 종료 직전 출력 경쟁 조건을 피한 메모다(이번 변경 탓은 아님).
 - **`v0.1.20`을 공개 릴리스에 올렸다** (`https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.20`). 맥 미니(`/Applications/Agent Office.app`)와 오멘(NSIS)에 직접 설치·실기 검증을 마쳤고, 맥북에어는 앱 안 자동 업데이트로 올릴 수 있다. 변경 사항은 `docs/릴리스/v0.1.20.md`.
 - `v0.1.20`에 들어간 것(2026-12-10):
   - **브라우저 제어와 전용 로그인 창(`browser.rs`, `browser.ts`, 설정 7번째 탭 `제어`)**: 클로드 Fable 5.2(`high`) 설계 → 맥 미니·오멘 0단계 실측 → 코덱스 Sol 1~6단계 구현(PC에 깔린 Chrome/Edge/Brave 탐지, 전용 프로필, macOS LaunchServices `open -n -g -a` + Windows 공통 `DevToolsActivePort` WebSocket으로 TCC 앱 수정 경고 원천 해소, `window.open` 방 탭 전용 차단 및 `창 열기` OAuth 로그인 팝업 허용, 스크린샷 `첨부/브라우저/` 기존 `images` 경로 재사용, `로그인 정보 삭제`, 외부 사이트 `browse` 확인 카드 + `site:<host>` 계속 허용, 기본값 `켬` 및 `apps.length > 0` 미설치 기기 가드) → 클로드 Fable 5.2(`high`) 교차 검토(M1·권장 5건 및 LaunchServices 전환 검토) 통과. `Cargo.lock` 새 크레이트 0개·기존 판 변경 0개(`tauri` 2.12.7 유지).
@@ -71,7 +76,7 @@
   - **인앱 자동 업데이트(`tauri-plugin-updater`) 및 새 버전 영역 아이콘화 1차(`v0.1.15`, 2026-12-09)**: 클로드 Fable 5.2(`high`) 설계 → 대표님 3건 확정(서명 키 맥 미니 단독 보관·대표님 백업, AI 작업 중 업데이트 막기, 방 목록 위 한 줄 알림) → 코덱스 Sol 1~4단계 구현 + 클로드 Opus 아이콘 점검(1차 새 버전 영역 아이콘화 반영) → 클로드 Opus 5단계 도움말·문서 7개 및 `docs/릴리스/v0.1.15.md` 갱신 → 클로드 Fable 5.2(`high`) 6단계 교차 검토(필수 2건·권장 4건 보완 후 재검토 최종 **통과**) → 로컬 `0.0.1 → 0.1.15` 실제 교체·재시작·터미널 정리 예행연습 맥 미니·오멘 양쪽 통과(오멘 SmartScreen/UAC 팝업 없음) → `v0.1.15` 공개 릴리스 게시 및 맥 미니·오멘 설치 완료.
   - 검증: 단위 292건(`update.test.ts` 21건), `tsc --noEmit`, `npm run build`, `npm run test:scripts` 6건, Rust `cargo test --lib` 25건(오멘 24/25 통과; `running_count_excludes_finished_terminals` 1건은 Windows ConPTY 테스트 픽스처 DSR 미응답 문제로 진단, 실제 앱 로직 정상), `cargo check`(기본·e2e·윈도우 크로스 `cargo xwin check`), `e2e:build`, `update.spec.mjs` 6건, `help.spec.mjs` 2건, 기존 회귀(`backend` 12, `rooms` 12, `terminal` 6), `shot.spec.mjs` 1440×900 헤더 한 줄 확인 통과.
 - **다음 작업 (대표님 확정, 2026-12-10)**: 순서와 내용은 아래 "그다음"이 기준이다.
-  - ① 좌측 방 목록 칸 접기(우측 칸과 같은 방식) → ② 만드는 네이티브 데스크톱 앱 창 제어(맥 설정 창 권한 연동) → ③ 폰 화면과 집 밖 접속 → ④ 오피스 3D 다듬기(팀원 작업 후 병합, 보류) → ⑤ 윈도우 남은 실기 확인과 코드 서명.
+  - ~~① 좌측 방 목록 칸 접기(우측 칸과 같은 방식)~~ (완료, 2026-12-10, 미릴리스) → ② 만드는 네이티브 데스크톱 앱 창 제어(맥 설정 창 권한 연동) → ③ 폰 화면과 집 밖 접속 → ④ 오피스 3D 다듬기(팀원 작업 후 병합, 보류) → ⑤ 윈도우 남은 실기 확인과 코드 서명.
 
 ### 지난 기록
 

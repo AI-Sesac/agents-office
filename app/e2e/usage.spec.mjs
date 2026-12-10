@@ -24,6 +24,7 @@ test('"내 AI" 칸에 AI마다 막대, %, 한도 이름, 초기화까지가 보�
 test('누르면 사용량 창이 뜨고, AI마다 플랜과 모든 한도가 보인다', async ({ tauriPage: p }) => {
   await p.click('#usage-open');
   await p.waitForSelector('#usage-pop');
+  expect(await p.evaluate("document.getElementById('usage-pop').getBoundingClientRect().bottom <= document.getElementById('statusbar').getBoundingClientRect().top")).toBe(true);
   expect(await p.getAttribute('#usage-open', 'aria-expanded')).toBe('true');
   await expect(p.locator('#usage-pop h2')).toHaveText('사용량');
   expect(await p.count('#usage-pop [data-usage]')).toBe(3);
@@ -70,4 +71,28 @@ test('Esc, 닫기, 바깥 누르기로 닫힌다', async ({ tauriPage: p }) => {
   await p.evaluate(`document.querySelector('.chat, .empty, main').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
   await p.waitForFunction(`!document.getElementById('usage-pop')`, 5000);
   expect(await p.getAttribute('#usage-open', 'aria-expanded')).toBe('false');
+});
+
+test('왼쪽 띠의 사용률을 누르면 상태 줄 위에 사용량 창이 열리고 토글된다', async ({ tauriPage: p }) => {
+  await p.click('#side-rail');
+  for (const ai of AIS) {
+    const row = `#rail-ais [data-ai="${ai}"][data-status="ok"][data-used]`;
+    await p.waitForSelector(row, 60000);
+    expect(await p.textContent(row + ' .pct')).toMatch(/^(\d+%|한도 초과)$/);
+    expect(await p.count(row + ' .track .fill')).toBe(1);
+  }
+  await p.click('#rail-usage-open');
+  await p.waitForSelector('#usage-pop');
+  expect(await p.getAttribute('#rail-usage-open', 'aria-expanded')).toBe('true');
+  expect(await p.evaluate(`(() => {
+    const pop = document.getElementById('usage-pop').getBoundingClientRect();
+    return Math.abs(pop.left - 16) <= 1 && pop.bottom <= document.getElementById('statusbar').getBoundingClientRect().top;
+  })()`)).toBe(true);
+  await p.click('#rail-usage-open');
+  await p.waitForFunction("!document.getElementById('usage-pop')");
+  await p.click('#rail-usage-open');
+  await p.waitForSelector('#usage-pop');
+  await p.evaluate("document.querySelector('main').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
+  await p.waitForFunction("!document.getElementById('usage-pop')");
+  expect(await p.count('nav.side[data-rail]')).toBe(1);
 });

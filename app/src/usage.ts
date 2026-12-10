@@ -1,5 +1,6 @@
 import type { Backend } from "./backend";
-import type { Ai } from "./roles";
+import { AI_NAME, type Ai } from "./roles";
+import type { AiStatus } from "./status";
 
 /**
  * 구독 사용량. AI를 부르지 않고 읽으므로 사용량이 나가지 않는다. (docs/CLI_FLAGS.md "사용량 읽기")
@@ -108,6 +109,41 @@ export function untilReset(at: number | null, now = Date.now()): string {
   const h = Math.floor(min / 60);
   if (h < 24) return min % 60 ? `${h}시간 ${min % 60}분 후 초기화` : `${h}시간 후 초기화`;
   return h % 24 ? `${Math.floor(h / 24)}일 ${h % 24}시간 후 초기화` : `${h / 24}일 후 초기화`;
+}
+
+/** 80% 이상은 경고색, 100%는 한도 초과. */
+export const level = (used: number) => (used >= 100 ? "full" : used >= 80 ? "high" : "");
+export const pct = (used: number) => (used >= 100 ? "한도 초과" : `${Math.round(used)}%`);
+
+type AiBrief = {
+  kind: "ok" | "off" | "checking";
+  used: number | null;
+  pct: string | null;
+  window: string | null;
+  label: string;
+  title: string;
+};
+
+export function aiBrief(ai: Ai, status: AiStatus | undefined, usage: Usage | null | undefined, now?: number): AiBrief {
+  const name = AI_NAME[ai];
+  const empty = { used: null, pct: null, window: null };
+  if (!status || status === "ok" && usage === undefined) {
+    const title = `${name}: 확인 중`;
+    return { ...empty, kind: "checking", label: status ? `${name} 사용량` : title, title };
+  }
+  if (status !== "ok") {
+    const title = `${name}: ${status === "login" ? "로그인 필요" : "설치 필요"}`;
+    return { ...empty, kind: "off", label: title, title };
+  }
+  const label = `${name} 사용량`;
+  const w = topWindow(usage);
+  if (!w) return { ...empty, kind: "ok", label, title: `${name}: 연결됨` };
+  const percent = pct(w.used);
+  const reset = untilReset(w.resetsAt, now);
+  return {
+    kind: "ok", used: w.used, pct: percent, window: w.label, label,
+    title: `${name}: ${percent} (${w.label}${reset ? `, ${reset}` : ""})`,
+  };
 }
 
 async function lines(backend: Backend, cmd: string, args: string[]): Promise<string> {

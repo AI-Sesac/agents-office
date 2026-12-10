@@ -57,6 +57,7 @@ test('다크를 고르면 화면이 어두워지고, 고른 것이 남는다', a
   expect(await theme(p)).toBe('dark');
   expect(await bg(p)).toBe('rgb(23, 25, 28)');
   expect(await saved(p)).toBe('dark');
+  expect(await p.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--claude-mark').trim()")).toBe('#d17149');
   // 창도 어두워져, 시스템의 밝기를 묻는 값이 따라온다.
   await p.waitForFunction(`matchMedia('(prefers-color-scheme: dark)').matches`, 5000);
   await p.click('#settings');

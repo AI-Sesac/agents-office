@@ -53,6 +53,15 @@ describe("테마", () => {
     expect(contrast(vars["--idle"], vars["--side"]), "슬립").toBeGreaterThanOrEqual(3);
   });
 
+  it.each(THEME_IDS)("%s: 상태 줄의 AI 표시가 바탕과 구별된다", (id) => {
+    const vars = cssVars(id);
+    for (const [ai, light] of [["claude", "#c2410c"], ["codex", "#2563eb"], ["gemini", "#7c3aed"]]) {
+      const mark = vars[`--${ai}-mark`];
+      expect(contrast(mark, vars["--side"]), ai).toBeGreaterThanOrEqual(3);
+      if (THEMES[id].kind === "light") expect(mark).toBe(light);
+    }
+  });
+
   it.each(THEME_IDS)("%s: 터미널의 색이 바탕에서 읽힌다", (id) => {
     const c = termColors(id);
     expect(Object.keys(c)).toHaveLength(21);
@@ -65,7 +74,7 @@ describe("테마", () => {
 
   it("색 구성마다 같은 변수를 모두 넘긴다", () => {
     const keys = Object.keys(cssVars("light"));
-    expect(keys).toHaveLength(18);
+    expect(keys).toHaveLength(21);
     for (const id of THEME_IDS) expect(Object.keys(cssVars(id))).toEqual(keys);
     // 기본 둘은 손으로 고른 값을 그대로 쓴다.
     expect(cssVars("light")["--note"]).toBe("#fcefd2");

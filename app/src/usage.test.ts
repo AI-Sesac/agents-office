@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { agyWindowName, claudePlan, parseAgyUsage, parseClaudeUsage, parseCodexLimits, parseReset, topWindow, untilReset } from "./usage";
+import type { AiStatus } from "./status";
+import { aiBrief, agyWindowName, claudePlan, parseAgyUsage, parseClaudeUsage, parseCodexLimits, parseReset, topWindow, untilReset, type Usage } from "./usage";
 
 // 실제 출력(2026-12-01, claude 2.1.333, codex 0.172.0, agy 1.5.19).
 const CLAUDE = `You are currently using your subscription to power your Claude Code usage
@@ -66,5 +67,32 @@ describe("초기화까지", () => {
     expect(untilReset(t + (4 * 60 + 21) * 60000, t)).toBe("4시간 21분 후 초기화");
     expect(untilReset(t + 31 * 3600000, t)).toBe("1일 7시간 후 초기화");
     expect(untilReset(null, t)).toBe("");
+  });
+});
+
+describe("상태 줄의 사용량", () => {
+  const empty = { used: null, pct: null, window: null };
+  it.each<[AiStatus | undefined, Usage | null | undefined, string, string, string]>([
+    [undefined, undefined, "checking", "클로드: 확인 중", "클로드: 확인 중"],
+    ["ok", undefined, "checking", "클로드 사용량", "클로드: 확인 중"],
+    ["ok", null, "ok", "클로드 사용량", "클로드: 연결됨"],
+    ["ok", { plan: null, windows: [] }, "ok", "클로드 사용량", "클로드: 연결됨"],
+    ["login", null, "off", "클로드: 로그인 필요", "클로드: 로그인 필요"],
+    ["missing", null, "off", "클로드: 설치 필요", "클로드: 설치 필요"],
+  ])("상태 %s, 사용량 %j", (status, usage, kind, label, title) => {
+    const brief = aiBrief("claude", status, usage);
+    expect(brief).toEqual({ ...empty, kind, label, title });
+    expect(brief.title + brief.label).not.toMatch(/[·—]/u);
+  });
+
+  it.each([
+    [42, 60_000, "42%", "코덱스: 42% (주간, 1분 후 초기화)"],
+    [100, null, "한도 초과", "코덱스: 한도 초과 (주간)"],
+  ] as const)("가장 많이 쓴 한도를 표시한다 (%i%%)", (used, resetsAt, pct, title) => {
+    const brief = aiBrief("codex", "ok", { plan: null, windows: [
+      { label: "5시간", used: 12, resetsAt: null }, { label: "주간", used, resetsAt },
+    ] }, 0);
+    expect(brief).toEqual({ kind: "ok", label: "코덱스 사용량", used, pct, window: "주간", title });
+    expect(brief.title + brief.label).not.toMatch(/[·—]/u);
   });
 });

@@ -1,4 +1,4 @@
-import { cardPlace, colMin } from "./cardcol";
+import { CARD_COL, INFO, RAIL, SIDE, cardPlace, colMin } from "./cardcol";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { Doc, Md, WEB } from "./markdown";
@@ -17,10 +17,11 @@ import { snippet, speaker } from "./reply";
 import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf, type SeatState } from "./office/layout";
 import { matchSkills, putSkill, slashQuery, type Skill } from "./skills";
 import { checkAll, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, type AiStatus, type Statuses } from "./status";
+import { othersBrief, roomBrief } from "./statusbar";
 import { ON_WINDOWS } from "./platform";
 import { noticeText, PROBLEM_NAME, savedNotify, saveNotify, shouldNotify, TEST_NOTICE } from "./notify";
 import { createTalk, type Live, type Problem, type Queued, type Waiting } from "./talk";
-import { readUsage, topWindow, untilReset, type Usage } from "./usage";
+import { aiBrief, level, pct, readUsage, topWindow, untilReset, type Usage } from "./usage";
 import { askCopy, createUpdater, DOWNLOAD_URL, line, saveAuto, savedAuto, scheduleAuto, type AutoCheck, type UpdateState } from "./update";
 import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, saveSize, savedMode, savedSize, setMode, sizeKey, sizeScale, stepSize, type SizeId, type ThemeMode } from "./theme";
 import { allowLabel, groupAllows, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS, settingsKey } from "./settings";
@@ -1632,6 +1633,7 @@ function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]
     return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); };
   }, [open]);
   const go = (id: string) => { setOpen(false); onGo(id); };
+  const { head, tail } = othersBrief(running.length);
   return (
     <div className="others" ref={box}>
       {open && running.length > 0 && (
@@ -1652,7 +1654,7 @@ function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]
       )}
       {running.length > 0 ? (
         <button type="button" className="chip-run" id="others" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <i className="dot s-working" />다른 방 {running.length}개 실행 중
+          <i className="dot s-working" />{head}<span className="tail">{tail}</span>
         </button>
       ) : done && (
         <button type="button" className="chip-run" id="others" data-done={done.room.id} onClick={() => go(done.room.id)}>
@@ -1711,9 +1713,6 @@ function QueueList({ items, onNow, onEdit, onDelete }: { items: Queued[]; onNow:
 }
 
 type UsageMap = Partial<Record<Ai, Usage | null>>;
-/** 80% 이상은 경고색, 100%는 한도 초과. */
-const level = (used: number) => (used >= 100 ? "full" : used >= 80 ? "high" : "");
-const pct = (used: number) => (used >= 100 ? "한도 초과" : `${Math.round(used)}%`);
 function Bar({ ai, used }: { ai: Ai; used: number }) {
   return <span className="track"><span className={"fill " + ai} data-level={level(used) || undefined} style={{ width: `${Math.min(100, Math.max(0, used))}%` }} /></span>;
 }
@@ -1757,7 +1756,7 @@ function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onLogin }:
   useEffect(() => {
     const out = (e: Event) => {
       const t = e.target as Node;
-      if (!box.current?.contains(t) && !document.querySelector("#my-ais .usage-sum")?.contains(t)) onClose();
+      if (!box.current?.contains(t) && !(t instanceof Element && t.closest("#my-ais .usage-sum, #rail-ais .usage-sum"))) onClose();
     };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("pointerdown", out, true);
@@ -1969,10 +1968,13 @@ function useWidth(): number {
   useEffect(() => {
     const read = () => setWidth(window.innerWidth);
     // 웹뷰 배율 변경은 resize가 오지 않을 수 있어 기준 너비의 미디어 질의도 듣는다.
-    const queries = [colMin(false), colMin(true)].map((n) => window.matchMedia(`(min-width: ${n}px)`));
+    const queries = [colMin(false, false), colMin(false, true), colMin(true, false), colMin(true, true)].map((n) => window.matchMedia(`(min-width: ${n}px)`));
+    const viewport = new ResizeObserver(read);
+    viewport.observe(document.documentElement);
     window.addEventListener("resize", read);
     queries.forEach((q) => q.addEventListener("change", read));
     return () => {
+      viewport.disconnect();
       window.removeEventListener("resize", read);
       queries.forEach((q) => q.removeEventListener("change", read));
     };
@@ -2066,6 +2068,7 @@ export default function App({ backend }: { backend: Backend }) {
   const entering = useRef(true);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   // 접어 둔 것은 이 기기에 남긴다: 오른쪽의 오피스와 역할 묶음, 왼쪽의 내 AI.
+  const [sideRailed, toggleSide, setSideRailed] = useFold("office.side.rail");
   const [aisFolded, toggleAis] = useFold("office.ais.folded");
   // 오른쪽 칸을 옆으로 접은 것. 접으면 좁은 띠(역할의 그림과 상태 점, 카드의 수)만 남고 대화 칸이 넓어진다.
   const [railed, toggleRail, setRailed] = useFold("office.info.rail");
@@ -2553,14 +2556,21 @@ export default function App({ backend }: { backend: Backend }) {
 
   // 좁은 창에서 띠로 접어 둔 동안 이 방에 새 확인 카드가 오면 펼친다. 카드는 사용자가 답해야 일이 이어진다. 방을 바꿔 생긴 차이는 새 카드로 치지 않는다.
   const waitingCards = cards.filter((c) => c.status === "pending").length;
+  const brief = roomBrief({ room: room ? { solo: room.mode === "solo", sample } : null, busy, problem, waiting: waitingCards });
   const lastWaiting = useRef<{ room: string | null; n: number }>({ room: null, n: 0 });
   useEffect(() => {
     const was = lastWaiting.current;
     lastWaiting.current = { room: currentId, n: waitingCards };
-    if (was.room === currentId && waitingCards > was.n && railed && cardPlace(width, true, true) === "rail") setRailed(false);
+    if (was.room === currentId && waitingCards > was.n && railed && cardPlace(width, true, true, sideRailed) === "rail") setRailed(false);
   }, [currentId, waitingCards]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const place = cardPlace(width, railed && !!room, view === "chat" && !!room && cards.length > 0);
+  const infoRailed = railed && !!room;
+  const hasCards = view === "chat" && !!room && cards.length > 0;
+  const place = cardPlace(width, infoRailed, hasCards, sideRailed);
+  // 좌측 칸을 접고 펴도 방 머리와 첨부 파일 줄의 높이는 좁은 쪽을 기준으로 유지한다.
+  const chatWidth = (folded: boolean) => width - (folded ? RAIL : SIDE) - (infoRailed ? RAIL : INFO)
+    - (cardPlace(width, infoRailed, hasCards, folded) === "col" ? CARD_COL : 0);
+  const minChatWidth = Math.min(chatWidth(false), chatWidth(true));
   // 넓은 창에서는 카드 칸, 좁은 창에서는 역할 아래, 좁은 창의 띠에서는 수만 보인다.
   const cardList = room && cards.length > 0 && (
             <ul className="cards" id="cards">
@@ -2579,12 +2589,21 @@ export default function App({ backend }: { backend: Backend }) {
           </ul>
   );
 
-  return (
-    <div className="app" data-rail={(railed && !!room) || undefined} data-cardcol={place === "col" || undefined}>
-      <nav className="side">
+  const firstConnected = AIS.find((ai) => statuses[ai] === "ok");
+  const onOpenUsage = () => {
+    if (!usageOpen) refreshUsage(okAis);
+    setUsageOpen(!usageOpen);
+  };
+
+  const layout = (
+    <div className="app" data-side-rail={sideRailed || undefined} data-rail={(railed && !!room) || undefined} data-cardcol={place === "col" || undefined}>
+      <nav className="side" data-rail={sideRailed || undefined} onClick={sideRailed ? (e) => {
+        if (!(e.target as Element).closest("button, a, input, [role=dialog]")) setSideRailed(false);
+      } : undefined}>
         <header className="side-head">
           <div className="brand">
-            <span>Agent Office</span>
+            <button type="button" id="side-rail" className="icon" aria-label={sideRailed ? "왼쪽 칸 펼치기" : "왼쪽 칸 접기"} title={sideRailed ? "펼치기" : "접기"} aria-expanded={!sideRailed} onClick={(e) => { e.stopPropagation(); toggleSide(); }}><Glyph name={sideRailed ? "panelLeft" : "panelLeftOpen"} size={20} /></button>
+            <span className="brand-name">Agent Office</span>
             <span className="row tools">
               <button type="button" id="settings" className="icon" aria-label="설정" title={`설정 (${MOD_KEY} ,)`} aria-haspopup="dialog" aria-expanded={sheet === "settings"} onClick={() => setSheet("settings")}><Glyph name="settings" size={22} /></button>
               <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
@@ -2617,9 +2636,8 @@ export default function App({ backend }: { backend: Backend }) {
             <h2>내 AI</h2>
             <button id="ai-manage" className="small with-icon" onClick={() => openAiSetup()}><Glyph name="plug" size={16} />관리</button>
           </div>
-          <MyAis statuses={statuses} usage={usage} open={usageOpen} onManage={() => openAiSetup()} onOpen={() => { if (!usageOpen) refreshUsage(okAis); setUsageOpen(!usageOpen); }} />
+          <MyAis statuses={statuses} usage={usage} open={usageOpen} onManage={() => openAiSetup()} onOpen={onOpenUsage} />
         </section>
-        {usageOpen && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} at={usageAt} onRefresh={() => refreshUsage(okAis)} onClose={closeUsage} onLogin={openAiSetup} />}
       </nav>
 
       {view === "office" ? (
@@ -2628,7 +2646,13 @@ export default function App({ backend }: { backend: Backend }) {
         </Suspense>
       ) : (
         <>
-      <main className="chat" data-pane={pane}>
+      <main className="chat" data-pane={pane}
+        data-head-wrap={minChatWidth <= 620 || undefined}
+        data-head-tight={minChatWidth <= 400 || undefined}
+        data-head-icons={minChatWidth <= 700 || undefined} style={{
+        "--min-chat-width": `${minChatWidth}px`,
+        "--head-width": minChatWidth <= 620 ? `${minChatWidth}px` : "100%",
+      } as CSSProperties}>
         {loadFailed && (
           <div className="fail" id="load-failed">
             <span className="icon-label"><Glyph name="alert" size={18} className="warn" />불러오지 못했습니다.</span>
@@ -2643,7 +2667,11 @@ export default function App({ backend }: { backend: Backend }) {
         )}
         {room && (
           <>
-            <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => askDelete(room.id)} />
+            <div className="head-slot">
+              <div className="head-width">
+              <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => askDelete(room.id)} />
+              </div>
+            </div>
             {/* 가운데: 대화, 터미널, 또는 위아래로 나눠 둘 다(위에 대화, 아래에 터미널). */}
             {pane !== "term" && (
             <div className="part part-talk" id="part-talk">
@@ -2688,7 +2716,6 @@ export default function App({ backend }: { backend: Backend }) {
             </div>
             {users.length >= 2 && <ChatMap users={users} spot={spot} onGo={(id) => jump(id)} />}
             <div className="floaters">
-              {(running.length > 0 || done) && <Others running={running} done={done} onGo={setCurrentId} />}
               {!atEnd && (
                 <button type="button" id="to-end" className="icon to-end" aria-label="맨 아래로" onClick={toEnd}>
                   <Glyph name="down" />
@@ -2725,10 +2752,10 @@ export default function App({ backend }: { backend: Backend }) {
 
       {place === "col" && <aside className="cardcol" id="card-col" aria-label="확인 카드">{cardList}</aside>}
       <aside className="info" id="info" data-rail={(railed && !!room) || undefined} onClick={railed && room ? toggleRail : undefined}>
-        {/* 옆으로 접는 단추: 칸의 맨 위, 작은 오피스 위에 자리를 두고 오른쪽 끝에 둔다. 세 줄의 오른쪽 끝이 아래 줄들(오피스, 바꾸기)의 오른쪽 끝과 맞고, 접어도 같은 자리에 있다. 방 머리줄의 단추들과 높이가 같다. */}
+        {/* 옆으로 접는 단추: 칸의 맨 위, 작은 오피스 위에 자리를 두고 오른쪽 끝에 둔다. 접어도 같은 자리에 있고, 방 머리줄의 단추들과 높이가 같다. */}
         {room && (
           <div className="info-top">
-            <button type="button" id="info-side" className="icon" aria-label={railed ? "옆 칸 펼치기" : "옆 칸 접기"} title={railed ? "펼치기" : "접기"} aria-expanded={!railed} onClick={(e) => { e.stopPropagation(); toggleRail(); }}><Glyph name="bars" size={24} /></button>
+            <button type="button" id="info-side" className="icon" aria-label={railed ? "오른쪽 칸 펼치기" : "오른쪽 칸 접기"} title={railed ? "펼치기" : "접기"} aria-expanded={!railed} onClick={(e) => { e.stopPropagation(); toggleRail(); }}><Glyph name={railed ? "panelRight" : "panelRightOpen"} size={20} /></button>
           </div>
         )}
         {/* 옆으로 접은 띠: 역할의 그림과 상태 점을 세로로, 그 아래에 카드의 수. 어디를 눌러도 펼쳐진다. */}
@@ -2872,6 +2899,48 @@ export default function App({ backend }: { backend: Backend }) {
         setTour(null);
         document.getElementById("help")?.focus();
       }} />}
+    </div>
+  );
+
+  return (
+    <div className="frame" data-side-rail={sideRailed || undefined}>
+      {layout}
+      <footer id="statusbar" className="statusbar">
+        {sideRailed ? (
+          <div id="rail-ais" className="bar-start" role="group" aria-label="내 AI">
+            <div className="usage-sum">
+              {AIS.map((ai) => {
+                const status = statuses[ai];
+                const b = aiBrief(ai, status, usage[ai]);
+                const open = b.kind === "off" ? () => openAiSetup() : status === "ok" ? onOpenUsage : undefined;
+                return (
+                  <button key={ai} type="button" className="rail-ai" id={ai === firstConnected ? "rail-usage-open" : undefined}
+                    data-ai={ai} data-status={status ?? ""} data-used={b.used ?? undefined}
+                    aria-label={b.label} title={b.title} aria-haspopup={b.kind === "ok" ? "dialog" : undefined}
+                    aria-expanded={b.kind === "ok" ? usageOpen : undefined} disabled={b.kind === "checking" && !status} onClick={open}>
+                    {b.kind === "off" ? <Glyph name="ban" size={16} className={"mark " + ai} /> : <i className={"dot " + (b.kind === "checking" ? "wait" : "mark " + ai)} />}
+                    <span className="name">{AI_NAME[ai]}</span>
+                    {b.used != null && <Bar ai={ai} used={b.used} />}
+                    {b.pct && <span className={"pct " + level(b.used!)}>{b.pct}</span>}
+                    {b.window && <span className="win">{b.window}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" id="rail-ai-manage" className="small with-icon" onClick={() => openAiSetup()}><Glyph name="plug" size={16} />관리</button>
+          </div>
+        ) : (
+          <div id="bar-room" className="bar-start">
+            {brief.work && <span className="bar-work"><i className="dot s-working" />{brief.work}</span>}
+            {brief.cards && <span className="bar-cards"><i className="dot s-waiting" />{brief.cards}</span>}
+            {brief.problem && <span className="bar-problem"><Glyph name="alert" size={16} className="warn" />{brief.problem}</span>}
+          </div>
+        )}
+        <div id="bar-global" className="bar-end">
+          {(running.length > 0 || done) && <Others running={running} done={done} onGo={setCurrentId} />}
+        </div>
+      </footer>
+      {usageOpen && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} at={usageAt} onRefresh={() => refreshUsage(okAis)} onClose={closeUsage} onLogin={openAiSetup} />}
     </div>
   );
 }

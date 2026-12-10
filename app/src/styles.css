@@ -3,6 +3,7 @@
   --bg: #ffffff; --side: #f4f5f6; --sel: #e4e7ea; --ink: #1c1f23; --muted: #59616b;
   --line: #dadde1; --border: #7f8791; --off: #b4bac1; --idle: var(--border); --ok: #1f7a4d; --warn: #8a5300;
   --claude: #c2410c; --codex: #2563eb; --gemini: #7c3aed;
+  --claude-mark: #c2410c; --codex-mark: #2563eb; --gemini-mark: #7c3aed;
   /* 상태의 색: 진행 중과 완료, 대기. */
   --run: #1f9d57; --wait: #b7791f;
   /* 확인 카드와 알림의 바탕, 오피스의 배경. */
@@ -51,11 +52,20 @@ button.wide.with-icon, .empty button.with-icon { justify-content: center; }
 .icon-label > svg.warn, .chip-run > svg.warn { color: var(--warn); }
 .chip-run > svg.ok { color: var(--ok); }
 
-.app { height: 100%; display: grid; grid-template-columns: 300px minmax(0, 1fr) 340px; }
+.frame { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) 32px; }
+.app { height: auto; min-height: 0; display: grid; --col-side: 300px; --col-info: 340px; grid-template-columns: var(--col-side) minmax(0, 1fr) var(--col-info); }
+.app[data-side-rail] { --col-side: 59px; }
 
 .side { background: var(--side); border-right: 1px solid var(--line); padding: 22px 16px; display: flex; flex-direction: column; gap: 24px; min-height: 0; }
 .side-head { display: grid; gap: 8px; }
 .brand { font-size: 22px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand-name { margin-right: auto; white-space: nowrap; }
+.brand #side-rail { width: 38px; height: 38px; margin-left: -6px; }
+.side[data-rail] { align-items: center; overflow: hidden; cursor: pointer; }
+.side[data-rail] .brand { flex-direction: column; gap: 24px; }
+.side[data-rail] #side-rail { margin-left: 0; }
+.side[data-rail] .brand .tools { flex-direction: column; gap: 4px; }
+.side[data-rail] :is(.brand-name, .version-area, #new-room, #rooms, .fold-line, #my-ais) { display: none; }
 .version-area { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 12px; }
 .version-area button.ver { height: 28px; padding: 0; border: 0; background: transparent; font-size: 15px; font-weight: 400; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .version-area button.ver:not(:disabled):is(:hover, :focus-visible) { color: var(--ink); }
@@ -120,26 +130,24 @@ button.wide.with-icon, .empty button.with-icon { justify-content: center; }
 .room small { font-size: 15px; font-weight: 400; color: var(--muted); }
 
 .chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.head { height: 68px; flex: none; padding: 0 28px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+.head-slot { flex: none; border-bottom: 1px solid var(--line); }
+.head-width { width: min(100%, var(--head-width)); }
+.head { height: 67px; padding: 0 28px; display: flex; align-items: center; gap: 12px; }
 .head h1 { font-size: 22px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .head input { height: 46px; max-width: 420px; font-size: 20px; font-weight: 600; }
 form.head .grow { display: none; }
 /* 창이 좁아 대화 칸이 좁으면 방 머리를 두 줄로 나눈다: 주제, 그 아래에 단추들. */
 .chat { container-type: inline-size; }
-@container (max-width: 620px) {
-  .head { height: auto; flex-wrap: wrap; padding: 12px 28px; row-gap: 8px; }
-  .head h1 { flex: 1; min-width: 0; }
-  .head .grow { flex: 0 0 100%; height: 0; }
-  /* 주제를 고치는 동안에도 같은 두 줄, 같은 높이: 위에 칸(주제 줄의 40px), 아래에 저장과 취소(단추 줄의 38px). */
-  form.head .grow { display: block; }
-  form.head input { flex: 1; max-width: none; height: 40px; }
-  form.head button { height: 38px; }
-}
+.chat[data-head-wrap] .head { height: auto; flex-wrap: wrap; padding: 12px 28px; row-gap: 8px; }
+.chat[data-head-wrap] .head h1 { flex: 1; min-width: 0; }
+.chat[data-head-wrap] .head .grow { flex: 0 0 100%; height: 0; }
+/* 주제를 고치는 동안에도 같은 두 줄, 같은 높이: 위에 칸(주제 줄의 40px), 아래에 저장과 취소(단추 줄의 38px). */
+.chat[data-head-wrap] form.head .grow { display: block; }
+.chat[data-head-wrap] form.head input { flex: 1; max-width: none; height: 40px; }
+.chat[data-head-wrap] form.head button { height: 38px; }
 .head #topic { min-width: 60px; }
-@container (max-width: 400px) {
-  .head { padding-inline: 10px; column-gap: 8px; }
-  .head .views.panes { margin-right: 0; }
-}
+.chat[data-head-tight] .head { padding-inline: 10px; column-gap: 8px; }
+.chat[data-head-tight] .head .views.panes { margin-right: 0; }
 .logwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* 오른쪽은 대화 맵 자리를 비운다. */
 .log { flex: 1; min-height: 0; overflow-y: auto; padding: 28px 64px 28px 28px; display: flex; flex-direction: column; gap: 16px; }
@@ -153,6 +161,7 @@ form.head .grow { display: none; }
 .inbox:focus-within { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 .inbox textarea { border: 0; outline: 0; resize: none; padding: 0; background: none; min-height: 28px; max-height: 200px; }
 .inbox textarea::placeholder { color: var(--muted); }
+.inbox #chips { max-width: max(0px, calc(var(--min-chat-width) - 86px)); }
 
 .info { border-left: 1px solid var(--line); padding: 22px; min-height: 0; overflow-y: auto; }
 .info h2 { font-size: 19px; font-weight: 700; height: 38px; display: flex; align-items: center; }
@@ -163,12 +172,11 @@ form.head .grow { display: none; }
 .fold-line .fold { width: 48px; height: 26px; padding: 0; display: grid; place-items: center; border-color: var(--line); border-radius: 13px; color: var(--muted); }
 .fold-line .fold:hover { color: var(--ink); border-color: var(--border); }
 /* 오른쪽 칸을 옆으로 접는다. 좁은 띠만 남고 대화 칸이 그만큼 넓어진다. 단추는 칸의 맨 위, 작은 오피스 위의 줄에 둔다(방 머리줄의 단추들과 같은 높이). */
-/* 접는 단추는 세 줄의 오른쪽 끝을 칸의 안쪽 여백(22px)에 맞춘다. 세 줄(14px)은 단추(38px) 안에서 12px씩 들어가 있어 단추를 그만큼 오른쪽으로 민다.
-   띠는 그 세 줄을 가운데에 두고 양쪽에 같은 여백을 준다: 줄 1 + 여백 22 + 세 줄 14 + 여백 22 = 59. 그래서 단추는 접어도 같은 자리에 있다. */
-.app[data-rail] { grid-template-columns: 300px minmax(0, 1fr) 59px; }
+/* 20px 패널 아이콘은 38px 단추의 가운데에 둔다. 접으면 띠 너비는 테두리 1px + 여백 10px씩 + 단추 38px이다.
+   펼쳐도 오른쪽 여백이 10px(22px - 12px)이므로 단추 자리가 같다. */
+.app[data-rail] { --col-info: 59px; }
 /* 넓은 창의 확인 카드 칸은 대화 칸과 오른쪽 칸 사이에 둔다(cardcol.ts의 colMin). */
-.app[data-cardcol] { grid-template-columns: 300px minmax(0, 1fr) 340px 340px; }
-.app[data-cardcol][data-rail] { grid-template-columns: 300px minmax(0, 1fr) 340px 59px; }
+.app[data-cardcol] { grid-template-columns: var(--col-side) minmax(0, 1fr) 340px var(--col-info); }
 .cardcol { border-left: 1px solid var(--line); padding: 22px; min-width: 0; min-height: 0; overflow-y: auto; }
 .cardcol .cards { margin-top: 0; padding-top: 0; border-top: 0; }
 .info[data-rail] { padding: 22px 10px; overflow: hidden; cursor: pointer; }
@@ -561,11 +569,8 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 /* 대화창 아래 가운데에 뜨는 것: 다른 방 실행 칩, 맨 아래로 */
 .floaters { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; z-index: 2; }
 button.to-end { width: 44px; height: 44px; border-radius: 50%; background: var(--bg); box-shadow: 0 4px 14px rgba(0, 0, 0, .12); }
-.others { position: relative; }
-button.chip-run { height: 44px; padding: 0 16px; display: inline-flex; align-items: center; gap: 8px; background: var(--bg); box-shadow: 0 4px 14px rgba(0, 0, 0, .12); font-size: 15px; font-weight: 400; max-width: 420px; }
 button.chip-run b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button.chip-run .dot.s-working { width: 14px; height: 14px; }
-.others-list { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: 380px; max-height: 360px; overflow-y: auto; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); display: flex; flex-direction: column; gap: 2px; }
+.statusbar .others-list { position: absolute; bottom: calc(100% + 8px); right: 16px; left: auto; transform: none; width: 380px; max-height: 360px; overflow-y: auto; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); display: flex; flex-direction: column; gap: 2px; }
 .others-list button { width: 100%; height: auto; padding: 10px 12px; border: 0; border-radius: 6px; background: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; font-weight: 400; font-size: 15px; }
 .others-list button:hover { background: var(--sel); }
 .others-list b { max-width: 100%; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -616,7 +621,35 @@ button.ai-row:hover .track, button.ai-row[aria-expanded="true"] .track { backgro
 .fill { display: block; height: 100%; border-radius: 2px; }
 .fill.claude { background: var(--claude); } .fill.codex { background: var(--codex); } .fill.gemini { background: var(--gemini); }
 .fill[data-level] { background: var(--warn); }
-.pop { position: fixed; left: 308px; bottom: 16px; z-index: 10; width: 420px; max-height: calc(100vh - 32px); overflow-y: auto; padding: 18px 22px 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(28, 31, 35, .18); display: flex; flex-direction: column; }
+.statusbar { position: relative; z-index: 3; height: 32px; box-sizing: border-box; border-top: 1px solid var(--line); background: var(--side); padding: 0 16px; display: flex; align-items: center; gap: 16px; font-size: 15px; }
+.bar-start { flex: 0 1 auto; min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 16px; white-space: nowrap; }
+#rail-ais.bar-start { flex: none; }
+.bar-end { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; display: flex; align-items: center; gap: 12px; }
+#bar-room > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bar-problem > svg { color: var(--warn); flex: none; }
+.statusbar .others { position: static; min-width: 0; }
+.statusbar button.chip-run { height: 28px; padding: 0 6px; border: 0; background: transparent; box-shadow: none; display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 400; white-space: nowrap; min-width: 0; max-width: 100%; }
+.statusbar button.chip-run:hover, .statusbar button.chip-run[aria-expanded="true"] { background: var(--sel); }
+.statusbar button.chip-run .dot.s-working { width: 12px; height: 12px; }
+.statusbar button.chip-run b { max-width: 220px; }
+.statusbar .usage-sum { display: flex; gap: 20px; min-width: 0; margin: 0; flex-direction: row; }
+button.rail-ai { height: 28px; padding: 0 6px; border: 0; background: transparent; display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 400; white-space: nowrap; min-width: 0; }
+button.rail-ai:hover:not(:disabled), button.rail-ai[aria-expanded="true"] { background: var(--sel); }
+.rail-ai .track { width: 48px; height: 6px; flex: none; }
+.rail-ai .win { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.rail-ai .claude { --ai-mark: var(--claude-mark); }
+.rail-ai .codex { --ai-mark: var(--codex-mark); }
+.rail-ai .gemini { --ai-mark: var(--gemini-mark); }
+.rail-ai svg.mark { color: var(--ai-mark); flex: none; }
+.rail-ai .dot.mark, .rail-ai .fill:not([data-level]) { background: var(--ai-mark); }
+.rail-ai .dot.wait { background: var(--off); }
+#rail-ai-manage { height: 28px; flex: none; }
+/* 상태 줄이 창 전체를 쓰므로 WebKit 배율이 반영되는 창 너비를 기준으로 삼는다. 기준값에 양쪽 여백 32px을 더했다. */
+@media (max-width: 1211px) { .rail-ai .win { display: none; } }
+@media (max-width: 1055px) { .statusbar .tail { display: none; } }
+@media (max-width: 931px) { .rail-ai .track { display: none; } }
+.frame[data-side-rail] .pop { left: 16px; }
+.pop { position: fixed; left: 308px; bottom: 40px; z-index: 10; width: 420px; max-height: calc(100vh - 56px); overflow-y: auto; padding: 18px 22px 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(28, 31, 35, .18); display: flex; flex-direction: column; }
 .pop > .row.between { margin-bottom: 12px; }
 .pop h2 { font-size: 19px; font-weight: 700; }
 button.bare-icon { border-color: transparent; background: transparent; color: var(--muted); }
@@ -669,12 +702,8 @@ button#stop svg rect { fill: currentColor; }
 .views.panes button + button { margin-left: -1px; }
 .views.panes button:first-child { border-radius: 6px 0 0 6px; }
 .views.panes button:last-child { border-radius: 0 6px 6px 0; }
-@container (max-width: 700px) {
-  .panes button.with-icon { width: 38px; padding: 0; justify-content: center; }
-}
-@container (width > 700px) {
-  .panes .sr-only { all: unset; }
-}
+.chat[data-head-icons] .panes button.with-icon { width: 38px; padding: 0; justify-content: center; }
+.chat:not([data-head-icons]) .panes .sr-only { all: unset; }
 /* 가운데 칸의 몫. 분할이면 위에 대화(3), 아래에 터미널(2)을 두고 사이에 줄을 긋는다. */
 .part { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .chat[data-pane="split"] .part-talk { flex: 3; }

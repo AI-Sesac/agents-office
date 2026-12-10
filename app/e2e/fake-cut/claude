@@ -4,7 +4,9 @@
 # - 확인 카드: 말에 "카드 줘"가 있으면(지시문에도 "카드"가 있다) 실행 카드 하나를 내며 답한다(접어 둔 옆 칸이 펼쳐지는지 본다).
 # - 서버 오류: 말에 "끊겨"가 있으면 글을 조금 흘리다가 서버 오류(529)로 두 번 다시 시도한 뒤 끝낸다.
 if [ "$1 $2" = "auth status" ]; then
-  printf '{\n  "loggedIn": true,\n  "authMethod": "claude.ai",\n  "subscriptionType": "max"\n}\n'
+  printf '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"max"}\n'
+  # 웹뷰가 CLI 출력 이벤트를 받기 전에 완료 응답이 도착하지 않게 한다.
+  sleep 0.2
   exit 0
 fi
 if [ "$2" = "/usage" ]; then
@@ -13,6 +15,7 @@ if [ "$2" = "/usage" ]; then
 fi
 if [ "$2" = "/model" ]; then
   printf 'Current model: `Opus 5.5` (effort: high)\nUsage: /model <name>. Available: sonnet, opus, haiku, fable, best, default, or a full model ID.\n'
+  sleep 0.2
   exit 0
 fi
 MODEL=""

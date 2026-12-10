@@ -1,13 +1,21 @@
 import {
-  AppWindow, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, ChevronDown,
+  AppWindow, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Ban, Check, ChevronDown,
   ChevronLeft, ChevronUp, CircleArrowUp, CircleHelp, Copy, ExternalLink, File, Flag,
-  Folder, Hammer, Image, Layers2, Menu, MessageSquare, MessageSquarePlus, Minus, Monitor, Moon, PanelsTopBottom,
+  Folder, Hammer, Image, Layers2, MessageSquare, MessageSquarePlus, Minus, Monitor, Moon, PanelLeft, PanelRight, PanelsTopBottom,
   Pencil, Plug, Plus, RefreshCw, Reply, Search, Settings, Square, SquareTerminal, Sun, Trash2,
-  TriangleAlert, Users, X,
+  TriangleAlert, Users, X, type LucideProps,
 } from "lucide-react";
 import type { Role } from "./roles";
 
 const ROLE_ICON = { lead: Flag, design: AppWindow, build: Hammer, review: Search } satisfies Record<Role, typeof Flag>;
+
+function PanelLeftOpen(props: LucideProps) {
+  return <PanelLeft {...props}><path fill="currentColor" stroke="none" d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4Z" /></PanelLeft>;
+}
+
+function PanelRightOpen(props: LucideProps) {
+  return <PanelRight {...props}><path fill="currentColor" stroke="none" d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4Z" /></PanelRight>;
+}
 
 const GLYPH = {
   pencil: Pencil,
@@ -27,7 +35,11 @@ const GLYPH = {
   back: ChevronLeft,
   chevUp: ChevronUp,
   chevDown: ChevronDown,
-  bars: Menu,
+  panelLeft: PanelLeft,
+  panelLeftOpen: PanelLeftOpen,
+  panelRight: PanelRight,
+  panelRightOpen: PanelRightOpen,
+  ban: Ban,
   trash: Trash2,
   refresh: RefreshCw,
   upgrade: CircleArrowUp,

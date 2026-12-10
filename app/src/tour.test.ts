@@ -64,6 +64,12 @@ it("새 방을 직접 여는 안내를 합니다체로 표시한다", () => {
   expect(TOUR_STEPS.at(-1)?.direct).toBe("누르면 새 방을 만듭니다.");
 });
 
+it("내 AI 단계는 좌측 칸과 하단 상태 줄을 차례로 찾는다", () => {
+  const step = TOUR_STEPS.find(({ title }) => title === "내 AI");
+  expect(step?.selectors).toEqual(["#my-ais", "#rail-ais"]);
+  expect(step?.missing).toBe("skip");
+});
+
 it("단계의 id 선택자가 App.tsx에 있다", () => {
   const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
   for (const { selectors } of TOUR_STEPS) {

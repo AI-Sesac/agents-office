@@ -7,10 +7,10 @@ export const RAIL = 59;
 
 export type CardPlace = "none" | "col" | "info" | "rail";
 
-export const colMin = (railed: boolean) => SIDE + CHAT_MIN + CARD_COL + (railed ? RAIL : INFO);
+export const colMin = (infoRailed: boolean, sideRailed = false) => (sideRailed ? RAIL : SIDE) + CHAT_MIN + CARD_COL + (infoRailed ? RAIL : INFO);
 
-export function cardPlace(width: number, railed: boolean, hasCards: boolean): CardPlace {
+export function cardPlace(width: number, infoRailed: boolean, hasCards: boolean, sideRailed = false): CardPlace {
   if (!hasCards) return "none";
-  if (width >= colMin(railed)) return "col";
-  return railed ? "rail" : "info";
+  if (width >= colMin(infoRailed, sideRailed)) return "col";
+  return infoRailed ? "rail" : "info";
 }

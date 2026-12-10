@@ -76,3 +76,29 @@ test('기존 방 위에서 다시 보기, 클릭 차단, 배율 추적과 접힌
   expect((await inv(p, 'room_list')).ok).toEqual(before);
   expect(await p.getAttribute('#rooms .room[aria-current="true"]', 'data-room')).toBe(original);
 });
+
+test('왼쪽 띠에서 시작 가이드는 상태 줄, 설정과 도움말, 샘플의 새 방을 가리킨다', async ({ tauriPage: p }) => {
+  const restore = await keep(p, 'office.tour');
+  const original = await p.getAttribute('#rooms .room[aria-current="true"]', 'data-room');
+  const rightWasFolded = !!await p.count('#info[data-rail]');
+  try {
+    if (rightWasFolded) await p.click('#info-side');
+    await p.click('#side-rail');
+    await openTour(p);
+    const targets = [...stepTargets];
+    targets[4] = '#rail-ais';
+    for (const [i, target] of targets.entries()) {
+      if (i) await nextTour(p);
+      await tourStep(p, i + 1, target);
+    }
+    await shortcut(p, 'Escape', 'Escape', false);
+    expect(await p.count('nav.side[data-rail]')).toBe(1);
+  } finally {
+    if (await p.count('.tour')) await shortcut(p, 'Escape', 'Escape', false);
+    await p.click('#side-rail[aria-expanded="false"]');
+    await deleteSample(p);
+    await p.click(`[data-room="${original}"]`);
+    if (rightWasFolded) await p.click('#info-side');
+    await restore();
+  }
+});

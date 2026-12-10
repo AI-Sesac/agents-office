@@ -20,3 +20,14 @@ describe("확인 카드의 자리", () => {
     expect(cardPlace(1118, true, true)).toBe("rail");
   });
 });
+
+it.each([[false, 1159, "info"], [true, 878, "rail"]] as const)(
+  "왼쪽 띠, 오른쪽 접힘 %s: %i부터 카드 칸",
+  (infoRailed, threshold, narrow) => {
+    expect(colMin(infoRailed, true)).toBe(threshold);
+    expect(cardPlace(threshold, infoRailed, true, true)).toBe("col");
+    expect(cardPlace(threshold - 1, infoRailed, true, true)).toBe(narrow);
+    expect(cardPlace(threshold, infoRailed, false, true)).toBe("none");
+    expect(cardPlace(threshold, infoRailed, true)).toBe(cardPlace(threshold, infoRailed, true, false));
+  },
+);

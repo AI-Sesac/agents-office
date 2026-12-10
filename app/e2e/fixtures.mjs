@@ -42,6 +42,21 @@ export async function keep(p, key) {
     : `(localStorage.setItem(${name}, ${JSON.stringify(value)}), true)`);
 }
 
+export async function keepMyAisExpanded(p) {
+  const restore = await keep(p, 'office.ais.folded');
+  const folded = () => p.getAttribute('#my-ais', 'data-folded').then(value => value === 'true');
+  const toggle = () => p.evaluate("(document.getElementById('ais-fold').click(), true)");
+  const wasFolded = await folded();
+  if (wasFolded) await toggle();
+  return async () => {
+    try {
+      if (await folded() !== wasFolded) await toggle();
+    } finally {
+      await restore();
+    }
+  };
+}
+
 export const shortcut = (p, code, key, modified = true) => p.evaluate(`(() => {
   const windows = /Windows/i.test(navigator.userAgent);
   window.dispatchEvent(new KeyboardEvent('keydown', {
@@ -149,3 +164,26 @@ export async function deleteSample(p) {
   await p.click('#delete-confirm');
   await p.waitForFunction("!document.querySelector('#sample-new')");
 }
+
+// 개발 모드와 공유하는 왼쪽 접힘 값은 시험마다 원래 화면과 함께 복구한다.
+const leftRail = 'nav.side[data-rail]';
+const sideState = new WeakMap();
+test.beforeEach(async ({ tauriPage: p }) => {
+  await p.waitForSelector('#side-rail');
+  const folded = !!await p.count(leftRail);
+  sideState.set(p, { folded, restore: await keep(p, 'office.side.rail') });
+  if (folded) await p.evaluate("(document.getElementById('side-rail').click(), true)");
+});
+
+test.afterEach(async ({ tauriPage: p }) => {
+  const saved = sideState.get(p);
+  if (!saved) return;
+  try {
+    if (!!await p.count(leftRail) !== saved.folded) {
+      await p.evaluate("(document.getElementById('side-rail').click(), true)");
+    }
+  } finally {
+    await saved.restore();
+    sideState.delete(p);
+  }
+});

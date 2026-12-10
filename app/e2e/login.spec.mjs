@@ -1,9 +1,17 @@
-import { test, expect, inv, setText, openRoom, aiReady } from './fixtures.mjs';
+import { test, expect, keepMyAisExpanded, inv, setText, openRoom, aiReady } from './fixtures.mjs';
 
 // 가짜 클로드와 코덱스로 띄운다(e2e/all.sh). 대화 시험에는 앞에서 만든 방을 쓴다.
 const claudeRow = '#my-ais [data-ai="claude"][data-status="login"]';
 const codexRow = '#my-ais [data-ai="codex"][data-status="ok"]';
 const alert = '.sheet .fail[role="alert"]';
+let restoreAis;
+test.beforeEach(async ({ tauriPage: p }) => {
+  restoreAis = await keepMyAisExpanded(p);
+});
+test.afterEach(async () => {
+  await restoreAis?.();
+});
+
 test('로그인 안 된 AI는 로그인 필요로 보인다', async ({ tauriPage: p }) => {
   await p.waitForSelector(claudeRow, 30000);
   await expect(p.locator('#my-ais [data-ai="claude"] .status')).toHaveText('로그인 필요');
@@ -80,4 +88,18 @@ test('말하면 로그인 필요라고 알리고, 안내문을 답으로 남기�
   expect((await p.allTextContents('#log .theirs .bubble')).length).toBe(before);
   expect(await p.count('#retry')).toBe(1);
   expect((await inv(p, 'room_list')).ok.find((r) => r.topic === '색깔').last).toBe('들리니');
+});
+
+test('왼쪽 띠에서 로그인 필요 행과 관리는 AI 연결을 연다', async ({ tauriPage: p }) => {
+  await p.click('#side-rail');
+  const row = '#rail-ais [data-ai="claude"][data-status="login"]';
+  expect(await p.getAttribute(row, 'aria-label')).toBe('클로드: 로그인 필요');
+  expect(await p.count(row + ' svg.lucide-ban')).toBe(1);
+  await expect(p.locator(row)).toHaveText('클로드');
+  for (const target of [row, '#rail-ai-manage']) {
+    await p.click(target);
+    await expect(p.locator('#ai-setup-title')).toHaveText('AI 연결');
+    await p.click('#ai-close');
+  }
+  expect(await p.count('nav.side[data-rail]')).toBe(1);
 });
