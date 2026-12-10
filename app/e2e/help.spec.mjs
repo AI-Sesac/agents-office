@@ -134,9 +134,10 @@ test('다섯 배율에서 본문은 가로로 넘치지 않고 왼쪽 조작부�
         const { height, width, scrollWidth, rightGap } = await p.evaluate(`(() => {
           const body = document.querySelector('#help-body');
           const sheet = document.querySelector('#help-sheet').getBoundingClientRect();
+          const titleInset = document.querySelector('#help-title').getBoundingClientRect().left - sheet.left;
           const contentRight = body.getBoundingClientRect().right - 12 - 12;
           return { height: body.clientHeight, width: body.clientWidth, scrollWidth: body.scrollWidth,
-            rightGap: Math.abs(sheet.right - contentRight - 48) };
+            rightGap: Math.abs(sheet.right - contentRight - titleInset - 24) };
         })()`);
         expect(height, `${percent}% ${tab} 본문`).toBeGreaterThan(0);
         expect(scrollWidth, `${percent}% ${tab} 본문`).toBeLessThanOrEqual(width);

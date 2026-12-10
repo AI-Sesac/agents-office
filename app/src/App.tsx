@@ -698,7 +698,7 @@ export default function App({ backend }: { backend: Backend }) {
   };
   const toEnd = () => {
     if (win.to < len) followEnd();
-    else log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
+    else log.current?.scrollTo({ top: log.current.scrollHeight, behavior: typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
   // 답의 웹 링크는 브라우저로 연다. 앱 창은 어떤 링크로도 다른 페이지로 넘어가지 않는다.
   useEffect(() => {

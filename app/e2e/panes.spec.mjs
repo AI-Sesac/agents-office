@@ -224,6 +224,13 @@ test('카드는 창 너비와 배율에 상관없이 역할 아래에 있고 격
     await waitPlace(p, 'info');
     expect(await colWidths(p)).toEqual([300, width - 640, 340]);
     expect(await p.evaluate(cardsBelowRoles)).toBe(true);
+    expect(await p.evaluate(`[...document.querySelectorAll('#info .card .row')].every(row => {
+      const buttons = [...row.querySelectorAll('button')];
+      const [run, remember, later] = buttons.map(button => button.getBoundingClientRect());
+      return buttons.length === 3 && run.bottom <= remember.top && remember.top === later.top
+        && Math.abs(remember.width - later.width) <= 1 && Math.abs(run.width - row.clientWidth) <= 1
+        && buttons.every(button => button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight);
+    })`)).toBe(true);
   }
   await size(p, 1440);
   await shortcut(p, 'Equal', '=');

@@ -52,6 +52,22 @@ describe("테마", () => {
     }
   });
 
+  it("대화 맵 눈금과 확인 카드 호버가 모든 테마에서 읽힌다", () => {
+    const tick = styles.match(/^button\.tick::before .+ background: var\((--[a-z-]+)\)/m)?.[1];
+    const noteMix = styles.match(/^\.card button:not\(\.primary\):not\(:disabled\):hover \{ background: color-mix\(in srgb, var\(--note\) (\d+)%, var\(--ink\)\)/m)?.[1];
+    expect(tick).toBeDefined();
+    expect(noteMix).toBeDefined();
+    for (const id of THEME_IDS) {
+      const vars = cssVars(id);
+      expect(contrast(vars[tick!], vars["--bg"]), `${id} 대화 맵 눈금`).toBeGreaterThanOrEqual(3);
+      const note = vars["--note"];
+      const generated = note.match(/^color-mix\(in srgb, (#[a-f0-9]{6}) (\d+)%, (#[a-f0-9]{6})\)$/);
+      const noteHex = generated ? mixHex(generated[1], generated[3], Number(generated[2])) : note;
+      const hovered = mixHex(noteHex, vars["--ink"], Number(noteMix));
+      expect(contrast(hovered, vars["--ink"]), `${id} 확인 카드 글자`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("남겨 둔 값이 없거나 모르는 값이면 시스템을 따른다", () => {
     expect(parseMode(null)).toBe("system");
     expect(parseMode("")).toBe("system");

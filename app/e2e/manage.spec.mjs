@@ -40,7 +40,8 @@ test('지우기 전에 묻고, 취소하면 그대로다', async ({ tauriPage: p
   await inv(p, 'session_set', { roomId: room.id, ai: 'claude', role: 'lead', sessionId: 'sid' });
   await expect(p.locator('#room-delete')).toHaveText('삭제');
   await p.click('#room-delete');
-  await expect(p.locator('#delete-title')).toHaveText('지울 방');
+  await expect(p.locator('#delete-title')).toHaveText('방 삭제');
+  await expect(p.locator('#delete-title + p > strong')).toHaveText('지울 방');
   await expect(p.locator('#delete-confirm')).toHaveText('삭제');
   await expect(p.locator('#delete-effect')).toHaveText('대화는 삭제되고, 폴더와 파일은 유지됩니다.');
   await p.click('#delete-cancel');
@@ -83,7 +84,8 @@ test('방 목록의 오른쪽 버튼 메뉴로 다른 방을 지우면, 보던 �
     expect(await p.allTextContents('#menu button')).toEqual(['방 아이디 복사', '삭제']);
     await p.evaluate(`([...document.querySelectorAll('#menu button')].find((b) => b.textContent === '삭제').click(), true)`);
     // 방 머리의 삭제와 같은 창이 누른 방의 이름으로 뜬다.
-    await expect(p.locator('#delete-title')).toHaveText('남길 방');
+    await expect(p.locator('#delete-title')).toHaveText('방 삭제');
+    await expect(p.locator('#delete-title + p > strong')).toHaveText('남길 방');
     await expect(p.locator('#delete-effect')).toHaveText('대화는 삭제되고, 폴더와 파일은 유지됩니다.');
   };
   await menu();

@@ -330,8 +330,12 @@ export const ChatMap = memo(function ChatMap({ users, spot, onGo, dayTick }: { u
   const [opened, setOpened] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(closeTimer.current), []);
+  useEffect(() => () => {
+    clearTimeout(openTimer.current);
+    clearTimeout(closeTimer.current);
+  }, []);
   // 긴 방에서는 숨겨진 목록의 줄을 처음 열 때 그린다.
   const showRows = users.length <= 100 || opened;
   const rows = useMemo(() => showRows ? filterMap(users, query) : [], [users, query, showRows]);
@@ -370,10 +374,17 @@ export const ChatMap = memo(function ChatMap({ users, spot, onGo, dayTick }: { u
     <nav className="map" id="map" ref={nav} aria-label="대화 맵" style={{ "--map-room": `${room}px` } as React.CSSProperties}
       onMouseEnter={() => {
         clearTimeout(closeTimer.current);
-        setHovered(true);
-        setOpened(true);
+        if (visible) {
+          setHovered(true);
+        } else {
+          openTimer.current = setTimeout(() => {
+            setHovered(true);
+            setOpened(true);
+          }, 150);
+        }
       }}
       onMouseLeave={() => {
+        clearTimeout(openTimer.current);
         clearTimeout(closeTimer.current);
         closeTimer.current = setTimeout(() => setHovered(false), 320);
       }}
@@ -391,7 +402,7 @@ export const ChatMap = memo(function ChatMap({ users, spot, onGo, dayTick }: { u
       </div>
       <div className="ticks" style={{ height: ticks.length * pitch }}>
         {ticks.map((m, k) => (
-          <button key={m.id} type="button" className="tick" data-map={m.id} aria-label={`${from + k + 1}`} aria-current={from + k === spot} tabIndex={from + k === spot ? 0 : -1} onClick={() => go(m.id)} />
+          <button key={m.id} type="button" className="tick" data-map={m.id} aria-label={`${from + k + 1}번째 말`} aria-current={from + k === spot} tabIndex={from + k === spot ? 0 : -1} onClick={() => go(m.id)} />
         ))}
       </div>
     </nav>

@@ -190,6 +190,30 @@ test('다른 곳에 있는 동안 온 말 앞에 새 메시지 선이 생기고,
   expect(await p.count('#new-line')).toBe(0);
 });
 
+test('대화 맵: 포인터가 스치면 닫힌 채로 있고 포커스하면 즉시 열린다', async ({ tauriPage: p }) => {
+  const tick = '#map .tick[aria-current="true"]';
+  await p.waitForSelector(tick);
+  expect(await p.getAttribute(tick, 'aria-label')).toMatch(/^\d+번째 말$/);
+  const result = await p.evaluate(`(async () => {
+    const tick = document.querySelector('${tick}');
+    const panel = document.getElementById('map-list');
+    const isOpen = () => getComputedStyle(panel).display !== 'none';
+    const frame = () => new Promise(requestAnimationFrame);
+    tick.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    await frame();
+    const openedOnEntry = isOpen();
+    tick.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const openedAfterLeave = isOpen();
+    tick.focus();
+    await frame();
+    const openedOnFocus = isOpen();
+    tick.blur();
+    return { openedOnEntry, openedAfterLeave, openedOnFocus };
+  })()`);
+  expect(result).toEqual({ openedOnEntry: false, openedAfterLeave: false, openedOnFocus: true });
+});
+
 test('대화 맵: 내 말마다 눈금, 목록에서 찾고 누르면 그 말로 간다', async ({ tauriPage: p }) => {
   const users = (await inv(p, 'message_list', { roomId: room.id })).ok.filter((m) => m.author === 'user');
   const expectedTicks = `Math.min(${users.length}, Math.floor(Math.max(0, document.querySelector('#part-talk .logwrap').clientHeight - 64) / 5))`;

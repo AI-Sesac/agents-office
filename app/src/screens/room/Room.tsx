@@ -44,8 +44,10 @@ export function DeleteRoom({ room, onDelete, onClose }: { room: Room; onDelete: 
   return (
     <Veil onClose={onClose}>
       <div className="sheet narrow" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <h2 id="delete-title">{room.topic}</h2>
-        <p id="delete-effect">{room.kind === "sample" ? "대화가 삭제됩니다." : "대화는 삭제되고, 폴더와 파일은 유지됩니다."}</p>
+        <h2 id="delete-title">방 삭제</h2>
+        <p><strong>{room.topic}</strong><br />
+          <span id="delete-effect">{room.kind === "sample" ? "대화가 삭제됩니다." : "대화는 삭제되고, 폴더와 파일은 유지됩니다."}</span>
+        </p>
         {failed && <p id="delete-failed" className="problem" role="alert">삭제하지 못했습니다.</p>}
         <div className="actions">
           <button type="button" id="delete-cancel" autoFocus onClick={onClose}>취소</button>

@@ -67,12 +67,14 @@ const noScroll = async (p, label, tab, percent = 100) => {
     const close = document.querySelector('#settings-close').getBoundingClientRect();
     const titleInset = title.left - sheet.left;
     const contentRight = bounds.right - 12 - 12;
+    // 확대 배율에서 WebKit의 정수 clientWidth와 scrollWidth는 반올림 방향이 다를 수 있다.
+    const clientWidth = bounds.width - 12;
     return {
       gutter: body.offsetWidth - body.clientWidth,
-      fits: body.scrollWidth <= body.clientWidth,
+      fits: body.scrollWidth <= Math.max(body.clientWidth, Math.ceil(clientWidth)),
       closeInCorner: Math.abs(sheet.right - close.right - titleInset) <= 1
         && Math.abs(close.top - sheet.top - titleInset) <= 1,
-      bodyAligned: Math.abs(sheet.right - contentRight - 48) <= 1,
+      bodyAligned: Math.abs(sheet.right - contentRight - titleInset - 24) <= 1,
       below: close.bottom <= bounds.top,
       switchesAligned: [...body.querySelectorAll('[role=switch]')]
         .every(el => Math.abs(el.getBoundingClientRect().right - contentRight) <= 1),
@@ -101,9 +103,10 @@ const noScroll = async (p, label, tab, percent = 100) => {
       el.scrollTop = 1;
       const moved = el.scrollTop !== 0;
       el.scrollTop = 0;
+      const bounds = el.getBoundingClientRect();
       return {
-        scroll: el.scrollHeight, client: el.clientHeight, moved,
-        fits: el.lastElementChild.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom,
+        scroll: el.scrollHeight, client: Math.max(el.clientHeight, Math.ceil(bounds.height)), moved,
+        fits: el.lastElementChild.getBoundingClientRect().bottom <= bounds.bottom,
       };
     })()`);
     if (label.startsWith('640px 125%')) console.log(`${label} ${selector} ${scroll}/${client}px`);
