@@ -31,9 +31,21 @@ describe("코덱스", () => {
     for (const args of [fresh, resumed]) {
       expect(args.join(" ")).not.toMatch(/danger|bypass|approve-for-me/);
       expect(args).toContain("sandbox_workspace_write.exclude_slash_tmp=true");
-      expect(args).toContain("--ignore-user-config");
+      expect(args).not.toContain("--ignore-user-config");
+      for (const option of ["--ignore-rules", 'approval_policy="never"', 'openai_base_url=""',
+        'model_provider="openai"', "notify=[]", "sandbox_workspace_write.writable_roots=[]"]) expect(args).toContain(option);
     }
   });
+});
+
+it.each([true, false])("훅을 끄면 코덱스의 사용자 설정을 읽지 않는다 (쓰기: %s)", (write) => {
+  expect(codexArgs({ write, resume: null, level: "low", hooks: false }, false)).toEqual([
+    "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
+    "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+    "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+    "-c", "sandbox_workspace_write.network_access=false",
+    "-c", 'model_reasoning_effort="low"', "-s", write ? "workspace-write" : "read-only",
+  ]);
 });
 
 describe("모델 지정", () => {
@@ -121,4 +133,11 @@ describe("제미나이", () => {
       expect(args).not.toContain("-p");
     }
   });
+});
+
+it("코덱스 MCP 도구 이름과 승인 거부를 읽는다", () => {
+  expect(parseCodex(C.mcpStarted)).toEqual([{ kind: "tool", name: "probe:mark_rw" }]);
+  expect(parseCodex(C.mcpFailed)).toEqual([{
+    kind: "blocked", tool: "probe:mark_rw", reason: "MCP tool call requires approval, but approval policy is never",
+  }]);
 });

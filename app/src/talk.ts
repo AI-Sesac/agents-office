@@ -17,9 +17,9 @@ import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, chang
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구, detail은 그 대상. began은 이 역할이 일을 받은 때(밀리초). */
 /** retry: CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이면 몇 번째인지. 글이나 도구가 다시 오면 지운다. */
-export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null; detail: string | null; began: number; retry?: { attempt: number; max: number; network: boolean; code?: number } | null };
+export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null; detail: string | null; began: number; hook?: boolean; retry?: { attempt: number; max: number; network: boolean; code?: number } | null };
 /** 답을 받지 못한 까닭. server: AI 쪽 서버의 오류. network: 서버에 닿지 못했다. failed: 그 밖(까닭을 모른다). */
-export type Problem = "auth" | "limit" | "server" | "network" | "model" | "failed";
+export type Problem = "auth" | "limit" | "server" | "network" | "model" | "hook" | "mcp" | "mcpTimeout" | "failed";
 /**
  * live는 팀장(1:1이면 그 AI)이 답하는 중인 것, work는 뒤에서 도는 작업(설계, 만들기, 검토)이 답하는 중인 것이다.
  * 팀장과 작업은 따로 돈다. 작업이 도는 동안에도 사용자는 팀장과 말한다.
@@ -144,9 +144,6 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const p = await paths;
     return p && { ...p, folder };
   }
-  // 사용자 전역의 지침 폴더. 한 번만 묻는다. 묻지 못하면 비워 둔다(그러면 전역 지침도 읽힌다).
-  let ruleDirs: Promise<string[]> | null = null;
-  const userRuleDirs = () => (ruleDirs ??= backend.userRuleDirs().catch(() => []));
   /**
    * 프로젝트의 지침 파일을 방의 AI들이 모두 읽게 맞춘다. AI마다 읽는 이름이 달라(CLAUDE.md, AGENTS.md), 하나만 있으면 나머지는 모른다.
    * 없는 이름을 원본의 바로가기로 만들고(안 되면 같은 파일, 그것도 안 되면 사본), 만든 것을 대화에 한 줄로 남긴다.
@@ -267,7 +264,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const startedIso = new Date().toISOString();
     let partial = "";
     let session: string | null = null;
-    let fail: "auth" | "model" | "server" | "network" | "other" | null = null;
+    let fail: "auth" | "model" | "server" | "network" | "hook" | "other" | null = null;
     let code: number | null = null;
     let limit = false;
     let done: Extract<AiEvent, { kind: "done" }> | null = null;
@@ -277,7 +274,6 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const adapter = ADAPTERS[live.ai];
     // 1:1 방의 AI는 혼자 일하므로 파일을 만들고 고칠 수 있다. 팀에서는 만들기만 고친다.
     const write = room.mode === "solo" || WRITES.includes(role);
-    const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder), userRuleDirs: await userRuleDirs() });
     const started = Date.now();
     // 코덱스는 코드로 도구를 부르는 방식에서 돌리는 명령을 출력에 알리지 않는다. 일하는 동안 기록 파일을 읽어 작업 중 표시에 띄운다.
     let running = true;
@@ -292,28 +288,43 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     try {
       // 띄우기도 전에 멈췄으면 띄우지 않는다.
       if (stopped.has(halt(room.id, role))) throw "cancelled";
+      const hooks = live.ai !== "gemini" ? await backend.hooksGet(live.ai) : undefined;
+      const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder), folder: room.folder, hooks });
+      if (stopped.has(halt(room.id, role))) throw "cancelled";
       // 해석기가 넘긴 사건 하나를 받는다.
       const take = (e: AiEvent) => {
           if (e.kind === "session") {
             session = e.id;
+            if (live.hook) show({ hook: false });
             // 없는 대화 id를 줘도 말없이 새 대화로 답하는 AI가 있다. 받은 id가 다르면 바로 끊는다.
             if (resume && e.id !== resume && !lost) { lost = true; void backend.cancel(live.runId); }
           }
-          else if (e.kind === "text") { partial += e.delta; if (!quiet) show({ text: visible(join([...blocks, partial])), tool: null, detail: null, retry: null }); }
-          else if (e.kind === "message") { blocks.push(e.text); partial = ""; if (!quiet) show({ text: visible(join(blocks)), tool: null, detail: null, retry: null }); }
+          else if (e.kind === "hook" && (!e.ended || session)) show({ hook: !e.ended });
+          else if (e.kind === "text") {
+            partial += e.delta;
+            if (!quiet) show({ text: visible(join([...blocks, partial])), tool: null, detail: null, retry: null, hook: false });
+            else if (live.hook) show({ hook: false });
+          }
+          else if (e.kind === "message") {
+            blocks.push(e.text);
+            partial = "";
+            if (!quiet) show({ text: visible(join(blocks)), tool: null, detail: null, retry: null, hook: false });
+            else if (live.hook) show({ hook: false });
+          }
           else if (e.kind === "retry") show({ retry: { attempt: e.attempt, max: e.max, network: e.network, code: e.code } });
           else if (e.kind === "alive") { if (live.retry) show({ retry: null }); }
           else if (e.kind === "usage") { if (e.used !== undefined) used = e.used; if (e.window !== undefined) window = e.window; }
           else if (e.kind === "tool") {
             if (e.ref) calls.set(e.ref, { tool: e.name, detail: e.detail });
-            if (!e.denied) show({ tool: e.name, detail: e.detail ?? null, retry: null });
+            if (!e.denied) show({ tool: e.name, detail: e.detail ?? null, retry: null, hook: false });
+            else if (live.hook) show({ hook: false });
           }
           else if (e.kind === "blocked") {
             const call = e.ref ? calls.get(e.ref) : undefined;
             blocked.push({ tool: e.tool ?? call?.tool, detail: e.detail ?? call?.detail, reason: e.reason });
           }
           else if (e.kind === "limit") limit = true;
-          else if (e.kind === "fail") { fail = e.reason; code = e.code ?? null; }
+          else if (e.kind === "fail" && ((e.reason !== "other" && e.reason !== "hook") || !fail || (e.reason === "hook" && fail === "other"))) { fail = e.reason; code = e.code ?? null; }
           else if (e.kind === "done") done = e;
       };
       await backend.runCli({ runId: live.runId, cmd: adapter.cmd, args, prompt, cwd: room.folder }, (line) => {
@@ -328,7 +339,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 파일을 쓸 수 있는 턴이 끝나면, 그 턴에 바뀐 글 파일을 BOM 없는 UTF-8로 맞춘다. 윈도우의 셸은 지시를 어기면 CP949나 UTF-16으로 쓴다(뒤쪽 text.rs).
     if (write) await backend.fixText(room.folder, started);
     if (error && adapter.lost(error)) lost = true;
-    const ok = !error && !lost && done !== null && (done as { ok: boolean }).ok && !fail;
+    const result = done as Extract<AiEvent, { kind: "done" }> | null;
+    const answeredDespiteHook = fail === "hook" && !!(join(blocks) || result?.text) && (!error || error.startsWith("exit:"));
+    const ok = !lost && result?.ok === true && ((!error && !fail) || answeredDespiteHook);
     // 코덱스는 출력에 대화의 크기를 주지 않고, 코드로 도구를 부르는 방식에서는 돌린 명령도 알려 주지 않는다. 남기는 기록 파일에서 읽는다.
     if (session && live.ai === "codex") {
       if (ok) {
@@ -340,7 +353,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         if (reason) blocked.push({ tool: "Bash", detail: call.command, reason });
       }
     }
-    return { ok, lost, session, fail, code, limit, used, window, blocked: formatBlocked(blocked), raw: join(ok ? blocks : [...blocks, partial]) || (ok ? ((done as { text?: string } | null)?.text ?? "") : "") };
+    const mcpProblem = error === "codex_mcp_timeout" ? "mcpTimeout" as const : error?.startsWith("codex_mcp_") ? "mcp" as const : null;
+    return { ok, lost, session, fail, code, limit, mcpProblem, used, window, blocked: formatBlocked(blocked), raw: join(ok ? blocks : [...blocks, partial]) || (ok ? (result?.text ?? "") : "") };
   }
 
   /** 팀장(1:1이면 그 AI)의 대화가 정해진 만큼(ROTATE_AT) 찼는지. 대화창 크기를 모르면(제미나이) 차지 않은 것으로 본다. */
@@ -574,7 +588,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       onChange(room.id, "log");
     }
     if (cancelled) throw new Stop(null);
-    if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : r.fail === "server" || r.fail === "network" || r.fail === "model" ? r.fail : "failed", ai, r.fail === "server" ? r.code : null);
+    if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : r.fail === "server" || r.fail === "network" || r.fail === "model" || r.fail === "hook" ? r.fail : r.mcpProblem ?? "failed", ai, r.fail === "server" ? r.code : null);
     if (r.session) {
       await backend.setSession(room.id, ai, role, r.session, rules);
       if (r.used !== null) await backend.setUsage(room.id, ai, role, r.used, r.window);

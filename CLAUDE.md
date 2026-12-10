@@ -84,8 +84,8 @@ for c in claude codex agy; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 527건(시험 파일 35개)
-(cd src-tauri && cargo test)          # Rust 시험 52건
+npm test                              # 단위 시험 537건(시험 파일 35개)
+(cd src-tauri && cargo test)          # Rust 시험 57건
 npm run test:scripts                  # 배포 스크립트 시험 6건(가짜 키로 업데이트 서명과 latest.json)
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
 npm run e2e                           # 실제 앱 창을 띄워 205건(시험 파일 43개), 8~9분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
@@ -132,6 +132,8 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 - 오멘에서 빌드한 윈도우 설치 파일은 맥 미니로 가져온 뒤 `node scripts/update.mjs sign windows`로 서명해야 `npm run publish`가 통과한다.
 - `npm run e2e`가 도는 동안 다른 곳에서 클로드를 `--permission-prompts none`으로 띄우면(예: `npm run measure`) 멈추기 시험이 실패한다. 함께 돌리지 않는다.
 - `npm run measure`는 교차 검토의 효과를 재는 실험이다(`docs/교차검토_측정.md`). 실제 AI를 수십 번 부르고, 가계부 앱(`MEASURE_ONLY=ledger`)은 구성 넷을 함께 돌려 한 회차에 7분쯤 걸린다. 채점 도구를 고치면 떠 둔 결과물을 AI 없이 다시 채점할 수 있다(`measure/ledger/regrade.measure.ts`). 무료 제미나이는 검토 한 번에 주간 한도의 5%를 쓴다. 만들기를 맡은 코덱스가 만든 것을 시험하려고 크롬을 띄우려다 죽는 일이 있었다(충돌 기록이 남는다. 쓰던 크롬은 영향이 없다).
+- 권한과 훅의 격리는 `npm run probe:isolation`(`app/scripts/probe-isolation.mjs`)으로 잰다. 앱의 인자 그대로 실제 클로드와 코덱스를 띄워 방 폴더의 훅과 MCP가 돌지 않는지, 사용자 훅을 살려도 읽기 역할의 쓰기가 막히는지, 코덱스의 사용자 설정이 권한과 모델을 넓히지 못하는지 여덟 가지를 본다. 실제 AI를 많아야 네 번 부른다(`--doctor-only`는 부르지 않는다). 클로드를 `--permission-prompts none`으로 띄우므로 `npm run e2e`와 함께 돌리지 않는다. 클로드나 코덱스의 판이 바뀌면 돌린다. 덮는 키가 차단 목록이라 새 판이 권한을 바꾸는 키를 더하면 빠질 수 있다(`docs/기술명세.md` 4장 "지킬 것" 2번, `docs/CLI_FLAGS.md` 23번).
+- 앱은 사용자 훅을 살린다(설정의 **제어** 탭, 기본 켬). 앱이 시작할 때 `CLAUDE_*`(`CLAUDE_CONFIG_DIR` 빼고), `CLAUDECODE`와 함께 `ORCA_*` 환경변수도 지운다. Orca의 터미널에서 띄운 개발 모드에서 Orca가 깔아 둔 훅이 앱 안의 턴을 Orca에 알리지 않게 하려는 것이다. 앱 안의 AI가 Orca 세션처럼 보이면 이것부터 본다.
 - 실제 포인터로 끌어다 놓기: `app/e2e/drag.sh`. `npm run e2e` 다음에, 돌리기 전에 알리고 돌린다. 앱은 `CLAUDE_CONFIG_DIR`의 로그인을 쓰고, 아이콘으로 띄우면 `~/.claude`의 로그인을 쓴다. 원래 기기의 `~/.claude` 로그인은 살아 있다(2026-12-02 확인. 전에는 만료돼 있어 "로그인 필요"가 떴다).
 - 화면을 바꾼 뒤에는 `npm run e2e:build`를 다시 돌려야 시험에 반영된다.
 - 화면 모양을 직접 보려면 `e2e/run.sh shot.spec.mjs`. `app/e2e/shot-*.png`가 생긴다.

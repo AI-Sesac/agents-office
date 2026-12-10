@@ -22,3 +22,6 @@ export const ROOM_MODE_KEY = "office.newroom.mode";
 export const SETTINGS_TABS = { theme: "테마", size: "글자 크기", update: "업데이트", newroom: "새 방", allow: "권한", notify: "알림", control: "제어", privacy: "개인정보" } as const;
 
 export const allowLabel = (key: string) => key.startsWith("site:") ? `사이트: ${key.slice(5)}` : key;
+
+export const HOOK_AIS = { claude: "클로드", codex: "코덱스" } as const;
+export type HookAi = keyof typeof HOOK_AIS;

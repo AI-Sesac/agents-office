@@ -465,8 +465,10 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 #settings-privacy h5 { font-size: 17px; margin: 4px 0 0; }
 .settings-desc { margin: 0 0 8px; color: var(--muted); font-size: 15px; }
 #settings-body section + section { margin-top: 24px; }
+#settings-sheet[data-tab="control"] section + section { margin-top: 12px; }
 .settings-row { flex-wrap: wrap; }
 #settings-notify-line, #settings-browser-line { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: 15px; }
+#settings-browser-line:empty { min-height: 0; margin: 0; }
 #settings-notify-line.fail, #settings-browser-line.fail { display: block; color: var(--error); }
 .settings-browser-row { margin-top: 8px; }
 #settings-browser-confirm { margin: auto; border: 1px solid var(--line); color: var(--ink); }

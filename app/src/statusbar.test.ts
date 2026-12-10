@@ -57,3 +57,7 @@ it("방과 AI의 상태 줄에는 가운뎃점과 줄표가 없다", () => {
   }
   for (const text of copy) expect(text).not.toMatch(/[·—]/u);
 });
+
+it("훅 실패를 상태 줄에 표시한다", () => {
+  expect(roomBrief({ ...idle, problem: "hook" }).problem).toBe("훅 실패");
+});

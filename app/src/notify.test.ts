@@ -39,6 +39,7 @@ describe("작업 알림", () => {
 
   it("문제, 확인 필요, 완료 차례로 고른다", () => {
     expect(noticeText("방", { problem: "auth", who: "claude", cards: 1 })).toEqual({ title: "방", body: "클로드: 로그인 필요" });
+    expect(noticeText("방", { problem: "hook", who: "claude", cards: 0 }).body).toBe("클로드: 훅 실패");
     expect(noticeText("방", { problem: "failed", who: null, cards: 1 }).body).toBe("응답을 받지 못했습니다");
     expect(noticeText("방", { ...done, cards: 1 }).body).toBe("확인이 필요합니다.");
     expect(noticeText("방", done).body).toBe("작업을 마쳤습니다.");

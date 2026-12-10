@@ -27,7 +27,18 @@ const resizeContent = async (p, height) => {
   await p.waitForFunction(`innerWidth === 1440 && innerHeight === ${height}`);
 };
 const noScroll = async (p, label, tab) => {
-  if (tab === 'control') await expect(p.locator('#settings-browser-on')).toHaveAttribute('aria-pressed', 'true');
+  if (tab === 'control') {
+    await expect(p.locator('#settings-browser-on')).toHaveAttribute('aria-pressed', 'true');
+    for (const ai of ['claude', 'codex']) await p.waitForSelector(`#settings-hooks-${ai}:enabled`);
+    expect(await p.evaluate(`(() => {
+      const a = document.querySelector('#settings-hooks-claude').getBoundingClientRect();
+      const b = document.querySelector('#settings-hooks-codex').getBoundingClientRect();
+      const body = document.querySelector('#settings-body').getBoundingClientRect();
+      return [a, b].every(box => box.left >= body.left && box.right <= body.right
+        && box.top >= body.top && box.bottom <= body.bottom)
+        && (a.right <= b.left || a.bottom <= b.top);
+    })()`), `${label} 사용자 훅 스위치 위치`).toBe(true);
+  }
   if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
   if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
   const selectors = tab === 'privacy' ? ['.settings-tabs'] : ['#settings-body', '.settings-tabs'];
@@ -516,5 +527,32 @@ test('배율 다섯과 창 너비 둘에서 오른쪽 칸을 펴고 접어도 �
     await resize(p, 1440, 900);
     await restoreSize();
     await cleanRooms(p, rooms);
+  }
+});
+
+test('사용자 훅 스위치를 AI별로 저장하고 다시 읽는다', async ({ tauriPage: p }) => {
+  const control = async () => {
+    await open(p);
+    await p.click('#settings-tab-control');
+  };
+  const claude = p.locator('#settings-hooks-claude');
+  const codex = p.locator('#settings-hooks-codex');
+  const initialClaude = (await inv(p, 'hooks_get', { ai: 'claude' })).ok;
+  const initialCodex = (await inv(p, 'hooks_get', { ai: 'codex' })).ok;
+  try {
+    await control();
+    await expect(claude).toHaveAttribute('aria-checked', String(initialClaude));
+    await expect(codex).toHaveAttribute('aria-checked', String(initialCodex));
+    await p.click('#settings-hooks-claude');
+    await expect(claude).toHaveAttribute('aria-checked', String(!initialClaude));
+    expect(await inv(p, 'hooks_get', { ai: 'claude' })).toEqual({ ok: !initialClaude });
+    await p.click('#settings-close');
+    await closed(p);
+    await control();
+    await expect(claude).toHaveAttribute('aria-checked', String(!initialClaude));
+    await expect(codex).toHaveAttribute('aria-checked', String(initialCodex));
+  } finally {
+    await inv(p, 'hooks_set', { ai: 'claude', on: initialClaude });
+    await esc(p);
   }
 });

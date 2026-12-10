@@ -32,7 +32,7 @@ type Turn = { ok: boolean; text: string; session: string | null; seconds: number
 
 function runAi(ai: Ai, role: Role, cwd: string, prompt: string, resume: string | null): Promise<Turn> {
   const adapter = ADAPTERS[ai];
-  const args = adapter.args({ resume, write: role === "build", level: LEVELS[role as "build" | "review"] });
+  const args = adapter.args({ resume, hooks: false, write: role === "build", level: LEVELS[role as "build" | "review"] });
   const env = Object.fromEntries(["HOME", "USER", "LANG", "TMPDIR", "SHELL", "LOGNAME", "PATH", "CLAUDE_CONFIG_DIR"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])));
   const started = Date.now();
   return new Promise((resolve) => {

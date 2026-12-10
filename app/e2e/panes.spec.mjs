@@ -164,6 +164,8 @@ test('왼쪽 칸을 접으면 세 버튼과 하단 상태 줄이 보인다', asy
   expect(await p.getAttribute('#side-rail', 'aria-expanded')).toBe('true');
   await size(p, 1100);
   try {
+    // innerWidth가 바뀐 뒤 방 머리의 줄바꿈도 적용되어야 높이가 확정된다.
+    await p.waitForSelector('main.chat[data-head-wrap]');
     const narrow = await chatHeights();
     for (const folded of [true, false]) {
       await p.click('#side-rail');

@@ -4,26 +4,24 @@ import { denialLines, failed, toolDetail, withDetail, type AiEvent } from "./eve
 import { secret, writable, type Reach } from "./reach";
 
 /**
- * 사용자 설정 위에 덮는 값. 훅을 모두 끈다. 지침 파일(CLAUDE.md)은 프로젝트(방의 폴더) 것만 따른다(2026-12-02, 대표님 결정).
- * 코덱스와 제미나이는 방 폴더의 AGENTS.md를 끌 길 없이 따르므로, 클로드도 방 폴더의 CLAUDE.md를 읽게 맞췄다.
- * 사용자 전역의 것(설정 폴더의 CLAUDE.md와 rules)은 claudeSettings가 그 폴더를 빼서 읽지 않게 한다. (실측은 docs/CLI_FLAGS.md 18번)
  * 구독 로그인만 쓰게 한다: 사용자 설정이나 방 폴더의 설정에 API 키, 키를 만드는 명령, 다른 서버 주소가 있으면
  * `auth status`는 로그인됨인데 대화는 그쪽으로 가서 실패한다(다른 맥에서 실제로 있었다, 2026-11-30). 빈 값으로 덮어 끈다.
  */
 const BASE_SETTINGS = {
-  disableAllHooks: true,
   apiKeyHelper: "",
-  env: { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "", CLAUDE_CODE_USE_BEDROCK: "", CLAUDE_CODE_USE_VERTEX: "", CLAUDE_CODE_USE_FOUNDRY: "" },
+  env: { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1", ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "", CLAUDE_CODE_USE_BEDROCK: "", CLAUDE_CODE_USE_VERTEX: "", CLAUDE_CODE_USE_FOUNDRY: "" },
 };
-export const CLAUDE_SETTINGS = JSON.stringify(BASE_SETTINGS);
 
 /**
  * 고치는 쪽에 범위(reach)를 받으면 클로드의 샌드박스 안에서 셸을 연다. 샌드박스 밖으로 도는 명령은 허용하지 않는다.
  * 없으면 셸은 물어볼 곳이 없어 모두 거부된다(파일 도구만 쓴다). (CLI_FLAGS.md 15번)
  */
-export function claudeSettings(reach: Reach | null | undefined, write: boolean, userRuleDirs: string[] = []): string {
-  // 사용자 전역의 지침은 읽지 않는다. 무늬는 파일의 절대 경로에 맞춘다.
-  const base = userRuleDirs.length ? { ...BASE_SETTINGS, claudeMdExcludes: userRuleDirs.map((d) => `${d}/**`) } : BASE_SETTINGS;
+export function claudeSettings(reach: Reach | null | undefined, write: boolean, hooks = true): string {
+  const base = {
+    ...BASE_SETTINGS,
+    ...(!hooks ? { disableAllHooks: true } : {}),
+    ...(!write ? { permissions: { deny: ["Write", "Edit", "NotebookEdit", "Bash"] } } : {}),
+  };
   if (!reach || !write) return JSON.stringify(base);
   return JSON.stringify({
     ...base,
@@ -38,17 +36,16 @@ export function claudeSettings(reach: Reach | null | undefined, write: boolean, 
 }
 
 /** claude에 넘기는 옵션. 권한과 추론 수준를 항상 명시한다. (docs/기술명세.md 4장, 실측은 docs/CLI_FLAGS.md) */
-export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null; reach?: Reach | null; userRuleDirs?: string[] }): string[] {
+export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null; reach?: Reach | null; hooks?: boolean; folder?: string }): string[] {
   return [
     "-p",
     "--output-format", "stream-json",
     "--verbose",
     "--include-partial-messages",
-    // 사용자의 스킬(사용자 폴더와 방 폴더)과 방 폴더의 지침(CLAUDE.md)은 읽고, 훅, MCP 서버, 사용자 전역의 지침은 끈다.
-    // --safe-mode는 스킬까지 끄고, --bare는 구독 로그인을 읽지 않아 쓰지 않는다. (실측은 docs/CLI_FLAGS.md 13번)
-    "--setting-sources", "user,project",
+    "--setting-sources", "user",
+    ...(o.folder ? ["--add-dir", o.folder] : []),
     "--strict-mcp-config",
-    "--settings", claudeSettings(o.reach, o.write, o.userRuleDirs),
+    "--settings", claudeSettings(o.reach, o.write, o.hooks),
     // 물어볼 사람이 없다. 승인이 필요한 일은 멈추지 않고 바로 거부된다.
     "--permission-prompts", "none",
     // manual: 읽기만. acceptEdits: 방의 폴더 안 파일 고치기까지.
@@ -74,6 +71,12 @@ export function parseClaude(line: string): AiEvent[] {
   if (j?.parent_tool_use_id) return [];
   switch (j?.type) {
     case "system":
+      if (j.subtype === "hook_started") return [{ kind: "hook" }];
+      if (j.subtype === "hook_response") return [
+        { kind: "hook", ended: true },
+        ...(j.outcome === "error" || j.outcome === "cancelled" || (typeof j.exit_code === "number" && j.exit_code !== 0)
+          ? [{ kind: "fail", reason: "hook" } as const] : []),
+      ];
       if (j.subtype === "init" && typeof j.session_id === "string") return [{ kind: "session", id: j.session_id }];
       // 서버 오류나 연결 문제면 CLI가 스스로 다시 시도한다(기본 열 번, 사이를 늘려 가며). 그동안 이 줄이 온다. error_status가 없으면 서버에 닿지 못한 것이다.
       if (j.subtype === "api_retry") return [{ kind: "retry", attempt: Number(j.attempt) || 1, max: Number(j.max_retries) || 0, network: j.error_status == null, ...(typeof j.error_status === "number" ? { code: j.error_status } : {}) }];

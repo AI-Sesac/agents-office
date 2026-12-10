@@ -9,7 +9,7 @@ import { MOD_KEY } from "../../platform";
 import { savedNotify, saveNotify, TEST_NOTICE } from "../../notify";
 import { saveAuto, savedAuto, type AutoCheck } from "../../update";
 import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, savedSize, sizeScale, stepSize, type SizeId, type ThemeMode } from "../../theme";
-import { allowLabel, groupAllows, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
+import { allowLabel, groupAllows, HOOK_AIS, type HookAi, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
 import { Veil } from "../../components/Veil";
 
 const SETTINGS_THEME_MODES: ThemeMode[] = ["system", ...THEME_IDS];
@@ -128,6 +128,39 @@ function AllowSettings({ backend }: { backend: Backend }) {
   );
 }
 
+function HookSwitch({ backend, ai, id }: { backend: Backend; ai: HookAi; id: string }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    backend.hooksGet(ai).then(setOn).catch(() => setError("훅 설정을 불러오지 못했습니다."));
+  }, [backend, ai]);
+
+  async function toggle() {
+    setBusy(true);
+    setError("");
+    try {
+      await backend.hooksSet(ai, !on);
+      setOn(!on);
+    } catch {
+      setError("훅 설정을 저장하지 못했습니다.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="row settings-row">
+      <button type="button" id={id} role="switch"
+        aria-label={HOOK_AIS[ai]} aria-checked={on === true}
+        disabled={on === null || busy} onClick={() => void toggle()}>
+        {HOOK_AIS[ai]}: {on === null ? "확인 중" : on ? "켬" : "끔"}
+      </button>
+      {error && <span className="fail" role="alert">{error}</span>}
+    </div>
+  );
+}
+
 function ControlSettings({ backend }: { backend: Backend }) {
   const [status, setStatus] = useState<BrowserStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -195,6 +228,11 @@ function ControlSettings({ backend }: { backend: Backend }) {
             <button type="button" className="primary" onClick={clear}>삭제</button>
           </div>
         </dialog>
+      </section>
+      <section className="row settings-row" aria-labelledby="settings-hooks-title">
+        <h3 id="settings-hooks-title">사용자 훅</h3>
+        <HookSwitch backend={backend} ai="claude" id="settings-hooks-claude" />
+        <HookSwitch backend={backend} ai="codex" id="settings-hooks-codex" />
       </section>
     </>
   );

@@ -1,4 +1,5 @@
 mod browser;
+mod codex_mcp;
 mod plat;
 mod rules;
 mod state;
@@ -15,9 +16,9 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-/// 실행 중인 CLI: 실행 id -> 프로세스 그룹 id
+/// 실행 중인 CLI: 실행 id -> 프로세스 그룹 id. 설정을 검사하는 동안은 None.
 #[derive(Default)]
-struct Runs(Mutex<HashMap<String, u32>>);
+struct Runs(Mutex<HashMap<String, Option<u32>>>);
 
 /// 입력을 열어 둔 실행: 실행 id -> 표준 입력. 로그인 명령처럼 실행 중에 사용자의 입력을 받아야 하는 경우에 쓴다.
 #[derive(Default)]
@@ -168,7 +169,7 @@ fn sweep_orphans(app: &AppHandle) -> usize {
 fn scrub_env() {
     let drop: Vec<String> = std::env::vars()
         .map(|(k, _)| k)
-        .filter(|k| k != "CLAUDE_CONFIG_DIR" && (k.starts_with("CLAUDE_") || k == "CLAUDECODE"))
+        .filter(|k| k != "CLAUDE_CONFIG_DIR" && (k.starts_with("CLAUDE_") || k == "CLAUDECODE" || k.starts_with("ORCA_")))
         .collect();
     for k in drop {
         unsafe { std::env::remove_var(k) };
@@ -202,15 +203,30 @@ async fn run_cli(
     stream_stderr: Option<bool>,
 ) -> Result<i32, String> {
     cwd.as_deref().map(absolute_folder).transpose()?;
+    app.state::<Runs>().0.lock().unwrap().insert(run_id.clone(), None);
     tauri::async_runtime::spawn_blocking(move || {
+        let runs_state = app.state::<Runs>();
         let mut c = plat::command(&cmd, &args);
+        let overrides = if codex_mcp::needs_check(&cmd, &args) {
+            codex_mcp::overrides(&app.state::<codex_mcp::Cache>(), &runs_state, &run_id, &args, cwd.as_deref()).map_err(String::from)
+        } else {
+            Ok(vec![])
+        };
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(d) = cwd {
             c.current_dir(d);
         }
-        let mut child = c.spawn().map_err(|e| format!("spawn_failed:{:?}:{e}", e.kind()))?;
+        let mut runs = runs_state.0.lock().unwrap();
+        if !runs.contains_key(&run_id) { return Err("cancelled".into()); }
+        let started = (|| {
+            c.args(overrides?);
+            let child = c.spawn().map_err(|e| format!("spawn_failed:{:?}:{e}", e.kind()))?;
+            Ok::<_, String>(child)
+        })();
+        let mut child = started.inspect_err(|_| { runs.remove(&run_id); })?;
         let pid = child.id();
-        app.state::<Runs>().0.lock().unwrap().insert(run_id.clone(), pid);
+        runs.insert(run_id.clone(), Some(pid));
+        drop(runs);
         track(&app, pid, &tracked_name(pid, &cmd));
 
         // stdin, stderr를 따로 돌려야 큰 입력·큰 오류 출력에서 서로 막히지 않는다.
@@ -251,25 +267,42 @@ async fn run_cli(
             s[s.char_indices().map(|(i, _)| i).find(|&i| i >= start).unwrap_or(0)..].to_string()
         });
 
-        let mut reader = BufReader::new(child.stdout.take().unwrap());
-        let mut buf = Vec::new();
-        loop {
-            buf.clear();
-            match reader.read_until(b'\n', &mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {
-                    let line = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_string();
-                    let _ = app.emit("cli-line", Line { run_id: run_id.clone(), line });
+        let stdout = child.stdout.take().unwrap();
+        let out_app = app.clone();
+        let out_run = run_id.clone();
+        let out_reader = std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            loop {
+                buf.clear();
+                match reader.read_until(b'\n', &mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let line = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_string();
+                        let _ = out_app.emit("cli-line", Line { run_id: out_run.clone(), line });
+                    }
                 }
             }
-        }
-        let _ = writer.join();
-        let err = err_reader.join().unwrap_or_default();
-        let status = child.wait().map_err(|e| e.to_string())?;
+        });
+        // 파이프를 물려받은 프로세스가 EOF를 늦출 수 있어 먼저 CLI의 종료를 기다린다.
+        plat::sweep_group(pid);
+        let status = {
+            #[cfg(windows)]
+            let status = child.wait();
+            let runs_state = app.state::<Runs>();
+            let mut runs = runs_state.0.lock().unwrap();
+            #[cfg(unix)]
+            let status = child.wait();
+            let cancelled = runs.remove(&run_id).is_none();
+            (status, cancelled)
+        };
         app.state::<Inputs>().0.lock().unwrap().remove(&run_id);
+        let _ = writer.join();
+        let _ = out_reader.join();
+        let err = err_reader.join().unwrap_or_default();
         untrack(&app, pid);
-        // 취소되면 cancel()이 먼저 목록에서 지운다.
-        let cancelled = app.state::<Runs>().0.lock().unwrap().remove(&run_id).is_none();
+        let (status, cancelled) = status;
+        let status = status.map_err(|e| e.to_string())?;
         if cancelled {
             return Err("cancelled".into());
         }
@@ -442,10 +475,11 @@ fn list_skills(ai: String, folder: String) -> Vec<Skill> {
 #[tauri::command]
 fn cancel(runs: State<Runs>, run_id: String) -> bool {
     match runs.0.lock().unwrap().remove(&run_id) {
-        Some(pid) => {
+        Some(Some(pid)) => {
             plat::kill_group(pid);
             true
         }
+        Some(None) => true,
         None => false,
     }
 }
@@ -464,23 +498,22 @@ fn rules_sync(folder: String, ais: Vec<String>) -> Result<Vec<rules::Made>, Stri
     Ok(if dir.is_dir() { rules::sync(dir, &ais) } else { vec![] })
 }
 
-/// 사용자 전역의 지침 파일이 있는 폴더들. AI가 프로젝트(방의 폴더)의 지침만 따르게, 이 폴더들의 지침은 읽지 않게 한다.
-/// 클로드: `CLAUDE_CONFIG_DIR`(있으면)과 홈의 `.claude`. 무늬로 쓰이므로 경로는 `/`로 적는다.
-#[tauri::command]
-fn user_rule_dirs() -> Vec<String> {
-    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-    if let Some(d) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
-        dirs.push(d.into());
+fn hooks_key(ai: &str) -> Result<&'static str, String> {
+    match ai {
+        "claude" => Ok("hooks.claude"),
+        "codex" => Ok("hooks.codex"),
+        _ => Err("bad_ai".into()),
     }
-    dirs.push(plat::home().join(".claude"));
-    let mut out: Vec<String> = dirs.iter().map(|d| rule_dir(&d.to_string_lossy())).filter(|d| !d.is_empty()).collect();
-    out.dedup();
-    out
 }
 
-/// 폴더 경로를 무늬에 쓸 모양으로: 윈도우의 `\\`를 `/`로 바꾸고 끝의 `/`를 뗀다.
-fn rule_dir(path: &str) -> String {
-    path.replace('\\', "/").trim_end_matches('/').to_string()
+#[tauri::command]
+fn hooks_get(db: State<store::Db>, ai: String) -> Result<bool, String> {
+    Ok(store::setting_get(&db.0.lock().unwrap(), hooks_key(&ai)?)?.as_deref() != Some("false"))
+}
+
+#[tauri::command]
+fn hooks_set(db: State<store::Db>, ai: String, on: bool) -> Result<(), String> {
+    store::setting_set(&db.0.lock().unwrap(), hooks_key(&ai)?, Some(if on { "true" } else { "false" }))
 }
 
 #[derive(serde::Serialize)]
@@ -959,7 +992,7 @@ pub(crate) fn working(app: &AppHandle) -> bool {
 pub(crate) fn stop_children(app: &AppHandle) {
     browser::stop(app);
     for (_, pid) in app.state::<Runs>().0.lock().unwrap().drain() {
-        plat::kill_group(pid);
+        if let Some(pid) = pid { plat::kill_group(pid); }
     }
     if let Some(terms) = app.try_state::<term::Terms>() {
         term::close_where(&terms, |_| false);
@@ -973,6 +1006,7 @@ pub fn run() {
     scrub_env();
     let builder = tauri::Builder::default()
         .manage(Runs::default())
+        .manage(codex_mcp::Cache::default())
         .manage(Inputs::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build());
@@ -1048,7 +1082,8 @@ pub fn run() {
             cancel,
             which,
             reach_paths,
-            user_rule_dirs,
+            hooks_get,
+            hooks_set,
             rules_sync,
             codex_context,
             codex_calls,
@@ -1211,14 +1246,6 @@ mod codex_trace_tests {
         for bad in ["file:///etc/passwd", "javascript:alert(1)", "https://", "https://a b", "https://a\nb", "mailto:a@b.c", "/Users/x", "https:/x"] {
             assert!(!super::web_url_ok(bad), "{bad}");
         }
-    }
-
-    #[test]
-    fn rule_dir_uses_forward_slashes() {
-        assert_eq!(super::rule_dir(r"C:\Users\x\.claude"), "C:/Users/x/.claude");
-        assert_eq!(super::rule_dir("/Users/x/.claude/"), "/Users/x/.claude");
-        // 홈의 .claude는 언제나 들어간다.
-        assert!(super::user_rule_dirs().iter().any(|d| d.ends_with("/.claude")));
     }
 
     #[test]

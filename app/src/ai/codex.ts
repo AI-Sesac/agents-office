@@ -7,7 +7,7 @@ import { ON_WINDOWS } from "../platform";
 
 /**
  * codex에 넘기는 옵션. (실측은 docs/CLI_FLAGS.md 14번)
- * - 사용자의 설정과 규칙을 끈다. 기기마다 기본 권한과 추론 단계가 다르다.
+ * - 권한과 모델 제공자는 사용자 설정 위에 명시한다.
  * - read-only: 읽기만. workspace-write: 방의 폴더 안 파일 고치기와 셸 명령까지.
  * - workspace-write는 기본으로 임시 폴더에도 쓸 수 있다. 그것을 막아 방의 폴더만 남긴다.
  */
@@ -32,21 +32,30 @@ export const WINDOWS_CODEX_NOTE =
  * `codex exec`에는 -P가 없어 `default_permissions`로 고른다. 이어가기에도 같은 값을 준다. (CLI_FLAGS.md 15번)
  */
 function profile(r: Reach, write: boolean): string[] {
+  // 설정 층의 깊은 병합으로 방의 프로필이 권한을 넓히지 못하게 한다.
+  const name = `office-${crypto.randomUUID()}`;
   const fs = [
     `":root"="read"`,
     ...(write ? [`":tmpdir"="write"`, ...writable(r).map((p) => `${JSON.stringify(p)}="write"`)] : []),
     ...secret(r).map((p) => `${JSON.stringify(p)}="none"`),
   ];
-  return ["-c", `default_permissions="office"`, "-c", `permissions.office.filesystem={${fs.join(",")}}`, "-c", `permissions.office.network={enabled=${write}}`];
+  return ["-c", `default_permissions="${name}"`, "-c", `permissions.${name}.filesystem={${fs.join(",")}}`, "-c", `permissions.${name}.network={enabled=${write}}`];
 }
 
-export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null; reach?: Reach | null }, windows = ON_WINDOWS): string[] {
+export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null; reach?: Reach | null; hooks?: boolean }, windows = ON_WINDOWS): string[] {
   const sandbox = o.write ? "workspace-write" : "read-only";
   const reach = o.reach && !windows ? o.reach : null;
   const common = [
     "--json",
     "--skip-git-repo-check",
-    "--ignore-user-config",
+    ...(o.hooks === false ? ["--ignore-user-config"] : [
+      "-c", 'approval_policy="never"',
+      "-c", 'openai_base_url=""',
+      "-c", 'chatgpt_base_url="https://chatgpt.com/backend-api/"',
+      "-c", 'model_provider="openai"',
+      "-c", "notify=[]",
+      "-c", "sandbox_workspace_write.writable_roots=[]",
+    ]),
     "--ignore-rules",
     "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
     "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
@@ -85,8 +94,13 @@ export function parseCodex(line: string): AiEvent[] {
     case "thread.started":
       return typeof j.thread_id === "string" ? [{ kind: "session", id: j.thread_id }] : [];
     case "item.started":
-      return j.item?.type && j.item.type !== "agent_message" && j.item.type !== "reasoning" ? [withDetail({ kind: "tool", name: toolName(j.item.type) }, codexDetail(j.item))] : [];
+      return j.item?.type && j.item.type !== "agent_message" && j.item.type !== "reasoning" ? [withDetail({ kind: "tool", name: toolName(j.item) }, codexDetail(j.item))] : [];
+    case "item.failed":
     case "item.completed": {
+      if (j.item?.type === "mcp_tool_call" && j.item.status === "failed") {
+        const reason = String(j.item.error?.message ?? j.item.error ?? "");
+        if (/requires approval/i.test(reason)) return [{ kind: "blocked", tool: toolName(j.item), reason }];
+      }
       if (j.item?.type === "agent_message" && j.item.text) return [{ kind: "message", text: j.item.text }];
       // 명령이 샌드박스에 막혀도 거부 신호는 따로 오지 않는다. 결과 글에서 막혔다는 줄을 찾는다.
       // 코드로 도구를 부르는 방식(0.172)에서는 이 줄 자체가 오지 않아, 대화 진행 쪽이 기록 파일에서 읽는다(codexCalls).
@@ -115,7 +129,11 @@ function codexDetail(item: any): string | undefined {
   return toolDetail({ query: item.query });
 }
 
-const toolName = (type: string) => (type === "command_execution" ? "Bash" : type === "file_change" ? "Edit" : type === "web_search" ? "WebSearch" : type);
+function toolName(item: { type: string; server?: string; tool?: string }): string {
+  const { type, server, tool } = item;
+  if (type === "mcp_tool_call" && server && tool) return `${server}:${tool}`;
+  return type === "command_execution" ? "Bash" : type === "file_change" ? "Edit" : type === "web_search" ? "WebSearch" : type;
+}
 
 export const codex: Adapter = {
   cmd: "codex",

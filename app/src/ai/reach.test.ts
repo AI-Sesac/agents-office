@@ -12,9 +12,10 @@ describe("셸로 닿는 범위", () => {
   it("코덱스: 고치는 쪽은 프로필로 방의 폴더, 캐시, 임시 폴더에 쓰고 네트워크를 쓴다. 로그인 정보는 읽지 못한다", () => {
     for (const resume of [null, "tid"]) {
       const args = codexArgs({ resume, write: true, level: "low", reach }, false);
-      const fs = args.find((a) => a.startsWith("permissions.office.filesystem="))!;
-      expect(args).toContain('default_permissions="office"');
-      expect(args).toContain("permissions.office.network={enabled=true}");
+      const fs = args.find((a) => /^permissions\.office-[\w-]+\.filesystem=/.test(a))!;
+      const profile = /^permissions\.([^.]+)\.filesystem=/.exec(fs)![1];
+      expect(args).toContain(`default_permissions="${profile}"`);
+      expect(args).toContain(`permissions.${profile}.network={enabled=true}`);
       for (const w of ['":root"="read"', '":tmpdir"="write"', '"/Users/me/작업/방 하나"="write"', '"/private/tmp"="write"', '"/Users/me/flutter"="write"', '"/Users/me/Library/Developer"="write"']) expect(fs).toContain(w);
       for (const n of ['"/Users/me/.ssh"="none"', '"/Users/me/.config/gh"="none"', '"/Users/me/.codex/auth.json"="none"']) expect(fs).toContain(n);
       expect(fs).not.toContain('"/Users/me/Documents"');
@@ -23,10 +24,10 @@ describe("셸로 닿는 범위", () => {
     }
   });
   it("코덱스: 읽는 쪽은 쓸 곳도 네트워크도 없고, 로그인 정보는 읽지 못한다", () => {
-    const fs = codexArgs({ resume: null, write: false, level: "low", reach }, false).find((a) => a.startsWith("permissions.office.filesystem="))!;
+    const fs = codexArgs({ resume: null, write: false, level: "low", reach }, false).find((a) => /^permissions\.office-[\w-]+\.filesystem=/.test(a))!;
     expect(fs).not.toContain('="write"');
     expect(fs).toContain('"/Users/me/.ssh"="none"');
-    expect(codexArgs({ resume: null, write: false, level: "low", reach }, false)).toContain("permissions.office.network={enabled=false}");
+    expect(codexArgs({ resume: null, write: false, level: "low", reach }, false).join(" ")).toMatch(/permissions\.office-[\w-]+\.network=\{enabled=false\}/);
   });
   it("코덱스: 윈도우와 범위가 없을 때는 예전대로 방의 폴더 안만 고친다", () => {
     expect(codexArgs({ resume: null, write: true, level: "low", reach }, true).slice(-2)).toEqual(["-s", "workspace-write"]);
@@ -39,7 +40,8 @@ describe("셸로 닿는 범위", () => {
     expect(s.sandbox.filesystem.allowWrite).toContain("/Users/me/.npm");
     expect(s.sandbox.filesystem.denyRead).toContain("/Users/me/.ssh");
     // 다른 덮어쓰기는 그대로다.
-    expect(s).toMatchObject({ disableAllHooks: true, apiKeyHelper: "" });
+    expect(s).toMatchObject({ apiKeyHelper: "" });
+    expect(s).not.toHaveProperty("disableAllHooks");
     expect(settingsOf(claudeArgs({ resume: null, write: false, level: "low", reach })).sandbox).toBeUndefined();
     expect(settingsOf(claudeArgs({ resume: null, write: true, level: "low" })).sandbox).toBeUndefined();
   });

@@ -132,6 +132,23 @@ fn descendants(root: u32) -> Vec<u32> {
     found.split_off(1)
 }
 
+/// 그룹 리더가 종료되면 PID를 거두기 전에 남은 그룹에 신호를 보낸다.
+pub fn sweep_group(_pid: u32) {
+    #[cfg(unix)]
+    unsafe {
+        let mut info = std::mem::zeroed::<libc::siginfo_t>();
+        loop {
+            if libc::waitid(libc::P_PID, _pid, &mut info, libc::WEXITED | libc::WNOWAIT) == 0 {
+                libc::kill(-(_pid as i32), libc::SIGTERM);
+                break;
+            }
+            if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                break;
+            }
+        }
+    }
+}
+
 /// 실행 하나와 그 자손을 모두 끝낸다.
 pub fn kill_group(pid: u32) {
     #[cfg(unix)]
@@ -362,6 +379,26 @@ pub fn trash(file: &Path, free_name: impl Fn(&Path, &str) -> String) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn sweep_group_ends_inherited_pipe_holder() {
+        use std::io::{BufRead, BufReader};
+        let mut child = command("sh", &["-c".into(), "sleep 30 & echo $!".into()])
+            .stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        let grandchild: i32 = line.trim().parse().unwrap();
+        assert_eq!(unsafe { libc::kill(grandchild, 0) }, 0);
+        sweep_group(child.id());
+        assert!(child.wait().unwrap().success());
+        for _ in 0..100 {
+            if unsafe { libc::kill(grandchild, 0) } == -1 { return; }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("process {grandchild} survived sweep");
+    }
 
     #[test]
     fn temp_volume_is_writable() {

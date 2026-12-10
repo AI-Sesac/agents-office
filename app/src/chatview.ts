@@ -26,9 +26,10 @@ export function span(sec: number): string {
  * 답하는 AI가 지금 하는 일. 도구를 쓰는 중이면 그 일, 글이 흘러나오는 중이면 빈 글. 도구의 대상이 있으면 쌍점 뒤에 붙인다.
  * 글이 다시 흐르면 대화 진행 쪽이 도구를 지운다. 말한 뒤에 명령을 돌리는 AI(코덱스)의 일이 가려지지 않게 한다.
  */
-export function doing(live: Pick<Live, "text" | "tool" | "detail" | "retry">): string {
+export function doing(live: Pick<Live, "text" | "tool" | "detail" | "retry" | "hook">): string {
   // CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이다. 길면 몇 분이 걸려, 멈춘 것이 아님을 알린다.
   if (live.retry) return `${live.retry.network ? "연결 끊김" : `서버 오류${live.retry.code ? ` (${live.retry.code})` : ""}`}: 다시 시도 중 (${live.retry.attempt}${live.retry.max ? `/${live.retry.max}` : ""})`;
+  if (live.hook) return "훅 실행 중";
   if (!live.tool) return live.text ? "" : "생각 중";
   const what =
     /^(Read|Grep|Glob|LS)$/.test(live.tool) ? "읽는 중"

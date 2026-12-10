@@ -77,25 +77,23 @@ describe("클로드 옵션", () => {
     expect(read[allow + 1]).toBe("WebFetch,WebSearch");
     expect(claudeArgs({ resume: null, write: true, level: "high" })).not.toContain("--allowedTools");
   });
-  it("스킬은 읽고, 훅, MCP 서버, 지침은 끈다", () => {
-    const args = claudeArgs({ resume: null, write: true, level: "high" });
-    expect(args).not.toContain("--safe-mode");
-    expect(args).not.toContain("--bare");
-    expect(args).not.toContain("--disable-slash-commands");
-    expect(args[args.indexOf("--setting-sources") + 1]).toBe("user,project");
-    expect(args).toContain("--strict-mcp-config");
-    const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
-    expect(settings).toMatchObject({ disableAllHooks: true });
-    // 방 폴더의 CLAUDE.md는 따른다(코덱스와 제미나이가 AGENTS.md를 따르는 것과 맞춘다). 모두 끄는 무늬는 주지 않는다.
-    expect(settings).not.toHaveProperty("claudeMdExcludes");
-    // 사용자 전역의 지침 폴더를 받으면 그 안만 뺀다. 읽기만 하는 역할과 고치는 역할 모두.
+  it.each([true, false])("사용자 훅 %s에서 방 설정과 MCP를 차단한다", (hooks) => {
     for (const write of [false, true]) {
-      const a = claudeArgs({ resume: null, write, level: "high", userRuleDirs: ["/Users/me/Library/Application Support/x/home", "/Users/me/.claude"] });
-      expect(JSON.parse(a[a.indexOf("--settings") + 1]).claudeMdExcludes).toEqual(["/Users/me/Library/Application Support/x/home/**", "/Users/me/.claude/**"]);
+      const args = claudeArgs({ resume: null, write, level: "high", folder: "/room", hooks });
+      expect(args).toEqual([
+        "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+        "--setting-sources", "user", "--add-dir", "/room", "--strict-mcp-config", "--settings",
+        expect.any(String), "--permission-prompts", "none", "--permission-mode", write ? "acceptEdits" : "manual",
+        ...(!write ? ["--allowedTools", "WebFetch,WebSearch"] : []), "--effort", "high",
+      ]);
+      const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+      expect(settings.disableAllHooks).toBe(hooks ? undefined : true);
+      expect(settings.permissions).toEqual(write ? undefined : { deny: ["Write", "Edit", "NotebookEdit", "Bash"] });
+      expect(settings).not.toHaveProperty("claudeMdExcludes");
+      expect(settings.apiKeyHelper).toBe("");
+      expect(settings.env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD).toBe("1");
+      for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"]) expect(settings.env[k]).toBe("");
     }
-    // 구독 로그인만 쓴다. 사용자 설정의 API 키, 키를 만드는 명령, 다른 서버 주소는 빈 값으로 덮어 끈다.
-    expect(settings.apiKeyHelper).toBe("");
-    for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"]) expect(settings.env[k]).toBe("");
   });
   it("추론 수준을 그대로 넘긴다", () => {
     const effort = (level: "low" | "medium" | "high") => {
@@ -141,4 +139,13 @@ Try again after updating`;
     expect(claudeLoggedIn(output(false))).toBe(false);
     expect(claudeLoggedIn('{\n"details":\n{\n"loggedIn":true\n}\n}')).toBe(false);
   });
+});
+
+it("훅 실행과 실패를 표시하고 생각 토큰 줄을 건너뛴다", () => {
+  expect(parseClaude(L.hookStarted)).toEqual([{ kind: "hook" }]);
+  expect(parseClaude(L.hookResponse)).toEqual([{ kind: "hook", ended: true }]);
+  expect(parseClaude(JSON.stringify({ ...JSON.parse(L.hookResponse), exit_code: 2, outcome: "error" }))).toEqual([
+    { kind: "hook", ended: true }, { kind: "fail", reason: "hook" },
+  ]);
+  expect(parseClaude(L.thinkingTokens)).toEqual([]);
 });

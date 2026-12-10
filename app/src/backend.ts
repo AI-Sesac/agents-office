@@ -1,3 +1,4 @@
+import type { HookAi } from "./settings";
 import { browserOpenAddress, classifyBrowserAddress, type BrowserLook, type BrowserStatus, type BrowserStepResult } from "./browser";
 import type { Confirm } from "./confirm";
 import type { Ai, Level, Role, Team } from "./roles";
@@ -97,8 +98,9 @@ export type Backend = {
   which(cmd: string): Promise<string | null>;
   /** AI가 셸로 닿는 범위를 정하는 데 쓰는 경로. 홈 폴더와 맥의 사용자 캐시 폴더. */
   reachPaths(): Promise<{ home: string | null; userCache: string | null }>;
-  /** 사용자 전역의 지침 파일이 있는 폴더들(클로드의 설정 폴더). AI가 방의 폴더의 지침만 따르게 하는 데 쓴다. */
-  userRuleDirs(): Promise<string[]>;
+  /** AI별 사용자 훅 설정. 저장된 값이 없으면 켬. */
+  hooksGet(ai: HookAi): Promise<boolean>;
+  hooksSet(ai: HookAi, on: boolean): Promise<void>;
   /** 방의 폴더에 지침 파일이 있으면, 켜진 AI가 읽는 이름으로 없는 것을 채운다. 만든 것과 만든 방식(link: 바로가기, same: 하드 링크, copy: 사본)을 돌려준다. */
   syncRules(folder: string, ais: Ai[]): Promise<{ made: string; from: string; how: "link" | "same" | "copy" }[]>;
   /** 폴더 고르는 창. 취소하면 null. */
@@ -222,7 +224,8 @@ export async function tauriBackend(): Promise<Backend> {
     clearAllows: () => invoke("allow_clear"),
     which: (cmd) => invoke("which", { cmd }),
     reachPaths: () => invoke("reach_paths"),
-    userRuleDirs: () => invoke("user_rule_dirs"),
+    hooksGet: (ai) => invoke("hooks_get", { ai }),
+    hooksSet: (ai, on) => invoke("hooks_set", { ai, on }),
     syncRules: (folder, ais) => invoke("rules_sync", { folder, ais }),
     pickFolder: async () => {
       const p = await open({ directory: true, canCreateDirectories: true });
@@ -323,6 +326,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
   const confirms: Confirm[] = [];
   const allows = new Map<string, Set<string>>();
   let browser: BrowserStatus = { on: true, apps: [{ id: "chrome", name: "Chrome" }], app: "chrome", running: false };
+  const hooks = new Map<HookAi, boolean>();
   const tabs = new Map<string, string>();
   const defaultBase = "/Documents/agent_office";
   let baseFolder = defaultBase;
@@ -498,7 +502,8 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     clearAllows: async () => { allows.clear(); },
     which: async (cmd) => `/usr/local/bin/${cmd}`,
     reachPaths: async () => ({ home: "/Users/me", userCache: "/var/folders/xx/C" }),
-    userRuleDirs: async () => ["/Users/me/.claude"],
+    hooksGet: async (ai) => hooks.get(ai) ?? true,
+    hooksSet: async (ai, on) => { hooks.set(ai, on); },
     syncRules: async () => [],
     pickFolder: async () => null,
     pickFiles: async () => [],

@@ -104,8 +104,8 @@ describe("대화", () => {
     // 내 말 다음, AI의 답 앞에 앱의 알림이 남는다.
     expect(await bodies()).toEqual(["user:세어 줘", "app:AGENTS.md를 CLAUDE.md의 바로가기로 만들었습니다.", "ai:파랑\n1 2 3 4 5"]);
     expect(asked[0]).toEqual(["/b/방", ["claude"]]);
-    // 클로드는 사용자 전역의 지침 폴더를 빼고 뜬다(방의 폴더의 것만 따른다).
-    expect(JSON.parse(backend.runs[0].args[backend.runs[0].args.indexOf("--settings") + 1]).claudeMdExcludes).toEqual(["/Users/me/.claude/**"]);
+    // 사용자 전역의 지침을 빼는 설정은 넘기지 않는다.
+    expect(JSON.parse(backend.runs[0].args[backend.runs[0].args.indexOf("--settings") + 1])).not.toHaveProperty("claudeMdExcludes");
     await talk.say(room, "한 번 더");
     expect((await bodies()).filter((b) => b.startsWith("app:")).length).toBe(1);
     // 앱의 알림은 대화가 아니다. AI에게 건네는 대화 기록에 넣지 않는다.
@@ -320,6 +320,46 @@ describe("대화", () => {
     expect(talk.state("r")).toEqual({ live: null, work: null, problem: "auth", who: "claude" });
   });
 
+  const hookFailed = JSON.stringify({ type: "system", subtype: "hook_response", outcome: "error", exit_code: 2 });
+
+  it("모델 거절 뒤 훅이 실패해도 대체 모델로 다시 한다", async () => {
+    let first = true;
+    const { backend, talk } = await setup(async (run, out, cancelled) => {
+      if (first) {
+        first = false;
+        out(JSON.stringify({ type: "assistant", error: "model_not_found" }));
+        out(hookFailed);
+        throw "exit:1:";
+      }
+      await good(run, out, cancelled);
+    });
+    await talk.say(room, "하나");
+    expect(backend.runs.map((run) => modelOf(run.args))).toEqual(["claude-opus-5-5", "claude-opus-5"]);
+    expect(talk.state("r").problem).toBeNull();
+  });
+
+  it("로그인 실패 뒤 훅이 실패해도 로그인 오류를 알린다", async () => {
+    const { talk } = await setup(async (_run, out) => {
+      out(L.authAssistant);
+      out(hookFailed);
+      out(L.authResult);
+      throw "exit:1:";
+    });
+    await talk.say(room, "하나");
+    expect(talk.state("r").problem).toBe("auth");
+  });
+
+  it("정상 답 뒤의 훅 실패는 답을 가리지 않는다", async () => {
+    const { talk, bodies } = await setup(async (run, out, cancelled) => {
+      await good(run, out, cancelled);
+      out(hookFailed);
+      throw "exit:1:";
+    });
+    await talk.say(room, "하나");
+    expect(await bodies()).toEqual(["user:하나", "ai:파랑\n1 2 3 4 5"]);
+    expect(talk.state("r").problem).toBeNull();
+  });
+
   it("실패한 뒤 다시 하면 말을 또 남기지 않는다", async () => {
     let n = 0;
     const { talk, bodies } = await setup(async (run, out, c) => {
@@ -484,12 +524,12 @@ describe("넘기기와 교차 검토", () => {
     // 만들기만 폴더 안을 고칠 수 있다.
     expect(build.cmd).toBe("codex");
     // 맥에서는 권한 프로필로 준다. 만들기만 방의 폴더와 개발 도구의 캐시에 쓰고 네트워크를 쓴다. 로그인 정보는 읽지 못한다.
-    const fs = build.args.find((a) => a.startsWith("permissions.office.filesystem="))!;
+    const fs = build.args.find((a) => /^permissions\.office-[\w-]+\.filesystem=/.test(a))!;
     expect(fs).toContain('"/b/방"="write"');
     expect(fs).toContain('"/Users/me/.npm"="write"');
     expect(fs).toContain('"/var/folders/xx/C"="write"');
     expect(fs).toContain('"/Users/me/.ssh"="none"');
-    expect(build.args).toContain("permissions.office.network={enabled=true}");
+    expect(build.args.join(" ")).toMatch(/permissions\.office-[\w-]+\.network=\{enabled=true\}/);
     expect(build.args).not.toContain("-s");
     expect(lead.args.join(" ")).toContain("--permission-mode manual");
     expect(review.args.join(" ")).toContain("--permission-mode manual");

@@ -1,12 +1,13 @@
 /** AI마다 출력 모양이 다르다. 해석기가 이 한 가지 모양으로 바꿔 넘긴다. (docs/기술명세.md 4.1) */
 export type AiEvent =
+  | { kind: "hook"; ended?: boolean }
   | { kind: "session"; id: string }
   | { kind: "text"; delta: string } // 글자 단위 증분
   | { kind: "message"; text: string } // 완성된 말 한 덩어리. 한 턴에 여럿 올 수 있다
   | { kind: "tool"; name: string; denied?: boolean; detail?: string; ref?: string } // 도구를 썼다. denied면 권한이 없어 막혔다. detail은 그 대상(명령 첫 줄, 파일 이름, 찾는 말). ref는 그 도구 호출의 id
   | { kind: "blocked"; reason: string; tool?: string; detail?: string; ref?: string } // 도구가 막혔다. reason은 거부 문구의 원문. ref로 앞의 도구 호출과 짝짓는다
   | { kind: "limit" } // 한도에 걸렸다
-  | { kind: "fail"; reason: "auth" | "model" | "server" | "network" | "other"; code?: number } // model: 지정한 모델이 없거나 이 구독으로는 쓸 수 없다. server: AI 쪽 서버의 오류(5xx, 과부하). network: 서버에 닿지 못했다. code는 서버가 낸 상태 코드(529 등)
+  | { kind: "fail"; reason: "auth" | "model" | "server" | "network" | "hook" | "other"; code?: number } // model: 지정한 모델이 없거나 이 구독으로는 쓸 수 없다. server: AI 쪽 서버의 오류(5xx, 과부하). network: 서버에 닿지 못했다. code는 서버가 낸 상태 코드(529 등)
   | { kind: "alive" } // 서버가 답을 시작했다(글이 아직 없어도). 다시 시도 중 표시를 지운다
   | { kind: "retry"; attempt: number; max: number; network: boolean; code?: number } // CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이다. code는 서버가 낸 상태 코드
   | { kind: "usage"; used?: number; window?: number } // 지금 대화의 크기(토큰)와 대화창 크기. 한 줄에 한쪽만 올 수 있다

@@ -250,20 +250,23 @@ stdout 과 stderr 는 합치지 말아야 한다. codex 의 stderr 는 `ERROR` �
 
 ## 13. claude 추가 실측 (앱이 실제로 쓰는 옵션)
 
-측정일 2026-11-29, claude 2.1.332. 앱이 띄우는 명령은 아래와 같다(`app/src/ai/claude.ts`).
+측정일 2026-11-29, claude 2.1.332. 앱이 띄우는 명령은 아래와 같다(`app/src/ai/claude.ts`). 2026-12-10에 사용자 훅과 전역 지침을 살리고 방 폴더의 설정을 끄는 조합으로 바꿨다(23번). 아래 표의 실측은 대부분 그 전의 조합에서 했다.
 
 ```bash
 claude -p --output-format stream-json --verbose --include-partial-messages \
-  --setting-sources user,project --strict-mcp-config \
-  --settings '{"disableAllHooks":true,"claudeMdExcludes":["**/*"]}' \
+  --setting-sources user --add-dir <방 폴더> --strict-mcp-config \
+  --settings '{"apiKeyHelper":"","env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1","ANTHROPIC_API_KEY":"",…},
+              "permissions":{"deny":["Write","Edit","NotebookEdit","Bash"]}}' \
   --permission-prompts none --permission-mode <manual|acceptEdits> \
-  [--model sonnet] --effort <low|medium|high> [--resume <session_id>] < prompt.txt
+  [--allowedTools WebFetch,WebSearch] [--model <이름>] --effort <low|medium|high|…> [--resume <session_id>] < prompt.txt
+# permissions.deny는 읽기 역할만. 제어 탭에서 훅을 끄면 "disableAllHooks":true를 더한다.
+# 2026-11-29~12-09: --setting-sources user,project --strict-mcp-config --settings '{"disableAllHooks":true,"claudeMdExcludes":[…]}'
 ```
 
 | 항목 | 결과 |
 |---|---|
 | `--safe-mode` (처음에 쓰던 것) | 사용자의 훅, 플러그인, 스킬, MCP 서버가 꺼진다. `init` 줄이 24,398바이트에서 3,526바이트로 줄고, 도구 25개, MCP 0개. 구독 로그인은 그대로 쓴다. 짧은 물음이 1.9초에 끝났다(전에는 8초). 스킬까지 꺼져 2026-11-29에 아래 조합으로 바꿨다 |
-| 지금의 조합 | `--setting-sources user,project --strict-mcp-config --settings '{"disableAllHooks":true,"claudeMdExcludes":["**/*"]}'`. 스킬 66개(기본 24, 사용자 폴더의 스킬, 플러그인 스킬, 방 폴더의 `.claude/skills`)를 읽는다. 훅 줄 0, MCP 0, 사용자와 방 폴더의 CLAUDE.md가 빠진다. `init` 6,433바이트, 짧은 물음 1.8초(`--safe-mode`와 같다). 사용자 설정의 `defaultMode: bypassPermissions`는 `--permission-mode`에 덮여 섞이지 않는다. 방 폴더의 `.claude/settings.json`에 허용 규칙, `bypassPermissions`, SessionStart 훅을 넣어도 듣지 않았다 |
+| 예전의 조합(2026-11-29~12-09) | `--setting-sources user,project --strict-mcp-config --settings '{"disableAllHooks":true,"claudeMdExcludes":["**/*"]}'`. 스킬 66개(기본 24, 사용자 폴더의 스킬, 플러그인 스킬, 방 폴더의 `.claude/skills`)를 읽는다. 훅 줄 0, MCP 0, 사용자와 방 폴더의 CLAUDE.md가 빠진다. `init` 6,433바이트, 짧은 물음 1.8초(`--safe-mode`와 같다). 사용자 설정의 `defaultMode: bypassPermissions`는 `--permission-mode`에 덮여 섞이지 않는다. 방 폴더의 `.claude/settings.json`에 허용 규칙, `bypassPermissions`, SessionStart 훅을 넣어도 듣지 않았다. **2026-12-10에 다시 재니 `disableAllHooks`와 `--strict-mcp-config`를 빼면 방 폴더의 훅과 `.mcp.json` 서버가 신뢰를 묻지 않고 실행됐다.** 허용 규칙과 `bypassPermissions`는 그때도 무시됐다(23번) |
 | 구독 로그인만 쓰기 (2026-11-30) | 사용자 설정이나 방 폴더의 설정에 `env.ANTHROPIC_API_KEY`, `apiKeyHelper`, `env.ANTHROPIC_AUTH_TOKEN`, `env.ANTHROPIC_BASE_URL`이 있으면 `claude auth status`는 `loggedIn: true`인데 대화는 그쪽으로 간다. 잘못된 키면 `authentication_failed`("Invalid API key · Fix external API key"), 잘못된 주소면 끝나지 않는다. 다른 맥에서 "연결됨인데 대화는 로그인 필요"로 실제로 났다. `--settings`에 `"apiKeyHelper": ""`와 `env`의 그 값들을 빈 문자열로 덮으면 `apiKeySource: none`이 되고 구독 로그인으로 답한다. 방 폴더의 `.claude/settings.json`의 `env`도 읽힌다는 것을 이때 확인했다 |
 | `--bare` | 훅과 CLAUDE.md를 끄지만 구독 로그인(OAuth)을 읽지 않는다. 쓸 수 없다 |
 | `--setting-sources ""` | 사용자와 방 폴더의 스킬이 모두 빠진다(기본 24개만). `project`만 주면 방 폴더의 스킬만 읽는다 |
@@ -273,7 +276,7 @@ claude -p --output-format stream-json --verbose --include-partial-messages \
 | `--model`, `--effort` | `--model sonnet --effort low`로 시작한 대화를 `--model haiku --effort medium --resume`으로 이어도 앞의 답을 기억했다. 대화 id는 그대로다. 생각 깊이를 바꿔도 새 대화로 시작할 필요가 없다 |
 | 없는 모델 이름 | `--model no-such-model-x`: 종료 코드 1. `init` 줄의 `model`에는 준 이름이 그대로 찍힌다. `assistant` 줄에 `"error":"model_not_found"`, 글은 `There's an issue with the selected model (…). It may not exist or you may not have access to it.` `result` 줄은 `is_error: true`, `api_error_status: 404`, 비용 0. 쓸 수 없는 모델(구독 등급)도 같은 문구로 보이나 직접 재지는 못했다 |
 | 서버 오류와 연결 문제 (2.1.337, 2026-12-07) | `ANTHROPIC_BASE_URL`을 로컬의 가짜 서버(529, 500으로 답함)와 닫힌 포트로 돌려 쟀다. CLI가 스스로 다시 시도한다(기본 열 번. `CLAUDE_CODE_MAX_RETRIES=1`로 줄여 쟀다). 다시 시도할 때마다 `{"type":"system","subtype":"api_retry","attempt":1,"max_retries":1,"retry_delay_ms":514,"error_status":529,"error":"overloaded"}`가 온다(500이면 `"error":"server_error"`, 닿지 못하면 `"error_status":null,"error":"unknown"`). 끝내 실패하면 종료 코드 1, `assistant` 줄에 `"error":"server_error"`(셋 다 같다)와 `model` `<synthetic>`, 글은 `API Error: 529 Overloaded. This is a server-side issue, usually temporary — …`, `API Error: 500 Internal server error. …`, `API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)`. `result` 줄은 `subtype` `success`인데 `is_error: true`, `api_error_status`(529, 500, 닿지 못하면 null)와 `api_error_type`(`overloaded_error`) 또는 `api_error`(`connection_failed`). codex와 agy의 서버 오류는 재지 못했다 |
-| 모델 별칭 | `--model opus` → `claude-opus-5-5`, `--model sonnet` → `claude-sonnet-5-5`. 2.1.337(2026-12-07)에서 `--model fable` → `claude-fable-5-2`, `--model haiku` → `claude-haiku-5-5`. 정확한 이름도 받는다: `claude-opus-5-5`, `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5`, `claude-fable-5-1`, `claude-sonnet-5`, `claude-haiku-4-5` 여덟 모두 정상으로 답했다. 앱은 별칭을 쓰지 않고 이 이름들로 넘긴다(`init`의 `model`에 준 이름이 그대로 찍힌다). 모델 목록을 내는 명령은 없고, 메시지를 보내지 않고 띄우면(`--input-format stream-json`에 빈 입력) `init` 줄 없이 끝난다. `claude -p "/model"`은 AI를 부르지 않고(`num_turns` 0, 토큰 0, 답의 `model`은 `<synthetic>`) 지금 모델과 고를 수 있는 줄을 글로 낸다: "Current model: \`Fable 5.2\` (effort: high)" 다음 줄에 "Usage: /model <name>. Available: sonnet, opus, haiku, fable, best, sonnet[1m], opus[1m], fable[1m], opusplan, default, or a full model ID."(Max 계정). 판 단위로 쓸 수 있는지는 나오지 않는다. `--model`을 주지 않으면 사용자 설정(`~/.claude/settings.json`)의 `model`로 돈다(앱이 `--setting-sources user,project`로 띄우기 때문이다. 이 기기는 `fable`). 옵션을 주지 않고 `--safe-mode`로 띄우면 `claude-opus-5-5`였다(사용자 설정의 모델 지정이 빠진다). 지금의 조합은 사용자 설정을 읽으므로 모델 옵션이 없으면 사용자 설정의 `model`을 따른다 |
+| 모델 별칭 | `--model opus` → `claude-opus-5-5`, `--model sonnet` → `claude-sonnet-5-5`. 2.1.337(2026-12-07)에서 `--model fable` → `claude-fable-5-2`, `--model haiku` → `claude-haiku-5-5`. 정확한 이름도 받는다: `claude-opus-5-5`, `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5`, `claude-fable-5-1`, `claude-sonnet-5`, `claude-haiku-4-5` 여덟 모두 정상으로 답했다. 앱은 별칭을 쓰지 않고 이 이름들로 넘긴다(`init`의 `model`에 준 이름이 그대로 찍힌다). 모델 목록을 내는 명령은 없고, 메시지를 보내지 않고 띄우면(`--input-format stream-json`에 빈 입력) `init` 줄 없이 끝난다. `claude -p "/model"`은 AI를 부르지 않고(`num_turns` 0, 토큰 0, 답의 `model`은 `<synthetic>`) 지금 모델과 고를 수 있는 줄을 글로 낸다: "Current model: \`Fable 5.2\` (effort: high)" 다음 줄에 "Usage: /model <name>. Available: sonnet, opus, haiku, fable, best, sonnet[1m], opus[1m], fable[1m], opusplan, default, or a full model ID."(Max 계정). 판 단위로 쓸 수 있는지는 나오지 않는다. `--model`을 주지 않으면 사용자 설정(`~/.claude/settings.json`)의 `model`로 돈다(앱이 사용자 설정을 읽게 띄우기 때문이다. 이 기기는 `fable`). 옵션을 주지 않고 `--safe-mode`로 띄우면 `claude-opus-5-5`였다(사용자 설정의 모델 지정이 빠진다). 지금의 조합은 사용자 설정을 읽으므로 모델 옵션이 없으면 사용자 설정의 `model`을 따른다 |
 | 로그인 안 됨 | 0.5초 만에 끝난다. 모델을 부르지 않는다. `assistant` 줄에 `"error":"authentication_failed"`, 글은 `Not logged in · Please run /login`(한 번도 안 한 경우) 또는 `Failed to authenticate: OAuth session expired and could not be refreshed`(만료). `result` 줄은 `is_error: true`인데 `subtype`은 `success`다. 종료 코드 1 |
 | `claude auth status` | 모델을 부르지 않고 JSON을 낸다: `loggedIn`, `authMethod`(`claude.ai`면 구독), `subscriptionType` 등. 로그인 안 됐으면 `"loggedIn": false`. 앱은 이것으로 연결됨/로그인 필요를 가른다 |
 | 설정 폴더 | 로그인은 `CLAUDE_CONFIG_DIR`(없으면 `~/.claude`)을 따른다. 이 기기는 `~/.claude`의 로그인이 만료돼 있고, 쓰는 로그인은 다른 설정 폴더에 있다. 앱은 이 변수를 그대로 넘긴다 |
@@ -300,8 +303,12 @@ claude -p --output-format stream-json --verbose --include-partial-messages \
 
 ### codex
 
+2026-12-10부터 `--ignore-user-config`는 설정의 **제어** 탭에서 사용자 훅을 끈 경우에만 준다. 켠 경우(기본)는 사용자 설정을 읽고 권한과 경로를 `-c`로 덮으며, 맥의 권한 프로필 이름은 턴마다 `office-<UUID>`다(23번). 아래 예시는 그 전의 것이다.
+
 ```bash
-# 새 대화
+# 새 대화 (2026-12-10부터 훅을 켜면 --ignore-user-config 대신
+#   -c 'approval_policy="never"' -c 'openai_base_url=""' -c 'chatgpt_base_url="https://chatgpt.com/backend-api/"'
+#   -c 'model_provider="openai"' -c 'notify=[]' -c 'sandbox_workspace_write.writable_roots=[]' 와 MCP 끄는 인자)
 codex exec --json --skip-git-repo-check --ignore-user-config --ignore-rules \
   -c sandbox_workspace_write.exclude_tmpdir_env_var=true -c sandbox_workspace_write.exclude_slash_tmp=true \
   -c sandbox_workspace_write.network_access=false -c 'model_reasoning_effort="low"' -s <read-only|workspace-write> < prompt.txt
@@ -311,7 +318,7 @@ codex exec resume <thread_id> - --json … -c 'sandbox_mode="read-only"' < promp
 
 | 항목 | 결과 |
 |---|---|
-| `--ignore-user-config --ignore-rules` | 사용자의 설정 파일과 규칙을 읽지 않는다. 구독 로그인은 그대로 쓴다. 짧은 물음이 6.5초에 끝났다. 이 기기의 설정(기본 추론 단계 `xhigh`, 전체 권한)이 섞이지 않는다 |
+| `--ignore-user-config --ignore-rules` | 사용자의 설정 파일과 규칙을 읽지 않는다. 구독 로그인은 그대로 쓴다. 짧은 물음이 6.5초에 끝났다. 이 기기의 설정(기본 추론 단계 `xhigh`, 전체 권한)이 섞이지 않는다. 2026-12-10부터 앱은 `--ignore-rules`만 늘 주고 `--ignore-user-config`는 훅을 끈 경우에만 준다. 사용자 설정을 읽어도 `-m`, `model_reasoning_effort`, `approval_policy`, 권한 프로필이 이겼다(23번) |
 | `model_reasoning_effort` | `low`로 시작한 대화를 `medium`으로 이어도 앞의 답을 기억했다. 대화 id는 그대로다 |
 | `-s read-only` | 셸의 `cat`, `ls`는 된다. 파일 쓰기는 샌드박스가 막는다(`operation not permitted`). 모델이 막혔다고 답한다. 종료 코드 0 |
 | `-s workspace-write` | 작업 폴더 안 쓰기와 셸 명령이 된다. **기본으로는 `/tmp`와 `$TMPDIR`에도 쓸 수 있다.** 작업 폴더가 임시 폴더 아래에 있을 때 `../outside-x.txt`가 써졌다 |
@@ -479,6 +486,38 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 - 브라우저 제어(`기술명세.md` 4.21)는 AI CLI의 권한 옵션을 하나도 바꾸지 않았다. AI는 브라우저에 직접 닿지 않고, 답의 끝에 `<browser>` 블록을 적으면 앱이 실행한 뒤 결과를 다음 턴의 프롬프트로 건넨다. 지시문에 "네 도구로 브라우저를 직접 띄우지 않는다"를 넣었다.
 - 브라우저의 화면 저장(`shot`)은 방 폴더의 `첨부/브라우저/화면-NNN.png`에 쓰고, 사용자가 붙인 이미지와 같은 길(9번)로 다음 턴에 건넨다: claude와 agy는 프롬프트에 경로를 적고, codex는 `-i <절대 경로>`로도 준다. 새 옵션은 없다.
 - AI용 브라우저의 로그인 정보 폴더(`~/Library/Application Support/com.cheng80.agents-office/browser`)는 16번의 셸 읽기 금지 목록(`reach.ts`의 `SECRETS`)에 넣었다.
+
+## 23. 사용자 훅, MCP, 권한 격리 (2026-12-10, 맥, claude 2.1.341, codex-cli 0.175.0)
+
+사용자 훅과 설정을 살리면서 권한 격리가 지켜지는지 쟀다. 환경은 앱이 아이콘으로 떴을 때처럼 `CLAUDE_*`(`CLAUDE_CONFIG_DIR` 빼고), `ORCA_*`를 지웠다. 띄우는 방식과 취소는 앱의 `run_cli`, `plat::kill_group`과 같다. 실제 AI 호출은 클로드 5번(haiku, 낮음), 코덱스 7번(`gpt-6-luna`, 낮음). `agy`와 윈도우는 재지 않았다. 앱에 넣은 조합은 `기술명세.md` 4장 "지킬 것" 2번에 있다.
+
+**훅과 MCP를 그냥 켜면 구멍 넷이 난다**
+
+| AI | 구멍 | 막은 방법 |
+| --- | --- | --- |
+| claude | `--setting-sources user,project`에서 `disableAllHooks`와 `--strict-mcp-config`를 빼면, **방 폴더의** `.claude/settings.json` 훅과 `.mcp.json` 서버가 신뢰를 묻지 않고 실행된다(읽기 역할에서도. `-p`는 신뢰 창을 건너뛴다). 서버가 띄운 손자 프로세스는 클로드가 끝난 뒤 8초 넘게 남았다 | `--setting-sources user`. 방 폴더의 `CLAUDE.md`는 `--add-dir <방>`과 `env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD="1"`로 읽는다(방 폴더의 훅, MCP, 스킬은 그대로 꺼진다). 끝난 뒤 남은 그룹은 `plat::sweep_group` |
+| claude | 사용자 설정의 허용 규칙(이 기기는 `mcp__pencil`)이 `manual`의 읽기 역할을 뚫어 그 MCP 도구가 실행됐다 | MCP는 `--strict-mcp-config`로 그대로 끈다. 읽기 역할의 `--settings`에 `permissions.deny: ["Write","Edit","NotebookEdit","Bash"]`(PreToolUse 훅의 허용도 막는다) |
+| codex | `readOnlyHint: true`인 MCP 도구는 `approval_policy="never"`와 읽기 전용에서도 승인 없이 실행되고, 서버는 샌드박스 밖에서 돈다(읽기 역할이 홈에 파일을 만들었다). Computer Use(`cua_repl`)도 불렸다 | 띄우기 전에 `codex mcp list --json`으로 켜진 서버를 모두 끈다(`codex_mcp.rs`) |
+| codex | 사용자 설정의 `openai_base_url`(이 기기는 로컬 프록시)이 그대로 쓰인다 | `-c openai_base_url=""`, `-c chatgpt_base_url="https://chatgpt.com/backend-api/"`, `-c model_provider="openai"` |
+
+**claude**
+
+- 방 폴더의 `.claude/settings.json`에 넣은 허용 규칙 3건과 `bypassPermissions`는 "this workspace has not been trusted"로 무시됐다. 사용자 설정의 `bypassPermissions`도 `--permission-mode`에 덮였다(`init`의 `permissionMode`는 `default`).
+- 훅 셋(사용자, 플러그인, 방 폴더)은 0.08초에 시작해 0.12초에 끝났다. MCP를 띄우면 `init`까지 2.1초 늦어지고 입력 토큰이 25% 는다. MCP를 끄면(`--strict-mcp-config`) `init`까지 0.1초대다.
+- 새 줄 `system/hook_started`, `system/hook_response`, `system/thinking_tokens`가 온다. 앱은 앞의 둘을 `hook` 사건으로 받아 "훅 실행 중"과 "훅 실패"에 쓴다.
+
+**codex**
+
+- `--ignore-user-config`를 빼고 읽기 역할의 옵션을 주니 대화 기록의 `turn_context`가 앱의 값(`gpt-6-luna`, `low`, `never`, 읽기 전용, 앱의 권한 프로필)이었다. 사용자 설정의 `gpt-6.1-sol`, `xhigh`, `:danger-full-access`는 남지 않았다. 셸 `touch`와 규칙 파일이 허용한 `git add`도 막혔다.
+- 설정 층은 깊게 합쳐진다. 신뢰한 방의 `.codex/config.toml`이 `[permissions.office.filesystem]`에 쓰기 권한을 더하면 앱의 고정 이름 프로필(`office`)이 넓어진다. 앱은 이름을 턴마다 `office-<UUID>`로 바꾼다. 이어가기에 다른 이름을 줘도 대화는 이어진다.
+- `-c 'mcp_servers={}'`는 표를 비우지 못한다(합쳐진다). 서버는 하나씩 끈다. 플러그인이 낸 서버에 `mcp_servers.<이름>.enabled=false`만 주면 `failed to load bootstrap configuration`이라, 앱은 전송 방식을 함께 적은 표(`{command="disabled",enabled=false}`, `{url="https://disabled.invalid",enabled=false}`)를 준다.
+- 사용자 훅(`hooks.json`)은 `codex exec`에서 실행된다. 플러그인 훅(포니테일의 SessionStart)은 실행되지 않았다. 코덱스의 훅 신뢰 절차(해시)로 보인다. 앱은 `--dangerously-bypass-hook-trust`를 쓰지 않는다. `--json` 출력에는 훅 줄이 없다.
+- 지연과 토큰은 차이가 없었다. 다만 띄울 때마다 플러그인 마켓에 `git ls-remote`를 SSH로 보내고, 정상 종료 뒤 0.5초 시점에 한 쌍이 남았다가 3초 안에 사라졌다. 취소 때는 자식 27개 가운데 16개가 다른 프로세스 그룹(MCP 서버)이었고, 자손을 먼저 모으는 `kill_group`으로 0.5초 뒤 0개였다.
+- `mcp_tool_call`의 실패 글이 `MCP tool call requires approval, but approval policy is never`이면 앱은 막힘으로 잡는다.
+
+**다시 재는 법**: `cd app && npm run probe:isolation`(`scripts/probe-isolation.mjs`). 앱의 `claudeArgs`, `codexArgs`를 그대로 불러 여덟 가지를 보고 `격리 실측 8/8`을 낸다. 실제 구독 호출은 많아야 네 번이다. `--doctor-only`는 AI를 부르지 않는 `codex doctor --json` 검사 둘만 돈다. 덮는 키는 차단 목록이라 CLI의 판이 바뀌면 돌린다.
+
+**재지 못한 것**: 제미나이(`agy`), 윈도우(`taskkill /T`가 끝난 부모의 자손을 못 찾는 경우, `.cmd`를 거치는 빈 문자열 `-c` 인자), 느린 훅과 턴을 막는 훅, `model_catalog_json`을 비우는 옵션.
 
 ## agy (Antigravity CLI) 1.5.19
 
@@ -701,7 +740,7 @@ spawn 시점부터의 초.
   | 설정 폴더의 절대 경로 둘(`<CLAUDE_CONFIG_DIR>/**`, `~/.claude/**`) (지금의 값) | 읽음 | 읽지 않음 |
 
   방 폴더가 임시 폴더(`/private/tmp` 아래)면 `claudeMdExcludes`가 없어도 그 폴더와 위 폴더의 `CLAUDE.md`를 읽지 않았다(`git init`을 해도 같다). 홈 아래의 폴더(문서 폴더)에서는 읽었다. 방의 폴더는 문서 폴더 아래에 만들어지므로 읽힌다.
-- 2026-12-02부터 앱은 `claudeMdExcludes`에 사용자 설정 폴더만 넣는다(프로젝트의 지침만 따른다, 대표님 결정). 13번의 명령 예시는 그 전의 값이다. 설정 폴더의 경로에 빈칸이 있어도(`Application Support`) 들었다. 윈도우에서는 재지 않았다(경로의 `\`는 `/`로 바꿔 넣는다).
+- 2026-12-02부터 앱은 `claudeMdExcludes`에 사용자 설정 폴더만 넣었다(프로젝트의 지침만 따른다, 대표님 결정). **2026-12-10부터는 넣지 않는다**: 사용자 훅과 플러그인을 살리면서 전역 지침도 살렸고(세 AI가 같아진다), `--setting-sources user`로 바꾼 뒤 방 폴더의 `CLAUDE.md`는 `--add-dir`과 `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`로 읽는다(23번). 아래 내용은 그 전의 기록이다. 설정 폴더의 경로에 빈칸이 있어도(`Application Support`) 들었다. 윈도우에서는 재지 않았다(경로의 `\`는 `/`로 바꿔 넣는다).
 - 전역 지침 파일도 쟀다(2026-12-02, 빈 폴더에서 앱과 같은 옵션으로).
 
   | 띄운 것 | 전역 지침 파일 | 물은 것 | 답 | 읽었나 |

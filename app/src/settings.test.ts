@@ -70,3 +70,12 @@ it("계속 허용을 방별로 읽고 한 개 또는 모두 해제한다", async
   expect(await backend.listAllAllows()).toEqual([]);
   expect(await backend.listAllows("older")).toEqual([]);
 });
+
+it("사용자 훅은 AI별로 기본값이 켜져 있고 독립적으로 저장된다", async () => {
+  const backend = memoryBackend();
+  expect(await backend.hooksGet("claude")).toBe(true);
+  expect(await backend.hooksGet("codex")).toBe(true);
+  await backend.hooksSet("claude", false);
+  expect(await backend.hooksGet("claude")).toBe(false);
+  expect(await backend.hooksGet("codex")).toBe(true);
+});
