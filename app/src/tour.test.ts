@@ -1,5 +1,6 @@
 /// <reference types="node" />
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { holePolygon, placeCard, shouldSeed } from "./tour";
 import { TOUR_STEPS } from "./tour-steps";
@@ -70,12 +71,17 @@ it("내 AI 단계는 좌측 칸과 하단 상태 줄을 차례로 찾는다", ()
   expect(step?.missing).toBe("skip");
 });
 
-it("단계의 id 선택자가 App.tsx에 있다", () => {
-  const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+it("단계의 id 선택자가 뷰 소스에 있다", () => {
+  const cwd = fileURLToPath(new URL(".", import.meta.url));
+  const views = globSync("**/*.tsx", { cwd, exclude: ["**/*.test.tsx", "**/*.spec.tsx"] })
+    .map((file) => readFileSync(new URL(file, import.meta.url), "utf8"))
+    .join("\n");
   for (const { selectors } of TOUR_STEPS) {
     for (const selector of selectors) {
-      for (const [, id] of selector.matchAll(/#([\w-]+)/g)) expect(app).toContain(`id="${id}"`);
+      for (const [, id] of selector.matchAll(/#([\w-]+)/g)) {
+        expect(views).toMatch(new RegExp(`\\sid\\s*=\\s*(["'])${id}\\1`));
+      }
     }
   }
-  expect(app).toContain("data-role={role}");
+  expect(views).toMatch(/\sdata-role\s*=\s*\{\s*role\s*\}/);
 });
