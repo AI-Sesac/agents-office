@@ -11,6 +11,7 @@ import { savedNotify, saveNotify, TEST_NOTICE } from "../../notify";
 import { saveAuto, savedAuto, type AutoCheck } from "../../update";
 import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, savedSize, sizeScale, stepSize, type SizeId, type ThemeMode } from "../../theme";
 import { allowLabel, groupAllows, HOOK_AIS, hookDetail, hookLabel, type HookAi, type HooksPending, MCP_AIS, mcpSourceLabel, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
+import { RefreshButton } from "../../components/RefreshButton";
 import { Switch } from "../../components/Switch";
 import { Veil } from "../../components/Veil";
 import { CloseButton } from "../../components/CloseButton";
@@ -240,9 +241,8 @@ function McpGroup({ ai, id, hooks, backend }: { ai: McpAi; id: string; hooks: bo
     <div id={id} className="settings-items" role="group" aria-label={name}>
       <div className="settings-item settings-mcp-head">
         <h4 className="settings-item-text">{name}{hooks === false ? " (사용자 훅 끔)" : ""}</h4>
-        <button type="button" className="small" data-mcp-refresh={ai} aria-label={`${name} MCP 서버 새로 고침`}
-          aria-busy={loading} disabled={loading || hooks !== true}
-          onClick={() => load(ai === "claude" ? { probe: true, fresh: true } : { fresh: true })}>새로 고침</button>
+        <RefreshButton data-mcp-refresh={ai} label={`${name} MCP 서버 새로 고침`} busy={loading} disabled={hooks !== true}
+          onClick={() => load(ai === "claude" ? { probe: true, fresh: true } : { fresh: true })} />
       </div>
       {loading && !servers && <span className="settings-empty" role="status">확인 중</span>}
       {servers?.length === 0 && <span className="settings-empty">없음</span>}
@@ -256,9 +256,15 @@ function McpGroup({ ai, id, hooks, backend }: { ai: McpAi; id: string; hooks: bo
   );
 }
 
-function ControlSettings({ backend, codexPending, onCodexHooks }: {
-  backend: Backend; codexPending: HooksPending | null; onCodexHooks: (on: boolean) => void;
+function ControlSettings({ backend, codexPending, onCodexHooks, onHooksRefresh }: {
+  backend: Backend; codexPending: HooksPending | null; onCodexHooks: (on: boolean) => void; onHooksRefresh: () => Promise<void>;
 }) {
+  const [hooksChecking, setHooksChecking] = useState(false);
+  async function refreshHooks() {
+    setHooksChecking(true);
+    try { await onHooksRefresh(); } finally { setHooksChecking(false); }
+  }
+
   const [claudeHooks, setClaudeHooks] = useState<boolean | null>(null);
   const [codexHooks, setCodexHooks] = useState<boolean | null>(null);
   const [status, setStatus] = useState<BrowserStatus | null>(null);
@@ -343,7 +349,11 @@ function ControlSettings({ backend, codexPending, onCodexHooks }: {
         <p id="settings-browser-line" className={line.failed ? "fail" : undefined} role={line.failed ? "alert" : "status"}>{line.text}</p>
       </section>
       <section aria-labelledby="settings-hooks-title">
-        <h3 id="settings-hooks-title">사용자 훅</h3>
+        <div className="settings-item settings-hooks-head">
+          <h3 id="settings-hooks-title" className="settings-item-text">사용자 훅</h3>
+          <RefreshButton id="settings-hooks-refresh" label="사용자 훅 새로 고침" busy={hooksChecking}
+            disabled={codexHooks !== true} onClick={() => void refreshHooks()} />
+        </div>
         <div className="settings-items">
           <HookSwitch backend={backend} ai="claude" id="settings-hooks-claude" on={claudeHooks} setOn={setClaudeHooks} />
           <HookSwitch backend={backend} ai="codex" id="settings-hooks-codex" on={codexHooks} setOn={setCodexHooks} pending={codexPending}
@@ -366,8 +376,8 @@ const AUTO_CHECK_LABELS: Record<AutoCheck, string> = {
   always: "실행할 때와 6시간마다", start: "실행할 때만", off: "안 함",
 };
 
-export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled, updateLine, backend, codexPending, onControlTab, onCodexHooks }: {
-  codexPending: HooksPending | null; onControlTab: (open: boolean) => void; onCodexHooks: (on: boolean) => void;
+export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled, updateLine, backend, codexPending, onControlTab, onCodexHooks, onHooksRefresh }: {
+  codexPending: HooksPending | null; onControlTab: (open: boolean) => void; onCodexHooks: (on: boolean) => void; onHooksRefresh: () => Promise<void>;
   onAuto: (auto: AutoCheck) => void; check: () => void; checkDisabled: boolean; updateLine: ReactNode; backend: Backend;
   mode: ThemeMode; onPick: (mode: ThemeMode) => void; onSize: (size: SizeId) => void; onClose: () => void;
 }) {
@@ -499,7 +509,7 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
             )}
             {tab === "newroom" && <RoomSettings backend={backend} />}
             {tab === "allow" && <AllowSettings backend={backend} />}
-            {tab === "control" && <ControlSettings backend={backend} codexPending={codexPending} onCodexHooks={onCodexHooks} />}
+            {tab === "control" && <ControlSettings backend={backend} codexPending={codexPending} onCodexHooks={onCodexHooks} onHooksRefresh={onHooksRefresh} />}
             {tab === "privacy" && (
               <section>
                 <h3 id="settings-privacy-title">개인정보 처리 방침 및 보안 안내</h3>

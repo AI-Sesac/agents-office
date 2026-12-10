@@ -273,7 +273,12 @@ test('카드는 창 너비와 배율에 상관없이 역할 아래에 있고 격
   expect(await colWidths(p)).toEqual(before);
 });
 
-test('팀 방의 역할을 접으면 이름, 셰브론과 바꾸기만 남는다', async ({ tauriPage: p }) => {
+const roleStates = (p, selector) => p.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(li => [
+  li.dataset.role, li.dataset.state, li.title, li.querySelector('svg').getAttribute('class'),
+  li.querySelector('.dot').className, li.querySelector('.dot').hasAttribute('title'),
+])`);
+
+test('팀 방의 역할을 접으면 이름, 셰브론, 바꾸기와 상태 줄만 남는다', async ({ tauriPage: p }) => {
   const rail = await rect(p, '#info-side');
   await collapse(p, 'roles-fold');
   expect(await p.count('#room-roles[data-folded="true"]')).toBe(1);
@@ -284,9 +289,26 @@ test('팀 방의 역할을 접으면 이름, 셰브론과 바꾸기만 남는다
   expect(await p.count('#roles-fold svg.lucide-chevron-down')).toBe(1);
   expect(await stored(p, 'office.roles.folded')).toBe('1');
   expect((await rect(p, '#room-roles > .row'))[3]).toBe(38);
+  const strip = '#room-roles #roles-strip li';
+  const states = await roleStates(p, strip);
+  expect(states.map(([role]) => role)).toEqual(['lead', 'design', 'build', 'review']);
+  const bounds = await p.evaluate(`[...document.querySelectorAll('${strip}')].map(li => {
+    const { left, top, right } = li.getBoundingClientRect();
+    return { left, top, right };
+  })`);
+  expect(bounds.every(({ top }) => Math.abs(top - bounds[0].top) <= 1)).toBe(true);
+  expect(await p.evaluate("document.querySelector('#roles-strip').getBoundingClientRect().height")).toBeLessThanOrEqual(24);
+  expect(await p.evaluate(`Math.abs(document.querySelector('${strip}').getBoundingClientRect().left
+    - document.querySelector('#roles-fold svg').getBoundingClientRect().left)`)).toBeLessThanOrEqual(1);
+  expect(await p.evaluate(`Math.abs(document.querySelector('${strip}:last-child').getBoundingClientRect().right
+    - document.querySelector('#roles-edit').getBoundingClientRect().right)`)).toBeLessThanOrEqual(1);
+  await p.click('#info-side');
+  expect(await roleStates(p, '#info-rail li')).toEqual(states);
+  await p.click('#info-side');
   expect(await rect(p, '#info-side')).toEqual(rail);
   await p.click('#roles-fold');
   expect(await p.count('#room-roles .roles li')).toBe(4);
+  expect(await p.count('#roles-strip')).toBe(0);
   expect(await stored(p, 'office.roles.folded')).toBe('0');
   expect(await p.count('#roles-fold svg.lucide-chevron-up')).toBe(1);
   expect(await rect(p, '#info-side')).toEqual(rail);
@@ -305,7 +327,12 @@ test('1:1 방의 역할을 접으면 팀으로, 사용량과 새 대화가 숨�
     await expectFoldAlignment(p);
     expect(await sectionButtons(p, 'room-solo')).toEqual(['roles-fold', 'roles-edit']);
     expect(await p.count('#to-team, #room-solo .meter, #room-solo [data-renew]')).toBe(0);
+    const strip = '#room-solo #roles-strip li';
+    expect((await roleStates(p, strip)).map(([role]) => role)).toEqual(['lead']);
+    expect(await p.evaluate(`Math.abs(document.querySelector('${strip}').getBoundingClientRect().left
+      - document.querySelector('#roles-fold svg').getBoundingClientRect().left)`)).toBeLessThanOrEqual(1);
     await p.click('#roles-fold');
+    expect(await p.count('#roles-strip')).toBe(0);
     expect(await p.count('#to-team')).toBe(1);
     expect(await p.count('#room-solo .meter')).toBe(1);
   } finally {
@@ -357,6 +384,7 @@ test('두 섹션을 접으면 카드가 올라오고 마지막 카드까지 스�
     await reread(p);
     await collapse(p, 'office-fold');
     await collapse(p, 'roles-fold');
+    expect(await p.count('#roles-strip')).toBe(1);
     const [ , top, , height] = await rect(p, '#room-roles > .row');
     expect((await rect(p, '#cards'))[1] - (top + height)).toBeLessThanOrEqual(60);
     expect(await p.evaluate("document.querySelector('#info').scrollHeight > document.querySelector('#info').clientHeight")).toBe(true);

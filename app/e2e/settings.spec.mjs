@@ -30,19 +30,18 @@ const resizeContent = async (p, height) => {
 };
 const noScroll = async (p, label, tab, percent = 100) => {
   if (tab === 'control') {
-    expect(await p.evaluate(`[...document.querySelectorAll('[data-mcp-refresh]')].map(button => {
-      const title = button.parentElement.querySelector('h4').getBoundingClientRect();
+    expect(await p.evaluate(`[...document.querySelectorAll('#settings-body button.refresh')].map(button => {
+      const title = button.parentElement.querySelector('h3, h4').getBoundingClientRect();
       const bounds = button.getBoundingClientRect();
       return {
-        text: button.textContent,
-        label: button.getAttribute('aria-label'),
-        font: parseFloat(getComputedStyle(button).fontSize) >= 15,
+        text: button.textContent, label: button.getAttribute('aria-label'), title: button.title,
+        icon: !!button.querySelector('svg.lucide-refresh-cw'),
+        size: Math.round(bounds.width) + 'x' + Math.round(bounds.height),
         sameRow: bounds.left >= title.right && bounds.top < title.bottom && bounds.bottom > title.top,
       };
-    })`)).toEqual([
-      { text: '새로 고침', label: '클로드 MCP 서버 새로 고침', font: true, sameRow: true },
-      { text: '새로 고침', label: '코덱스 MCP 서버 새로 고침', font: true, sameRow: true },
-    ]);
+    })`)).toEqual(['사용자 훅', '클로드 MCP 서버', '코덱스 MCP 서버'].map(name => ({
+      text: '', label: name + ' 새로 고침', title: '새로 고침', icon: true, size: '40x40', sameRow: true,
+    })));
     await expect(p.locator('#settings-browser-switch')).toHaveAttribute('aria-checked', 'true');
     for (const ai of ['claude', 'codex']) await p.waitForSelector(`#settings-hooks-${ai}:enabled`);
     expect(await p.evaluate(`(() => {
@@ -91,7 +90,7 @@ const noScroll = async (p, label, tab, percent = 100) => {
       below: close.bottom <= bounds.top,
       switchesAligned: [...body.querySelectorAll('[role=switch]')]
         .every(el => Math.abs(el.getBoundingClientRect().right - contentRight) <= 1),
-      buttonsAligned: [...body.querySelectorAll('.settings-item > button.small')]
+      buttonsAligned: [...body.querySelectorAll('.settings-item > button.small, .settings-item > button.refresh')]
         .every(el => Math.abs(el.getBoundingClientRect().right - contentRight) <= 1),
     };
   })()`);
@@ -743,7 +742,21 @@ test('코덱스 훅이 승인 전이면 승인 필요를 보이고, 창으로 �
     expect(await p.count('[data-alert]')).toBe(0);
 
     fs.renameSync(offPath, hooksPath);
-    await refreshUntil(approvalNeeded);
+    const spun = await p.evaluate(`new Promise(resolve => {
+      const button = document.querySelector('#settings-hooks-refresh');
+      const observer = new MutationObserver(() => {
+        if (button.getAttribute('aria-busy') === 'true') {
+          observer.disconnect();
+          resolve(getComputedStyle(button.querySelector('svg')).animationName);
+        }
+      });
+      observer.observe(button, { attributes: true, attributeFilter: ['aria-busy'] });
+      button.click();
+    })`);
+    const reduced = await p.evaluate(`matchMedia('(prefers-reduced-motion: reduce)').matches`);
+    expect(spun).toBe(reduced ? 'none' : 'spin');
+    await expect(codex).toHaveAttribute('aria-label', approvalNeeded);
+    await p.waitForSelector('#settings-hooks-refresh:enabled');
     await expect(note).toBeVisible();
     expect(await p.count('[data-alert]')).toBe(3);
 
@@ -752,6 +765,8 @@ test('코덱스 훅이 승인 전이면 승인 필요를 보이고, 창으로 �
     await expect(codex).toHaveAttribute('aria-label', '코덱스');
     await p.waitForFunction("!document.querySelector('[data-alert]')");
     expect(await p.count(codexNote)).toBe(0);
+    await p.waitForSelector('#settings-hooks-refresh:disabled');
+    expect(await p.evaluate("getComputedStyle(document.querySelector('#settings-hooks-refresh')).opacity")).toBe('0.4');
   } finally {
     if (fs.existsSync(offPath)) fs.renameSync(offPath, hooksPath);
     await inv(p, 'hooks_set', { ai: 'codex', on: initialHooks });

@@ -4,12 +4,12 @@ import { WEB } from "./markdown";
 import { EMPTY, changedAis, loadCatalog, roleDetail, type Catalog } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
 import { type Confirm } from "./confirm";
-import { Glyph, RoleIcon } from "./icons";
-import { AIS, AI_NAME, ROLES, ROLE_NAME, recommendLevels, type Ai, type Role } from "./roles";
+import { Glyph } from "./icons";
+import { AIS, AI_NAME, ROLES, recommendLevels, type Ai, type Role } from "./roles";
 import { type Message, type Room } from "./rooms";
 import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
-import { STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf } from "./office/layout";
+import { lookOf, seatsOf, spokeAfterUser, statesOf } from "./office/layout";
 import { checkAll, usable, type AiStatus, type Statuses } from "./status";
 import { roomBrief } from "./statusbar";
 import { MOD_KEY, ON_WINDOWS } from "./platform";
@@ -30,7 +30,7 @@ import { Elapsed } from "./components/Elapsed";
 import { Menu, type MenuAt, type MenuItem } from "./components/Menu";
 import { RoleList } from "./components/RoleList";
 import { RoleRow } from "./components/RoleRow";
-import { StateDot } from "./components/StateDot";
+import { RoleStates } from "./components/RoleStates";
 import { type UsageMap, MyAis, UsagePop, AiSetup } from "./screens/ai/Ai";
 import { NewRoom } from "./screens/newroom/NewRoom";
 import { TalkMeter, DeleteRoom, type Pane, Panes, Topic } from "./screens/room/Room";
@@ -42,6 +42,8 @@ import { Settings } from "./screens/settings/Settings";
 import { Others } from "./screens/status/Others";
 
 // server는 AI 쪽 서버의 오류, network는 서버에 닿지 못한 것이다. failed는 까닭을 모를 때다.
+
+const SOLO: readonly Role[] = ["lead"];
 
 // 오피스는 3D 그리기 도구가 커서, 처음 열 때 따로 불러온다.
 const Office = lazy(() => import("./office/Office"));
@@ -506,6 +508,7 @@ export default function App({ backend }: { backend: Backend }) {
   }, [backend]);
   const onControlTab = useCallback((open: boolean) => hooksWatch.current?.setFast(open), []);
   const onCodexHooks = useCallback((on: boolean) => hooksWatch.current?.hooksChanged(on), []);
+  const onHooksRefresh = useCallback(() => hooksWatch.current?.refresh() ?? Promise.resolve(), []);
   const hooksAlert = (codexPending?.pending ?? 0) > 0;
 
   const autoTimer = useRef<ReturnType<typeof scheduleAuto> | null>(null);
@@ -1043,16 +1046,7 @@ export default function App({ backend }: { backend: Backend }) {
         {/* 옆으로 접은 띠: 역할의 그림과 상태 점을 세로로, 그 아래에 카드의 수. 어디를 눌러도 펼쳐진다. */}
         {railed && room && (
           <>
-            {states && (
-              <ul className="rail" id="info-rail">
-                {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
-                  <li key={role} data-role={role} data-state={states[role]} title={`${ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
-                    <RoleIcon role={role} />
-                    <StateDot state={states[role]} />
-                  </li>
-                ))}
-              </ul>
-            )}
+            {states && <RoleStates id="info-rail" className="rail" roles={room.mode === "solo" ? SOLO : ROLES} states={states} />}
             {cards.length > 0 && <button type="button" id="rail-cards" className="rail-cards" aria-label={`확인 카드 ${cards.length}`} title="확인 카드"><Glyph name="cards" />{cards.length}</button>}
           </>
         )}
@@ -1072,6 +1066,7 @@ export default function App({ backend }: { backend: Backend }) {
                 <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("solo")}>바꾸기</button>
               </div>
             </div>
+            {rolesShut && states && <RoleStates id="roles-strip" className="role-strip" roles={SOLO} states={states} />}
             {/* 1:1 방의 역할은 팀장 하나다. 팀 방의 역할 줄과 같은 모양으로 보인다. */}
             {!rolesShut && <ul className="roles detailed">
               <RoleRow role="lead" ai={room.roles.lead} state={states?.lead} detail={roleDetail(room, "lead", catalog)}>
@@ -1086,6 +1081,7 @@ export default function App({ backend }: { backend: Backend }) {
               {rolesTitle}
               {!sample && <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("roles")}>바꾸기</button>}
             </div>
+            {rolesShut && states && <RoleStates id="roles-strip" className="role-strip" roles={ROLES} states={states} />}
             {!rolesShut && <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />}
           </section>
         )}
@@ -1170,7 +1166,7 @@ export default function App({ backend }: { backend: Backend }) {
       {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} focusLogin={focusLogin} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => { setFocusLogin(null); setSheet(null); }} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
       {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={() => setSheet(null)}
-        codexPending={codexPending} onControlTab={onControlTab} onCodexHooks={onCodexHooks}
+        codexPending={codexPending} onControlTab={onControlTab} onCodexHooks={onCodexHooks} onHooksRefresh={onHooksRefresh}
         onAuto={(next) => autoTimer.current?.setMode(next)} check={checkUpdate} checkDisabled={checkDisabled} backend={backend}
         updateLine={<UpdateLine {...updateLineProps} prefix="settings-" />} />}
       {update.kind === "ask" && <UpdateAsk state={update} working={working} onConfirm={() => void updater.confirm(isWorking())} onClose={updater.cancel} />}

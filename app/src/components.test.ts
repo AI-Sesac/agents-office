@@ -4,13 +4,15 @@ import { expect, it } from "vitest";
 import { Bar } from "./components/Bar";
 import { Chip } from "./components/Chip";
 import { CloseButton } from "./components/CloseButton";
+import { RefreshButton } from "./components/RefreshButton";
+import { RoleStates } from "./components/RoleStates";
 import { RoleList } from "./components/RoleList";
 import { RoleRow } from "./components/RoleRow";
 import { StateDot } from "./components/StateDot";
 import { Switch } from "./components/Switch";
 import { Who } from "./components/Who";
 import { RoleIcon } from "./icons";
-import { ROLE_NAME } from "./roles";
+import { ROLES, ROLE_NAME } from "./roles";
 
 it("CloseButton은 닫기 이름표와 글자 없는 28px SquareX를 그린다", () => {
   const markup = renderToStaticMarkup(createElement(CloseButton, { id: "x", onClose: () => {} }));
@@ -76,4 +78,26 @@ it.each([
   const markup = renderToStaticMarkup(createElement(Switch, { ...props, onToggle: () => {} }));
   expect(markup).toMatch(/^<button type="button" role="switch" class="switch" [^>]+><\/button>$/);
   expect(markup).toMatchSnapshot();
+});
+
+it("RoleStates는 띠와 가로 줄에 같은 역할 그림, 상태 점, 제목을 그린다", () => {
+  const states = { lead: "working", design: "done", build: "waiting", review: "off" } as const;
+  const rail = renderToStaticMarkup(createElement(RoleStates, { id: "info-rail", className: "rail", roles: ROLES, states }));
+  const strip = renderToStaticMarkup(createElement(RoleStates, { id: "roles-strip", className: "role-strip", roles: ROLES, states }));
+  expect(strip.replace(/^<ul[^>]*>/, "")).toBe(rail.replace(/^<ul[^>]*>/, ""));
+  expect(strip.match(/<li /g)).toHaveLength(4);
+  expect(strip).toContain('title="팀장: 진행 중"');
+  expect(strip).toContain('<i class="dot s-working" role="img" aria-label="진행 중"></i>');
+  const solo = renderToStaticMarkup(createElement(RoleStates, { id: "roles-strip", className: "role-strip", roles: ["lead"], states }));
+  expect(solo.match(/<li /g)).toHaveLength(1);
+});
+
+it("RefreshButton은 글자 없이 새로 고침 그림과 이름표를 그리고 읽는 동안 꺼진다", () => {
+  const props = { label: "코덱스 MCP 서버 새로 고침", "data-mcp-refresh": "codex", onClick: () => {} };
+  const busy = renderToStaticMarkup(createElement(RefreshButton, { ...props, busy: true }));
+  expect(busy.replace(/<[^>]+>/g, "")).toBe("");
+  expect(busy).toMatchSnapshot();
+  const disabled = renderToStaticMarkup(createElement(RefreshButton, { ...props, busy: false, disabled: true }));
+  expect(disabled).toContain('disabled=""');
+  expect(disabled).toContain('aria-busy="false"');
 });

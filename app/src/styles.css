@@ -197,6 +197,8 @@ button.fold-title:not(:disabled):active { background: none; }
 .info-top button.icon:hover { color: var(--ink); }
 .rail { display: flex; flex-direction: column; align-items: center; gap: 22px; margin-top: 12px; color: var(--muted); }
 .rail li { display: flex; flex-direction: column; align-items: center; gap: 8px; height: 40px; }
+.role-strip { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--muted); }
+.role-strip li { display: flex; align-items: center; gap: 8px; height: 24px; }
 button.rail-cards { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; width: 36px; height: 56px; margin: 32px auto 0; padding: 0; border: 0; background: none; color: var(--ink); font-size: 17px; font-weight: 700; position: relative; }
 button.rail-cards::before { content: ""; position: absolute; left: 6px; right: 6px; top: -16px; height: 1px; background: var(--line); }
 /* 왼쪽: 방 목록과 내 AI 사이의 줄. 칸의 틈(24)이 이미 있어 줄의 위아래 여백은 줄인다. */
@@ -442,7 +444,7 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .sheet.help { height: min(740px, 100vh - 48px); gap: 12px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; flex: none; }
 .sheet-head h2 { min-width: 0; overflow-wrap: anywhere; }
-button.sheet-close:not(:disabled):hover { background: none; color: var(--ink); }
+button.bare-icon.sheet-close:not(:disabled):hover { background: none; color: var(--ink); }
 button.sheet-close > svg { pointer-events: none; }
 .settings-content { flex: 1; min-height: 0; display: grid; grid-template-columns: min(216px, 44%) minmax(0, 1fr); gap: 16px; }
 .settings-tabs { display: flex; flex-direction: column; gap: 4px; scroll-padding-block: 6px; border-right: 1px solid var(--line); padding-right: 12px; overflow-y: auto; }
@@ -495,6 +497,8 @@ button.sheet-close > svg { pointer-events: none; }
 #settings > .alert-dot { position: absolute; top: 3px; right: 3px; box-shadow: 0 0 0 2px var(--side); pointer-events: none; }
 .settings-tabs .alert-dot { display: inline-block; margin-left: 6px; vertical-align: middle; }
 .settings-item[data-alert] :is(.settings-item-state, .settings-desc) { color: var(--error); }
+.settings-hooks-head { margin-bottom: 4px; }
+#settings-body .settings-hooks-head > h3 { margin: 0; }
 .settings-mcp-head { margin: 16px 0 4px; }
 #settings-mcp-claude > .settings-mcp-head { margin-top: 12px; }
 .settings-mcp-head > h4 { margin: 0; font-size: 17px; font-weight: 600; }
@@ -686,7 +690,7 @@ button.rail-ai:hover:not(:disabled), button.rail-ai[aria-expanded="true"] { back
 .pop > .row.between { margin-bottom: 12px; }
 .pop h2 { font-size: 19px; font-weight: 700; }
 button.bare-icon { border-color: transparent; background: transparent; color: var(--muted); }
-button.bare-icon:hover { color: var(--ink); background: var(--sel); }
+button.bare-icon:not(:disabled):hover { color: var(--ink); background: var(--sel); }
 .pop .sec { border-top: 1px solid var(--line); padding: 14px 0 16px; display: flex; flex-direction: column; gap: 10px; }
 .pop .who-line { display: flex; align-items: center; }
 .pop .plan { color: var(--muted); }
@@ -698,10 +702,10 @@ button.bare-icon:hover { color: var(--ink); background: var(--sel); }
 .pop-title { display: flex; align-items: baseline; gap: 10px; }
 #usage-at { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* 새로 고침: 읽는 동안 아이콘이 돈다. 흐리게만 하면 눌렸는지 알기 어렵다. */
-button#usage-refresh:disabled { opacity: 1; color: var(--ink); }
-button#usage-refresh[aria-busy="true"] svg, .update-line svg.spin { animation: spin .8s linear infinite; }
+button.refresh[aria-busy="true"]:disabled { opacity: 1; color: var(--ink); }
+button.refresh[aria-busy="true"] svg, .update-line svg.spin { animation: spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
-  button#usage-refresh[aria-busy="true"] svg, .update-line svg.spin { animation: none; }
+  button.refresh[aria-busy="true"] svg, .update-line svg.spin { animation: none; }
 }
 
 /* 쌓인 말: 입력칸 바로 위. 줄마다 카드로 나누지 않고 한 상자 안에 선으로 나눈다. */

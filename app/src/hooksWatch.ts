@@ -10,6 +10,7 @@ export function watchCodexHooks(
   now: () => number = () => performance.now(),
 ) {
   let run = 0, checking = false, again = false, last = -Infinity, fast = false;
+  const settled: Array<() => void> = [];
   async function check(force = false) {
     if (checking) {
       again ||= force;
@@ -29,12 +30,18 @@ export function watchCodexHooks(
       if (again) {
         again = false;
         void check(true);
+      } else {
+        for (const done of settled.splice(0)) done();
       }
     }
   }
 
   return {
     check: () => void check(),
+    refresh() {
+      void check(true);
+      return checking ? new Promise<void>((done) => settled.push(done)) : Promise.resolve();
+    },
     setFast(next: boolean) {
       fast = next;
       if (next) void check();

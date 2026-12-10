@@ -8,6 +8,7 @@ import { level, pct, topWindow, untilReset, type Usage } from "../../usage";
 import { clock } from "../../chatview";
 import { Bar } from "../../components/Bar";
 import { CloseButton } from "../../components/CloseButton";
+import { RefreshButton } from "../../components/RefreshButton";
 import { Veil } from "../../components/Veil";
 import { Who } from "../../components/Who";
 
@@ -88,7 +89,7 @@ export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onL
           <span id="usage-at" data-reading={reading || undefined}>{reading ? "확인 중" : at ? `${clock(new Date(at).toISOString())} 기준` : ""}</span>
         </div>
         <div className="row">
-          <button type="button" className="icon bare-icon" id="usage-refresh" aria-label="새로 고침" aria-busy={reading} disabled={reading} onClick={onRefresh}><Glyph name="refresh" /></button>
+          <RefreshButton id="usage-refresh" label="새로 고침" busy={reading} onClick={onRefresh} />
           <CloseButton id="usage-close" onClose={onClose} />
         </div>
       </div>
