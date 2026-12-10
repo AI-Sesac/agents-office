@@ -14,6 +14,9 @@ if [[ $SPEC == settings.spec.mjs ]]; then
   mkdir -p "$SETTINGS_TMP/claude" "$SETTINGS_TMP/codex"
   printf '%s\n' '{"mcpServers":{"office-test-claude":{"command":"true"}}}' > "$SETTINGS_TMP/claude/.claude.json"
   printf '%s\n' '[mcp_servers.office-test-codex]' 'command = "true"' > "$SETTINGS_TMP/codex/config.toml"
+  printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"true"}]}]}}' > "$SETTINGS_TMP/codex/hooks.json"
+  printf '\n[hooks.state."%s"]\ntrusted_hash = "sha256:0"\n' "$SETTINGS_TMP/codex/hooks.json:stop:0:0" >> "$SETTINGS_TMP/codex/config.toml"
+  export OFFICE_E2E_CODEX_HOME=$SETTINGS_TMP/codex
   set -- "$@" env CLAUDE_CONFIG_DIR="$SETTINGS_TMP/claude" CODEX_HOME="$SETTINGS_TMP/codex" PATH="$PWD/e2e/fake-cut:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1
 fi
 if [[ $SPEC == browser.spec.mjs ]]; then

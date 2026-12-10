@@ -544,6 +544,20 @@ fn hooks_set(db: State<store::Db>, ai: String, on: bool) -> Result<(), String> {
     store::setting_set(&db.0.lock().unwrap(), hooks_key(&ai)?, Some(if on { "true" } else { "false" }))
 }
 
+#[tauri::command]
+async fn codex_hooks_pending(app: AppHandle) -> Result<codex_mcp::HooksPending, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<store::Db>();
+        if !hooks_get(db, "codex".into())? {
+            return Ok(Default::default());
+        }
+        let neutral = data_dir(&app)?;
+        let runs = app.state::<Runs>();
+        let listing = McpListing::new(&runs);
+        Ok(codex_mcp::hooks_pending(&neutral, &listing))
+    }).await.map_err(|_| "hooks_pending_wait".to_owned())?
+}
+
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct McpServer {
@@ -1224,6 +1238,7 @@ pub fn run() {
             reach_paths,
             hooks_get,
             hooks_set,
+            codex_hooks_pending,
             mcp_list,
             mcp_disabled_get,
             mcp_set,

@@ -10,7 +10,7 @@ import { MOD_KEY } from "../../platform";
 import { savedNotify, saveNotify, TEST_NOTICE } from "../../notify";
 import { saveAuto, savedAuto, type AutoCheck } from "../../update";
 import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, savedSize, sizeScale, stepSize, type SizeId, type ThemeMode } from "../../theme";
-import { allowLabel, groupAllows, HOOK_AIS, type HookAi, MCP_AIS, mcpSourceLabel, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
+import { allowLabel, groupAllows, hookLabel, type HookAi, type HooksPending, MCP_AIS, mcpSourceLabel, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
 import { Veil } from "../../components/Veil";
 
 const SETTINGS_THEME_MODES: ThemeMode[] = ["system", ...THEME_IDS];
@@ -129,7 +129,10 @@ function AllowSettings({ backend }: { backend: Backend }) {
   );
 }
 
-function HookSwitch({ backend, ai, id, on, setOn }: { backend: Backend; ai: HookAi; id: string; on: boolean | null; setOn: (on: boolean) => void }) {
+function HookSwitch({ backend, ai, id, on, setOn, pending }: {
+  backend: Backend; ai: HookAi; id: string; on: boolean | null; setOn: (on: boolean) => void; pending?: HooksPending | null;
+}) {
+  const label = hookLabel(ai, on ? pending : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -152,9 +155,9 @@ function HookSwitch({ backend, ai, id, on, setOn }: { backend: Backend; ai: Hook
   return (
     <div className="row settings-row">
       <button type="button" id={id} role="switch"
-        aria-label={HOOK_AIS[ai]} aria-checked={on === true}
+        aria-label={label} aria-checked={on === true}
         disabled={on === null || busy} onClick={() => void toggle()}>
-        {HOOK_AIS[ai]}: {on === null ? "확인 중" : on ? "켬" : "끔"}
+        {label}: {on === null ? "확인 중" : on ? "켬" : "끔"}
       </button>
       {error && <span className="fail" role="alert">{error}</span>}
     </div>
@@ -231,6 +234,7 @@ function McpGroup({ ai, id, hooks, backend }: { ai: McpAi; id: string; hooks: bo
 function ControlSettings({ backend }: { backend: Backend }) {
   const [claudeHooks, setClaudeHooks] = useState<boolean | null>(null);
   const [codexHooks, setCodexHooks] = useState<boolean | null>(null);
+  const [codexPending, setCodexPending] = useState<HooksPending | null>(null);
   const [status, setStatus] = useState<BrowserStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [line, setLine] = useState({ text: "", failed: false });
@@ -238,6 +242,36 @@ function ControlSettings({ backend }: { backend: Backend }) {
   useEffect(() => {
     backend.browserStatus().then(setStatus).catch(() => setLine({ text: "브라우저 설정을 불러오지 못했습니다.", failed: true }));
   }, [backend]);
+
+  useEffect(() => {
+    if (codexHooks !== true) {
+      setCodexPending(null);
+      return;
+    }
+    let active = true;
+    let checking = false;
+    let lastCheck = -Infinity;
+    async function check() {
+      const now = performance.now();
+      if (checking || now - lastCheck < 2000) return;
+      checking = true;
+      lastCheck = now;
+      try {
+        const pending = await backend.codexHooksPending();
+        if (active) setCodexPending(pending);
+      } catch {
+        // 다음 확인에서 다시 읽는다.
+      } finally {
+        checking = false;
+      }
+    }
+    void check();
+    window.addEventListener("focus", check);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", check);
+    };
+  }, [backend, codexHooks]);
 
   async function change(action: () => Promise<void>, failure: string, success = "") {
     setBusy(true);
@@ -301,7 +335,10 @@ function ControlSettings({ backend }: { backend: Backend }) {
       <section className="row settings-row" aria-labelledby="settings-hooks-title">
         <h3 id="settings-hooks-title">사용자 훅</h3>
         <HookSwitch backend={backend} ai="claude" id="settings-hooks-claude" on={claudeHooks} setOn={setClaudeHooks} />
-        <HookSwitch backend={backend} ai="codex" id="settings-hooks-codex" on={codexHooks} setOn={setCodexHooks} />
+        <HookSwitch backend={backend} ai="codex" id="settings-hooks-codex" on={codexHooks} setOn={setCodexHooks} pending={codexPending} />
+        {codexHooks && codexPending && codexPending.pending > 0 && (
+          <p id="settings-hooks-codex-note" className="settings-desc settings-hooks-note">코덱스를 열어 승인해야 실행됩니다.</p>
+        )}
       </section>
       <section aria-labelledby="settings-mcp-title">
         <h3 id="settings-mcp-title">MCP 서버</h3>

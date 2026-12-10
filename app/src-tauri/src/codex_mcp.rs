@@ -1,6 +1,7 @@
 use crate::{McpListing, McpServer, Runs, claude_mcp, plat};
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, mpsc};
@@ -394,6 +395,165 @@ pub fn list(
         .collect())
 }
 
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+pub struct HooksPending {
+    pub pending: u32,
+    pub names: Vec<String>,
+}
+
+pub fn parse_hooks_pending(message: &Value) -> HooksPending {
+    let mut result = HooksPending::default();
+    if message.get("error").is_some() {
+        return result;
+    }
+    let mut seen = HashSet::new();
+    for group in message["result"]["data"].as_array().into_iter().flatten() {
+        for hook in group["hooks"].as_array().into_iter().flatten() {
+            if hook["enabled"].as_bool() != Some(true)
+                || !matches!(hook["trustStatus"].as_str(), Some("untrusted" | "modified"))
+            {
+                continue;
+            }
+            result.pending += 1;
+            if hook["source"].as_str() != Some("plugin") {
+                continue;
+            }
+            let Some(id) = hook["pluginId"].as_str() else {
+                continue;
+            };
+            let name = id.split('@').next().unwrap_or_default();
+            if (1..=40).contains(&name.len())
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                && seen.insert(name)
+            {
+                result.names.push(name.to_owned());
+            }
+        }
+    }
+    result
+}
+
+pub fn hooks_pending(neutral: &Path, listing: &McpListing) -> HooksPending {
+    let mut cmd = plat::command("codex", &["app-server".into()]);
+    cmd.current_dir(neutral);
+    hooks_pending_with(cmd, listing.runs, &listing.id, TIMEOUT)
+}
+
+fn read_hooks_response(stdout: impl Read) -> Option<HooksPending> {
+    const MAX_LINE: u64 = 1024 * 1024;
+    const MAX_BYTES: usize = 4 * 1024 * 1024;
+    let mut reader = BufReader::new(stdout);
+    let mut line = Vec::new();
+    let mut total = 0;
+    loop {
+        let size = (&mut reader)
+            .take(MAX_LINE.min((MAX_BYTES - total) as u64) + 1)
+            .read_until(b'\n', &mut line)
+            .ok()?;
+        total += size;
+        if size == 0 || size as u64 > MAX_LINE || total > MAX_BYTES {
+            return None;
+        }
+        if let Ok(message) = serde_json::from_slice::<Value>(&line) {
+            if message["id"].as_u64() == Some(2) {
+                return Some(parse_hooks_pending(&message));
+            }
+        }
+        line.clear();
+    }
+}
+
+fn hooks_pending_with(
+    mut cmd: Command,
+    runs: &Runs,
+    run_id: &str,
+    timeout: Duration,
+) -> HooksPending {
+    let deadline = Instant::now() + timeout;
+    let cwd = cmd.get_current_dir().unwrap_or_else(|| Path::new("."));
+    let requests = [
+        json!({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "agent-office", "version": "1"}}}),
+        json!({"method": "initialized"}),
+        json!({"id": 2, "method": "hooks/list", "params": {"cwds": [cwd.to_string_lossy()]}}),
+    ];
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = {
+        let mut active = runs.0.lock().unwrap();
+        let Some(slot) = active.get_mut(run_id) else {
+            return HooksPending::default();
+        };
+        let Ok(child) = cmd.spawn() else {
+            return HooksPending::default();
+        };
+        *slot = Some(child.id());
+        child
+    };
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (send, receive) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        for request in requests {
+            if writeln!(stdin, "{request}").is_err() {
+                return;
+            }
+        }
+        if let Some(result) = read_hooks_response(stdout) {
+            let _ = send.send((result, stdin));
+        }
+    });
+
+    let interval = Duration::from_millis(20);
+    let mut response = loop {
+        if Instant::now() >= deadline || !runs.0.lock().unwrap().contains_key(run_id) {
+            break None;
+        }
+        match receive.recv_timeout(interval.min(deadline.saturating_duration_since(Instant::now())))
+        {
+            Ok((result, stdin)) => {
+                drop(stdin);
+                break Some(result);
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break None,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    };
+
+    let exit_deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        let mut active = runs.0.lock().unwrap();
+        if response.is_some()
+            && let Some(slot) = active.get_mut(run_id)
+        {
+            match plat::try_wait_sweeping(&mut child) {
+                Ok(Some(status)) => {
+                    let _ = child.wait();
+                    *slot = None;
+                    return response.filter(|_| status.success()).unwrap_or_default();
+                }
+                Ok(None) if Instant::now() < exit_deadline => {
+                    drop(active);
+                    std::thread::sleep(interval);
+                    continue;
+                }
+                Ok(None) => {}
+                Err(_) => response = None,
+            }
+        }
+        plat::kill_group(child.id());
+        let _ = child.kill();
+        let _ = child.wait();
+        if let Some(slot) = active.get_mut(run_id) {
+            *slot = None;
+            return response.unwrap_or_default();
+        }
+        return HooksPending::default();
+    }
+}
+
 pub fn output(
     cmd: &mut Command,
     runs: &Runs,
@@ -500,6 +660,199 @@ fn disable(servers: &[Server]) -> Result<Vec<String>, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hook_response(hooks: Value) -> Value {
+        json!({"id": 2, "result": {"data": [{"hooks": hooks}]}})
+    }
+
+    #[test]
+    fn hooks_pending_ignores_trusted_hooks() {
+        let response = hook_response(json!([{"enabled": true, "trustStatus": "trusted"}]));
+        assert_eq!(parse_hooks_pending(&response), HooksPending::default());
+    }
+
+    #[test]
+    fn hooks_pending_counts_untrusted_and_modified_hooks() {
+        let response = hook_response(json!([
+            {"enabled": true, "trustStatus": "untrusted", "source": "user"},
+            {"enabled": true, "trustStatus": "modified", "source": "plugin", "pluginId": "ponytail@market"},
+            {"enabled": true, "trustStatus": "modified", "source": "plugin", "pluginId": "ponytail@market"},
+            {"enabled": true, "trustStatus": "trusted", "source": "plugin", "pluginId": "ponytail@market"},
+            {"enabled": true, "trustStatus": "managed"}
+        ]));
+        assert_eq!(
+            parse_hooks_pending(&response),
+            HooksPending {
+                pending: 3,
+                names: vec!["ponytail".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn hooks_pending_ignores_disabled_hooks() {
+        let response = hook_response(json!([{"enabled": false, "trustStatus": "modified"}]));
+        assert_eq!(parse_hooks_pending(&response), HooksPending::default());
+    }
+
+    #[test]
+    fn hooks_pending_counts_bundle_changes() {
+        // 번들 해시만 달라도 Codex는 같은 modified 상태를 반환한다.
+        let response = hook_response(json!([{
+            "enabled": true, "trustStatus": "modified", "source": "plugin", "pluginId": "ponytail@market"
+        }]));
+        assert_eq!(
+            parse_hooks_pending(&response),
+            HooksPending {
+                pending: 1,
+                names: vec!["ponytail".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn hooks_pending_defaults_on_errors_and_unknown_status() {
+        for response in [
+            json!({"id": 2, "error": {"code": -32600}}),
+            json!({"id": 2, "result": {"data": [{"errors": [{"message": "bad config"}], "hooks": []}]}}),
+            json!({"id": 2}),
+            hook_response(json!([{"enabled": true, "trustStatus": "unknown"}])),
+        ] {
+            assert_eq!(parse_hooks_pending(&response), HooksPending::default());
+        }
+        assert_eq!(read_hooks_response(&b"invalid json\n"[..]), None);
+        assert_eq!(read_hooks_response(&vec![b'x'; 1024 * 1024 + 1][..]), None);
+        let mut lines = vec![b' '; 4 * 1024 * 1024];
+        for end in (1024 * 1024 - 1..lines.len()).step_by(1024 * 1024) {
+            lines[end] = b'\n';
+        }
+        lines.extend_from_slice(b"{\"id\":2}\n");
+        assert_eq!(read_hooks_response(&lines[..]), None);
+    }
+
+    #[test]
+    fn hooks_pending_keeps_unique_safe_plugin_names_in_order() {
+        let hooks = [
+            Some("a b@x"),
+            Some("/Users/x@y"),
+            Some(""),
+            Some("@x"),
+            Some("abcdefghijklmnopqrstuvwxyzabcdefghijklmno@x"),
+            None,
+            Some("z_plugin-1.0@x"),
+            Some("z_plugin-1.0@other"),
+            Some("a@x"),
+        ]
+        .map(|id| {
+            json!({
+                "enabled": true, "trustStatus": "untrusted", "source": "plugin", "pluginId": id,
+                "key": "/private/key", "command": "/private/command", "sourcePath": "/private/path",
+                "currentHash": "sha256:secret", "statusMessage": "/private/message"
+            })
+        });
+        assert_eq!(
+            parse_hooks_pending(&hook_response(json!(hooks))),
+            HooksPending {
+                pending: 9,
+                names: vec!["z_plugin-1.0".into(), "a".into()]
+            }
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hooks_pending_reads_response_and_sweeps_group() {
+        let dir = fixture_dir("hooks-group");
+        let runs = Runs::default();
+        let listing = McpListing::new(&runs);
+        let script = r#"
+            read -r initialize && read -r initialized && read -r list || exit 1
+            case "$initialize" in *'"id":1'*'"method":"initialize"'*) ;; *) exit 1 ;; esac
+            case "$initialized" in *'"method":"initialized"'*) ;; *) exit 1 ;; esac
+            case "$list" in *'"id":2'*'"method":"hooks/list"'*'"cwds"'*) ;; *) exit 1 ;; esac
+            sleep 30 &
+            printf '%s\n' "$$" > group
+            printf '%s\n' '{"id":1,"result":{}}' '{"id":2,"result":{"data":[{"hooks":[{"enabled":true,"trustStatus":"untrusted"}]}]}}'
+            while read -r line; do :; done
+        "#;
+        let mut cmd = plat::command("sh", &["-c".into(), script.into()]);
+        cmd.current_dir(&dir);
+        let started = Instant::now();
+        let result = hooks_pending_with(cmd, &runs, &listing.id, Duration::from_secs(2));
+        let elapsed = started.elapsed();
+        let group: i32 = std::fs::read_to_string(dir.join("group"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(elapsed < Duration::from_secs(1));
+        assert_eq!(
+            result,
+            HooksPending {
+                pending: 1,
+                names: vec![]
+            }
+        );
+        assert_eq!(runs.0.lock().unwrap().get(&listing.id), Some(&None));
+        for _ in 0..100 {
+            if unsafe { libc::kill(-group, 0) } == -1 {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("app-server process group survived");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hooks_pending_times_out_and_clears_slot() {
+        let runs = Runs::default();
+        let listing = McpListing::new(&runs);
+        let cmd = plat::command("sh", &["-c".into(), "sleep 30".into()]);
+        assert_eq!(
+            hooks_pending_with(cmd, &runs, &listing.id, Duration::from_millis(60)),
+            HooksPending::default()
+        );
+        assert_eq!(runs.0.lock().unwrap().get(&listing.id), Some(&None));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hooks_pending_can_be_cancelled() {
+        let runs = Runs::default();
+        let listing = McpListing::new(&runs);
+        std::thread::scope(|scope| {
+            let result = scope.spawn(|| {
+                let cmd = plat::command("sh", &["-c".into(), "sleep 30".into()]);
+                hooks_pending_with(cmd, &runs, &listing.id, Duration::from_secs(2))
+            });
+            for _ in 0..100 {
+                let mut active = runs.0.lock().unwrap();
+                if let Some(Some(pid)) = active.get(&listing.id).copied() {
+                    plat::kill_group(pid);
+                    active.remove(&listing.id);
+                    break;
+                }
+                drop(active);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(result.join().unwrap(), HooksPending::default());
+            assert!(!runs.0.lock().unwrap().contains_key(&listing.id));
+        });
+    }
+
+    #[test]
+    fn hooks_pending_defaults_when_command_is_missing() {
+        let runs = Runs::default();
+        let listing = McpListing::new(&runs);
+        let cmd = Command::new("agents-office-test-missing-app-server");
+        assert_eq!(
+            hooks_pending_with(cmd, &runs, &listing.id, TIMEOUT),
+            HooksPending::default()
+        );
+        assert_eq!(runs.0.lock().unwrap().get(&listing.id), Some(&None));
+    }
 
     fn fixture_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("office-mcp-{name}-{}", std::process::id()));

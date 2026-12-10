@@ -5,6 +5,9 @@ import { test, expect, inv, keep, keepSize, shortcut, DATA, setText, createRoom,
 
 const tabs = [['theme', '테마'], ['size', '글자 크기'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림'], ['control', '제어'], ['privacy', '개인정보']];
 
+const codexHook = '#settings-hooks-codex';
+const codexNote = '#settings-hooks-codex-note';
+const approvalNeeded = '코덱스 (승인 필요): 켬';
 const open = async (p) => {
   await p.click('#settings');
   await p.waitForSelector('#settings-sheet');
@@ -141,7 +144,9 @@ test('설정의 여덟 탭이 같은 크기로 열리고 100%에서 제어와 �
 test('높이 640px의 다섯 배율에서 여덟 탭 목록과 제어 및 개인정보 외 본문은 스크롤되지 않는다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
+  const initialHooks = (await inv(p, 'hooks_get', { ai: 'codex' })).ok;
   try {
+    await inv(p, 'hooks_set', { ai: 'codex', on: true });
     await shortcut(p, 'Digit0', '0');
     await resizeContent(p, 640);
     await shortcut(p, 'Minus', '-');
@@ -151,6 +156,7 @@ test('높이 640px의 다섯 배율에서 여덟 탭 목록과 제어 및 개인
       await open(p);
       for (const [tab, label] of tabs) {
         await p.click('#settings-tab-' + tab);
+        if (tab === 'control') await expect(p.locator(codexHook)).toHaveText(approvalNeeded);
         await noScroll(p, `640px ${percent}% ${label}`, tab);
       }
       await p.click('#settings-close');
@@ -159,6 +165,7 @@ test('높이 640px의 다섯 배율에서 여덟 탭 목록과 제어 및 개인
     }
   } finally {
     await esc(p);
+    await inv(p, 'hooks_set', { ai: 'codex', on: initialHooks });
     await resize(p, 1440, 900);
     await restore();
   }
@@ -556,6 +563,46 @@ test('사용자 훅 스위치를 AI별로 저장하고 다시 읽는다', async 
     await expect(codex).toHaveAttribute('aria-checked', String(initialCodex));
   } finally {
     await inv(p, 'hooks_set', { ai: 'claude', on: initialClaude });
+    await esc(p);
+  }
+});
+
+test('코덱스 훅이 승인 전이면 승인 필요를 보이고, 창으로 돌아오면 다시 확인한다', async ({ tauriPage: p }) => {
+  const hooksPath = path.join(process.env.OFFICE_E2E_CODEX_HOME, 'hooks.json');
+  const offPath = hooksPath + '.off';
+  const initialHooks = (await inv(p, 'hooks_get', { ai: 'codex' })).ok;
+  const codex = p.locator(codexHook);
+  const note = p.locator(codexNote);
+  const refreshUntil = (label) => p.waitForFunction(`(() => {
+    if (document.querySelector('${codexHook}')?.textContent === ${JSON.stringify(label)}) return true;
+    window.dispatchEvent(new Event('focus'));
+    return false;
+  })()`);
+  try {
+    await inv(p, 'hooks_set', { ai: 'codex', on: true });
+    await open(p);
+    await p.click('#settings-tab-control');
+    await expect(codex).toHaveText(approvalNeeded);
+    await expect(codex).toHaveAttribute('aria-label', '코덱스 (승인 필요)');
+    await expect(note).toBeVisible();
+    const guidance = await p.evaluate(`document.querySelector('${codexNote}').textContent`);
+    expect(guidance).toBe('코덱스를 열어 승인해야 실행됩니다.');
+    expect(guidance).not.toMatch(/[·—]/);
+
+    fs.renameSync(hooksPath, offPath);
+    await refreshUntil('코덱스: 켬');
+    expect(await p.count(codexNote)).toBe(0);
+
+    fs.renameSync(offPath, hooksPath);
+    await refreshUntil(approvalNeeded);
+    await expect(note).toBeVisible();
+
+    await p.click(codexHook);
+    await expect(codex).toHaveText('코덱스: 끔');
+    expect(await p.count(codexNote)).toBe(0);
+  } finally {
+    if (fs.existsSync(offPath)) fs.renameSync(offPath, hooksPath);
+    await inv(p, 'hooks_set', { ai: 'codex', on: initialHooks });
     await esc(p);
   }
 });

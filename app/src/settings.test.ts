@@ -1,6 +1,6 @@
 import { memoryBackend } from "./backend";
 import { describe, expect, it } from "vitest";
-import { claudeToolPrefix, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
+import { claudeToolPrefix, hookLabel, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
 
 describe("설정 단축키", () => {
   const comma = { code: "Comma", key: ",", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
@@ -97,4 +97,24 @@ it("MCP 스위치는 기본 켬이며 AI별로 끄기 목록을 저장한다", a
   expect((await backend.mcpList("claude")).find(({ name }) => name === "pencil")?.on).toBe(false);
   expect((await backend.mcpList("codex")).find(({ name }) => name === "pencil")?.on).toBe(true);
   expect(await backend.mcpSet("claude", "pencil", true)).toEqual([]);
+});
+
+
+it("코덱스 훅의 승인 상태와 플러그인 이름을 표시한다", () => {
+  expect(hookLabel("codex")).toBe("코덱스");
+  expect(hookLabel("codex", { pending: 0, names: [] })).toBe("코덱스");
+  const labels = [[], ["ponytail"], ["ponytail", "postman"], ["ponytail", "postman", "third"]]
+    .map((names) => hookLabel("codex", { pending: 3, names }));
+  expect(labels).toEqual([
+    "코덱스 (승인 필요)",
+    "코덱스 (ponytail, 승인 필요)",
+    "코덱스 (ponytail, postman, 승인 필요)",
+    "코덱스 (ponytail 외 2개, 승인 필요)",
+  ]);
+  expect(labels.join("\n")).not.toMatch(/[·—]/);
+  expect(hookLabel("claude", { pending: 1, names: [] })).toBe("클로드");
+});
+
+it("가짜 백엔드에서는 코덱스 훅의 미승인 항목이 없다", async () => {
+  expect(await memoryBackend().codexHooksPending()).toEqual({ pending: 0, names: [] });
 });

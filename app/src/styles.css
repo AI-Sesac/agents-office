@@ -470,6 +470,7 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 #settings-body section + section { margin-top: 24px; }
 #settings-sheet[data-tab="control"] section + section { margin-top: 12px; }
 .settings-row { flex-wrap: wrap; }
+.settings-hooks-note { flex-basis: 100%; margin: 0; }
 #settings-notify-line, #settings-browser-line { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: 15px; }
 #settings-browser-line:empty { min-height: 0; margin: 0; }
 #settings-notify-line.fail, #settings-browser-line.fail { display: block; color: var(--error); }

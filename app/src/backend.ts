@@ -1,4 +1,4 @@
-import type { HookAi } from "./settings";
+import type { HookAi, HooksPending } from "./settings";
 import { browserOpenAddress, classifyBrowserAddress, type BrowserLook, type BrowserStatus, type BrowserStepResult } from "./browser";
 import type { Confirm } from "./confirm";
 import type { Ai, Level, Role, Team } from "./roles";
@@ -115,6 +115,7 @@ export type Backend = {
   mcpSet(ai: McpAi, name: string, on: boolean): Promise<string[]>;
   hooksGet(ai: HookAi): Promise<boolean>;
   hooksSet(ai: HookAi, on: boolean): Promise<void>;
+  codexHooksPending(): Promise<HooksPending>;
   /** 방의 폴더에 지침 파일이 있으면, 켜진 AI가 읽는 이름으로 없는 것을 채운다. 만든 것과 만든 방식(link: 바로가기, same: 하드 링크, copy: 사본)을 돌려준다. */
   syncRules(folder: string, ais: Ai[]): Promise<{ made: string; from: string; how: "link" | "same" | "copy" }[]>;
   /** 폴더 고르는 창. 취소하면 null. */
@@ -243,6 +244,7 @@ export async function tauriBackend(): Promise<Backend> {
     mcpSet: (ai, name, on) => invoke("mcp_set", { ai, name, on }),
     hooksGet: (ai) => invoke("hooks_get", { ai }),
     hooksSet: (ai, on) => invoke("hooks_set", { ai, on }),
+    codexHooksPending: () => invoke("codex_hooks_pending"),
     syncRules: (folder, ais) => invoke("rules_sync", { folder, ais }),
     pickFolder: async () => {
       const p = await open({ directory: true, canCreateDirectories: true });
@@ -538,6 +540,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     },
     hooksGet: async (ai) => hooks.get(ai) ?? true,
     hooksSet: async (ai, on) => { hooks.set(ai, on); },
+    codexHooksPending: async () => ({ pending: 0, names: [] }),
     syncRules: async () => [],
     pickFolder: async () => null,
     pickFiles: async () => [],
