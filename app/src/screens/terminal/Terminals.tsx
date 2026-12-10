@@ -6,10 +6,10 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Backend, TermEvent, TermInfo } from "./backend";
-import { Glyph } from "./icons";
-import type { Room } from "./rooms";
-import { THEME_EVENT, currentTheme, termColors } from "./theme";
+import type { Backend, TermEvent, TermInfo } from "../../backend";
+import { Glyph } from "../../icons";
+import type { Room } from "../../rooms";
+import { THEME_EVENT, currentTheme, termColors } from "../../theme";
 
 type View = { term: Terminal; fit: FitAddon; el: HTMLDivElement; end: number; ready: boolean; pending: { data: string; end: number }[]; opened: boolean };
 const views = new Map<string, View>();

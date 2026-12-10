@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { SIZE_EVENT } from "./theme";
-import { holePolygon, placeCard, type Rect } from "./tour";
-import { TOUR_STEPS } from "./tour-steps";
+import { SIZE_EVENT } from "../../theme";
+import { holePolygon, placeCard, type Rect } from "../../tour";
+import { TOUR_STEPS } from "../../tour-steps";
 
 function highlight(target: HTMLElement, width: number, height: number): Rect | null {
   const rect = target.getBoundingClientRect();

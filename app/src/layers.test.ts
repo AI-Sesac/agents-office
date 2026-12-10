@@ -3,7 +3,7 @@ import { globSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 
 function moduleReferences(source: ts.SourceFile) {
   const references: { specifier: string; typeOnly: boolean }[] = [];
@@ -38,12 +38,14 @@ function moduleReferences(source: ts.SourceFile) {
   return references;
 }
 
-it("앱 소스의 계층 의존 방향을 지킨다", () => {
+const violations = { tauri: [] as string[], logic: [] as string[], officeOutbound: [] as string[], officeInbound: [] as string[], components: [] as string[] };
+const screenViolations: string[] = [];
+let edges = 0;
+
+beforeAll(() => {
   const root = fileURLToPath(new URL(".", import.meta.url));
   const files = globSync("**/*.{ts,tsx}", { cwd: root, exclude: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"] });
   const sources = new Set(files);
-  const violations = { tauri: [] as string[], logic: [] as string[], officeOutbound: [] as string[], officeInbound: [] as string[], components: [] as string[] };
-  let edges = 0;
   for (const file of files) {
     const source = ts.createSourceFile(file, readFileSync(new URL(file, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
     for (const { specifier, typeOnly } of moduleReferences(source)) {
@@ -66,12 +68,28 @@ it("앱 소스의 계층 의존 방향을 지킨다", () => {
         violations.officeInbound.push(edge);
       }
       if (file.startsWith("components/") && relative && (
-        module === "App" || (module === "backend" && !typeOnly) || /^(screens|hooks)(\/|$)/.test(module)
+        ["App", "Tour", "Terminals"].includes(module)
+        || (module === "backend" && !typeOnly) || /^(screens|hooks)(\/|$)/.test(module)
       )) {
         violations.components.push(edge);
       }
+      if (file.startsWith("screens/") && relative) {
+        const screen = file.split("/")[1];
+        const targetScreen = module.startsWith("screens/") ? module.split("/")[1] : undefined;
+        if (module === "App" || (targetScreen && targetScreen !== screen
+          && !(screen === "newroom" && targetScreen === "team"))) {
+          screenViolations.push(edge);
+        }
+      }
     }
   }
+});
+
+it("앱 소스의 계층 의존 방향을 지킨다", () => {
   expect(edges).toBeGreaterThan(50);
   expect(violations).toEqual({ tauri: [], logic: [], officeOutbound: [], officeInbound: [], components: [] });
+});
+
+it("화면은 App이나 다른 화면을 가져오지 않는다 (새 방의 팀 구성 제외)", () => {
+  expect(screenViolations).toEqual([]);
 });
