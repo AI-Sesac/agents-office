@@ -452,6 +452,22 @@ pub struct BrowserApp {
     pub executable: PathBuf,
 }
 
+pub fn browser_command(app: &BrowserApp) -> std::io::Result<Command> {
+    #[cfg(target_os = "macos")]
+    {
+        let bundle = app
+            .executable
+            .ancestors()
+            .find(|path| path.extension().is_some_and(|ext| ext == "app"))
+            .ok_or_else(|| std::io::Error::other("missing browser app bundle"))?;
+        let mut command = Command::new("/usr/bin/open");
+        command.args(["-n", "-g", "-a"]).arg(bundle).arg("--args");
+        Ok(command)
+    }
+    #[cfg(not(target_os = "macos"))]
+    Ok(Command::new(&app.executable))
+}
+
 fn browser_candidates(
     mac_roots: &[PathBuf],
     windows_roots: &[Option<PathBuf>; 3],

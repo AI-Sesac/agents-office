@@ -5,19 +5,15 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
+use std::net::TcpStream;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Url};
-
-#[cfg(any(windows, test))]
-use {
-    std::net::TcpStream,
-    tungstenite::{Message, WebSocket},
-};
+use tungstenite::{Message, WebSocket};
 
 type Result<T> = std::result::Result<T, String>;
 const TICK: Duration = Duration::from_millis(50);
@@ -101,7 +97,6 @@ fn room_html(folder: &Path, address: &str) -> Result<Url> {
     Url::from_file_path(&file).map_err(|_| "bad_url".into())
 }
 
-#[cfg(any(windows, test))]
 fn active_port(contents: &str) -> Option<(u16, &str)> {
     let mut lines = contents.lines();
     let port = lines.next()?.parse().ok()?;
@@ -114,54 +109,38 @@ fn active_port(contents: &str) -> Option<(u16, &str)> {
     .then_some((port, path))
 }
 
-enum Transport {
-    #[cfg(target_os = "macos")]
-    Pipe(Pipe),
-    #[cfg(any(windows, test))]
-    Socket(Box<WebSocket<TcpStream>>),
-}
+struct Transport(WebSocket<TcpStream>);
 
 impl Transport {
     fn send(&mut self, text: String) -> Result<()> {
-        match self {
-            #[cfg(target_os = "macos")]
-            Self::Pipe(pipe) => pipe.send(text),
-            #[cfg(any(windows, test))]
-            Self::Socket(ws) => ws
-                .send(Message::Text(text.into()))
-                .map_err(|_| "disconnected".into()),
-        }
+        self.0
+            .send(Message::Text(text.into()))
+            .map_err(|_| "disconnected".into())
     }
 
     fn recv(&mut self) -> Result<Option<Value>> {
-        let text = match self {
-            #[cfg(target_os = "macos")]
-            Self::Pipe(pipe) => pipe.recv()?,
-            #[cfg(any(windows, test))]
-            Self::Socket(ws) => match ws.read() {
-                Ok(Message::Text(text)) => Some(text.to_string().into_bytes()),
-                Ok(Message::Close(_)) => return Err("disconnected".into()),
-                Ok(_) => {
-                    ws.flush().map_err(|_| "disconnected")?;
-                    None
-                }
-                Err(tungstenite::Error::Io(e))
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    None
-                }
-                Err(_) => return Err("disconnected".into()),
-            },
-        };
-        text.map(|text| serde_json::from_slice(&text).map_err(|_| "disconnected".into()))
-            .transpose()
+        match self.0.read() {
+            Ok(Message::Text(text)) => serde_json::from_str(&text)
+                .map(Some)
+                .map_err(|_| "disconnected".into()),
+            Ok(Message::Close(_)) => Err("disconnected".into()),
+            Ok(_) => {
+                self.0.flush().map_err(|_| "disconnected")?;
+                Ok(None)
+            }
+            Err(tungstenite::Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(_) => Err("disconnected".into()),
+        }
     }
 }
 
-#[cfg(any(windows, test))]
 fn websocket(port: u16, path: &str) -> Result<Transport> {
     use std::net::{Ipv4Addr, SocketAddr};
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
@@ -178,138 +157,7 @@ fn websocket(port: u16, path: &str) -> Result<Transport> {
         .get_ref()
         .set_read_timeout(Some(TICK))
         .map_err(io_error)?;
-    Ok(Transport::Socket(Box::new(socket)))
-}
-
-#[cfg(target_os = "macos")]
-struct Pipe {
-    input: std::io::PipeWriter,
-    output: std::io::PipeReader,
-    pending: Vec<u8>,
-    scanned: usize,
-}
-
-#[cfg(target_os = "macos")]
-impl Pipe {
-    fn spawn(command: &mut Command) -> Result<(Child, Transport)> {
-        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-        use std::os::unix::process::CommandExt;
-
-        let dup = |fd| {
-            // Keep the source descriptors away from Chrome's destinations even if fd 3 or 4 was free.
-            let duplicate = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 5) };
-            if duplicate < 0 {
-                return Err(io_error(std::io::Error::last_os_error()));
-            }
-            Ok(unsafe { OwnedFd::from_raw_fd(duplicate) })
-        };
-        let (browser_input, input) = std::io::pipe().map_err(io_error)?;
-        let (output, browser_output) = std::io::pipe().map_err(io_error)?;
-        let browser_input = dup(browser_input.as_raw_fd())?;
-        let browser_output = dup(browser_output.as_raw_fd())?;
-        for fd in [input.as_raw_fd(), output.as_raw_fd()] {
-            if unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
-                return Err(io_error(std::io::Error::last_os_error()));
-            }
-        }
-        unsafe {
-            command.pre_exec(move || {
-                if libc::dup2(browser_input.as_raw_fd(), 3) < 0
-                    || libc::dup2(browser_output.as_raw_fd(), 4) < 0
-                {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        let child = command
-            .arg("--remote-debugging-pipe")
-            .arg("about:blank")
-            .spawn()
-            .map_err(io_error)?;
-        Ok((
-            child,
-            Transport::Pipe(Self {
-                input,
-                output,
-                pending: Vec::new(),
-                scanned: 0,
-            }),
-        ))
-    }
-
-    fn poll(fd: i32, events: i16, timeout: Duration) -> Result<bool> {
-        let mut fd = libc::pollfd {
-            fd,
-            events,
-            revents: 0,
-        };
-        let ready = unsafe { libc::poll(&mut fd, 1, timeout.as_millis() as i32) };
-        if ready < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-            return Err("disconnected".into());
-        }
-        Ok(ready > 0)
-    }
-
-    fn send(&mut self, text: String) -> Result<()> {
-        use std::io::Write;
-        use std::os::fd::AsRawFd;
-        let mut bytes = text.into_bytes();
-        bytes.push(0);
-        let mut remaining = bytes.as_slice();
-        let deadline = Instant::now() + Duration::from_millis(200);
-        while !remaining.is_empty() {
-            match self.input.write(remaining) {
-                Ok(n) if n > 0 => remaining = &remaining[n..],
-                Err(e)
-                    if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
-                {
-                    Self::poll(self.input.as_raw_fd(), libc::POLLOUT, TICK)?;
-                }
-                Err(e)
-                    if e.kind() == std::io::ErrorKind::Interrupted && Instant::now() < deadline => {
-                }
-                _ => return Err("disconnected".into()),
-            }
-        }
-        Ok(())
-    }
-
-    fn recv(&mut self) -> Result<Option<Vec<u8>>> {
-        use std::io::Read;
-        use std::os::fd::AsRawFd;
-        let deadline = Instant::now() + TICK;
-        loop {
-            if let Some(offset) = self.pending[self.scanned..].iter().position(|b| *b == 0) {
-                let end = self.scanned + offset;
-                let rest = self.pending.split_off(end + 1);
-                let mut frame = std::mem::replace(&mut self.pending, rest);
-                frame.pop();
-                self.scanned = 0;
-                return Ok(Some(frame));
-            }
-            self.scanned = self.pending.len();
-            if self.scanned > 32 * 1024 * 1024 {
-                return Err("disconnected".into());
-            }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() || !Self::poll(self.output.as_raw_fd(), libc::POLLIN, remaining)?
-            {
-                return Ok(None);
-            }
-            let mut buffer = [0; 16384];
-            match self.output.read(&mut buffer) {
-                Ok(0) => return Err("disconnected".into()),
-                Ok(n) => self.pending.extend_from_slice(&buffer[..n]),
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
-                    ) => {}
-                Err(_) => return Err("disconnected".into()),
-            }
-        }
-    }
+    Ok(Transport(socket))
 }
 
 #[derive(Default)]
@@ -359,6 +207,8 @@ struct Browser {
     id: &'static str,
     transport: Transport,
     child: Option<Child>,
+    #[cfg(target_os = "macos")]
+    pid: Option<i32>,
     tabs: HashMap<String, Tab>,
     // Only the settings window counts as a user tab. Chromium's launch tab is closed on first use.
     user_targets: Vec<String>,
@@ -383,6 +233,8 @@ impl Browser {
             id,
             transport,
             child,
+            #[cfg(target_os = "macos")]
+            pid: None,
             tabs: HashMap::new(),
             user_targets: Vec::new(),
             launch_targets: Vec::new(),
@@ -978,26 +830,53 @@ impl Browser {
         save_shot(folder, &bytes)
     }
 
-    fn shutdown(&mut self) {
+    #[cfg(target_os = "macos")]
+    fn remember_pid(&mut self, deadline: Instant) {
+        self.pid = self
+            .call(deadline, None, "SystemInfo.getProcessInfo", json!({}))
+            .ok()
+            .and_then(|info| {
+                info["processInfo"].as_array()?.iter().find_map(|process| {
+                    if process["type"] != "browser" {
+                        return None;
+                    }
+                    i32::try_from(process["id"].as_u64()?)
+                        .ok()
+                        .filter(|pid| *pid > 0)
+                })
+            });
+    }
+
+    fn shutdown(&mut self) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(3);
-        let sent = self.send(None, "Browser.close", json!({})).is_ok();
-        if sent {
-            while Instant::now() < deadline {
-                if let Some(child) = self.child.as_mut() {
-                    if child.try_wait().ok().flatten().is_some() {
-                        self.child = None;
-                        return;
-                    }
-                }
-                if self.transport.recv().is_err() {
-                    if self.child.is_none() {
-                        return;
-                    }
-                    thread::sleep(TICK);
-                }
+        let mut connected = self.send(None, "Browser.close", json!({})).is_ok();
+        while Instant::now() < deadline {
+            let child_running = self
+                .child
+                .as_mut()
+                .is_some_and(|child| child.try_wait().map_or(true, |status| status.is_none()));
+            #[cfg(target_os = "macos")]
+            let child_running = child_running
+                || self.pid.is_some_and(|pid| {
+                    // The DevTools socket may close before Chrome flushes the profile.
+                    (unsafe { libc::kill(pid, 0) }) == 0
+                });
+            if !connected && !child_running {
+                self.child = None;
+                return Ok(());
+            }
+            if connected {
+                connected = self.transport.recv().is_ok();
+            } else {
+                thread::sleep(TICK);
             }
         }
-        kill_child(self.child.take());
+        if self.child.is_some() {
+            kill_child(self.child.take());
+            Ok(())
+        } else {
+            Err("browser_close_timeout".into())
+        }
     }
 }
 
@@ -1028,9 +907,10 @@ fn start_browser(
     fs::create_dir_all(&profile).map_err(io_error)?;
     let mut user_data = std::ffi::OsString::from("--user-data-dir=");
     user_data.push(&profile);
-    let mut command = Command::new(&chosen.executable);
+    let mut command = plat::browser_command(chosen).map_err(io_error)?;
     command
         .arg(user_data)
+        .arg("--remote-debugging-port=0")
         .args([
             "--no-first-run",
             "--no-default-browser-check",
@@ -1047,49 +927,51 @@ fn start_browser(
     if cfg!(feature = "e2e") {
         command.arg("--headless=new");
     }
-    #[cfg(target_os = "macos")]
-    let (child, transport) = {
-        use std::os::unix::process::CommandExt;
-        let (child, transport) = Pipe::spawn(command.process_group(0))?;
-        (Some(child), transport)
-    };
-    #[cfg(windows)]
-    let (child, transport) = {
-        let port_file = profile.join("DevToolsActivePort");
-        if let Some(transport) = connect_profile(&port_file) {
-            (None, transport)
-        } else {
-            match fs::remove_file(&port_file) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(io_error(e)),
-            }
-            let mut child = command
-                .args(["--remote-debugging-port=0", "about:blank"])
-                .spawn()
-                .map_err(io_error)?;
-            let transport = loop {
-                if stopping.load(Ordering::Acquire) || Instant::now() >= deadline {
-                    kill_child(Some(child));
-                    return Err("launch_failed".into());
-                }
-                if let Some(transport) = connect_profile(&port_file) {
-                    break transport;
-                }
-                if child.try_wait().ok().flatten().is_some() {
-                    return Err("launch_failed".into());
-                }
-                thread::sleep(Duration::from_millis(100));
-            };
-            (Some(child), transport)
+    command.arg("about:blank");
+
+    let port_file = profile.join("DevToolsActivePort");
+    let (child, transport) = if let Some(transport) = connect_profile(&port_file) {
+        (None, transport)
+    } else {
+        match fs::remove_file(&port_file) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(io_error(e)),
         }
+        let mut child = Some(command.spawn().map_err(io_error)?);
+        let transport = loop {
+            if let Some(launcher) = child.as_mut()
+                && let Some(status) = launcher.try_wait().map_err(io_error)?
+            {
+                // LaunchServices owns Chrome. A successful `open` exit only finishes launching it.
+                if cfg!(windows) || !status.success() {
+                    return Err("launch_failed".into());
+                }
+                child = None;
+            }
+            if (cfg!(windows) || child.is_none())
+                && let Some(transport) = connect_profile(&port_file)
+            {
+                break transport;
+            }
+            if stopping.load(Ordering::Acquire) || Instant::now() >= deadline {
+                kill_child(child);
+                return Err("launch_failed".into());
+            }
+            thread::sleep(Duration::from_millis(100));
+        };
+        (child, transport)
     };
     let mut browser = Browser::new(chosen.id, transport, child, app, stopping);
-    browser.setup(deadline)?;
+    #[cfg(target_os = "macos")]
+    browser.remember_pid(deadline.min(Instant::now() + Duration::from_millis(300)));
+    if let Err(error) = browser.setup(deadline) {
+        let _ = browser.shutdown();
+        return Err(error);
+    }
     Ok(browser)
 }
 
-#[cfg(windows)]
 fn connect_profile(port_file: &Path) -> Option<Transport> {
     let contents = fs::read_to_string(port_file).ok()?;
     let (port, path) = active_port(&contents)?;
@@ -1224,7 +1106,7 @@ impl Worker {
             tx.commit().map_err(|e| e.to_string())?;
         }
         if on == Some(false) || app.is_some_and(|app| Some(app) != old.app) {
-            self.shutdown();
+            self.shutdown()?;
         }
         self.status()
     }
@@ -1244,7 +1126,7 @@ impl Worker {
             .as_ref()
             .is_some_and(|browser| browser.id == chosen.id)
         {
-            self.shutdown();
+            self.shutdown()?;
             self.browser = Some(
                 start_browser(
                     chosen,
@@ -1468,11 +1350,13 @@ impl Worker {
         })
     }
 
-    fn shutdown(&mut self) {
-        if let Some(mut browser) = self.browser.take() {
-            browser.shutdown();
+    fn shutdown(&mut self) -> Result<()> {
+        if let Some(browser) = self.browser.as_mut() {
+            browser.shutdown()?;
+            self.browser = None;
             self.running.store(false, Ordering::Release);
         }
+        Ok(())
     }
 
     fn idle(&mut self) {
@@ -1485,18 +1369,19 @@ impl Worker {
             || browser.last_command.elapsed() >= IDLE
             || (empty && browser.empty_since.elapsed() >= EMPTY)
         {
-            self.shutdown();
+            let _ = self.shutdown();
         }
     }
 
     fn clear(&mut self) -> Result<()> {
-        self.shutdown();
-        #[cfg(windows)]
+        self.shutdown()?;
         for id in ["chrome", "edge", "brave"] {
             if let Some(transport) = connect_profile(&self.root.join(id).join("DevToolsActivePort"))
             {
                 let mut browser = Browser::new(id, transport, None, None, self.stopping.clone());
-                browser.shutdown();
+                #[cfg(target_os = "macos")]
+                browser.remember_pid(Instant::now() + Duration::from_millis(300));
+                browser.shutdown()?;
             }
         }
         match fs::remove_dir_all(&self.root) {
@@ -1605,7 +1490,7 @@ impl BrowserManager {
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
                 }
-                worker.shutdown();
+                let _ = worker.shutdown();
             })
             .map_err(io_error)?;
         Ok(Self {
@@ -1637,7 +1522,7 @@ impl BrowserManager {
                         operation(worker)
                     };
                 if matches!(result.as_ref(), Err(error) if error == "disconnected") {
-                    worker.shutdown();
+                    let _ = worker.shutdown();
                 }
                 let _ = send.send(result);
                 false
@@ -1668,7 +1553,7 @@ pub fn stop(app: &AppHandle) {
     }
     let (done, wait) = mpsc::sync_channel(1);
     let _ = manager.jobs.send(Box::new(move |worker| {
-        worker.shutdown();
+        let _ = worker.shutdown();
         let _ = done.send(());
         true
     }));
@@ -1969,9 +1854,9 @@ mod tests {
     #[cfg(all(feature = "e2e", target_os = "macos"))]
     #[test]
     #[ignore = "requires an installed Chromium browser"]
-    fn real_chromium_pipe() {
+    fn real_chromium_websocket() {
         use std::io::{BufRead, BufReader, Write};
-        let temp = Temp::new("real-pipe");
+        let temp = Temp::new("real-websocket");
         let site = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = site.local_addr().unwrap().port();
         let popup_requests = Arc::new(AtomicUsize::new(0));
@@ -1994,7 +1879,7 @@ mod tests {
                 let body = if line.contains("/child") {
                     r#"<button>iframe button</button>"#
                 } else {
-                    r#"<title>Pipe test</title>
+                    r#"<title>WebSocket test</title>
                     <form onsubmit="event.preventDefault(); document.title = document.getElementById('input').value">
                       <input id="input" placeholder="name"><input type="password" value="NO_PASSWORD">
                       <button hidden type="submit">Submit</button>
@@ -2013,15 +1898,30 @@ mod tests {
             }
         });
         let apps = plat::browsers();
+        let chrome = apps.iter().find(|app| app.id == "chrome").unwrap();
+        let profile = temp.0.join(chrome.id);
+        let port_file = profile.join("DevToolsActivePort");
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(&port_file, "0\n/devtools/browser/stale\n").unwrap();
+
         let deadline = Instant::now() + STEP;
-        let mut browser = start_browser(
-            &apps[0],
-            &temp.0,
-            deadline,
-            None,
-            Arc::new(AtomicBool::new(false)),
-        )
-        .unwrap();
+        let launch = || {
+            start_browser(
+                chrome,
+                &temp.0,
+                deadline,
+                None,
+                Arc::new(AtomicBool::new(false)),
+            )
+            .unwrap()
+        };
+        let first = launch();
+        let endpoint = fs::read_to_string(&port_file).unwrap();
+        assert!(active_port(&endpoint).is_some());
+        let mut browser = launch();
+        assert_eq!(fs::read_to_string(&port_file).unwrap(), endpoint);
+        assert_eq!(browser.pid.unwrap(), first.pid.unwrap());
+        drop(first);
         browser.make_tab(deadline, "r").unwrap();
         browser
             .room_call(
@@ -2034,7 +1934,7 @@ mod tests {
         browser.settle(deadline, "r").unwrap();
         let snapshot = browser.snapshot(deadline, "r").unwrap();
         let outline = snapshot["outline"].as_str().unwrap();
-        for expected in ["Pipe test", "shadow button", "iframe button", "Popup"] {
+        for expected in ["WebSocket test", "shadow button", "iframe button", "Popup"] {
             assert!(outline.contains(expected), "{outline}");
         }
         assert!(!outline.contains("NO_PASSWORD"));
@@ -2142,7 +2042,7 @@ mod tests {
         end.write_all(b"GET /exit HTTP/1.0\r\n\r\n").unwrap();
         server.join().unwrap();
         assert_eq!(popup_requests.load(Ordering::Relaxed), 1);
-        browser.shutdown();
+        browser.shutdown().unwrap();
         assert!(browser.child.is_none());
     }
 }

@@ -209,18 +209,40 @@ async fn fetch(input: &str) -> Result<Option<FetchedPage>, String> {
             bytes.extend_from_slice(&chunk);
         }
         let (body, _, _) = encoding.decode(&bytes);
-        let (title, text) = if mime == "text/html" {
-            html_to_text(&body)
-        } else {
-            (String::new(), body.trim().chars().take(MAX_CHARS).collect())
-        };
-        return Ok((!text.trim().is_empty()).then(|| FetchedPage {
-            url: url.into(),
-            title,
-            text,
-        }));
+        return Ok(page_from_body(url, &mime, &body));
     }
     unreachable!("every response either returns or follows a redirect within the limit")
+}
+
+fn page_from_body(url: Url, mime: &str, body: &str) -> Option<FetchedPage> {
+    let (title, text) = if mime == "text/html" {
+        let raw = body.to_ascii_lowercase();
+        if [
+            "_cf_chl_opt",
+            "cf-browser-verification",
+            "enable javascript and cookies to continue",
+        ]
+        .iter()
+        .any(|marker| raw.contains(marker))
+        {
+            return None;
+        }
+        let (title, text, has_script) = html_to_text(body);
+        if title.eq_ignore_ascii_case("just a moment...")
+            || title.eq_ignore_ascii_case("just a moment…")
+            || (has_script && text.chars().take(80).count() < 80)
+        {
+            return None;
+        }
+        (title, text)
+    } else {
+        (String::new(), body.trim().chars().take(MAX_CHARS).collect())
+    };
+    (!text.trim().is_empty()).then(|| FetchedPage {
+        url: url.into(),
+        title,
+        text,
+    })
 }
 
 // Find the end of a tag without treating '>' in a quoted attribute as its end.
@@ -238,11 +260,12 @@ fn tag_end(input: &str) -> Option<usize> {
     None
 }
 
-fn html_to_text(html: &str) -> (String, String) {
+fn html_to_text(html: &str) -> (String, String, bool) {
     let mut rest = html;
     let mut text = String::new();
     let mut title = String::new();
     let mut in_title = false;
+    let mut has_script = false;
     let mut hidden: Vec<String> = Vec::new();
 
     while !rest.is_empty() {
@@ -313,6 +336,7 @@ fn html_to_text(html: &str) -> (String, String) {
                     hidden.pop();
                 }
             } else if name != "svg" || !tag_body[..end].ends_with('/') {
+                has_script |= name == "script" && hidden.is_empty();
                 hidden.push(name);
             }
             continue;
@@ -343,7 +367,7 @@ fn html_to_text(html: &str) -> (String, String) {
             .take(MAX_CHARS)
             .collect()
     }
-    (clean(&title), clean(&text))
+    (clean(&title), clean(&text), has_script)
 }
 
 fn decode_entities(text: &str) -> String {
@@ -465,7 +489,8 @@ mod tests {
             html_to_text(html),
             (
                 "한글 & 문서".into(),
-                "안녕하세요 세상\n<태그> \"값\" ' 한 글\n다음".into()
+                "안녕하세요 세상\n<태그> \"값\" ' 한 글\n다음".into(),
+                true
             )
         );
         assert!(
@@ -476,8 +501,85 @@ mod tests {
     }
 
     #[test]
+    fn skips_bot_challenges() {
+        let url = Url::parse("https://example.com").unwrap();
+        let article = "보".repeat(100);
+        for marker in [
+            "<title>Just a moment...</title>",
+            "<script>window._cf_chl_opt = {};</script>",
+            "<div id='cf-browser-verification'></div>",
+            "<noscript>Enable JavaScript and cookies to continue</noscript>",
+        ] {
+            assert!(
+                page_from_body(
+                    url.clone(),
+                    "text/html",
+                    &format!("{marker}<p>{article}</p>")
+                )
+                .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn skips_script_shell_even_with_title_and_loading_text() {
+        let url = Url::parse("https://claude.ai/artifact/test").unwrap();
+        let title = "제".repeat(100);
+        for placeholder in ["", "Loading…"] {
+            let html = format!(
+                "<title>{title}</title><div id='root'>{placeholder}</div><SCRIPT src='/app.js'></SCRIPT>"
+            );
+            assert!(page_from_body(url.clone(), "text/html", &html).is_none());
+        }
+    }
+
+    #[test]
+    fn keeps_static_ssr_and_non_html_text() {
+        let url = Url::parse("https://example.com").unwrap();
+        let article = "글".repeat(80);
+        let ssr = format!("<title>기사</title><p>{article}</p><script src='/hydrate.js'></script>");
+        for (mime, body, expected) in [
+            (
+                "text/html",
+                "<title>Example Domain</title><p>짧은 글</p>",
+                "짧은 글",
+            ),
+            ("text/html", &ssr, article.as_str()),
+            (
+                "text/plain",
+                "<script>hello</script>",
+                "<script>hello</script>",
+            ),
+            (
+                "application/json",
+                r#"{"text":"Just a moment..."}"#,
+                r#"{"text":"Just a moment..."}"#,
+            ),
+        ] {
+            assert_eq!(
+                page_from_body(url.clone(), mime, body).unwrap().text,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_ssr_with_cloudflare_js_detection() {
+        let url = Url::parse("https://example.com").unwrap();
+        let article = "글".repeat(100);
+        let html = format!(
+            "<title>기사</title><p>{article}</p><script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script>"
+        );
+
+        assert_eq!(
+            page_from_body(url, "text/html", &html).unwrap().text,
+            article
+        );
+    }
+
+    #[test]
     fn truncates_by_character() {
-        let (_, text) = html_to_text(&format!("<p>{}</p>", "한".repeat(MAX_CHARS + 1)));
+        let (_, text, _) = html_to_text(&format!("<p>{}</p>", "한".repeat(MAX_CHARS + 1)));
         assert_eq!(text, "한".repeat(MAX_CHARS));
     }
 }
