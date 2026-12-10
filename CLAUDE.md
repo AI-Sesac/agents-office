@@ -84,7 +84,7 @@ for c in claude codex agy; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 517건(시험 파일 32개)
+npm test                              # 단위 시험 527건(시험 파일 35개)
 (cd src-tauri && cargo test)          # Rust 시험 52건
 npm run test:scripts                  # 배포 스크립트 시험 6건(가짜 키로 업데이트 서명과 latest.json)
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
@@ -109,7 +109,7 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 - 개발 모드(`tauri dev`)를 돌리면 시험용 실행 파일이 덮인다. 실제 앱 시험 전에 `npm run e2e:build`를 다시 돌린다.
 - 시험용 통로는 `--features e2e` 빌드에만 들어간다. 배포 빌드에 섞이면 안 된다.
 - Tauri는 2.12대, `@tauri-apps/api`는 `~2.12`로 묶여 있다(`docs/기술명세.md` 8장).
-- 앱 창(맥 15의 WebKit)은 CSS의 `field-sizing`을 듣지 않는다. 입력칸의 높이는 코드로 맞춘다(`App.tsx`의 `Composer`).
+- 앱 창(맥 15의 WebKit)은 CSS의 `field-sizing`을 듣지 않는다. 입력칸의 높이는 코드로 맞춘다(`screens/chat/Chat.tsx`의 `Composer`).
 - 여러 줄 입력칸은 시험 도구의 `fill`, `type`이 실패한다. `e2e/fixtures.mjs`의 `setText`를 쓴다.
 - 시험 도구의 `waitForSelector`는 숨겨진 체크박스를 기다리지 못하고, `reload()`는 믿을 수 없다. `waitForFunction`을 쓰고, 다시 불러오기에 기대지 않는다(`fixtures.mjs`의 `aiReady`, `openRoom`).
 - 시험용 가짜 AI는 이어가는 대화에서 같은 대화 id를 돌려줘야 한다. 다른 id를 주면 앱이 대화가 사라진 것으로 보고 다시 띄운다.

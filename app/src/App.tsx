@@ -28,7 +28,8 @@ import { Chip } from "./components/Chip";
 import { Elapsed } from "./components/Elapsed";
 import { Menu, type MenuAt, type MenuItem } from "./components/Menu";
 import { RoleList } from "./components/RoleList";
-import { Who } from "./components/Who";
+import { RoleRow } from "./components/RoleRow";
+import { StateDot } from "./components/StateDot";
 import { type UsageMap, MyAis, UsagePop, AiSetup } from "./screens/ai/Ai";
 import { NewRoom } from "./screens/newroom/NewRoom";
 import { TalkMeter, DeleteRoom, type Pane, Panes, Topic } from "./screens/room/Room";
@@ -856,7 +857,7 @@ export default function App({ backend }: { backend: Backend }) {
                 {(room.mode === "solo" ? (["lead"] as Role[]) : ROLES).map((role) => (
                   <li key={role} data-role={role} data-state={states[role]} title={`${ROLE_NAME[role]}: ${STATE_NAME[states[role]]}`}>
                     <RoleIcon role={role} />
-                    <i className={"dot s-" + states[role]} role="img" aria-label={STATE_NAME[states[role]]} />
+                    <StateDot state={states[role]} />
                   </li>
                 ))}
               </ul>
@@ -882,13 +883,9 @@ export default function App({ backend }: { backend: Backend }) {
             </div>
             {/* 1:1 방의 역할은 팀장 하나다. 팀 방의 역할 줄과 같은 모양으로 보인다. */}
             <ul className="roles detailed">
-              <li data-role="lead" data-state={states?.lead}>
-                <span className="role"><RoleIcon role="lead" />{ROLE_NAME.lead}</span>
-                <Who ai={room.roles.lead} />
-                {states && <i className={"dot s-" + states.lead} role="img" aria-label={STATE_NAME[states.lead]} title={STATE_NAME[states.lead]} />}
-                <small className="detail">{roleDetail(room, "lead", catalog)}</small>
+              <RoleRow role="lead" ai={room.roles.lead} state={states?.lead} detail={roleDetail(room, "lead", catalog)}>
                 {meter}
-              </li>
+              </RoleRow>
             </ul>
           </section>
         )}

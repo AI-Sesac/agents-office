@@ -4,7 +4,10 @@ import { expect, it } from "vitest";
 import { Bar } from "./components/Bar";
 import { Chip } from "./components/Chip";
 import { RoleList } from "./components/RoleList";
+import { RoleRow } from "./components/RoleRow";
+import { StateDot } from "./components/StateDot";
 import { Who } from "./components/Who";
+import { RoleIcon } from "./icons";
 import { ROLE_NAME } from "./roles";
 
 it("Who의 AI 이름과 꺼짐 표시를 그린다", () => {
@@ -18,6 +21,32 @@ it("RoleList의 역할별 AI, 상태, 모델과 추가 내용을 그린다", () 
     detail: (role) => `${ROLE_NAME[role]} 모델`,
     extra: (role) => role === "lead" ? createElement("button", { type: "button" }, "바꾸기") : null,
   }))).toMatchSnapshot();
+});
+
+it("StateDot은 접힌 띠에서는 제목 없이, 역할 줄에서는 제목과 함께 상태를 그린다", () => {
+  expect(renderToStaticMarkup(createElement(StateDot, { state: "sleep" })))
+    .toBe('<i class="dot s-sleep" role="img" aria-label="슬립"></i>');
+  expect(renderToStaticMarkup(createElement(StateDot, { state: "sleep", titled: true })))
+    .toBe('<i class="dot s-sleep" role="img" aria-label="슬립" title="슬립"></i>');
+});
+
+it("RoleRow는 1:1 팀장 줄의 모델과 추가 내용을 기존 순서로 그린다", () => {
+  const icon = renderToStaticMarkup(createElement(RoleIcon, { role: "lead" }));
+  const who = renderToStaticMarkup(createElement(Who, { ai: "claude" }));
+  const row = { role: "lead", ai: "claude", detail: "Opus (높음)" } as const;
+  expect(renderToStaticMarkup(createElement(RoleRow, row)))
+    .toBe(`<li data-role="lead"><span class="role">${icon}팀장</span>${who}<small class="detail">Opus (높음)</small></li>`);
+  expect(renderToStaticMarkup(createElement(RoleRow, { ...row, state: "sleep" }, createElement("button", { type: "button" }, "바꾸기"))))
+    .toBe(`<li data-role="lead" data-state="sleep"><span class="role">${icon}팀장</span>${who}<i class="dot s-sleep" role="img" aria-label="슬립" title="슬립"></i><small class="detail">Opus (높음)</small><button type="button">바꾸기</button></li>`);
+});
+
+it("RoleRow는 팀 역할 줄에서 모델이 생략된 경우와 빈 문자열인 경우를 구분한다", () => {
+  const icon = renderToStaticMarkup(createElement(RoleIcon, { role: "design" }));
+  const who = renderToStaticMarkup(createElement(Who, { ai: "codex" }));
+  const row = { role: "design", ai: "codex" } as const;
+  const start = `<li data-role="design"><span class="role">${icon}${ROLE_NAME.design}</span>${who}`;
+  expect(renderToStaticMarkup(createElement(RoleRow, row))).toBe(`${start}</li>`);
+  expect(renderToStaticMarkup(createElement(RoleRow, { ...row, detail: "" }))).toBe(`${start}<small class="detail"></small></li>`);
 });
 
 it("Chip의 파일 이름과 빼기 버튼을 그린다", () => {

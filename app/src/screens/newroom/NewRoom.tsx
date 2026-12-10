@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { levelOf, modelName, resolveModel, roleDetail, type Catalog } from "../../models";
 import type { Backend } from "../../backend";
-import { Glyph, RoleIcon } from "../../icons";
-import { AIS, LEVELS, LEVEL_NAME, ROLES, ROLE_NAME, recommendLevels, recommendRoles, type Ai, type Level, type Role, type Team } from "../../roles";
+import { Glyph } from "../../icons";
+import { AIS, LEVELS, LEVEL_NAME, ROLES, recommendLevels, recommendRoles, type Ai, type Level, type Role, type Team } from "../../roles";
 import { cleanTopic, defaultFolderName, hasHangul, showPath, uniqueFolder, type Room } from "../../rooms";
 import { usable, type Statuses } from "../../status";
 import { parseRoomMode, ROOM_MODE_KEY } from "../../settings";
 import { RoleList } from "../../components/RoleList";
+import { RoleRow } from "../../components/RoleRow";
 import { Veil } from "../../components/Veil";
 import { Who } from "../../components/Who";
 import { useTeam, TeamTable } from "../team/Team";
@@ -180,11 +181,7 @@ export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated 
             </div>
             <div className="panel">
               <ul className="roles detailed">
-                <li data-role="lead">
-                  <span className="role"><RoleIcon role="lead" />{ROLE_NAME.lead}</span>
-                  <Who ai={solo} />
-                  <small className="detail">{roleDetail({ roles: all(solo), levels: all(soloShown), models: all(soloModel) }, "lead", catalog)}</small>
-                </li>
+                <RoleRow role="lead" ai={solo} detail={roleDetail({ roles: all(solo), levels: all(soloShown), models: all(soloModel) }, "lead", catalog)} />
               </ul>
             </div>
             {editing && (
