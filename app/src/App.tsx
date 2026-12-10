@@ -2,7 +2,7 @@ import { HEAD, minChatWidth, savedFold, widthQueries, cardArrived } from "./colu
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { WEB } from "./markdown";
 import { EMPTY, changedAis, loadCatalog, roleDetail, type Catalog } from "./models";
-import type { Backend, SessionUsage, TermInfo } from "./backend";
+import type { Backend, McpAi, SessionUsage, TermInfo } from "./backend";
 import { type Confirm } from "./confirm";
 import { Glyph } from "./icons";
 import { AIS, AI_NAME, ROLES, recommendLevels, type Ai, type Role } from "./roles";
@@ -18,7 +18,8 @@ import { createTalk, type Live, type Problem } from "./talk";
 import { aiBrief, level, readUsage } from "./usage";
 import { createUpdater, savedAuto, scheduleAuto } from "./update";
 import { SIZE_EVENT, THEMES, saveSize, savedMode, savedSize, setMode, sizeKey, sizeScale, stepSize, type SizeId, type ThemeMode } from "./theme";
-import { settingsKey, type HooksPending } from "./settings";
+import { alertLabel, settingsKey, type HookAi, type HooksPending } from "./settings";
+import { watchMcp } from "./mcpWatch";
 import { watchCodexHooks } from "./hooksWatch";
 import { doing, firstNew, keep, spotOf } from "./chatview";
 import { EDGE, WIN, WIN_MIN, all, around, down, follow, retainVisible, tail, up, type Win } from "./chatwindow";
@@ -506,10 +507,34 @@ export default function App({ backend }: { backend: Backend }) {
       hooksWatch.current = null;
     };
   }, [backend]);
-  const onControlTab = useCallback((open: boolean) => hooksWatch.current?.setFast(open), []);
-  const onCodexHooks = useCallback((on: boolean) => hooksWatch.current?.hooksChanged(on), []);
+  const [mcpAlerts, setMcpAlerts] = useState<Record<McpAi, boolean>>({ claude: false, codex: false });
+  const mcpWatch = useRef<ReturnType<typeof watchMcp> | null>(null);
+  useLayoutEffect(() => {
+    const watch = watchMcp(backend, (ai, alert) => setMcpAlerts((prev) => prev[ai] === alert ? prev : { ...prev, [ai]: alert }));
+    mcpWatch.current = watch;
+    window.addEventListener("focus", watch.check);
+    return () => {
+      window.removeEventListener("focus", watch.check);
+      watch.stop();
+      mcpWatch.current = null;
+    };
+  }, [backend]);
+  const mcpAis = useMemo(() => okAis.filter((ai): ai is McpAi => ai === "claude" || ai === "codex"), [okAis]);
+  useLayoutEffect(() => mcpWatch.current?.ready(mcpAis), [backend, mcpAis]);
+
+  const onControlTab = useCallback((open: boolean) => {
+    hooksWatch.current?.setFast(open);
+    mcpWatch.current?.pause(open);
+  }, []);
+  const onHooks = useCallback((ai: HookAi, on: boolean) => {
+    if (ai === "codex") hooksWatch.current?.hooksChanged(on);
+    mcpWatch.current?.hooksChanged(ai, on);
+  }, []);
+  const onMcp = useCallback((ai: McpAi, alert: boolean) => mcpWatch.current?.report(ai, alert), []);
   const onHooksRefresh = useCallback(() => hooksWatch.current?.refresh() ?? Promise.resolve(), []);
   const hooksAlert = (codexPending?.pending ?? 0) > 0;
+  const mcpAlert = mcpAlerts.claude || mcpAlerts.codex;
+  const settingsAlert = hooksAlert || mcpAlert;
 
   const autoTimer = useRef<ReturnType<typeof scheduleAuto> | null>(null);
   useEffect(() => {
@@ -897,10 +922,10 @@ export default function App({ backend }: { backend: Backend }) {
             <span className="brand-name">Agent Office</span>
             <span className="row tools">
               <button type="button" id="settings" className="icon" aria-label="설정" title={`설정 (${MOD_KEY} ,)`}
-                data-alert={hooksAlert || undefined} aria-describedby={hooksAlert ? "settings-alert" : undefined}
+                data-alert={settingsAlert || undefined} aria-describedby={settingsAlert ? "settings-alert" : undefined}
                 aria-haspopup="dialog" aria-expanded={sheet === "settings"} onClick={() => setSheet("settings")}>
                 <Glyph name="settings" size={22} />
-                {hooksAlert && <span id="settings-alert" className="alert-dot" role="img" aria-label="코덱스 훅 승인 필요" />}
+                {settingsAlert && <span id="settings-alert" className="alert-dot" role="img" aria-label={alertLabel(hooksAlert, mcpAlert)} />}
               </button>
               <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
             </span>
@@ -1166,7 +1191,7 @@ export default function App({ backend }: { backend: Backend }) {
       {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} focusLogin={focusLogin} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => { setFocusLogin(null); setSheet(null); }} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
       {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={() => setSheet(null)}
-        codexPending={codexPending} onControlTab={onControlTab} onCodexHooks={onCodexHooks} onHooksRefresh={onHooksRefresh}
+        codexPending={codexPending} onControlTab={onControlTab} mcpAlert={mcpAlert} mcpAis={mcpAis} onHooks={onHooks} onMcp={onMcp} onHooksRefresh={onHooksRefresh}
         onAuto={(next) => autoTimer.current?.setMode(next)} check={checkUpdate} checkDisabled={checkDisabled} backend={backend}
         updateLine={<UpdateLine {...updateLineProps} prefix="settings-" />} />}
       {update.kind === "ask" && <UpdateAsk state={update} working={working} onConfirm={() => void updater.confirm(isWorking())} onClose={updater.cancel} />}

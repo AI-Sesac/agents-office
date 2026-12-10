@@ -656,11 +656,22 @@ fn mcp_set(db: State<store::Db>, cache: State<codex_mcp::Cache>, ai: String, nam
     Ok(names)
 }
 
+fn skip_mcp_watch(ai: &str) -> bool {
+    #[cfg(feature = "e2e")]
+    if std::env::var_os("OFFICE_DATA_DIR").is_some() {
+        let home = if ai == "claude" { "OFFICE_E2E_CLAUDE_HOME" } else { "OFFICE_E2E_CODEX_HOME" };
+        return std::env::var_os(home).is_none();
+    }
+    let _ = ai;
+    false
+}
+
 #[tauri::command]
-async fn mcp_list(app: AppHandle, ai: String, folder: Option<String>, probe: Option<bool>, fresh: Option<bool>) -> Result<Vec<McpServer>, String> {
+async fn mcp_list(app: AppHandle, ai: String, folder: Option<String>, probe: Option<bool>, fresh: Option<bool>, watch: Option<bool>) -> Result<Vec<McpServer>, String> {
     use claude_mcp::Probe;
     let fresh = fresh == Some(true);
     mcp_key(&ai)?;
+    if watch == Some(true) && skip_mcp_watch(&ai) { return Ok(Vec::new()); }
     tauri::async_runtime::spawn_blocking(move || {
         let folder = folder.as_deref().map(absolute_folder).transpose()?;
         let neutral = data_dir(&app)?;
@@ -1411,6 +1422,30 @@ mod codex_trace_tests {
             child.args(["--exact", "codex_trace_tests::codex_hooks_pending_respects_test_home_only_in_e2e_builds"])
                 .env(EXPECT, expected.to_string());
             for (name, present) in [("OFFICE_DATA_DIR", data_dir), ("OFFICE_E2E_CODEX_HOME", codex_home)] {
+                if present { child.env(name, "fixture"); } else { child.env_remove(name); }
+            }
+            let output = child.output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+        }
+    }
+
+    #[test]
+    fn mcp_watch_respects_test_home_only_in_e2e_builds() {
+        use std::process::Command;
+        const EXPECT: &str = "OFFICE_TEST_EXPECT_SKIP_MCP_WATCH";
+        if let Ok(expected) = std::env::var(EXPECT) {
+            let [claude, codex] = ["claude", "codex"].map(super::skip_mcp_watch);
+            assert_eq!(format!("{}{}", u8::from(claude), u8::from(codex)), expected);
+            return;
+        }
+        let exe = std::env::current_exe().unwrap();
+        for (data_dir, claude_home, codex_home) in [(false, false, false), (true, false, false), (true, true, false), (true, false, true), (true, true, true)] {
+            let e2e = cfg!(feature = "e2e") && data_dir;
+            let expected = format!("{}{}", u8::from(e2e && !claude_home), u8::from(e2e && !codex_home));
+            let mut child = Command::new(&exe);
+            child.args(["--exact", "codex_trace_tests::mcp_watch_respects_test_home_only_in_e2e_builds"])
+                .env(EXPECT, expected);
+            for (name, present) in [("OFFICE_DATA_DIR", data_dir), ("OFFICE_E2E_CLAUDE_HOME", claude_home), ("OFFICE_E2E_CODEX_HOME", codex_home)] {
                 if present { child.env(name, "fixture"); } else { child.env_remove(name); }
             }
             let output = child.output().unwrap();

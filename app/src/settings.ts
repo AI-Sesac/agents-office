@@ -44,6 +44,18 @@ export function hookLabel(ai: HookAi, pending?: HooksPending | null): string {
 
 export const MCP_AIS = { claude: "클로드", codex: "코덱스" } as const;
 
+export function mcpProblem(server: Pick<McpServer, "on" | "state">): boolean {
+  return server.on && (server.state === "needs_auth" || server.state === "failed");
+}
+
+export function mcpAlert(view: { hooks: boolean | null; servers: Pick<McpServer, "on" | "state">[] | null; failed: boolean }): boolean {
+  return view.hooks === true && (view.failed || !!view.servers?.some(mcpProblem));
+}
+
+export function alertLabel(hooks: boolean, mcp: boolean): string {
+  return [hooks && "코덱스 훅 승인 필요", mcp && "MCP 서버 확인 필요"].filter(Boolean).join(", ");
+}
+
 export function mcpSourceLabel(server: Pick<McpServer, "name" | "source" | "plugin" | "state">): string {
   const state = server.state === "needs_auth" ? "로그인 필요" : server.state === "failed" ? "연결 실패" : "";
   const plugin = server.source === "plugin" && !server.name.startsWith("plugin:") ? server.plugin : null;

@@ -1,6 +1,6 @@
 import { memoryBackend } from "./backend";
 import { describe, expect, it } from "vitest";
-import { claudeToolPrefix, hookDetail, hookLabel, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
+import { alertLabel, mcpAlert, mcpProblem, claudeToolPrefix, hookDetail, hookLabel, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
 
 describe("설정 단축키", () => {
   const comma = { code: "Comma", key: ",", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
@@ -132,4 +132,31 @@ it("코덱스의 승인 전 훅 이름을 보조 상태로 표시한다", () => 
 it("가짜 백엔드는 코덱스 MCP 목록을 새로 고칠 수 있다", async () => {
   const backend = memoryBackend();
   await expect(backend.mcpList("codex", { fresh: true })).resolves.toEqual(await backend.mcpList("codex"));
+});
+
+it.each([
+  ["needs_auth", true], ["failed", true], ["unknown", false], ["connected", false],
+] as const)("MCP 상태 %s의 경고는 켠 서버에만 적용한다", (state, expected) => {
+  expect(mcpProblem({ on: true, state })).toBe(expected);
+  expect(mcpProblem({ on: false, state })).toBe(false);
+});
+
+it("사용자 훅을 켰을 때만 MCP 목록 실패나 문제 서버를 알린다", () => {
+  const problem = { on: true, state: "needs_auth" } as const;
+  for (const hooks of [false, null]) {
+    expect(mcpAlert({ hooks, failed: true, servers: [problem] })).toBe(false);
+  }
+  expect(mcpAlert({ hooks: true, failed: true, servers: null })).toBe(true);
+  expect(mcpAlert({ hooks: true, failed: false, servers: [problem] })).toBe(true);
+  expect(mcpAlert({ hooks: true, failed: false, servers: [{ ...problem, on: false }] })).toBe(false);
+  expect(mcpAlert({ hooks: true, failed: false, servers: null })).toBe(false);
+});
+
+it.each([
+  [false, false, ""],
+  [true, false, "코덱스 훅 승인 필요"],
+  [false, true, "MCP 서버 확인 필요"],
+  [true, true, "코덱스 훅 승인 필요, MCP 서버 확인 필요"],
+])("훅(%s)과 MCP(%s) 경고의 이름표를 합친다", (hooks, mcp, label) => {
+  expect(alertLabel(hooks, mcp)).toBe(label);
 });

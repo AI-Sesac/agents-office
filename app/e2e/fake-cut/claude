@@ -19,7 +19,11 @@ if [ "$2" = "/model" ]; then
       if [ -n "$OFFICE_E2E_CLAUDE_HOME" ]; then
         printf "probe\n" >> "$OFFICE_E2E_CLAUDE_HOME/office-e2e-probes"
       fi
-      printf '%s\n' '{"type":"system","subtype":"init","mcp_servers":[]}'
+      servers='[]'
+      if [ -n "$CLAUDE_CONFIG_DIR" ] && [ -f "$CLAUDE_CONFIG_DIR/office-e2e-mcp-status" ]; then
+        servers=$(cat "$CLAUDE_CONFIG_DIR/office-e2e-mcp-status")
+      fi
+      printf '{"type":"system","subtype":"init","mcp_servers":%s}\n' "$servers"
       exit 0
     fi
   done

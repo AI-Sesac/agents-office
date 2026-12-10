@@ -708,6 +708,8 @@ test('코덱스 훅이 승인 전이면 승인 필요를 보이고, 창으로 �
         && !document.querySelector('#settings-hooks-claude').closest('.settings-item').hasAttribute('data-alert');
     })()`)).toBe(true);
 
+    if (process.env.OFFICE_ALERT_SHOT === '1') await p.screenshot({ path: '/tmp/hooks-alert-control.png' });
+
     await p.click('#settings-close');
     await closed(p);
     const checkGear = async () => {
@@ -867,6 +869,126 @@ test('코덱스 MCP 목록은 플러그인 조회 없이 바로 뜨고, 새로 �
     fs.rmSync(called, { force: true });
     await inv(p, 'mcp_set', { ...args, on: true });
     await inv(p, 'hooks_set', { ai: 'codex', on: initialHooks });
+    await esc(p);
+  }
+});
+
+test('MCP 서버가 로그인을 기다리거나 연결에 실패하면 톱니바퀴, 제어 탭, 그 줄이 경고를 보이고 끄거나 고치면 사라진다', async ({ tauriPage: p }) => {
+  const homes = { claude: process.env.OFFICE_E2E_CLAUDE_HOME, codex: process.env.OFFICE_E2E_CODEX_HOME };
+  const mode = path.join(homes.codex, 'office-e2e-mcp');
+  const status = path.join(homes.claude, 'office-e2e-mcp-status');
+  const hooks = path.join(homes.codex, 'hooks.json');
+  const off = hooks + '.off';
+  const label = 'MCP 서버 확인 필요';
+  const gear = '#settings[data-alert]';
+  const shot = process.env.OFFICE_ALERT_SHOT === '1';
+  const theme = shot ? (await p.evaluate("localStorage.getItem('office.theme')") ?? 'system') : null;
+  const restoreTheme = shot ? await keep(p, 'office.theme') : null;
+  const initial = [];
+  const server = (ai) => `[data-mcp-name="office-test-${ai}"]`;
+  const refresh = (ai) => `[data-mcp-refresh="${ai}"]`;
+  const alerts = (count) => expect.poll(() => p.count('[data-alert]')).toBe(count);
+  const checkRow = async (ai, state, warning = true) => {
+    await expect(p.locator(`#settings-mcp-${ai} .settings-item:has(${server(ai)}) .settings-item-state`)).toHaveText(`(${state})`);
+    expect(await p.evaluate(`(() => {
+      const row = document.querySelector('${server(ai)}').closest('.settings-item');
+      const probe = document.createElement('i');
+      probe.style.color = 'var(${warning ? '--error' : '--muted'})';
+      row.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return row.hasAttribute('data-alert') === ${warning}
+        && getComputedStyle(row.querySelector('.settings-item-state')).color === color;
+    })()`)).toBe(true);
+  };
+  const focusUntil = (warning) => p.waitForFunction(`(() => {
+    if (!!document.querySelector('${gear}') === ${warning}) return true;
+    window.dispatchEvent(new Event('focus'));
+    return false;
+  })()`, 45_000);
+
+  fs.renameSync(hooks, off);
+  try {
+    for (const ai of ['claude', 'codex']) {
+      const name = 'office-test-' + ai;
+      const { ok: on } = await inv(p, 'hooks_get', { ai });
+      const { ok: disabled } = await inv(p, 'mcp_disabled_get', { ai });
+      initial.push({ ai, name, on, serverOn: !disabled.includes(name) });
+      expect(await inv(p, 'hooks_set', { ai, on: true })).not.toHaveProperty('err');
+      expect(await inv(p, 'mcp_set', { ai, name, on: true })).not.toHaveProperty('err');
+    }
+    fs.writeFileSync(mode, 'auth');
+    await open(p);
+    if (shot) {
+      await p.click('#settings-theme [data-item="solarized-dark"]');
+      await p.waitForFunction("document.documentElement.dataset.palette === 'solarized-dark'");
+    }
+    await p.click('#settings-tab-control');
+    await expect(p.locator(codexHook)).toHaveAttribute('aria-label', '코덱스');
+    await alerts(3);
+    await checkRow('codex', '로그인 필요');
+    await expect(p.locator('#settings-tab-control[data-alert] .alert-dot')).toHaveAttribute('aria-label', label);
+    await expect(p.locator(gear + ' #settings-alert')).toHaveAttribute('aria-label', label);
+    if (shot) {
+      await p.evaluate(`document.querySelector('${server('codex')}').closest('.settings-item').scrollIntoView({ block: 'nearest' })`);
+      await p.waitForFunction(`(() => {
+        const row = document.querySelector('${server('codex')}').closest('.settings-item').getBoundingClientRect();
+        const body = document.querySelector('#settings-body').getBoundingClientRect();
+        return row.top >= body.top - 1 && row.bottom <= body.bottom + 1;
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await p.screenshot({ path: '/tmp/mcp-alert-demo-dark.png' });
+      fs.copyFileSync('/tmp/mcp-alert-demo-dark.png', '/tmp/mcp-alert-control.png');
+    }
+
+    await p.click(server('codex'));
+    await expect(p.locator(server('codex'))).toHaveAttribute('aria-checked', 'false');
+    expect(await p.count('[data-alert]')).toBe(0);
+    await checkRow('codex', '로그인 필요', false);
+    await p.click(server('codex'));
+    await alerts(3);
+
+    await p.click(codexHook);
+    await alerts(0);
+    await p.click(codexHook);
+    await alerts(3);
+    fs.rmSync(mode);
+    await p.click(refresh('codex'));
+    await alerts(0);
+
+    for (const [value, detail] of [['failed', '연결 실패'], ['needs-auth', '로그인 필요']]) {
+      fs.writeFileSync(status, JSON.stringify([{ name: 'office-test-claude', source: 'user', status: value }]));
+      await p.waitForSelector(refresh('claude') + ':enabled');
+      await p.click(refresh('claude'));
+      await checkRow('claude', detail);
+      await alerts(3);
+    }
+    fs.rmSync(status);
+    await p.click(refresh('claude'));
+    await alerts(0);
+    await p.click('#settings-close');
+    await closed(p);
+
+    fs.writeFileSync(mode, 'auth');
+    await focusUntil(true);
+    await expect(p.locator(gear + ' #settings-alert')).toHaveAttribute('aria-label', label);
+    if (shot) await p.screenshot({ path: '/tmp/mcp-alert-gear.png' });
+    fs.rmSync(mode);
+    await focusUntil(false);
+  } finally {
+    fs.rmSync(mode, { force: true });
+    fs.rmSync(status, { force: true });
+    fs.renameSync(off, hooks);
+    for (const { ai, name, on, serverOn } of initial) {
+      await inv(p, 'hooks_set', { ai, on });
+      await inv(p, 'mcp_set', { ai, name, on: serverOn });
+    }
+    if (shot) {
+      if (!await p.count('#settings-sheet')) await open(p);
+      await p.click('#settings-tab-theme');
+      await p.click(`#settings-theme [data-item="${theme}"]`);
+      await restoreTheme();
+    }
     await esc(p);
   }
 });

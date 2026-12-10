@@ -10,7 +10,7 @@ import { MOD_KEY } from "../../platform";
 import { savedNotify, saveNotify, TEST_NOTICE } from "../../notify";
 import { saveAuto, savedAuto, type AutoCheck } from "../../update";
 import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, savedSize, sizeScale, stepSize, type SizeId, type ThemeMode } from "../../theme";
-import { allowLabel, groupAllows, HOOK_AIS, hookDetail, hookLabel, type HookAi, type HooksPending, MCP_AIS, mcpSourceLabel, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
+import { alertLabel, allowLabel, groupAllows, HOOK_AIS, hookDetail, hookLabel, type HookAi, type HooksPending, MCP_AIS, mcpAlert, mcpProblem, mcpSourceLabel, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
 import { RefreshButton } from "../../components/RefreshButton";
 import { Switch } from "../../components/Switch";
 import { Veil } from "../../components/Veil";
@@ -172,8 +172,8 @@ function HookSwitch({ backend, ai, id, on, setOn, pending, note }: {
   );
 }
 
-function McpSwitch({ ai, server, locked, backend, saved }: {
-  ai: McpAi; server: McpServer; locked: boolean; backend: Backend; saved: (on: boolean) => void;
+function McpSwitch({ ai, server, locked, ready, backend, saved }: {
+  ai: McpAi; server: McpServer; locked: boolean; ready: boolean; backend: Backend; saved: (on: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -192,7 +192,7 @@ function McpSwitch({ ai, server, locked, backend, saved }: {
     }
   }
   return (
-    <div className="settings-item">
+    <div className="settings-item" data-alert={ready && !locked && mcpProblem(server) ? true : undefined}>
       <div className="settings-item-text">
         <div className="settings-item-label" title={label}>
           <span className="settings-item-name">{server.name}</span>
@@ -206,7 +206,7 @@ function McpSwitch({ ai, server, locked, backend, saved }: {
   );
 }
 
-function McpGroup({ ai, id, hooks, backend }: { ai: McpAi; id: string; hooks: boolean | null; backend: Backend }) {
+function McpGroup({ ai, id, hooks, ready, backend, onMcp }: { ai: McpAi; id: string; hooks: boolean | null; ready: boolean; backend: Backend; onMcp: (ai: McpAi, alert: boolean) => void }) {
   const [servers, setServers] = useState<McpServer[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -236,6 +236,12 @@ function McpGroup({ ai, id, hooks, backend }: { ai: McpAi; id: string; hooks: bo
     if (loaded && ai === "claude" && hooks === true) load({ probe: true });
   }, [loaded, ai, hooks, load]);
 
+  useEffect(() => {
+    if (!ready || hooks === null || (hooks && servers === null && !failed)) return;
+    onMcp(ai, mcpAlert({ hooks, failed,
+      servers: servers?.map((server) => ({ ...server, on: switches.get(server.name) ?? server.on })) ?? null }));
+  }, [ai, hooks, ready, servers, switches, failed, onMcp]);
+
   const name = MCP_AIS[ai];
   return (
     <div id={id} className="settings-items" role="group" aria-label={name}>
@@ -247,7 +253,7 @@ function McpGroup({ ai, id, hooks, backend }: { ai: McpAi; id: string; hooks: bo
       {loading && !servers && <span className="settings-empty" role="status">확인 중</span>}
       {servers?.length === 0 && <span className="settings-empty">없음</span>}
       {servers?.map((server) => (
-        <McpSwitch key={server.name} ai={ai} backend={backend} locked={hooks !== true}
+        <McpSwitch key={server.name} ai={ai} backend={backend} locked={hooks !== true} ready={ready}
           server={{ ...server, on: switches.get(server.name) ?? server.on }}
           saved={(on) => setSwitches((current) => new Map(current).set(server.name, on))} />
       ))}
@@ -256,8 +262,8 @@ function McpGroup({ ai, id, hooks, backend }: { ai: McpAi; id: string; hooks: bo
   );
 }
 
-function ControlSettings({ backend, codexPending, onCodexHooks, onHooksRefresh }: {
-  backend: Backend; codexPending: HooksPending | null; onCodexHooks: (on: boolean) => void; onHooksRefresh: () => Promise<void>;
+function ControlSettings({ backend, codexPending, onHooks, onMcp, mcpAis, onHooksRefresh }: {
+  backend: Backend; codexPending: HooksPending | null; onHooks: (ai: HookAi, on: boolean) => void; onMcp: (ai: McpAi, alert: boolean) => void; mcpAis: McpAi[]; onHooksRefresh: () => Promise<void>;
 }) {
   const [hooksChecking, setHooksChecking] = useState(false);
   async function refreshHooks() {
@@ -275,11 +281,16 @@ function ControlSettings({ backend, codexPending, onCodexHooks, onHooksRefresh }
     backend.browserStatus().then(setStatus).catch(() => setLine({ text: "브라우저 설정을 불러오지 못했습니다.", failed: true }));
   }, [backend]);
 
-  const before = useRef<boolean | null>(null);
+  const beforeClaude = useRef<boolean | null>(null);
   useEffect(() => {
-    if (before.current !== null && codexHooks !== null && before.current !== codexHooks) onCodexHooks(codexHooks);
-    before.current = codexHooks;
-  }, [codexHooks, onCodexHooks]);
+    if (beforeClaude.current !== null && claudeHooks !== null && beforeClaude.current !== claudeHooks) onHooks("claude", claudeHooks);
+    beforeClaude.current = claudeHooks;
+  }, [claudeHooks, onHooks]);
+  const beforeCodex = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (beforeCodex.current !== null && codexHooks !== null && beforeCodex.current !== codexHooks) onHooks("codex", codexHooks);
+    beforeCodex.current = codexHooks;
+  }, [codexHooks, onHooks]);
 
   async function change(action: () => Promise<void>, failure: string, success = "") {
     setBusy(true);
@@ -365,8 +376,8 @@ function ControlSettings({ backend, codexPending, onCodexHooks, onHooksRefresh }
       <section aria-labelledby="settings-mcp-title">
         <h3 id="settings-mcp-title">MCP 서버</h3>
         <p className="settings-desc">AI에 설치된 MCP 서버입니다. 끈 서버는 실행하지 않습니다.</p>
-        <McpGroup id="settings-mcp-claude" ai="claude" hooks={claudeHooks} backend={backend} />
-        <McpGroup id="settings-mcp-codex" ai="codex" hooks={codexHooks} backend={backend} />
+        <McpGroup id="settings-mcp-claude" ai="claude" hooks={claudeHooks} backend={backend} ready={mcpAis.includes("claude")} onMcp={onMcp} />
+        <McpGroup id="settings-mcp-codex" ai="codex" hooks={codexHooks} backend={backend} ready={mcpAis.includes("codex")} onMcp={onMcp} />
       </section>
     </>
   );
@@ -376,13 +387,14 @@ const AUTO_CHECK_LABELS: Record<AutoCheck, string> = {
   always: "실행할 때와 6시간마다", start: "실행할 때만", off: "안 함",
 };
 
-export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled, updateLine, backend, codexPending, onControlTab, onCodexHooks, onHooksRefresh }: {
-  codexPending: HooksPending | null; onControlTab: (open: boolean) => void; onCodexHooks: (on: boolean) => void; onHooksRefresh: () => Promise<void>;
+export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled, updateLine, backend, codexPending, onControlTab, mcpAlert: mcpWarning, onHooks, onMcp, mcpAis, onHooksRefresh }: {
+  mcpAlert: boolean; codexPending: HooksPending | null; onControlTab: (open: boolean) => void; onHooks: (ai: HookAi, on: boolean) => void; onMcp: (ai: McpAi, alert: boolean) => void; mcpAis: McpAi[]; onHooksRefresh: () => Promise<void>;
   onAuto: (auto: AutoCheck) => void; check: () => void; checkDisabled: boolean; updateLine: ReactNode; backend: Backend;
   mode: ThemeMode; onPick: (mode: ThemeMode) => void; onSize: (size: SizeId) => void; onClose: () => void;
 }) {
   const [tab, setTab] = useState<keyof typeof SETTINGS_TABS>("theme");
-  const alert = (codexPending?.pending ?? 0) > 0;
+  const hooksAlert = (codexPending?.pending ?? 0) > 0;
+  const alert = hooksAlert || mcpWarning;
   useEffect(() => {
     onControlTab(tab === "control");
     return () => onControlTab(false);
@@ -442,7 +454,7 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
                 setTab(id);
               }}>
                 {SETTINGS_TABS[id]}
-                {id === "control" && alert && <span className="alert-dot" role="img" aria-label="승인 필요" />}
+                {id === "control" && alert && <span className="alert-dot" role="img" aria-label={alertLabel(hooksAlert, mcpWarning)} />}
               </button>
             ))}
           </div>
@@ -509,7 +521,7 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
             )}
             {tab === "newroom" && <RoomSettings backend={backend} />}
             {tab === "allow" && <AllowSettings backend={backend} />}
-            {tab === "control" && <ControlSettings backend={backend} codexPending={codexPending} onCodexHooks={onCodexHooks} onHooksRefresh={onHooksRefresh} />}
+            {tab === "control" && <ControlSettings backend={backend} codexPending={codexPending} onHooks={onHooks} onMcp={onMcp} mcpAis={mcpAis} onHooksRefresh={onHooksRefresh} />}
             {tab === "privacy" && (
               <section>
                 <h3 id="settings-privacy-title">개인정보 처리 방침 및 보안 안내</h3>
