@@ -1,6 +1,6 @@
 # Agent Office — 로드맵
 
-> 기준일 2026-12-10. 지금 무엇을 어떤 순서로 하는지는 이 문서가 기준이다.
+> 기준일 2026-12-11. 지금 무엇을 어떤 순서로 하는지는 이 문서가 기준이다.
 
 ## 문서 지도
 
@@ -18,12 +18,23 @@
 
 ## 지금 위치
 
-### 최근 작업 (2026-12-10)
+### 최근 작업 (2026-12-11)
 
 새 세션은 여기부터 본다. 세션을 넘길 때마다 이 칸을 새로 쓴다.
 
-- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). 공개 릴리스는 **`v0.1.22`**(`46a8e30`)까지 올렸다(`https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.22`). 맥 미니(`/Applications/Agent Office.app`)와 오멘(NSIS)에 직접 설치·실기 검증을 마쳤고, 맥북에어는 앱 안 자동 업데이트로 올릴 수 있다. 변경 사항은 `docs/릴리스/v0.1.22.md`.
-- **`v0.1.22` 실기 검증 및 배포(2026-12-10)**:
+- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). 공개 릴리스는 **`v0.1.23`**(`1f33506`)까지 올렸다(`https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.23`). 맥 미니(`/Applications/Agent Office.app`)와 오멘(NSIS)에 직접 설치·실기 검증을 마쳤고, 맥북에어는 앱 안 자동 업데이트로 올릴 수 있다. 변경 사항은 `docs/릴리스/v0.1.23.md`.
+- **`v0.1.23` 실기 검증 및 배포(2026-12-11)**:
+  - 맥 미니 공증 `v0.1.23` 설치·실증(Apple 공증 Accepted `7e1e09bb-2268-4203-9b9b-4118c1eaa10f`, `spctl` `Notarized Developer ID`, DMG `10,648,345 B`, 기존 DB 6방/90메시지 무결성 `ok`·논리/파일 SHA-256 일치, 종료 후 잔여 프로세스 0개) 및 오멘 NSIS `v0.1.23` 설치·실증(Windows Rust 77 통과·1 무시, NSIS `4,150,725 B` SHA-256/`cmp` 일치, `/S` 설치 후 **설정 > 제어 탭 코덱스 MCP 목록 4종 `caveman`, `node_repl`, `pencil`, `cua_repl` 308~496ms 즉시 표시**, **코덱스 `새로 고침` 254~274ms·클로드 `새로 고침` 1.81~1.82초 정상 재조회**, 거짓 빨간 점·경고·충돌·잔여 프로세스 각 0건, DB 무결성 `ok`·SHA-256 일치) 통과. `sign windows`·`manifest`·`npm run publish` 완료.
+- **코덱스 MCP 원격 멈춤 수정, 에이전트별 `새로 고침`, 훅 미승인 3단계 경고(2026-12-11, `1f33506`, `v0.1.23` 포함)**:
+  - 코덱스 Astra(`high`) 오멘 실측으로 원인 확정(`codex mcp list`는 0.22초 만에 성공하나 표시 이름용 `codex plugin list --json`이 ChatGPT 원격 카탈로그 대기로 130초 무출력 → 10초 제한에 걸려 전체 목록 폐기) → 클로드 Fable 5.2(`high`) 통합 설계 → 코덱스 Sol(`medium`) 구현·검증 → 클로드 Fable 5.2(`high`) 교차 검토 통과(필수 0건) 및 문서 5종 동기화.
+  - 주요 변경: `codex_mcp.rs`에서 `codex plugin list` 원격 호출 제거 및 `CODEX_HOME/plugins/cache/*/plugin.json` 로컬 읽기(턴 차단 경로 무변경·안전), `mcp_list` `fresh` 플래그(클로드 60초 쿨다운 무시, 코덱스 5분 턴 캐시 비우기) + 제어 탭 AI별 `새로 고침` 버튼(`data-mcp-refresh`), `hooksWatch.ts` 기반 3단계 훅 미승인 경고(`#settings` 톱니바퀴 빨간 점·제어 탭 빨간 점·코덱스 훅 `--error` 경고, 앱 시작 1회/창 복귀 30초/제어 탭 2초/끔 즉시 해제). 검증: 단위 **587건**(37파일), Rust **86건**(1 무시), `cargo xwin check --tests`, `settings` 14건, `panes` 15건 통과.
+  - 별도 기기 조치(대표님 요청): 맥 미니·맥북에어·오멘 3대의 `~/.codex/config.toml` `[marketplaces.ponytail]`을 로컬 사본(`~/.codex/local-marketplaces/ponytail`)으로 고정해 훅 재승인 풀림 방지(원본 백업 `.bak-ponytail-git`, 3대 모두 `trusted` 및 캐시 불변 확인).
+- **UI/UX 개편 묶음(2026-12-11, `8f53f88`~`11d419b`, `v0.1.23` 포함)**:
+  - **대화맵 수정(`8f53f88`)**: 11개 전체 테마 선택 행 채움 대비·호버 80% 글자 대비(≥ 4.5)·5px 브리지 + 0.32초 닫힘 유예·좁은 칸 폭 제한·하단 `↓` 버튼 z-index 분리.
+  - **오른쪽 창 개편(`016ce73`, `2d7ffc0`)**: `#card-col`/`cardcol.ts` 제거 → `columns.ts` 3열 고정(확인 카드 항상 역할 아래, 띠 자동 펼침·`reveal` 스크롤), 오피스(기본 펼침·접힘 시 언마운트)와 역할(기본 접힘·`역할`/`바꾸기`/펼치기만) 개별 접기, 화살표 제목 왼쪽 줄맞춤(`⌄ 오피스`/`⌄ 역할`).
+  - **설정 스위치 통일 및 창 닫기 `×`(`30ed4a3`, `fa80d12`, `1d28cb4`)**: 공용 `Switch.tsx`(11개 테마 ≥ 3.03:1)로 알림·제어 켬/끔 한 줄 스위치 통일, 다중 챕터 구분선·여백, 공용 `CloseButton.tsx`(28px 둥근 네모 `SquareX`)로 열람·즉시반영 창 4곳(설정·도움말·AI 연결·사용량) 우측 상단 구석 대칭 배치 및 설정·도움말 8개 탭 오른쪽 여백 통일.
+  - **Better 스킬 8종 점검 9건(`11d419b`)**: `.veil` `--tour-scrim` + `.sheet` 테두리/그림자, 대화맵 150ms 열림 지연·`--border` 눈금·`N번째 말`, 일반·채운·카드 버튼 hover, 확인 카드 3버튼 1+2 배치, 맨 아래로 동작 줄이기, 방 삭제 창 제목 `방 삭제`, MCP 소제목 17px, `SquareX` hover 네모 겹침 제거.
+- **`v0.1.22` 실기 검증 및 배포(2026-12-10, `46a8e30`)**:
   - 맥 미니 공증 `v0.1.22` 설치·실증(Apple 공증 Accepted `7e0c9011-765c-415c-b5c7-4a20d7696bb6`, `spctl` `Notarized Developer ID`, DMG `10,653,847 B`, 기존 DB 6방/90메시지 무결성 `ok`·데이터 해시 일치, 종료 후 잔여 프로세스 0개) 및 오멘 NSIS `v0.1.22` 설치·실증(Rust 72/72, NSIS `4,149,393 B` SHA-256/`cmp` 일치, `/S` 설치·제어 탭/일반 방 대화 확인, 오류 0건, 종료 후 프로세스 0개, DB 무결성 `ok`) 통과. `sign windows`·`manifest`(`darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`)·`npm run publish` 완료.
 - **긴 대화창 성능 개선, SQLite 최적화, 오르카식 대화 맵(2026-12-10, `v0.1.22` 포함)**:
   - 클로드 Opus(`high`) 500개 방 실측 진단·설계 → 대표님 확정(DOM 항상 60개 유지, 1,500개 방 기준 실측, SQLite 3종 최적화, 오르카식 대화 맵 압축) → 코덱스 Sol(`medium`) 구현·WebKit 실측 → 클로드 Opus(`high`) 교차 검토(필수 1건 0.6배율 짧은 말 `up`/`down` 무한 핑퐁 + 권장 3건 스크롤바 겹침 등 발견·수정 후 재검토 최종 **통과**, 필수 0건) 및 `docs/기술명세.md`·`CLAUDE.md` 갱신.
