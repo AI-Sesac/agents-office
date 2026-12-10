@@ -84,7 +84,7 @@ for c in claude codex agy; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 559건(시험 파일 36개)
+npm test                              # 단위 시험 570건(시험 파일 36개)
 (cd src-tauri && cargo test)          # Rust 시험 79건
 npm run test:scripts                  # 배포 스크립트 시험 6건(가짜 키로 업데이트 서명과 latest.json)
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)

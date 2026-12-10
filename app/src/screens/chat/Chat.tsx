@@ -328,6 +328,10 @@ const MapRow = memo(function MapRow({ m, n, active, go }: {
 export const ChatMap = memo(function ChatMap({ users, spot, onGo, dayTick }: { users: Message[]; spot: number; onGo: (id: string) => void; dayTick: string }) {
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
   // 긴 방에서는 숨겨진 목록의 줄을 처음 열 때 그린다.
   const showRows = users.length <= 100 || opened;
   const rows = useMemo(() => showRows ? filterMap(users, query) : [], [users, query, showRows]);
@@ -354,20 +358,29 @@ export const ChatMap = memo(function ChatMap({ users, spot, onGo, dayTick }: { u
   const scrollCurrent = useCallback(() => {
     list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
   }, []);
+  const visible = hovered || focused;
   useLayoutEffect(() => {
-    if (opened) scrollCurrent();
-  }, [opened, scrollCurrent]);
-  const show = () => {
-    if (showRows) scrollCurrent();
-    else setOpened(true);
-  };
+    if (visible && showRows) scrollCurrent();
+  }, [visible, showRows, scrollCurrent]);
   const go = useCallback((id: string) => {
     onGo(id);
     (document.activeElement as HTMLElement | null)?.blur();
   }, [onGo]);
   return (
-    <nav className="map" id="map" ref={nav} aria-label="대화 맵" style={{ "--map-room": `${room}px` } as React.CSSProperties} onMouseEnter={show} onFocus={show} onKeyDown={(e) => { if (e.key === "Escape") (document.activeElement as HTMLElement | null)?.blur(); }}>
-      <div className="map-list" id="map-list">
+    <nav className="map" id="map" ref={nav} aria-label="대화 맵" style={{ "--map-room": `${room}px` } as React.CSSProperties}
+      onMouseEnter={() => {
+        clearTimeout(closeTimer.current);
+        setHovered(true);
+        setOpened(true);
+      }}
+      onMouseLeave={() => {
+        clearTimeout(closeTimer.current);
+        closeTimer.current = setTimeout(() => setHovered(false), 320);
+      }}
+      onFocus={() => { setFocused(true); setOpened(true); }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
+      onKeyDown={(e) => { if (e.key === "Escape") (document.activeElement as HTMLElement | null)?.blur(); }}>
+      <div className="map-list" id="map-list" style={{ display: visible ? "flex" : undefined }}>
         <label className="map-find">
           <Glyph name="search" size={18} />
           <input id="map-find" aria-label="찾기" placeholder="찾기" value={query} onChange={(e) => setQuery(e.target.value)} />

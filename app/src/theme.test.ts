@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { SIZE_STEPS, THEMES, THEME_IDS, cssVars, parseMode, parseSize, resolveTheme, saveSize, sizeKey, sizeScale, stepSize, termColors } from "./theme";
 
@@ -9,6 +10,18 @@ function contrast(a: string, b: string): number {
   };
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
+}
+
+// 실제 CSS에서 선택과 hover의 섞는 비율을 읽는다.
+const mapMix = [...readFileSync(new URL("./styles.css", import.meta.url), "utf8")
+  .matchAll(/^\.map-list li button\[aria-current="true"\](:hover)? \{ background: color-mix\(in srgb, var\(--sel\) (\d+)%, var\(--ink\)\)/gm)];
+
+function mixHex(a: string, b: string, aPercent: number): string {
+  return "#" + [1, 3, 5].map((i) => {
+    const first = parseInt(a.slice(i, i + 2), 16);
+    const second = parseInt(b.slice(i, i + 2), 16);
+    return Math.round((first * aPercent + second * (100 - aPercent)) / 100).toString(16).padStart(2, "0");
+  }).join("");
 }
 
 describe("테마", () => {
@@ -51,6 +64,16 @@ describe("테마", () => {
     expect(contrast(vars["--wait"], vars["--bg"]), "대기").toBeGreaterThanOrEqual(3);
     expect(vars["--idle"]).toBe(vars["--border"]);
     expect(contrast(vars["--idle"], vars["--side"]), "슬립").toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(THEME_IDS)("%s: 대화 맵의 선택과 호버를 구분할 수 있고 글자가 읽힌다", (id) => {
+    const { bg, sel, ink } = THEMES[id];
+    const selected = mixHex(sel, ink, Number(mapMix.find((match) => !match[1])?.[2]));
+    const hovered = mixHex(sel, ink, Number(mapMix.find((match) => match[1])?.[2]));
+    expect(contrast(bg, selected), "팝업과 선택 행").toBeGreaterThanOrEqual(1.5);
+    expect(contrast(selected, hovered), "선택 행과 호버").toBeGreaterThanOrEqual(1.17);
+    expect(contrast(ink, selected), "선택 행 글자").toBeGreaterThanOrEqual(4.5);
+    expect(contrast(ink, hovered), "호버 글자").toBeGreaterThanOrEqual(4.5);
   });
 
   it.each(THEME_IDS)("%s: 상태 줄의 AI 표시가 바탕과 구별된다", (id) => {

@@ -219,8 +219,7 @@ for (const size of [300, 1500]) test(`실제 WebKit의 ${size}개 대화 열기,
   await p.waitForFunction("!document.getElementById('to-end')");
   const { mapRows, mapListMs } = await page(p, async (expected) => {
     const panel = document.getElementById('map-list'), started = performance.now();
-    panel.style.display = 'flex';
-    document.querySelector('#map .tick[aria-current="true"]').dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    document.querySelector('#map .tick[aria-current="true"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
     while (panel.querySelectorAll('[data-map-row]').length !== expected) {
       if (performance.now() - started > 5000) throw Error('대화 맵 목록 로딩 시간 초과');
       await frame();
@@ -237,7 +236,8 @@ for (const size of [300, 1500]) test(`실제 WebKit의 ${size}개 대화 열기,
     expect(await p.getAttribute(selector, 'aria-current')).toBe('true');
     expect(await p.getAttribute('#map .tick[aria-current="true"]', 'data-map')).toBe(target);
   }
-  await p.evaluate("(document.getElementById('map-list').style.display = '', true)");
+  await p.evaluate("(document.querySelector('#map .tick').dispatchEvent(new MouseEvent('mouseout', { bubbles: true })), true)");
+  await p.waitForFunction("getComputedStyle(document.getElementById('map-list')).display === 'none'");
 
   const position = () => page(p, () => {
     const el = logNode(), top = el.getBoundingClientRect().top;

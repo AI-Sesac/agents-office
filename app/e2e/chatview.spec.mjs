@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, inv, setText, createRoom, openRoom, makeFast } from './fixtures.mjs';
+import { test, expect, inv, setText, createRoom, openRoom, makeFast, keep } from './fixtures.mjs';
 
 // 대화창의 편의: 보던 자리 기억, 맨 아래로, 새 메시지 선, 걸린 시간과 남긴 시각, 대화 맵. 실제 클로드를 한 번 부른다(가벼운 모델과 낮은 추론 수준).
 // 같은 자료 폴더에서 다시 돌려도 겹치지 않게 이름과 id에 번호를 붙인다.
@@ -198,9 +198,8 @@ test('대화 맵: 내 말마다 눈금, 목록에서 찾고 누르면 그 말로
   expect(await p.count('#map .tick[aria-current="true"]')).toBe(1);
   // 목록은 평소에 숨어 있다.
   expect(await p.evaluate(`getComputedStyle(document.getElementById('map-list')).display`)).toBe('none');
-  // 눈금에 포커스가 가면 목록이 열린다. 시험 창은 포커스를 뺏지 않아 :focus-within이 듣지 않으므로, 규칙을 확인하고 목록을 열어 둔다.
-  expect(await p.evaluate(`[...document.styleSheets].flatMap((s) => [...s.cssRules]).some((r) => r.selectorText?.includes('.map:focus-within .map-list') && r.style.display === 'flex')`)).toBe(true);
-  await p.evaluate(`(document.getElementById('map-list').style.display = 'flex', true)`);
+  await p.hover('#map .tick[aria-current="true"]');
+  await p.waitForSelector('#map-find');
   expect(await p.count('#map-list [data-map-row]')).toBe(users.length);
   await setText(p, '#map-find', '10번째');
   await p.waitForFunction(`document.querySelectorAll('#map-list [data-map-row]').length === 1`);
@@ -211,7 +210,8 @@ test('대화 맵: 내 말마다 눈금, 목록에서 찾고 누르면 그 말로
   // 지금 위치가 그 말로 바뀐다.
   await p.waitForFunction(`document.querySelector('#map .tick[aria-current="true"]').dataset.map === '${target.id}'`, 5000);
   await setText(p, '#map-find', '');
-  await p.evaluate(`(document.getElementById('map-list').style.display = '', true)`);
+  await p.evaluate(`(document.querySelector('#map .tick').dispatchEvent(new MouseEvent('mouseout', { bubbles: true })), true)`);
+  await p.waitForFunction("getComputedStyle(document.getElementById('map-list')).display === 'none'");
   // 분할로 낮아지면 간격과 눈금 수를 높이에 맞춘다. 지금 위치의 눈금은 남는다.
   const inside = `(() => { const box = document.querySelector('#part-talk .logwrap').getBoundingClientRect(); const t = document.querySelector('#map .ticks').getBoundingClientRect(); return t.top >= box.top && t.bottom <= box.bottom; })()`;
   await p.waitForFunction(inside);
@@ -223,6 +223,174 @@ test('대화 맵: 내 말마다 눈금, 목록에서 찾고 누르면 그 말로
   await panes(p, 'talk');
   await p.waitForFunction(hasTickCount);
   await p.waitForFunction(inside);
+});
+
+test('대화 맵: 선택 행과 포인터 이동, 스크롤 막대와 맨 아래로 단추', async ({ tauriPage: p }) => {
+  const savedTheme = await p.evaluate("localStorage.getItem('office.theme')");
+  const restoreTheme = await keep(p, 'office.theme');
+  const theme = async (name) => {
+    await p.click('#settings');
+    await p.click(`#settings-theme [data-item="${name}"]`);
+    await p.click('#settings-close');
+  };
+  const shown = "getComputedStyle(document.getElementById('map-list')).display === 'flex'";
+  const tick = '#map .tick[aria-current="true"]';
+  const current = '#map-list [aria-current="true"]';
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // 시험 드라이버는 실제 포인터를 움직이지 않으므로 WebKit의 좌표 판정으로 진입과 이탈을 보낸다.
+  let previous = [0, 0];
+  const move = async (point) => {
+    const hit = await p.evaluate(`(() => {
+      const from = document.elementFromPoint(...${JSON.stringify(previous)});
+      const to = document.elementFromPoint(...${JSON.stringify(point)});
+      if (from !== to) {
+        from?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: to }));
+        to?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: from }));
+      }
+      return to?.closest('#map-list') ? 'panel' : to?.closest('#map') ? 'map' : 'outside';
+    })()`);
+    previous = point;
+    return hit;
+  };
+  const rect = (selector) => p.evaluate(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`);
+  const center = (box) => [box.left + box.width / 2, box.top + box.height / 2];
+  const open = async () => {
+    expect(await move(center(await rect(tick)))).toBe('map');
+    await p.waitForFunction(shown);
+  };
+  try {
+    await scrollTo(p, 'document.getElementById("log").scrollHeight / 2');
+    await p.waitForSelector('#to-end');
+    for (const name of ['dark', 'light', 'solarized-dark']) {
+      await theme(name);
+      await p.waitForFunction(`document.documentElement.dataset.palette === '${name}'`);
+      await open();
+      const colors = await p.evaluate(`(() => {
+        const row = document.querySelector('${current}'), panel = row.closest('#map-list');
+        const rules = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]);
+        const rule = rules.find(rule => rule.selectorText === '.map-list li button[aria-current="true"]:hover');
+        const selector = rule.selectorText;
+        const ink = getComputedStyle(row).color;
+        const selected = getComputedStyle(row).backgroundColor;
+        const bg = getComputedStyle(panel).backgroundColor;
+        let hover;
+        try {
+          // 합성 마우스 이벤트는 :hover를 켜지 않는다. 같은 규칙을 이 행에 적용해 계산색을 읽는다.
+          rule.selectorText = selector.replace(':hover', ':is(button)');
+          hover = getComputedStyle(row).backgroundColor;
+        } finally {
+          rule.selectorText = selector;
+        }
+        const ctx = document.createElement('canvas').getContext('2d');
+        const luminance = (color) => {
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => {
+            const s = v / 255;
+            return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4;
+          });
+          return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+        };
+        const ratio = (a, b) => {
+          const [lo, hi] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+          return (hi + .05) / (lo + .05);
+        };
+        return { bg, selected, hover, fill: ratio(bg, selected), change: ratio(selected, hover), text: Math.min(ratio(ink, selected), ratio(ink, hover)) };
+      })()`);
+      console.log(name, colors);
+      expect(colors.fill).toBeGreaterThanOrEqual(1.45);
+      expect(colors.change).toBeGreaterThanOrEqual(1.15);
+      expect(colors.text).toBeGreaterThanOrEqual(4.5);
+      if (process.env.OFFICE_CHATMAP_SHOTS) {
+        // 화면 캡처는 WebKit에서 바뀐 레이어가 합성된 뒤 찍는다.
+        await wait(400);
+        await p.screenshot({ path: `/tmp/chatmap-${name === 'solarized-dark' ? 'solarized' : name}.png` });
+      }
+      await move([0, 0]);
+      await p.waitForFunction(`!(${shown})`);
+    }
+
+    await open();
+    const map = await rect('#map'), panel = await rect('#map-list'), log = await rect('#log'), end = await rect('#to-end');
+    expect(log.right - map.right).toBe(14);
+    expect(map.left - panel.right).toBe(4);
+    const y = map.top + map.height / 2;
+    for (let x = log.right - 11.5; x < log.right; x++) {
+      expect(await move([x, y])).toBe('outside');
+    }
+    await open();
+    expect(await move([panel.right + 2, y])).toBe('panel');
+    await wait(400);
+    expect(await p.evaluate(shown)).toBe(true);
+    expect(await move([panel.right - 40, y])).toBe('panel');
+    const overlap = (a, b) => [(Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2, (Math.max(a.top, b.top) + Math.min(a.bottom, b.bottom)) / 2];
+    expect(Math.min(panel.right, end.right)).toBeGreaterThan(Math.max(panel.left, end.left));
+    expect(Math.min(panel.bottom, end.bottom)).toBeGreaterThan(Math.max(panel.top, end.top));
+    expect(await move(overlap(end, panel))).toBe('panel');
+
+    const list = '#map-list ul';
+    for (const bottom of [false, true]) {
+      await open();
+      const rows = await rect(list);
+      const edge = bottom ? rows.bottom : rows.top;
+      const stripEdge = bottom ? map.bottom : map.top;
+      expect(bottom ? edge - stripEdge : stripEdge - edge).toBeGreaterThan(0);
+      expect(await move([map.left + 2, (edge + stripEdge) / 2])).toBe('outside');
+      await wait(100);
+      expect(await p.evaluate(shown)).toBe(true);
+      const point = [rows.right - 40, edge + (bottom ? -12 : 12)];
+      expect(await move(point)).toBe('panel');
+      expect(await p.evaluate(`(() => {
+        const el = document.querySelector('${list}');
+        const was = el.scrollTop;
+        el.scrollTop = was < el.scrollHeight - el.clientHeight ? was + 42 : was - 42;
+        return el.scrollTop !== was;
+      })()`)).toBe(true);
+      await wait(400);
+      expect(await p.evaluate(shown)).toBe(true);
+      const target = await p.evaluate(`document.elementFromPoint(...${JSON.stringify(point)}).closest('[data-map-row]').dataset.mapRow`);
+      await p.mouse.click(...point);
+      await p.waitForFunction(`document.getElementById('m-${target}').classList.contains('flash')`);
+    }
+    await p.evaluate("(document.getElementById('map-find').focus(), true)");
+    await move([0, 0]);
+    await wait(400);
+    expect(await p.evaluate(shown)).toBe(true);
+    await p.evaluate("(document.getElementById('map-find').blur(), true)");
+    await p.waitForFunction(`!(${shown})`);
+    await p.evaluate(`(document.querySelector('${tick}').focus(), true)`);
+    await p.waitForFunction(shown);
+    await p.evaluate("(document.activeElement.blur(), true)");
+    await p.waitForFunction(`!(${shown})`);
+  } finally {
+    try {
+      await theme(savedTheme ?? 'system');
+    } finally {
+      await restoreTheme();
+    }
+  }
+});
+
+test('대화 맵: 좁은 대화 칸에서도 팝업이 잘리지 않는다', async ({ tauriPage: p }) => {
+  const width = await p.evaluate("document.querySelector('.chat').style.maxWidth");
+  try {
+    await p.evaluate(`(document.querySelector('.chat').style.maxWidth = '420px', true)`);
+    await p.hover('#map .tick[aria-current="true"]');
+    await p.waitForSelector('#map-find');
+    const bounds = await p.evaluate(`(() => {
+      const box = document.querySelector('.logwrap').getBoundingClientRect();
+      const panel = document.getElementById('map-list').getBoundingClientRect();
+      const map = document.getElementById('map').getBoundingClientRect();
+      return { chat: box.width, panel: panel.width, left: panel.left - box.left, gap: map.left - panel.right, right: box.right - map.right };
+    })()`);
+    expect(bounds).toEqual({ chat: 420, panel: 364, left: 14, gap: 4, right: 14 });
+  } finally {
+    await p.evaluate(`(() => {
+      document.querySelector('#map .tick').dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+      document.querySelector('.chat').style.maxWidth = ${JSON.stringify(width)};
+      return true;
+    })()`);
+  }
 });
 
 test('왼쪽 칸을 접고 펴도 맨 아래와 보던 말을 지킨다', async ({ tauriPage: p }) => {
