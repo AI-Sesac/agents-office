@@ -864,7 +864,7 @@ export default function App({ backend }: { backend: Backend }) {
     setUsageOpen(!usageOpen);
   };
 
-  const rolesTitle = <h2><button type="button" id="roles-fold" className="fold-title" aria-expanded={!rolesShut} title={rolesShut ? "펼치기" : "접기"} onClick={toggleRoles}>역할<Glyph name={rolesShut ? "chevDown" : "chevUp"} size={18} /></button></h2>;
+  const rolesTitle = <h2><button type="button" id="roles-fold" className="fold-title" aria-expanded={!rolesShut} title={rolesShut ? "펼치기" : "접기"} onClick={toggleRoles}><Glyph name={rolesShut ? "chevDown" : "chevUp"} size={18} />역할</button></h2>;
   const layout = (
     <div className="app" data-side-rail={sideRailed || undefined} data-rail={infoRailed || undefined}>
       <nav className="side" data-rail={sideRailed || undefined} onClick={sideRailed ? (e) => {
@@ -1013,7 +1013,7 @@ export default function App({ backend }: { backend: Backend }) {
         {/* 옆으로 접는 단추: 칸의 맨 위, 작은 오피스 위에 자리를 두고 오른쪽 끝에 둔다. 접어도 같은 자리에 있고, 방 머리줄의 단추들과 높이가 같다. */}
         {room && (
           <div className="info-top">
-            {!railed && <h2><button type="button" id="office-fold" className="fold-title" aria-expanded={!officeShut} title={officeShut ? "펼치기" : "접기"} onClick={toggleOffice}>오피스<Glyph name={officeShut ? "chevDown" : "chevUp"} size={18} /></button></h2>}
+            {!railed && <h2><button type="button" id="office-fold" className="fold-title" aria-expanded={!officeShut} title={officeShut ? "펼치기" : "접기"} onClick={toggleOffice}><Glyph name={officeShut ? "chevDown" : "chevUp"} size={18} />오피스</button></h2>}
             <button type="button" id="info-side" className="icon" aria-label={railed ? "오른쪽 칸 펼치기" : "오른쪽 칸 접기"} title={railed ? "펼치기" : "접기"} aria-expanded={!railed} onClick={(e) => { e.stopPropagation(); toggleRail(); }}><Glyph name={railed ? "panelRight" : "panelRightOpen"} size={20} /></button>
           </div>
         )}

@@ -190,6 +190,18 @@ const stored = (p, key) => p.evaluate(`localStorage.getItem(${JSON.stringify(key
 const collapse = async (p, id) => {
   if (await p.count(`#${id}[aria-expanded="true"]`)) await p.click(`#${id}`);
 };
+const expectFoldAlignment = async (p) => {
+  const [office, roles] = await p.evaluate(`['#office-fold', '#roles-fold'].map(sel => {
+    const button = document.querySelector(sel);
+    const svg = button.querySelector('svg').getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents([...button.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()));
+    return { left: svg.left, right: svg.right, textLeft: text.getBoundingClientRect().left };
+  })`);
+  for (const { right, textLeft } of [office, roles]) expect(right).toBeLessThan(textLeft);
+  expect(Math.abs(office.left - roles.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(office.textLeft - roles.textLeft)).toBeLessThanOrEqual(1);
+};
 
 async function closeCards(p, count) {
   for (const c of (await inv(p, 'confirm_list', { roomId: room.id })).ok) {
@@ -283,6 +295,7 @@ test('1:1 방의 역할을 접으면 팀으로, 사용량과 새 대화가 숨�
   await p.waitForSelector('#room-solo');
   try {
     await collapse(p, 'roles-fold');
+    await expectFoldAlignment(p);
     expect(await sectionButtons(p, 'room-solo')).toEqual(['roles-fold', 'roles-edit']);
     expect(await p.count('#to-team, #room-solo .meter, #room-solo [data-renew]')).toBe(0);
     await p.click('#roles-fold');
@@ -318,6 +331,7 @@ test('오른쪽 띠와 오피스, 역할의 접힘은 서로 독립이다', asyn
   const railKey = 'office.info.rail';
   const before = await stored(p, railKey);
   for (const id of ids) await collapse(p, id);
+  await expectFoldAlignment(p);
   expect(await stored(p, railKey)).toBe(before);
   await p.click('#info-side');
   expect(await p.count('#office-fold, #roles-fold')).toBe(0);
@@ -469,9 +483,15 @@ test('왼쪽 띠와 상태 줄은 두 너비, 두 높이, 다섯 배율에서 �
             const brand = document.querySelector('.brand');
             return brand.lastElementChild.getBoundingClientRect().right <= brand.getBoundingClientRect().right + 1;
           })()`), `브랜드 ${width} × ${height} ${percent}%`).toBe(true);
-          const heights = () => p.evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
-            resolve(['.app', 'main.chat', '#log'].map(sel => document.querySelector(sel).getBoundingClientRect().height));
-          })))`);
+          const heights = () => p.evaluate(`new Promise(resolve => {
+            const read = () => resolve(['.app', 'main.chat', '#log'].map(sel => document.querySelector(sel).getBoundingClientRect().height));
+            // 가려진 웹뷰에서는 화면 갱신 콜백이 멈출 수 있다.
+            const fallback = setTimeout(read, 250);
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              clearTimeout(fallback);
+              read();
+            }));
+          })`);
           const before = await heights();
           for (const folded of [false, true]) {
             if (folded) {
