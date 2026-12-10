@@ -22,8 +22,10 @@
 
 새 세션은 여기부터 본다. 세션을 넘길 때마다 이 칸을 새로 쓴다.
 
-- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). 공개 릴리스는 **`v0.1.21`**(`e98c493`)까지 올렸고, 그 위에 Stage A(`9c5f5a9`), Stage B(`a9a1c8b`), 코덱스 훅 `(승인 필요)` 표시(`16356b2`)를 `origin/main`에 푸시했으며, **긴 대화창 성능 개선·SQLite 최적화·오르카식 대화 맵**을 로컬 커밋으로 쌓았다(`v0.1.22` 릴리스 준비 중).
-- **긴 대화창 성능 개선, SQLite 최적화, 오르카식 대화 맵(2026-12-10, `v0.1.22` 준비)**:
+- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). 공개 릴리스는 **`v0.1.22`**(`46a8e30`)까지 올렸다(`https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.22`). 맥 미니(`/Applications/Agent Office.app`)와 오멘(NSIS)에 직접 설치·실기 검증을 마쳤고, 맥북에어는 앱 안 자동 업데이트로 올릴 수 있다. 변경 사항은 `docs/릴리스/v0.1.22.md`.
+- **`v0.1.22` 실기 검증 및 배포(2026-12-10)**:
+  - 맥 미니 공증 `v0.1.22` 설치·실증(Apple 공증 Accepted `7e0c9011-765c-415c-b5c7-4a20d7696bb6`, `spctl` `Notarized Developer ID`, DMG `10,653,847 B`, 기존 DB 6방/90메시지 무결성 `ok`·데이터 해시 일치, 종료 후 잔여 프로세스 0개) 및 오멘 NSIS `v0.1.22` 설치·실증(Rust 72/72, NSIS `4,149,393 B` SHA-256/`cmp` 일치, `/S` 설치·제어 탭/일반 방 대화 확인, 오류 0건, 종료 후 프로세스 0개, DB 무결성 `ok`) 통과. `sign windows`·`manifest`(`darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`)·`npm run publish` 완료.
+- **긴 대화창 성능 개선, SQLite 최적화, 오르카식 대화 맵(2026-12-10, `v0.1.22` 포함)**:
   - 클로드 Opus(`high`) 500개 방 실측 진단·설계 → 대표님 확정(DOM 항상 60개 유지, 1,500개 방 기준 실측, SQLite 3종 최적화, 오르카식 대화 맵 압축) → 코덱스 Sol(`medium`) 구현·WebKit 실측 → 클로드 Opus(`high`) 교차 검토(필수 1건 0.6배율 짧은 말 `up`/`down` 무한 핑퐁 + 권장 3건 스크롤바 겹침 등 발견·수정 후 재검토 최종 **통과**, 필수 0건) 및 `docs/기술명세.md`·`CLAUDE.md` 갱신.
   - 주요 변경: `chatwindow.ts` 양방향 슬라이딩 윈도우(`WIN_MIN=80, WIN=60, STEP=20, EDGE=1.5`, 스크롤 방향 조건·`lastTop` 보정·`retainVisible`·`onWheel`), `MessageRow`/`Md`/`ChatMap` 메모이제이션 및 `keep` 객체 재사용, `App.tsx` 스트리밍 `live` rAF/50ms 묶기, 오르카식 대화 맵(5~16px 적응형 간격, `.log` `padding-right: 40px`·`.map` `right: 14px`로 12px 스크롤바 회피, 큰 방 숨은 목록 지연 마운트), `store.rs` SQLite WAL 권장 PRAGMA 4종(`synchronous=normal`, `busy_timeout=5000`, `cache_size=-16000`, `temp_store=memory`)·`attachments(message_id)`/`confirms(room_id)` 인덱스·`message_list` 배치 첨부 조회(DB 판 14 유지).
   - 검증: 단위 **559건**(36파일), Rust **79건**, `cargo xwin check --tests`, 계약 스냅숏 변경 0줄, 실제 WebKit `perf.spec.mjs` **3건**(300개 방 열기 408→149ms·스트리밍 55→1ms, **1,500개 방** 열기 179ms·SQLite 조회 5.75ms·스트리밍 1ms·최대 1,492노드·튐 0.64px·50ms 초과 스크롤 0회, 0.6배율 짧은 말 200개 첫 말 도달·손 뗀 60프레임 교체 0회) 및 회귀 e2e 65건/33건 통과.
@@ -96,7 +98,7 @@
   - **인앱 자동 업데이트(`tauri-plugin-updater`) 및 새 버전 영역 아이콘화 1차(`v0.1.15`, 2026-12-09)**: 클로드 Fable 5.2(`high`) 설계 → 대표님 3건 확정(서명 키 맥 미니 단독 보관·대표님 백업, AI 작업 중 업데이트 막기, 방 목록 위 한 줄 알림) → 코덱스 Sol 1~4단계 구현 + 클로드 Opus 아이콘 점검(1차 새 버전 영역 아이콘화 반영) → 클로드 Opus 5단계 도움말·문서 7개 및 `docs/릴리스/v0.1.15.md` 갱신 → 클로드 Fable 5.2(`high`) 6단계 교차 검토(필수 2건·권장 4건 보완 후 재검토 최종 **통과**) → 로컬 `0.0.1 → 0.1.15` 실제 교체·재시작·터미널 정리 예행연습 맥 미니·오멘 양쪽 통과(오멘 SmartScreen/UAC 팝업 없음) → `v0.1.15` 공개 릴리스 게시 및 맥 미니·오멘 설치 완료.
   - 검증: 단위 292건(`update.test.ts` 21건), `tsc --noEmit`, `npm run build`, `npm run test:scripts` 6건, Rust `cargo test --lib` 25건(오멘 24/25 통과; `running_count_excludes_finished_terminals` 1건은 Windows ConPTY 테스트 픽스처 DSR 미응답 문제로 진단, 실제 앱 로직 정상), `cargo check`(기본·e2e·윈도우 크로스 `cargo xwin check`), `e2e:build`, `update.spec.mjs` 6건, `help.spec.mjs` 2건, 기존 회귀(`backend` 12, `rooms` 12, `terminal` 6), `shot.spec.mjs` 1440×900 헤더 한 줄 확인 통과.
 - **다음 작업 (대표님 확정, 2026-12-10)**: 순서와 내용은 아래 "그다음"이 기준이다.
-  - ~~① 좌측 방 목록 칸 접기(우측 칸과 같은 방식)~~ (`v0.1.21` 배포) → ~~긴 대화창 느려짐 개선(실사용자 피드백)~~ (`v0.1.22` 준비 중) → **프론트엔드 안전 리팩토링 Phase 3~4(현재 문제 해결까지 잠정 보류)** → ② 만드는 네이티브 데스크톱 앱 창 제어(맥 설정 창 권한 연동) → ③ 폰 화면과 집 밖 접속 → ④ 오피스 3D 다듬기(팀원 작업 후 병합, 보류) → ⑤ 윈도우 남은 실기 확인과 코드 서명.
+  - ~~① 좌측 방 목록 칸 접기(우측 칸과 같은 방식)~~ (`v0.1.21` 배포) → ~~긴 대화창 느려짐 개선(실사용자 피드백)~~ (`v0.1.22` 배포) → **오른쪽 칸 개편(별도 카드 칸 제거 + 3D 오피스·역할 개별 접기, 역할 기본 접힘, 제안 논의 중)** → **프론트엔드 안전 리팩토링 Phase 3~4(잠정 보류)** → ② 만드는 네이티브 데스크톱 앱 창 제어(맥 설정 창 권한 연동) → ③ 폰 화면과 집 밖 접속 → ④ 오피스 3D 다듬기(팀원 작업 후 병합, 보류) → ⑤ 윈도우 남은 실기 확인과 코드 서명.
 
 ### 지난 기록
 
