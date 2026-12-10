@@ -33,7 +33,15 @@ test('누르면 사용량 창이 뜨고, AI마다 플랜과 모든 한도가 보
   expect((await windows('codex')).some((w) => /^(주간|\d+일)/.test(w))).toBe(true);
   expect((await windows('gemini')).length).toBeGreaterThan(0);
   for (const ai of ['claude', 'codex']) expect(await p.textContent(`#usage-pop [data-usage="${ai}"] .plan`)).toMatch(/^: \S+/);
-  for (const reset of await p.allTextContents('#usage-pop .wr .reset')) expect(reset).toMatch(/후 초기화$/);
+  const rows = await p.evaluate(`Array.from(document.querySelectorAll('#usage-pop .wr[data-window]'), (row) => ({
+    ai: row.closest('[data-usage]').dataset.usage,
+    used: row.querySelector('.pct').textContent,
+    reset: row.querySelector('.reset').textContent,
+  }))`);
+  for (const { ai, used, reset } of rows) {
+    // agy는 아직 쓰지 않은 한도의 초기화 시각을 생략한다.
+    expect(reset).toMatch(ai === 'gemini' && used === '0%' ? /^(?:.*후 초기화)?$/ : /후 초기화$/);
+  }
 });
 
 test('새로 고침은 읽는 동안 아이콘이 돌며 "확인 중"이고, 끝나면 읽은 시각을 보인다', async ({ tauriPage: p }) => {
@@ -42,7 +50,8 @@ test('새로 고침은 읽는 동안 아이콘이 돌며 "확인 중"이고, 끝
   await p.click('#usage-refresh');
   await p.waitForFunction(`document.getElementById('usage-refresh').getAttribute('aria-busy') === 'true'`, 5000);
   await expect(p.locator('#usage-at')).toHaveText('확인 중');
-  expect(await p.evaluate(`getComputedStyle(document.querySelector('#usage-refresh svg')).animationName`)).toBe('spin');
+  const reduced = await p.evaluate(`matchMedia('(prefers-reduced-motion: reduce)').matches`);
+  expect(await p.evaluate(`getComputedStyle(document.querySelector('#usage-refresh svg')).animationName`)).toBe(reduced ? 'none' : 'spin');
   await p.waitForFunction(`!document.getElementById('usage-refresh').disabled`, 60000);
   await expect(p.locator('#usage-at')).toHaveText(/^(오전|오후) \d{1,2}:\d{2} 기준$/);
   // 다시 읽는 동안에도 앞의 값을 보였으므로 막대가 사라지지 않았다.

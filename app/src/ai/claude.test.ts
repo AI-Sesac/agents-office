@@ -70,6 +70,13 @@ describe("클로드 옵션", () => {
       for (const bad of ALL) expect(args).not.toContain(bad);
     }
   });
+  it("읽기 역할에만 웹 도구를 사전 허용한다", () => {
+    const read = claudeArgs({ resume: null, write: false, level: "high" });
+    const allow = read.indexOf("--allowedTools");
+    expect(allow).toBeGreaterThan(-1);
+    expect(read[allow + 1]).toBe("WebFetch,WebSearch");
+    expect(claudeArgs({ resume: null, write: true, level: "high" })).not.toContain("--allowedTools");
+  });
   it("스킬은 읽고, 훅, MCP 서버, 지침은 끈다", () => {
     const args = claudeArgs({ resume: null, write: true, level: "high" });
     expect(args).not.toContain("--safe-mode");
@@ -117,5 +124,21 @@ describe("클로드 옵션", () => {
     expect(claudeLoggedIn('{\n "loggedIn": true,\n "authMethod": "claude.ai"\n}')).toBe(true);
     expect(claudeLoggedIn('{ "loggedIn": false, "authMethod": "none" }')).toBe(false);
     expect(claudeLoggedIn("")).toBe(false);
+    expect(claudeLoggedIn("Error: auth status failed")).toBe(false);
+  });
+  it("상태 앞뒤에 공지가 있어도 JSON의 로그인 여부를 읽는다", () => {
+    const output = (loggedIn: boolean) => `Update available
+Warning: unknown setting {theme}
+{
+  "details": {
+    "message": "Use {literal} here"
+  },
+  "loggedIn": ${loggedIn}
+}
+Warning: deprecated setting
+Try again after updating`;
+    expect(claudeLoggedIn(output(true))).toBe(true);
+    expect(claudeLoggedIn(output(false))).toBe(false);
+    expect(claudeLoggedIn('{\n"details":\n{\n"loggedIn":true\n}\n}')).toBe(false);
   });
 });

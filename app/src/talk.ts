@@ -10,6 +10,7 @@ import { AI_NAME, ROLE_NAME, WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
+import { extractUrls, formatPages } from "./web";
 import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp, type Handoff } from "./team";
 
@@ -542,12 +543,19 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       const request = from?.request ?? withFiles(join([withReply(body, target), await refNotes(body, backend)]), attachments);
       const images = from?.images ?? attachments.filter(isImage).map((p) => `${room.folder}/${p}`);
       const depth = from?.depth ?? 0;
+      // 사용자 원문은 저장하고, 읽어 온 페이지는 이 요청의 첫 답에만 건넨다.
+      const urls = first === undefined ? extractUrls(body) : [];
+      const pages = urls.length ? await Promise.all(urls.map(async (url) => {
+        try { return await backend.fetchPage(url); } catch { return null; }
+      })) : [];
+      const references = formatPages(pages.filter((page) => page !== null));
+      const prompt = first ?? (references ? join([request, references]) : request);
       // 1:1 방: 넘기기도 검토도 없이 그 AI가 한 번 답한다. 대화는 팀장의 자리에 이어 둔다.
       if (room.mode === "solo") {
-        await ask(room, "lead", first ?? request, images);
+        await ask(room, "lead", prompt, images);
         return;
       }
-      const lead = await ask(room, "lead", first ?? request, from ? [] : images);
+      const lead = await ask(room, "lead", prompt, from ? [] : images);
       // 합의안을 낸 답에서는 넘기지 않는다. 사용자가 카드를 눌러야 넘어간다. 가벼운 모델은 확인을 건너뛰고 일을 시작한다.
       if (parseConfirms(lead.raw).some((c) => c.kind === "plan")) return;
       let handoff = parseHandoff(lead.raw);

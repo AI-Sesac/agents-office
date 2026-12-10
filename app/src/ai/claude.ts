@@ -53,6 +53,7 @@ export function claudeArgs(o: { resume: string | null; write: boolean; level: Le
     "--permission-prompts", "none",
     // manual: 읽기만. acceptEdits: 방의 폴더 안 파일 고치기까지.
     "--permission-mode", o.write ? "acceptEdits" : "manual",
+    ...(!o.write ? ["--allowedTools", "WebFetch,WebSearch"] : []),
     // 별칭(sonnet, opus 등)을 주면 CLI가 최신 모델 이름으로 푼다.
     ...(o.model ? ["--model", o.model] : []),
     "--effort", o.level,
@@ -134,11 +135,22 @@ export function parseClaude(line: string): AiEvent[] {
 
 /** `claude auth status`의 출력(JSON)에서 로그인 여부를 읽는다. */
 export function claudeLoggedIn(output: string): boolean {
-  try {
-    return JSON.parse(output).loggedIn === true;
-  } catch {
-    return false;
+  const lines = output.split("\n");
+  for (let start = 0; start < lines.length; start++) {
+    if (!lines[start].trimStart().startsWith("{")) continue;
+    for (let end = start; end < lines.length; end++) {
+      if (!lines[end].trimEnd().endsWith("}")) continue;
+      try {
+        const status = JSON.parse(lines.slice(start, end + 1).join("\n"));
+        if (typeof status.loggedIn === "boolean") return status.loggedIn;
+        start = end;
+        break;
+      } catch {
+        // 닫는 괄호가 중첩된 객체 안에 있을 수 있다.
+      }
+    }
   }
+  return false;
 }
 
 export const claude: Adapter = {

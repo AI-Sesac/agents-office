@@ -1636,11 +1636,12 @@ function Bar({ ai, used }: { ai: Ai; used: number }) {
 
 /**
  * "내 AI" 칸: AI마다 이름과, 연결됐으면 가장 많이 쓴 한도의 막대(%와 초기화까지). 연결되지 않았으면 상태.
- * 전체가 버튼 하나이고 누르면 사용량 창이 열린다.
+ * 연결된 AI는 사용량을 열고, 연결이 필요한 AI는 AI 연결을 연다.
  */
-function MyAis({ statuses, usage, open, onOpen }: { statuses: Partial<Statuses>; usage: UsageMap; open: boolean; onOpen: () => void }) {
+function MyAis({ statuses, usage, open, onOpen, onManage }: { statuses: Partial<Statuses>; usage: UsageMap; open: boolean; onOpen: () => void; onManage: () => void }) {
+  const firstConnected = AIS.find((ai) => statuses[ai] === "ok");
   return (
-    <button type="button" className="usage-sum" id="usage-open" aria-label="사용량" aria-haspopup="dialog" aria-expanded={open} onClick={onOpen}>
+    <div className="usage-sum">
       {AIS.map((ai) => {
         const status = statuses[ai];
         const u = usage[ai];
@@ -1648,27 +1649,31 @@ function MyAis({ statuses, usage, open, onOpen }: { statuses: Partial<Statuses>;
         const checking = !status || (status === "ok" && u === undefined);
         const text = checking ? "확인 중" : STATUS_NAME[status];
         return (
-          <span key={ai} className="ai-row" data-ai={ai} data-status={status ?? ""} data-used={top?.used}>
+          <button key={ai} type="button" className="ai-row" id={ai === firstConnected ? "usage-open" : undefined}
+            data-ai={ai} data-status={status ?? ""} data-used={top?.used}
+            aria-label={`${AI_NAME[ai]} ${status === "ok" ? "사용량" : text}`}
+            aria-haspopup="dialog" aria-expanded={status === "ok" ? open : undefined} disabled={!status}
+            onClick={status === "ok" ? onOpen : onManage}>
             <span className="row1">
               <Who ai={ai} off={status !== "ok"} />
               {top ? <span className={"pct " + level(top.used)}>{pct(top.used)}</span> : <span className={"status " + (checking ? "" : status)}>{text}</span>}
             </span>
             {top && <Bar ai={ai} used={top.used} />}
             {top && <span className="sub"><span>{top.label}</span><span>{untilReset(top.resetsAt)}</span></span>}
-          </span>
+          </button>
         );
       })}
-    </button>
+    </div>
   );
 }
 
 /** 사용량 창: AI마다 플랜, 모든 한도의 막대와 초기화까지, 크레딧. "내 AI" 칸 옆에 붙어 뜬다. 밖을 누르거나 Esc로 닫힌다. */
-function UsagePop({ statuses, usage, reading, at, onRefresh, onClose }: { statuses: Partial<Statuses>; usage: UsageMap; reading: boolean; at: number | null; onRefresh: () => void; onClose: () => void }) {
+function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onLogin }: { statuses: Partial<Statuses>; usage: UsageMap; reading: boolean; at: number | null; onRefresh: () => void; onClose: () => void; onLogin: (ai: Ai) => void }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const out = (e: Event) => {
       const t = e.target as Node;
-      if (!box.current?.contains(t) && !document.getElementById("usage-open")?.contains(t)) onClose();
+      if (!box.current?.contains(t) && !document.querySelector("#my-ais .usage-sum")?.contains(t)) onClose();
     };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("pointerdown", out, true);
@@ -1694,7 +1699,10 @@ function UsagePop({ statuses, usage, reading, at, onRefresh, onClose }: { status
         return (
           <section key={ai} className="sec" data-usage={ai}>
             <span className="who-line"><Who ai={ai} off={status !== "ok"} />{status === "ok" && u?.plan && <span className="plan">: {u.plan}</span>}</span>
-            {status !== "ok" ? <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : "확인 중"}</span>
+            {status !== "ok" ? <div className="row">
+                <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : "확인 중"}</span>
+                {status === "login" && LOGIN[ai] && <button type="button" className="small" onClick={() => onLogin(ai)}>로그인</button>}
+              </div>
               : u === undefined ? <span className="status">확인 중</span>
               : u === null ? <span className="status">사용량을 읽지 못했습니다.</span>
               : (
@@ -1717,9 +1725,11 @@ function UsagePop({ statuses, usage, reading, at, onRefresh, onClose }: { status
   );
 }
 
-function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: Backend; statuses: Partial<Statuses>; onFind: () => Promise<Statuses>; onLoggedIn: (ai: Ai) => void; onClose: () => void }) {
+function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusLogin }: { backend: Backend; statuses: Partial<Statuses>; onFind: () => Promise<Statuses>; onLoggedIn: (ai: Ai) => void; onClose: () => void; focusLogin: Ai | null }) {
   // 로그인하는 중인 AI와 그 실행. 브라우저에서 허용하면 명령이 스스로 끝난다.
-  const [login, setLogin] = useState<{ ai: Ai; runId: string } | null>(null);
+  const [login, setLogin] = useState<{ ai: Ai; runId: string; url?: string } | null>(null);
+  const [loginFailed, setLoginFailed] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   // 인증 코드를 받는 중인 로그인(제미나이). 코드를 넣으면 그 실행의 입력으로 넘긴다.
   const [ask, setAsk] = useState<{ ai: Ai; runId: string; url: string } | null>(null);
   // 설치 중인 AI. 앱이 공식 설치 스크립트를 돌린다.
@@ -1744,40 +1754,64 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
   async function start(ai: Ai) {
     const runId = `login-${crypto.randomUUID()}`;
     setLogin({ ai, runId });
+    setLoginFailed(false);
     const code = !!LOGIN_CODE[ai];
+    let cancelled = false;
     let opened = false;
     try {
-      await backend.runCli({ runId, cmd: AI_CMD[ai], args: LOGIN[ai]!, prompt: "", keepStdin: code }, (line) => {
-        // 로그인 주소가 나오면 인증 코드 창을 띄운다. 브라우저는 agy가 스스로 연다(맥과 윈도우, agy 1.5.21, 2026-12-01).
-        // 앱이 또 열면 탭이 둘이 된다. 안 열렸거나 닫았으면 창의 "브라우저 열기"로 연다.
-        const url = code && !opened ? loginUrl(line) : null;
+      await backend.runCli({ runId, cmd: AI_CMD[ai], args: LOGIN[ai]!, prompt: "", keepStdin: code || ai === "claude", streamStderr: true }, (line) => {
+        const url = !opened ? loginUrl(line, ai) : null;
         if (!url) return;
         opened = true;
-        setAsk({ ai, runId, url });
+        if (code) setAsk({ ai, runId, url });
+        else setLogin({ ai, runId, url });
       });
-    } catch {
-      // 취소했거나 실패했다(코드가 틀린 경우 포함). 어느 쪽이든 상태를 다시 보면 드러난다.
+    } catch (error) {
+      cancelled = String(error) === "cancelled";
     }
     setAsk(null);
     setLogin(null);
-    onLoggedIn(ai);
-    onFind();
+    if (cancelled) return;
+    setVerifying(true);
+    try {
+      const found = await onFind();
+      if (found[ai] === "ok") onLoggedIn(ai);
+      else setLoginFailed(true);
+    } catch {
+      setLoginFailed(true);
+    } finally {
+      setVerifying(false);
+    }
+  }
+  function openBrowser(active: { ai: Ai; runId: string; url: string }) {
+    // 클로드가 출력한 대체 주소는 code=true일 때 인증 코드를 돌려준다.
+    if (active.ai === "claude" && new URL(active.url).searchParams.get("code") === "true") setAsk(active);
+    void backend.openLoginUrl(active.url).catch(() => {});
   }
   const button = (ai: Ai, status: AiStatus) => {
-    if (login?.ai === ai) return <button type="button" className="small" data-login-cancel={ai} onClick={() => backend.cancel(login.runId)}>취소</button>;
-    if (status === "login" && LOGIN[ai]) return <button type="button" className="small" data-login={ai} disabled={!!login} onClick={() => start(ai)}>로그인</button>;
+    const url = login?.url;
+    if (login?.ai === ai) return <>
+      {url && <button type="button" className="small with-icon" data-login-open={ai} onClick={() => openBrowser({ ...login, url })}><Glyph name="external" size={18} />브라우저 열기</button>}
+      <button type="button" className="small" data-login-cancel={ai} onClick={() => backend.cancel(login.runId)}>취소</button>
+    </>;
+    if (status === "login" && LOGIN[ai]) return <button type="button" className="small" data-login={ai} autoFocus={focusLogin === ai} disabled={!!login || verifying} onClick={() => start(ai)}>로그인</button>;
     // 연결됨이어도 저장된 로그인이 실제로는 쓸 수 없는 경우가 있다(상태 확인은 로그인 정보가 있는지만 본다). 다시 로그인할 길을 둔다.
-    if (status === "ok" && LOGIN[ai]) return <button type="button" className="small" data-relogin={ai} disabled={!!login} onClick={() => start(ai)}>다시 로그인</button>;
+    if (status === "ok" && LOGIN[ai]) return <button type="button" className="small" data-relogin={ai} disabled={!!login || verifying} onClick={() => start(ai)}>다시 로그인</button>;
     if (installing?.ai === ai) return <button type="button" className="small" data-install-cancel={ai} onClick={() => backend.cancel(installing.runId)}>취소</button>;
     if (status === "missing") return <button type="button" className="small" data-install={ai} disabled={!!installing || !!login} onClick={() => install(ai)}>설치</button>;
     return null;
   };
+  const close = () => {
+    if (login) void backend.cancel(login.runId);
+    onClose();
+  };
   return (
     <>
-    <Veil onClose={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <Veil onClose={close}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && close()}>
         <h2 id="ai-setup-title">AI 연결</h2>
         <div id="ai-setup"><AiList statuses={statuses} action={button} busy={installing ? { [installing.ai]: "설치 중" } : undefined} /></div>
+        {loginFailed && <p className="fail login-fail" role="alert">로그인을 완료하지 못했습니다.</p>}
         {guide && statuses?.[guide] === "missing" && (
           <ol className="guide" id="ai-guide">
             {installSteps(guide, ON_WINDOWS).map((step) => (
@@ -1787,7 +1821,7 @@ function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose }: { backend: 
         )}
         <div className="actions spread">
           <button className="with-icon" type="button" id="ai-find" onClick={onFind} disabled={AIS.some((ai) => !statuses[ai])}><Glyph name="refresh" size={18} />다시 찾기</button>
-          <button type="button" id="ai-close" className="primary" autoFocus onClick={onClose}>닫기</button>
+          <button type="button" id="ai-close" className="primary" autoFocus={!focusLogin} onClick={close}>닫기</button>
         </div>
       </div>
     </Veil>
@@ -2012,7 +2046,13 @@ export default function App({ backend }: { backend: Backend }) {
   const [reading, setReading] = useState<Ai[]>([]);
   const readingNow = useRef(new Set<Ai>());
   const [usageOpen, setUsageOpen] = useState(false);
+  const [focusLogin, setFocusLogin] = useState<Ai | null>(null);
   const closeUsage = useCallback(() => setUsageOpen(false), []);
+  const openAiSetup = (ai: Ai | null = null) => {
+    closeUsage();
+    setFocusLogin(ai);
+    setSheet("ai");
+  };
   const refreshUsage = useCallback((ais: Ai[]) => {
     for (const ai of ais) {
       if (readingNow.current.has(ai)) continue;
@@ -2491,11 +2531,11 @@ export default function App({ backend }: { backend: Backend }) {
         <section className="mine" id="my-ais" data-folded={aisFolded}>
           <div className="row between">
             <h2>내 AI</h2>
-            <button id="ai-manage" className="small with-icon" onClick={() => setSheet("ai")}><Glyph name="plug" size={16} />관리</button>
+            <button id="ai-manage" className="small with-icon" onClick={() => openAiSetup()}><Glyph name="plug" size={16} />관리</button>
           </div>
-          <MyAis statuses={statuses} usage={usage} open={usageOpen} onOpen={() => { if (!usageOpen) refreshUsage(okAis); setUsageOpen(!usageOpen); }} />
+          <MyAis statuses={statuses} usage={usage} open={usageOpen} onManage={() => openAiSetup()} onOpen={() => { if (!usageOpen) refreshUsage(okAis); setUsageOpen(!usageOpen); }} />
         </section>
-        {usageOpen && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} at={usageAt} onRefresh={() => refreshUsage(okAis)} onClose={closeUsage} />}
+        {usageOpen && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} at={usageAt} onRefresh={() => refreshUsage(okAis)} onClose={closeUsage} onLogin={openAiSetup} />}
       </nav>
 
       {view === "office" ? (
@@ -2737,7 +2777,7 @@ export default function App({ backend }: { backend: Backend }) {
         />
       )}
       {sheet === "help" && <Help onClose={() => setSheet(null)} onTour={replayTour} />}
-      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => setSheet(null)} />}
+      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} focusLogin={focusLogin} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => { setFocusLogin(null); setSheet(null); }} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
       {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={() => setSheet(null)}
         onAuto={(next) => autoTimer.current?.setMode(next)} check={checkUpdate} checkDisabled={checkDisabled} backend={backend}

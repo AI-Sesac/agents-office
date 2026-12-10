@@ -15,7 +15,9 @@ dependencies = [
  "encoding_rs",
  "libc",
  "portable-pty",
+ "reqwest",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",
@@ -25,6 +27,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-playwright",
  "tauri-plugin-updater",
+ "tokio",
  "trash",
  "windows-sys 0.61.2",
 ]

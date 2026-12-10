@@ -2,7 +2,22 @@
 # 시험용 가짜 claude. 상태 확인은 로그인됨으로 답하고, 대화는 실제 claude의 로그인 실패 출력을 낸다(e2e/auth-fail.spec.mjs).
 # 다른 맥에서 "관리에는 연결됨인데 대화는 로그인 필요"가 난 경우를 흉내 낸다.
 if [ "$1 $2" = "auth status" ]; then
-  printf '{\n  "loggedIn": true,\n  "authMethod": "claude.ai"\n}\n'
+  if [ "$FAKE_CLAUDE_NO_LOGIN" = 1 ]; then
+    printf 'Update available\n{\n  "loggedIn": false\n}\nWarning: test output\n'
+    exit 1
+  fi
+  printf '{\n  "loggedIn": true,\n  "authMethod": "claude.ai",\n  "subscriptionType": "max"\n}\n'
+  exit 0
+fi
+if [ "$1 $2" = "auth login" ]; then
+  echo 'If the browser did not open, visit: https://claude.com/cai/oauth/authorize?code=true&state=fake'
+  read -r code
+  [ "$code" = "good-code" ]
+  exit $?
+fi
+if [ "$1 $2" = "-p /usage" ]; then
+  sleep 0.6
+  printf 'Current session: 12%% used (resets 11:00pm)\nCurrent week (all models): 22%% used (resets 11:00pm)\n'
   exit 0
 fi
 cat > /dev/null

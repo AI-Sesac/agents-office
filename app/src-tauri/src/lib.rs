@@ -5,6 +5,7 @@ mod store;
 mod term;
 mod text;
 mod update;
+mod web;
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -197,6 +198,7 @@ async fn run_cli(
     prompt: String,
     cwd: Option<String>,
     keep_stdin: Option<bool>,
+    stream_stderr: Option<bool>,
 ) -> Result<i32, String> {
     cwd.as_deref().map(absolute_folder).transpose()?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -224,9 +226,25 @@ async fn run_cli(
             })
         };
         let mut stderr = child.stderr.take().unwrap();
+        let err_app = app.clone();
+        let err_run = run_id.clone();
         let err_reader = std::thread::spawn(move || {
             let mut buf = Vec::new();
-            let _ = stderr.read_to_end(&mut buf);
+            if stream_stderr.unwrap_or(false) {
+                let mut reader = BufReader::new(stderr);
+                let mut line = Vec::new();
+                while let Ok(n) = reader.read_until(b'\n', &mut line) {
+                    if n == 0 {
+                        break;
+                    }
+                    let text = String::from_utf8_lossy(&line).trim_end_matches(['\n', '\r']).to_string();
+                    let _ = err_app.emit("cli-line", Line { run_id: err_run.clone(), line: text });
+                    buf.extend_from_slice(&line);
+                    line.clear();
+                }
+            } else {
+                let _ = stderr.read_to_end(&mut buf);
+            }
             let s = String::from_utf8_lossy(&buf).into_owned();
             let start = s.len().saturating_sub(2000);
             s[s.char_indices().map(|(i, _)| i).find(|&i| i >= start).unwrap_or(0)..].to_string()
@@ -271,17 +289,26 @@ fn cli_input(inputs: State<Inputs>, run_id: String, text: String) -> Result<(), 
     stdin.write_all(text.trim().as_bytes()).and_then(|_| stdin.write_all(b"\n")).map_err(|e| e.to_string())
 }
 
-/// 로그인 주소를 브라우저로 연다. Google 로그인 주소만 연다(아무 주소나 열게 하지 않는다).
+/// 로그인 주소를 브라우저로 연다. 공식 로그인 호스트만 허용한다.
 /// 시험용 빌드에서 자료 폴더를 따로 준 경우에는 창을 띄우지 않는다.
 #[tauri::command]
 fn open_login_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://accounts.google.com/") || url.chars().any(|c| c.is_whitespace()) {
+    if !login_url_ok(&url) {
         return Err("bad_url".into());
     }
     if cfg!(feature = "e2e") && std::env::var("OFFICE_DATA_DIR").is_ok() {
         return Ok(());
     }
     plat::open(&url)
+}
+
+fn login_url_ok(url: &str) -> bool {
+    web_url_ok(url)
+        && !url.contains('\\')
+        && matches!(
+            url.strip_prefix("https://").and_then(|rest| rest.split_once('/')),
+            Some(("accounts.google.com" | "claude.ai" | "claude.com" | "console.anthropic.com" | "platform.claude.com" | "auth.openai.com" | "chatgpt.com", _))
+        )
 }
 
 /// 답에 적힌 웹 링크인지. http, https만 받고 빈칸이나 제어 문자가 든 것은 받지 않는다.
@@ -1004,6 +1031,7 @@ pub fn run() {
             cli_input,
             open_login_url,
             open_web_url,
+            web::fetch_page,
             list_skills,
             cancel,
             which,
@@ -1144,6 +1172,23 @@ mod codex_trace_tests {
             }
             let output = child.output().unwrap();
             assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+        }
+    }
+
+    #[test]
+    fn login_url_ok_requires_an_official_https_host() {
+        assert!(super::login_url_ok("https://claude.com/cai/oauth/authorize?code=true&state=fake"));
+        for host in ["accounts.google.com", "claude.ai", "console.anthropic.com", "platform.claude.com", "auth.openai.com", "chatgpt.com"] {
+            assert!(super::login_url_ok(&format!("https://{host}/oauth/authorize?state=fake")));
+        }
+        for bad in [
+            "https://claude.com.evil.com/cai/oauth/authorize?code=true&state=fake",
+            "https://claude.ai.evil.com/oauth", "https://evil.com/claude.ai/oauth",
+            "https://claude.ai@evil.com/oauth", "https://claude.ai:444/oauth",
+            "http://claude.ai/oauth", "javascript:alert(1)", "file:///tmp/login",
+            "https://claude.ai/\n", "https://claude.ai\\@evil.com/oauth",
+        ] {
+            assert!(!super::login_url_ok(bad), "{bad}");
         }
     }
 

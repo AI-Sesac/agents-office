@@ -17,9 +17,9 @@ const room: Room = { id: "r", topic: "방", folder: "/b/방", createdAt: "t", ai
 const SID = "8fd6ea18-afc4-47d8-aed7-dc3d39aff83c";
 const good: FakeCli = async (_run, out) => { for (const l of [L.init, L.status, L.delta1, L.delta2, L.delta3, L.assistantText, L.rateAllowed, L.result]) out(l); };
 
-async function setup(cli: FakeCli) {
+async function setup(cli: FakeCli, target = room) {
   const backend = memoryBackend(cli);
-  await backend.createRoom(room);
+  await backend.createRoom(target);
   const seen: string[] = [];
   const talk = createTalk(backend, (id) => seen.push(talk.state(id).live?.text ?? "-"));
   const bodies = async () => (await backend.listMessages("r")).map((m) => `${m.author}:${m.body}`);
@@ -27,18 +27,58 @@ async function setup(cli: FakeCli) {
 }
 
 describe("대화", () => {
+  it.each(["team", "solo"] as const)("%s 방에서 웹페이지를 한 번씩 병렬로 읽어 첫 프롬프트에만 붙인다", async (mode) => {
+    const target = { ...room, mode };
+    const { backend, talk, bodies } = await setup(good, target);
+    const url = "https://example.test/page";
+    const other = "https://example.test/other";
+    const body = `읽어 줘 (${url}). ${url} ${other}`;
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => { finish = resolve; });
+    const fetchPage = vi.spyOn(backend, "fetchPage").mockImplementation(async (address) => {
+      if (address === other) return { url: other, title: "", text: " " };
+      await wait;
+      return { url, title: "제목", text: "가져온 본문" };
+    });
+    const sending = talk.say(target, body);
+    try {
+      await vi.waitFor(() => expect(fetchPage.mock.calls).toEqual([[url], [other]]));
+      expect(await bodies()).toEqual([`user:${body}`]);
+      expect(backend.runs).toHaveLength(0);
+    } finally {
+      finish();
+      await sending;
+    }
+    expect(backend.runs[0].prompt).toContain(`<page url="${url}" title="제목">\n가져온 본문\n</page>`);
+    expect(backend.runs[0].prompt).not.toContain(`<page url="${other}"`);
+    await talk.say(target, "다음 질문");
+    expect(backend.runs[1].prompt).not.toContain("<page");
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("웹페이지 읽기에 실패해도 원문을 보내고 답을 받는다", async () => {
+    const { backend, talk, bodies } = await setup(good);
+    const url = "https://example.test/unavailable";
+    vi.spyOn(backend, "fetchPage").mockRejectedValue(new Error("unavailable"));
+    await talk.say(room, url);
+    expect(backend.runs[0].prompt.endsWith(url)).toBe(true);
+    expect(await bodies()).toEqual([`user:${url}`, "ai:파랑\n1 2 3 4 5"]);
+  });
+
   it("샘플 방에 보낸 말은 저장하거나 AI에 전달하지 않는다", async () => {
     const { backend, talk } = await setup(good);
     const add = vi.spyOn(backend, "addMessage");
     const run = vi.spyOn(backend, "runCli");
+    const fetchPage = vi.spyOn(backend, "fetchPage");
     const listRooms = vi.spyOn(backend, "listRooms");
     const listMessages = vi.spyOn(backend, "listMessages");
     const sample: Room = { ...room, kind: "sample", folder: "" };
-    await talk.say(sample, "세어 줘");
+    await talk.say(sample, "https://example.test");
     await talk.sendNow(sample, "queued");
     await talk.retry(sample);
     await talk.renew(sample);
     expect(add).not.toHaveBeenCalled();
+    expect(fetchPage).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
     expect(listRooms).not.toHaveBeenCalled();
     expect(listMessages).not.toHaveBeenCalled();
@@ -1172,9 +1212,9 @@ describe("AI 상태", () => {
   });
   it("제미나이 로그인 출력에서 Google 로그인 주소만 찾는다", () => {
     const url = "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=1&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&state=x";
-    expect(loginUrl(`  ${url}`)).toBe(url);
-    expect(loginUrl("Open this link in a browser to log in with Google:")).toBeNull();
-    expect(loginUrl("  https://evil.example.com/o/oauth2/auth")).toBeNull();
+    expect(loginUrl(`  ${url}`, "gemini")).toBe(url);
+    expect(loginUrl("Open this link in a browser to log in with Google:", "gemini")).toBeNull();
+    expect(loginUrl("  https://evil.example.com/o/oauth2/auth", "gemini")).toBeNull();
   });
   it("입력을 열어 둔 실행에 인증 코드를 한 줄 넣는다", async () => {
     let got = "";

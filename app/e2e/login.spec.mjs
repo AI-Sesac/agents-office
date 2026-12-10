@@ -1,16 +1,62 @@
 import { test, expect, inv, setText, openRoom, aiReady } from './fixtures.mjs';
 
-// 클로드만 로그인한 적 없는 설정 폴더로 띄운다(e2e/all.sh). 다른 시험이 만든 방이 있어야 한다.
+// 가짜 클로드와 코덱스로 띄운다(e2e/all.sh). 대화 시험에는 앞에서 만든 방을 쓴다.
+const claudeRow = '#my-ais [data-ai="claude"][data-status="login"]';
+const codexRow = '#my-ais [data-ai="codex"][data-status="ok"]';
+const alert = '.sheet .fail[role="alert"]';
 test('로그인 안 된 AI는 로그인 필요로 보인다', async ({ tauriPage: p }) => {
-  await p.waitForSelector('#my-ais [data-ai="claude"][data-status="login"]', 30000);
+  await p.waitForSelector(claudeRow, 30000);
   await expect(p.locator('#my-ais [data-ai="claude"] .status')).toHaveText('로그인 필요');
-  await p.click('#ai-manage');
+  await p.click(claudeRow);
   await expect(p.locator('#ai-setup [data-ai="claude"] .status')).toHaveText('로그인 필요');
-  // 로그인 버튼은 로그인이 필요한 AI에만 있다. 누르면 브라우저가 열리므로 시험에서는 누르지 않는다.
   await expect(p.locator('#ai-setup [data-login="claude"]')).toHaveText('로그인');
-  expect(await p.count('#ai-setup [data-login]')).toBe(1);
+  expect(await p.count('#ai-setup [data-login="codex"]')).toBe(0);
   await p.click('#ai-find');
   await p.waitForSelector('#ai-setup [data-ai="claude"][data-status="login"]', 30000);
+  await p.click('#ai-close');
+});
+
+test('내 AI를 접은 채 로그인 필요 행을 눌러 AI 연결을 연다', async ({ tauriPage: p }) => {
+  await p.click('#ais-fold[aria-expanded="true"]');
+  await p.waitForSelector('#my-ais[data-folded="true"]');
+  try {
+    await p.click(claudeRow);
+    await expect(p.locator('#ai-setup-title')).toHaveText('AI 연결');
+    expect(await p.count('#usage-pop')).toBe(0);
+    await p.click('#ai-close');
+  } finally {
+    await p.click('#ais-fold[aria-expanded="false"]');
+  }
+});
+
+test('사용량의 로그인 버튼으로 AI 연결을 열고, 브라우저 대체 경로의 실패를 알린다', async ({ tauriPage: p }) => {
+  await p.waitForSelector(codexRow);
+  await p.click(codexRow);
+  await expect(p.locator('#usage-pop [data-usage="claude"] button')).toHaveText('로그인');
+  await p.click('#usage-pop [data-usage="claude"] button');
+  expect(await p.count('#usage-pop')).toBe(0);
+  const login = '#ai-setup [data-login="claude"]';
+  await p.waitForFunction(`document.activeElement.matches('${login}')`);
+  for (const code of ['bad-code', 'good-code']) {
+    await p.click(login);
+    await expect(p.locator('[data-login-open="claude"]')).toHaveText('브라우저 열기');
+    await p.click('[data-login-open="claude"]');
+    await p.waitForSelector('#login-code');
+    await setText(p, '#login-code-input', code);
+    await p.click('#login-code-ok');
+    await expect(p.locator(alert)).toHaveText('로그인을 완료하지 못했습니다.');
+  }
+  await p.click('#ai-close');
+});
+
+test('코덱스가 오류 출력에 낸 주소를 기다리는 동안 열 수 있고 취소는 실패로 표시하지 않는다', async ({ tauriPage: p }) => {
+  await p.click('#ai-manage');
+  await p.click('[data-relogin="codex"]');
+  await expect(p.locator('[data-login-open="codex"]')).toHaveText('브라우저 열기');
+  await p.click('[data-login-open="codex"]');
+  await p.click('[data-login-cancel="codex"]');
+  await p.waitForSelector('[data-relogin="codex"]');
+  expect(await p.count(alert)).toBe(0);
   await p.click('#ai-close');
 });
 

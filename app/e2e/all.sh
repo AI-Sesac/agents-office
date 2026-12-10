@@ -6,9 +6,8 @@ rm -rf e2e/.data
 for spec in backend.spec.mjs tour-empty.spec.mjs rooms.spec.mjs tour.spec.mjs help.spec.mjs fail.spec.mjs theme.spec.mjs settings.spec.mjs panes.spec.mjs usage.spec.mjs skills.spec.mjs chat.spec.mjs solo.spec.mjs blocked.spec.mjs background.spec.mjs flow.spec.mjs plan.spec.mjs build.spec.mjs roles.spec.mjs newroom.spec.mjs attach.spec.mjs confirm.spec.mjs terminal.spec.mjs manage.spec.mjs reply.spec.mjs chatview.spec.mjs office.spec.mjs persist.spec.mjs; do
   e2e/run.sh $spec || exit 1
 done
-# 로그인한 적 없는 빈 설정 폴더로 띄운다. AI를 부르지 못하므로 사용량이 나가지 않는다.
-mkdir -p e2e/.data/nologin
-e2e/run.sh login.spec.mjs env CLAUDE_CONFIG_DIR=$PWD/e2e/.data/nologin || exit 1
+# 가짜 클로드와 코덱스로 로그인 필요 상태, 브라우저 대체 주소와 실패 안내를 확인한다.
+e2e/run.sh login.spec.mjs env FAKE_CLAUDE_NO_LOGIN=1 PATH=$PWD/e2e/fake-claude:$PATH OFFICE_NO_PATHFIX=1 || exit 1
 # 제미나이 로그인: 로그인 주소를 내고 인증 코드를 받는 가짜 agy를 PATH 맨 앞에 둔다. 브라우저는 열지 않는다.
 e2e/run.sh gemini-login.spec.mjs env PATH=$PWD/e2e/fake:$PATH OFFICE_NO_PATHFIX=1 || exit 1
 # 관리에는 연결됨인데 대화는 로그인 실패: 상태 확인만 통과하는 가짜 claude를 PATH 맨 앞에 둔다.

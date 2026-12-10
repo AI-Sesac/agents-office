@@ -4,6 +4,7 @@ import type { Message, Room } from "./rooms";
 import type { SampleSeed } from "./sample";
 import type { Skill } from "./skills";
 import type { FileStamp } from "./team";
+import type { FetchedPage } from "./web";
 
 /** keepStdin이면 입력을 닫지 않고 두었다가 cliInput으로 한 줄을 넣는다(로그인 명령에 인증 코드를 넘길 때). */
 /** 이어가는 대화 하나의 크기. used와 window는 토큰 수이고, 모르면 null이다. */
@@ -13,7 +14,7 @@ export type Handover = { note: string; createdAt: string };
 export type TermInfo = { id: string; roomId: string; n: number; command: string | null; running: boolean; code: number | null };
 /** 터미널의 출력 한 조각(end는 지금까지 흘린 글자 수), 또는 끝남. */
 export type TermEvent = { id: string; data: string; end: number } | { id: string; exit: true };
-export type Run = { runId: string; cmd: string; args: string[]; prompt: string; cwd?: string; keepStdin?: boolean };
+export type Run = { runId: string; cmd: string; args: string[]; prompt: string; cwd?: string; keepStdin?: boolean; streamStderr?: boolean };
 export type UpdateOffer = { version: string; manualOnly: boolean };
 export type UpdateBlockers = { working: boolean; terms: number };
 export type UpdateProgress = { got: number; total: number | null } | { installing: true };
@@ -22,6 +23,7 @@ export type AllowedProgram = { roomId: string; topic: string; program: string };
 
 /** 뒤쪽 창구. 화면과 로직은 이것만 쓴다. 시험과 브라우저에서는 가짜로 바꿔 끼운다. */
 export type Backend = {
+  fetchPage(url: string): Promise<FetchedPage | null>;
   listRooms(): Promise<Room[]>;
   seedSample(seed: SampleSeed): Promise<string>;
   tourAuto(): Promise<boolean>;
@@ -157,6 +159,7 @@ export async function tauriBackend(): Promise<Backend> {
   const noticeTaps = new Set<(roomId: string | null) => void>();
   await listen<string | null>("notice-open", ({ payload }) => noticeTaps.forEach((cb) => cb(payload)));
   return {
+    fetchPage: (url) => invoke<FetchedPage | null>("fetch_page", { url }).catch(() => null),
     listRooms: () => invoke("room_list"),
     seedSample: (seed) => invoke("sample_room_seed", { seed }),
     tourAuto: () => invoke("tour_auto"),
@@ -400,6 +403,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
       Object.assign(r, { ais: [...team.ais], roles: { ...team.roles }, levels: { ...team.levels }, models: { ...team.models } });
     },
     listMessages: async (roomId) => messages.filter((m) => m.roomId === roomId),
+    fetchPage: async () => null,
     addMessage: async (message) => {
       const seq = messages.filter((m) => m.roomId === message.roomId).length + 1;
       messages.push({ ...message, seq });

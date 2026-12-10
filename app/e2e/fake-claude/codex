@@ -1,0 +1,20 @@
+#!/bin/bash
+# 로그인 상태, 대체 주소, 사용량만 내는 시험용 코덱스.
+case "$1 $2" in
+  "login status") echo 'Logged in using ChatGPT' ;;
+  "login ")
+    echo 'Visit: https://auth.openai.com/oauth/authorize?state=fake' >&2
+    exec sleep 60
+    ;;
+  "app-server ")
+    while IFS= read -r line; do
+      case "$line" in
+        *account/rateLimits/read*)
+          echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300,"resetsAt":1797000000},"secondary":{"usedPercent":20,"windowDurationMins":10080,"resetsAt":1797000000},"planType":"plus"}}}'
+          break
+          ;;
+      esac
+    done
+    ;;
+  *) exit 1 ;;
+esac

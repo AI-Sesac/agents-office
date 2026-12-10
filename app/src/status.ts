@@ -40,8 +40,20 @@ export const LOGIN: Partial<Record<Ai, string[]>> = { claude: ["auth", "login"],
  */
 export const LOGIN_CODE: Partial<Record<Ai, true>> = { gemini: true };
 
-/** 로그인 명령의 출력 한 줄에서 Google 로그인 주소를 찾는다. */
-export const loginUrl = (line: string): string | null => /https:\/\/accounts\.google\.com\/\S+/.exec(line)?.[0] ?? null;
+const LOGIN_HOSTS: Record<Ai, string[]> = {
+  claude: ["claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com"],
+  codex: ["auth.openai.com", "chatgpt.com"],
+  gemini: ["accounts.google.com"],
+};
+
+/** 로그인 명령의 출력 한 줄에서 해당 AI의 공식 로그인 주소를 찾는다. */
+export function loginUrl(line: string, ai: Ai): string | null {
+  for (const [, candidate, host] of line.matchAll(/(?:^|[\s("'<=])((?:https:\/\/)([^/\s"'<>]+)\/[^\s"'<>]+)/g)) {
+    const url = candidate.replace(/[).,;\]}]+$/, "");
+    if (LOGIN_HOSTS[ai].includes(host) && url.length <= 4096 && !/[\\\x00-\x1f\x7f-\x9f]/.test(url)) return url;
+  }
+  return null;
+}
 
 /**
  * 각 회사의 공식 설치 스크립트. 사용자 폴더에만 깔고 관리자 권한이 필요 없으며, 받은 파일의 체크섬을 검사한다.
