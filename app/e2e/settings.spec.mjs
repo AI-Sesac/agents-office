@@ -34,14 +34,17 @@ const noScroll = async (p, label, tab) => {
       const a = document.querySelector('#settings-hooks-claude').getBoundingClientRect();
       const b = document.querySelector('#settings-hooks-codex').getBoundingClientRect();
       const body = document.querySelector('#settings-body').getBoundingClientRect();
-      return [a, b].every(box => box.left >= body.left && box.right <= body.right
+      const topSections = ['#settings-browser-title', '#settings-browser-login'].map(selector =>
+        document.querySelector(selector).getBoundingClientRect());
+      return [...topSections, a, b].every(box => box.left >= body.left && box.right <= body.right
         && box.top >= body.top && box.bottom <= body.bottom)
         && (a.right <= b.left || a.bottom <= b.top);
-    })()`), `${label} 사용자 훅 스위치 위치`).toBe(true);
+    })()`), `${label} 브라우저, 로그인 정보와 사용자 훅 위치`).toBe(true);
+    expect(await p.evaluate("document.querySelector('#settings-body').tabIndex")).toBe(0);
   }
   if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
   if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
-  const selectors = tab === 'privacy' ? ['.settings-tabs'] : ['#settings-body', '.settings-tabs'];
+  const selectors = ['privacy', 'control'].includes(tab) ? ['.settings-tabs'] : ['#settings-body', '.settings-tabs'];
   for (const selector of selectors) {
     const { scroll, client, moved, fits } = await p.evaluate(`(() => {
       const el = document.querySelector('${selector}');
@@ -83,7 +86,7 @@ test('설정은 단추와 단축키로 열리고 닫기, Esc, 바깥 누르기�
   await p.click('#help-close');
 });
 
-test('설정의 여덟 탭이 같은 크기로 열리고 100%에서 개인정보 본문만 스크롤된다', async ({ tauriPage: p }) => {
+test('설정의 여덟 탭이 같은 크기로 열리고 100%에서 제어와 개인정보 본문에 스크롤을 허용한다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
   const bounds = () => p.evaluate("document.querySelector('#settings-sheet').getBoundingClientRect().toJSON()");
@@ -135,7 +138,7 @@ test('설정의 여덟 탭이 같은 크기로 열리고 100%에서 개인정보
   }
 });
 
-test('높이 640px의 다섯 배율에서 여덟 탭 목록과 개인정보 외 본문은 스크롤되지 않는다', async ({ tauriPage: p }) => {
+test('높이 640px의 다섯 배율에서 여덟 탭 목록과 제어 및 개인정보 외 본문은 스크롤되지 않는다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
   try {
@@ -553,6 +556,42 @@ test('사용자 훅 스위치를 AI별로 저장하고 다시 읽는다', async 
     await expect(codex).toHaveAttribute('aria-checked', String(initialCodex));
   } finally {
     await inv(p, 'hooks_set', { ai: 'claude', on: initialClaude });
+    await esc(p);
+  }
+});
+
+test('MCP 서버는 기본 켬이며 끄기와 훅 설정이 다시 열어도 유지됩니다', async ({ tauriPage: p }) => {
+  const args = { ai: 'claude', name: 'office-test-claude' };
+  const control = async () => {
+    await open(p);
+    await p.click('#settings-tab-control');
+  };
+  const hook = p.locator('#settings-hooks-claude');
+  const selector = '[data-mcp-ai="claude"][data-mcp-name="office-test-claude"]';
+  const server = p.locator(selector);
+  const codex = p.locator('[data-mcp-ai="codex"][data-mcp-name="office-test-codex"]');
+  const initialHooks = (await inv(p, 'hooks_get', { ai: 'claude' })).ok;
+  const initialDisabled = (await inv(p, 'mcp_disabled_get', { ai: 'claude' })).ok;
+  try {
+    await inv(p, 'hooks_set', { ai: 'claude', on: true });
+    await inv(p, 'mcp_set', { ...args, on: true });
+    await control();
+    await expect(server).toHaveAttribute('aria-checked', 'true');
+    await expect(codex).toHaveAttribute('aria-checked', 'true');
+    await p.click(selector);
+    await expect(server).toHaveAttribute('aria-checked', 'false');
+    await p.click('#settings-close');
+    await closed(p);
+    await control();
+    await expect(server).toHaveAttribute('aria-checked', 'false');
+    await expect(codex).toHaveAttribute('aria-checked', 'true');
+    await expect(hook).toHaveAttribute('aria-checked', 'true');
+    await p.click('#settings-hooks-claude');
+    await p.waitForSelector(selector + ':disabled');
+    await expect(p.locator('#settings-mcp-claude h4')).toHaveText('클로드 (사용자 훅 끔)');
+  } finally {
+    await inv(p, 'hooks_set', { ai: 'claude', on: initialHooks });
+    await inv(p, 'mcp_set', { ...args, on: !initialDisabled.includes(args.name) });
     await esc(p);
   }
 });

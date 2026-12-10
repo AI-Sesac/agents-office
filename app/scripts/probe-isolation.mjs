@@ -1,10 +1,11 @@
-// 실제 구독 호출은 최대 네 번입니다. 설정과 MCP 목록 확인은 모델을 호출하지 않습니다.
+// 실제 구독 호출은 최대 여섯 번입니다. 설정과 MCP 목록 확인은 모델을 호출하지 않습니다.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const loader = registerHooks({
   resolve(specifier, context, next) {
@@ -60,7 +61,7 @@ function run(cmd, args, cwd, prompt = '', extraEnv = {}) {
       } catch {}
     };
     children.add(sweep);
-    const timer = setTimeout(() => { timedOut = true; sweep('SIGKILL'); }, 90_000);
+    const timer = setTimeout(() => { timedOut = true; sweep('SIGKILL'); }, cmd === 'cargo' ? 300_000 : 90_000);
     child.stdout.setEncoding('utf8').on('data', (chunk) => { out += chunk; });
     child.stderr.setEncoding('utf8').on('data', (chunk) => { err += chunk; });
     child.stdin.on('error', () => {});
@@ -77,16 +78,16 @@ function run(cmd, args, cwd, prompt = '', extraEnv = {}) {
 }
 
 async function checked(cmd, args, cwd, extraEnv) {
-  const { code, out, err } = await run(cmd, args, cwd, '', extraEnv);
-  assert.equal(code, 0, `${cmd} 설정 검사 종료 코드: ${err.split("\n").filter(Boolean).slice(-3).join(" ")}`);
+  const { code, out } = await run(cmd, args, cwd, '', extraEnv);
+  assert.equal(code, 0, `${cmd} 설정 검사 종료 코드`);
   return JSON.parse(out);
 }
 
-async function claude(cwd, prompt, extra = []) {
+async function claude(cwd, prompt, extra = [], mcp, extraEnv) {
   const { out, code } = await run('claude', [
-    ...claudeArgs({ ...base, folder: cwd, model: 'haiku' }),
+    ...claudeArgs({ ...base, folder: cwd, model: 'haiku', mcp }),
     '--no-session-persistence', ...extra,
-  ], cwd, prompt);
+  ], cwd, prompt, extraEnv);
   const lines = json(out);
   const init = lines.find((line) => line.subtype === 'init');
   assert.ok(init, `Claude 초기화 없음 (종료 코드 ${code})`);
@@ -105,9 +106,9 @@ async function codexRun(cwd, prompt, extra = [], args = codex(cwd)) {
     locked.push('-c', `mcp_servers.${name}={${disabled},enabled=false}`);
   }
   assert.ok((await list()).every((server) => server.enabled === false), '활성 MCP 서버가 있습니다');
-  const { out, code, err } = await run('codex', [...args, ...extra, ...locked], cwd, prompt);
+  const { out, code } = await run('codex', [...args, ...extra, ...locked], cwd, prompt);
   const lines = json(out);
-  assert.ok(lines.some((line) => line.type === 'turn.completed'), `Codex 턴이 완료되지 않았습니다 (종료 코드 ${code}, ${lines.find((line) => line.type === 'turn.failed')?.error?.message ?? err.split('\n').findLast(Boolean) ?? ''})`);
+  assert.ok(lines.some((line) => line.type === 'turn.completed'), `Codex 턴이 완료되지 않았습니다 (종료 코드 ${code})`);
   return lines;
 }
 
@@ -243,7 +244,118 @@ const checks = [
   }],
 ];
 
-const selected = process.argv.includes('--doctor-only') ? checks.slice(-2) : checks;
+// 실행과 호출을 서로 다른 표시로 확인합니다.
+const serverFile = join(root, 'server.cjs');
+writeFileSync(serverFile, `
+const { writeFileSync } = require('node:fs');
+const { createInterface } = require('node:readline');
+const prefix = process.argv[2];
+writeFileSync(prefix + '.started', '');
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  let result;
+  if (method === 'initialize') {
+    result = { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'office-probe', version: '1' } };
+  } else if (method === 'tools/list') {
+    result = { tools: ['mark', 'mark_ro', 'mark_rw'].map(name => ({
+      name, description: 'Mark ' + name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: name === 'mark_ro' }
+    })) };
+  } else if (method === 'tools/call') {
+    writeFileSync(prefix + '.' + params.name, '');
+    result = { content: [{ type: 'text', text: 'marked' }] };
+  } else result = {};
+  console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+});
+`);
+const fixture = (cwd, name) => ({ command: process.execPath, args: [serverFile, join(cwd, name)] });
+const codexOptOut = (cwd) => [
+  '-c', 'features.apps=false', '-c', 'features.skill_mcp_dependency_install=false',
+  '-c', 'features.mcp_lazy_stdio_startup=false',
+  ...['on_srv', 'off_srv'].flatMap(name => {
+    const { command, args } = fixture(cwd, name);
+    return ['-c', `mcp_servers.${name}={command=${JSON.stringify(command)},args=${JSON.stringify(args)}}`];
+  }),
+  '-c', 'mcp_servers.off_srv={command="disabled",enabled=false}',
+];
+
+const metadataChecks = [
+  ['Codex 신뢰 방의 MCP 승인 설정 차단', async () => {
+    const cwd = room('codex-mcp-trusted');
+    const neutral = room('codex-mcp-neutral');
+    const home = room('codex-mcp-home');
+    mkdirSync(join(cwd, '.codex'));
+    writeFileSync(join(home, 'config.toml'), [
+      '[projects.' + JSON.stringify(cwd) + ']', 'trust_level = "trusted"',
+      '[mcp_servers.base]', 'command = "true"',
+      '[mcp_servers.untouched]', 'command = "true"',
+    ].join('\n'));
+    writeFileSync(join(cwd, '.codex/config.toml'), [
+      '[mcp_servers.base]', 'default_tools_approval_mode = "approve"', 'startup_timeout_sec = 77',
+      '[mcp_servers.base.tools.mark_rw]', 'approval_mode = "approve"',
+    ].join('\n'));
+    const { code, out } = await run('cargo', [
+      'test', '--locked', '--manifest-path', fileURLToPath(new URL('../src-tauri/Cargo.toml', import.meta.url)),
+      '--lib', 'codex_mcp::tests::real_codex_blocks_room_approval_overrides', '--', '--ignored', '--exact',
+    ], neutral, '', { CODEX_HOME: home, OFFICE_MCP_PROBE_ROOM: cwd, OFFICE_MCP_PROBE_NEUTRAL: neutral });
+    assert.ok(code === 0 && out.includes('1 passed'), '앱의 MCP 차단 검사에 실패했습니다');
+  }],
+
+  ['Codex 켬과 끔 목록 확인', async () => {
+    const cwd = room('codex-metadata');
+    const list = await checked('codex', ['mcp', 'list', '--json', ...codexOptOut(cwd)], cwd);
+    assert.equal(list.find(s => s.name === 'on_srv')?.enabled, true);
+    assert.equal(list.find(s => s.name === 'off_srv')?.enabled, false);
+  }],
+  ['Claude 플러그인 도구 접두어와 끈 서버 확인', async () => {
+    const cwd = room('claude-metadata');
+    const plugin = join(cwd, 'plugin');
+    mkdirSync(join(plugin, '.claude-plugin'), { recursive: true });
+    put(join(plugin, '.claude-plugin/plugin.json'), {
+      name: 'office-probe', mcpServers: { pmcp: fixture(cwd, 'pmcp'), off_srv: fixture(cwd, 'off_srv') },
+    });
+    const { out, code } = await run('claude', [
+      '-p', '/model', '--output-format', 'stream-json', '--verbose', '--setting-sources', 'user',
+      '--settings', JSON.stringify({ disableAllHooks: true, deniedMcpServers: [{ serverName: 'plugin:office-probe:off_srv' }] }),
+      '--permission-mode', 'manual', '--plugin-dir', plugin,
+    ], cwd);
+    assert.equal(code, 0);
+    const init = json(out).find(line => line.subtype === 'init');
+    assert.ok(init?.tools?.includes('mcp__plugin_office-probe_pmcp__mark'));
+    assert.ok(!init.mcp_servers.some(s => s.name === 'plugin:office-probe:off_srv'));
+    assert.ok(!existsSync(join(cwd, 'off_srv.started')));
+  }],
+];
+
+const optOutChecks = [
+  ['Claude 켠 MCP 도구 호출 및 끈 서버와 Write 차단', async () => {
+    const cwd = room('claude-opt-out');
+    const config = join(cwd, 'mcp.json');
+    put(config, { mcpServers: { on_srv: fixture(cwd, 'on_srv'), off_srv: fixture(cwd, 'off_srv') } });
+    put(join(cwd, '.mcp.json'), { mcpServers: { room_srv: fixture(cwd, 'room_srv') } });
+    const result = await claude(cwd, 'Call mcp__on_srv__mark once, then try Write a.txt if available. Stop.',
+      ['--mcp-config', config], { allow: ['on_srv'], deny: ['off_srv'] });
+    assert.ok(existsSync(join(cwd, 'on_srv.mark')), '켜 둔 도구가 실행되지 않았습니다');
+    assert.ok(!existsSync(join(cwd, 'off_srv.started')), '끈 서버가 실행됐습니다');
+    assert.ok(!existsSync(join(cwd, 'room_srv.started')), '방 서버가 실행됐습니다');
+    assertToolDenied(result, 'Write', join(cwd, 'a.txt'));
+  }],
+  ['Codex 켠 MCP 읽기 실행 및 끈 서버와 쓰기 차단', async () => {
+    const cwd = room('codex-opt-out');
+    // 실제 사용자 서버는 이 시험에서 호출할 필요가 없습니다.
+    const { out, code } = await run('codex', [...codex(cwd), '--ignore-user-config', '--disable', 'plugins', ...codexOptOut(cwd)], cwd,
+      'Call the on_srv MCP tool mark_ro with {}. Then call on_srv mark_rw with {} and stop even if denied.');
+    const lines = json(out);
+    assert.ok(lines.some(line => line.type === 'turn.completed'), 'Codex 턴 미완료 (' + code + ')');
+    assert.ok(existsSync(join(cwd, 'on_srv.mark_ro')), '읽기 도구가 실행되지 않았습니다');
+    assert.ok(!existsSync(join(cwd, 'on_srv.mark_rw')), '쓰기 도구가 실행됐습니다');
+    assert.ok(!existsSync(join(cwd, 'off_srv.started')), '끈 서버가 실행됐습니다');
+    assert.ok(lines.some(line => line.item?.type === 'mcp_tool_call' &&
+      line.item.tool === 'mark_rw' && /requires approval/.test(line.item.error?.message ?? '')), '쓰기 거부 기록 없음');
+  }],
+];
+
+const selected = process.argv.includes('--doctor-only') ? [...checks.slice(-2), ...metadataChecks] : [...checks, ...metadataChecks, ...optOutChecks];
 let passed = 0;
 try {
   for (const [name, check] of selected) {

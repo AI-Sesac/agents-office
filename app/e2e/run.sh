@@ -7,6 +7,15 @@ SOCK=/tmp/tauri-playwright.sock
 BIN=$PWD/src-tauri/target/debug/agents-office
 [ -x $BIN ] || { echo "시험용 빌드가 없다: npm run e2e:build"; exit 2; }
 DATA_DIR=$PWD/e2e/.data
+if [[ $SPEC == settings.spec.mjs ]]; then
+  mkdir -p "$DATA_DIR"
+  SETTINGS_TMP=$(mktemp -d "$PWD/e2e/.data/mcp.XXXXXX") || exit 2
+  trap 'rm -rf -- "$SETTINGS_TMP"' EXIT
+  mkdir -p "$SETTINGS_TMP/claude" "$SETTINGS_TMP/codex"
+  printf '%s\n' '{"mcpServers":{"office-test-claude":{"command":"true"}}}' > "$SETTINGS_TMP/claude/.claude.json"
+  printf '%s\n' '[mcp_servers.office-test-codex]' 'command = "true"' > "$SETTINGS_TMP/codex/config.toml"
+  set -- "$@" env CLAUDE_CONFIG_DIR="$SETTINGS_TMP/claude" CODEX_HOME="$SETTINGS_TMP/codex" PATH="$PWD/e2e/fake-cut:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1
+fi
 if [[ $SPEC == browser.spec.mjs ]]; then
   BROWSER_TMP=$(mktemp -d /private/tmp/office-browser-e2e.XXXXXX) || exit 2
   trap 'rm -rf -- "$BROWSER_TMP"' EXIT

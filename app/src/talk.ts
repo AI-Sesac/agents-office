@@ -289,7 +289,12 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       // 띄우기도 전에 멈췄으면 띄우지 않는다.
       if (stopped.has(halt(room.id, role))) throw "cancelled";
       const hooks = live.ai !== "gemini" ? await backend.hooksGet(live.ai) : undefined;
-      const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder), folder: room.folder, hooks });
+      const mcp = live.ai === "claude" && hooks !== false
+        ? await Promise.all([backend.mcpList("claude"), backend.mcpDisabled("claude")])
+          .then(([servers, deny]) => ({ allow: servers.filter((s) => !deny.includes(s.name)).map((s) => s.name), deny }))
+          .catch(() => undefined)
+        : undefined;
+      const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder), folder: room.folder, hooks, mcp });
       if (stopped.has(halt(room.id, role))) throw "cancelled";
       // 해석기가 넘긴 사건 하나를 받는다.
       const take = (e: AiEvent) => {

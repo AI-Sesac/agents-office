@@ -61,3 +61,8 @@ it("방과 AI의 상태 줄에는 가운뎃점과 줄표가 없다", () => {
 it("훅 실패를 상태 줄에 표시한다", () => {
   expect(roomBrief({ ...idle, problem: "hook" }).problem).toBe("훅 실패");
 });
+
+it("MCP 서버 확인 실패와 시간 초과를 구분한다", () => {
+  expect(roomBrief({ ...idle, problem: "mcp" }).problem).toBe("MCP 서버 확인 실패");
+  expect(roomBrief({ ...idle, problem: "mcpTimeout" }).problem).toBe("MCP 서버 확인 시간 초과");
+});

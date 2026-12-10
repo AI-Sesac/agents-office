@@ -3,6 +3,8 @@
 # 이어가는 대화에서도 같은 대화 id를 돌려준다(다른 id면 앱이 대화가 사라진 것으로 본다).
 if [ "$1 $2" = "auth status" ]; then
   printf '{\n  "loggedIn": true,\n  "authMethod": "claude.ai",\n  "subscriptionType": "max"\n}\n'
+  # 웹뷰가 로그인 상태를 받기 전에 실행이 끝나는 경합을 피한다.
+  sleep 0.2
   exit 0
 fi
 if [ "$2" = "/usage" ]; then

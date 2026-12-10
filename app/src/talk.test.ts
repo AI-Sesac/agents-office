@@ -1970,3 +1970,23 @@ describe("브라우저 왕복", () => {
     expect((await backend.listConfirms("r")).length).toBe(remember ? 0 : 1);
   });
 });
+
+it.each(["mcpList", "mcpDisabled"] as const)("%s 실패 시 MCP 없이 클로드 턴을 진행한다", async (method) => {
+  const cli = vi.fn(good);
+  const { backend, talk, bodies } = await setup(cli);
+  vi.spyOn(backend, method).mockRejectedValue(new Error("mcp"));
+  await talk.say(room, "계속");
+  expect(cli.mock.calls[0]?.[0].args).toContain("--strict-mcp-config");
+  expect(await bodies()).toEqual(["user:계속", "ai:파랑\n1 2 3 4 5"]);
+});
+
+it("클로드 턴은 사용자 끄기 목록을 인자에 반영한다", async () => {
+  const cli = vi.fn(good);
+  const { backend, talk } = await setup(cli);
+  await backend.mcpSet("claude", "pencil", false);
+  await talk.say(room, "계속");
+  const args = cli.mock.calls[0]![0].args;
+  expect(args).not.toContain("--strict-mcp-config");
+  expect(args[args.indexOf("--allowedTools") + 1]).not.toContain("mcp__pencil");
+  expect(JSON.parse(args[args.indexOf("--settings") + 1]).deniedMcpServers).toEqual([{ serverName: "pencil" }]);
+});

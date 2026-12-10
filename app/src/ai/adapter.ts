@@ -14,7 +14,7 @@ export type Adapter = {
    * model은 넘길 모델 이름이다(추천이나 사용자가 고른 것, `models.ts`). 없으면 지정하지 않아 그 CLI의 기본으로 돈다.
    * reach는 파일을 고치는 쪽이 셸로 닿는 범위다(`reach.ts`). 없으면 방의 폴더 안만 고치고 네트워크는 막는다(윈도우, 시험).
    */
-  args(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null; reach?: Reach | null; hooks?: boolean; folder?: string }): string[];
+  args(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null; reach?: Reach | null; hooks?: boolean; folder?: string; mcp?: { allow: string[]; deny: string[] } }): string[];
   /** stdout 한 줄을 사건으로 바꾼다. 모르는 줄은 버린다. */
   parse(line: string): AiEvent[];
   /** 이어가려던 대화가 없어서 난 오류인가. */

@@ -1,3 +1,5 @@
+import type { McpServer } from "./backend";
+
 export function settingsKey(e: Pick<KeyboardEvent, "code" | "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, windows: boolean): boolean {
   if (e.altKey || e.shiftKey || (windows ? !e.ctrlKey || e.metaKey : !e.metaKey || e.ctrlKey)) return false;
   return e.code === "Comma" || e.key === ",";
@@ -25,3 +27,15 @@ export const allowLabel = (key: string) => key.startsWith("site:") ? `사이트:
 
 export const HOOK_AIS = { claude: "클로드", codex: "코덱스" } as const;
 export type HookAi = keyof typeof HOOK_AIS;
+
+export const MCP_AIS = { claude: "클로드", codex: "코덱스" } as const;
+
+export function mcpSourceLabel(server: Pick<McpServer, "name" | "source" | "plugin" | "state">): string {
+  const state = server.state === "needs_auth" ? "로그인 필요" : server.state === "failed" ? "연결 실패" : "";
+  const plugin = server.source === "plugin" && !server.name.startsWith("plugin:") ? server.plugin : null;
+  return [plugin, state].filter(Boolean).join(", ");
+}
+
+export function claudeToolPrefix(name: string): string {
+  return "mcp__" + name.replace(/[^A-Za-z0-9_-]/g, "_");
+}

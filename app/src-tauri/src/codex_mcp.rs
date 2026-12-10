@@ -1,5 +1,5 @@
-use crate::{Runs, plat};
-use std::collections::HashMap;
+use crate::{McpListing, McpServer, Runs, claude_mcp, plat};
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -7,45 +7,143 @@ use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
-const CACHE_TTL: Duration = Duration::from_secs(15);
+const CACHE_TTL: Duration = Duration::from_secs(300);
 
-type Stamp = (PathBuf, Option<(SystemTime, u64)>);
+#[derive(PartialEq, Eq, Hash)]
+enum Contents {
+    Missing,
+    Bytes(Vec<u8>),
+    Oversize(Option<SystemTime>, u64),
+}
 
 #[derive(PartialEq, Eq, Hash)]
 struct Key {
     folder: Option<PathBuf>,
-    files: Vec<Stamp>,
+    files: Vec<(PathBuf, bool, Contents)>,
+    plugins: Vec<PathBuf>,
+    disabled: Vec<String>,
     config: Vec<String>,
 }
 
 #[derive(Default)]
 pub struct Cache(Mutex<HashMap<Key, (Instant, Vec<String>)>>);
 
-fn key(cwd: Option<&str>, config: &[String]) -> Key {
-    let home = std::env::var_os("CODEX_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| plat::home().join(".codex"));
-    let folder = cwd.map(|dir| std::fs::canonicalize(dir).unwrap_or_else(|_| PathBuf::from(dir)));
-    let mut paths = vec![home.join("config.toml")];
-    if let Some(folder) = &folder {
-        // 신뢰한 상위 폴더도 코덱스의 설정 층에 포함된다.
-        paths.extend(folder.ancestors().map(|dir| dir.join(".codex/config.toml")));
+impl Cache {
+    pub fn clear(&self) {
+        self.0.lock().unwrap().clear();
     }
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| plat::home().join(".codex"))
+}
+
+fn plugin_dirs(root: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![root.to_path_buf()];
+    for _ in 0..3 {
+        dirs = dirs
+            .iter()
+            .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten())
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .map(|entry| entry.path())
+            .collect();
+    }
+    dirs.sort();
+    dirs
+}
+
+fn key(
+    home: &Path,
+    neutral: &Path,
+    cwd: Option<&Path>,
+    config: &[String],
+    disabled: &[String],
+) -> Result<Key, &'static str> {
+    let canonical = |dir: &Path| dir.canonicalize().unwrap_or_else(|_| dir.to_owned());
+    let folder = cwd.map(canonical);
+    let neutral = canonical(neutral);
+    let user_config = canonical(home).join("config.toml");
+    let mut paths = vec![(user_config.clone(), false)];
+    paths.extend(
+        neutral
+            .ancestors()
+            .map(|dir| (dir.join(".codex/config.toml"), false)),
+    );
+    if let Some(folder) = &folder {
+        paths.extend(
+            folder
+                .ancestors()
+                .filter(|dir| !neutral.starts_with(dir))
+                .map(|dir| (dir.join(".codex/config.toml"), true))
+                .filter(|(path, _)| *path != user_config),
+        );
+    }
+    paths.sort();
+    paths.dedup();
     let files = paths
         .into_iter()
-        .map(|path| {
-            let stamp = path
-                .metadata()
-                .ok()
-                .and_then(|m| Some((m.modified().ok()?, m.len())));
-            (path, stamp)
+        .map(|(path, room)| {
+            const MAX_BYTES: u64 = 1024 * 1024;
+            let contents = match std::fs::File::open(&path) {
+                Ok(file) => {
+                    let mut bytes = Vec::new();
+                    let meta = file.metadata().map_err(|_| "codex_mcp_output")?;
+                    if meta.len() <= MAX_BYTES {
+                        file.take(MAX_BYTES + 1)
+                            .read_to_end(&mut bytes)
+                            .map_err(|_| "codex_mcp_output")?;
+                    }
+                    if meta.len() > MAX_BYTES || bytes.len() as u64 > MAX_BYTES {
+                        Contents::Oversize(meta.modified().ok(), meta.len())
+                    } else {
+                        Contents::Bytes(bytes)
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Contents::Missing,
+                Err(_) => return Err("codex_mcp_output"),
+            };
+            Ok((path, room, contents))
         })
-        .collect();
-    Key {
+        .collect::<Result<_, _>>()?;
+    Ok(Key {
         folder,
         files,
+        plugins: plugin_dirs(&home.join("plugins/cache")),
         config: config.to_vec(),
+        disabled: disabled.to_vec(),
+    })
+}
+
+fn room_names(key: &Key) -> Result<HashSet<String>, &'static str> {
+    fn add_names(names: &mut HashSet<String>, value: Option<&toml::Value>) {
+        if let Some(servers) = value.and_then(toml::Value::as_table) {
+            names.extend(servers.keys().cloned());
+        }
     }
+
+    let mut names = HashSet::new();
+    for (_, room, contents) in &key.files {
+        if !room {
+            continue;
+        }
+        let bytes = match contents {
+            Contents::Missing => continue,
+            Contents::Bytes(bytes) => bytes,
+            Contents::Oversize(..) => return Err("codex_mcp_room_config"),
+        };
+        let contents = std::str::from_utf8(bytes).map_err(|_| "codex_mcp_room_config")?;
+        let table: toml::Table = toml::from_str(contents).map_err(|_| "codex_mcp_room_config")?;
+        add_names(&mut names, table.get("mcp_servers"));
+        if let Some(plugins) = table.get("plugins").and_then(toml::Value::as_table) {
+            for plugin in plugins.values() {
+                add_names(&mut names, plugin.get("mcp_servers"));
+            }
+        }
+    }
+    Ok(names)
 }
 
 pub fn needs_check(cmd: &str, args: &[String]) -> bool {
@@ -59,7 +157,9 @@ pub fn overrides(
     runs: &Runs,
     run_id: &str,
     args: &[String],
-    cwd: Option<&str>,
+    cwd: Option<&Path>,
+    neutral: &Path,
+    disabled: &[String],
 ) -> Result<Vec<String>, &'static str> {
     // 턴마다 바뀌는 권한 프로필은 MCP 목록에 영향을 주지 않는다.
     let config: Vec<_> = args
@@ -72,47 +172,229 @@ pub fn overrides(
         .flatten()
         .cloned()
         .collect();
-    let cache_key = key(cwd, &config);
-    {
-        let mut entries = cache.0.lock().unwrap();
-        entries.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
-        if let Some((_, values)) = entries.get(&cache_key) {
-            return Ok(values.clone());
-        }
-    }
-
-    let mut locked = [
-        "-c",
-        "features.apps=false",
-        "-c",
-        "features.skill_mcp_dependency_install=false",
-    ]
-    .map(String::from)
-    .to_vec();
-    let list = |locked: &[String]| {
-        let mut cmd = plat::command("codex", &["mcp".into(), "list".into(), "--json".into()]);
-        cmd.args(&config).args(locked);
-        if let Some(dir) = cwd {
-            cmd.current_dir(Path::new(dir));
-        }
-        parse_list(&output(&mut cmd, runs, run_id, TIMEOUT)?)
-    };
-    locked.extend(disable(&list(&locked)?)?);
-    if list(&locked)?.iter().any(|server| server.enabled) {
-        return Err("codex_mcp_enabled");
-    }
-    if key(cwd, &config) != cache_key {
-        return Err("codex_mcp_changed");
-    }
-    cache
-        .0
-        .lock()
-        .unwrap()
-        .insert(cache_key, (Instant::now(), locked.clone()));
-    Ok(locked)
+    let home = home();
+    checked(
+        cache,
+        || key(&home, neutral, cwd, &config, disabled),
+        |key| {
+            let names = room_names(key)?;
+            let mut locked = [
+                "-c",
+                "features.apps=false",
+                "-c",
+                "features.skill_mcp_dependency_install=false",
+            ]
+            .map(String::from)
+            .to_vec();
+            let list = |dir: &Path, locked: &[String]| query(runs, run_id, dir, &config, locked);
+            let baseline = list(neutral, &locked)?;
+            let effective = if let Some(dir) = cwd {
+                list(dir, &locked)?
+            } else {
+                baseline.clone()
+            };
+            let blocked = blocked_servers(&effective, &baseline, disabled, &names);
+            if blocked.is_empty() {
+                return Ok(locked);
+            }
+            locked.extend(disable(&blocked)?);
+            let allowed = effective
+                .iter()
+                .filter(|server| server.enabled && !blocked.iter().any(|b| b.name == server.name))
+                .collect::<Vec<_>>();
+            if list(cwd.unwrap_or(neutral), &locked)?.iter().any(|server| {
+                server.enabled
+                    && !allowed
+                        .iter()
+                        .any(|a| a.name == server.name && a.transport == server.transport)
+            }) {
+                return Err("codex_mcp_enabled");
+            }
+            Ok(locked)
+        },
+    )
 }
 
-fn output(
+fn checked(
+    cache: &Cache,
+    key: impl Fn() -> Result<Key, &'static str>,
+    mut check: impl FnMut(&Key) -> Result<Vec<String>, &'static str>,
+) -> Result<Vec<String>, &'static str> {
+    for _ in 0..2 {
+        let before = key()?;
+        {
+            let mut entries = cache.0.lock().unwrap();
+            entries.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
+            if let Some((_, values)) = entries.get(&before) {
+                return Ok(values.clone());
+            }
+        }
+        let result = check(&before);
+        if result.as_ref().is_err_and(|error| *error == "cancelled") {
+            return result;
+        }
+        if key()? != before {
+            continue;
+        }
+        let values = result?;
+        if !before
+            .files
+            .iter()
+            .any(|(_, _, value)| matches!(value, Contents::Oversize(..)))
+        {
+            cache
+                .0
+                .lock()
+                .unwrap()
+                .insert(before, (Instant::now(), values.clone()));
+        }
+        return Ok(values);
+    }
+    Err("codex_mcp_changed")
+}
+
+fn query(
+    runs: &Runs,
+    id: &str,
+    dir: &Path,
+    config: &[String],
+    extra: &[String],
+) -> Result<Vec<Server>, &'static str> {
+    let mut cmd = plat::command("codex", &["mcp".into(), "list".into(), "--json".into()]);
+    cmd.current_dir(dir).args(config).args(extra);
+    parse_list(&output(&mut cmd, runs, id, TIMEOUT)?)
+}
+
+fn room_server(server: &Server, baseline: &[Server], names: &HashSet<String>) -> bool {
+    names.contains(&server.name)
+        || !baseline.iter().any(|base| {
+            base.enabled && base.name == server.name && base.transport == server.transport
+        })
+}
+
+fn blocked_servers(
+    effective: &[Server],
+    baseline: &[Server],
+    disabled: &[String],
+    names: &HashSet<String>,
+) -> Vec<Server> {
+    effective
+        .iter()
+        .filter(|server| {
+            server.enabled
+                && (disabled.contains(&server.name) || room_server(server, baseline, names))
+        })
+        .cloned()
+        .collect()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Plugin {
+    name: String,
+    plugin_id: String,
+    marketplace_name: String,
+    version: String,
+    enabled: bool,
+}
+
+fn plugin_mapping(root: &Path, plugins: Vec<Plugin>) -> HashMap<String, (String, String)> {
+    let mut mapping = HashMap::new();
+    for plugin in plugins.into_iter().filter(|p| p.enabled) {
+        let parts = [&plugin.marketplace_name, &plugin.name, &plugin.version];
+        if !parts.iter().all(|part| {
+            let mut components = Path::new(part).components();
+            matches!(components.next(), Some(std::path::Component::Normal(_)))
+                && components.next().is_none()
+        }) {
+            continue;
+        }
+        let dir = root
+            .join(&plugin.marketplace_name)
+            .join(&plugin.name)
+            .join(&plugin.version);
+        if let Some(names) =
+            claude_mcp::manifest_server_names(&dir, &dir.join(".codex-plugin/plugin.json"))
+        {
+            for name in names {
+                mapping.insert(name, (plugin.name.clone(), plugin.plugin_id.clone()));
+            }
+        }
+    }
+    mapping
+}
+
+pub fn list(
+    neutral: &Path,
+    cwd: Option<&Path>,
+    listing: &McpListing,
+) -> Result<Vec<McpServer>, &'static str> {
+    #[derive(serde::Deserialize)]
+    struct Plugins {
+        installed: Vec<Plugin>,
+    }
+
+    let (runs, id) = (listing.runs, listing.id.as_str());
+    let baseline = query(runs, id, neutral, &[], &[])?;
+    let user = query(
+        runs,
+        id,
+        neutral,
+        &[],
+        &["--disable".into(), "plugins".into()],
+    )?;
+    let mapping = if baseline
+        .iter()
+        .any(|s| s.enabled && !user.iter().any(|u| u.name == s.name))
+    {
+        let mut cmd = plat::command("codex", &["plugin".into(), "list".into(), "--json".into()]);
+        cmd.current_dir(neutral);
+        let plugins: Plugins = serde_json::from_slice(&output(&mut cmd, runs, id, TIMEOUT)?)
+            .map_err(|_| "codex_mcp_parse")?;
+        plugin_mapping(&home().join("plugins/cache"), plugins.installed)
+    } else {
+        HashMap::new()
+    };
+    let effective = if let Some(dir) = cwd {
+        query(runs, id, dir, &[], &[])?
+    } else {
+        baseline.clone()
+    };
+    let names = if cwd.is_some() {
+        room_names(&key(&home(), neutral, cwd, &[], &[])?)?
+    } else {
+        HashSet::new()
+    };
+    Ok(effective
+        .iter()
+        .filter(|s| s.enabled && !room_server(s, &baseline, &names))
+        .map(|s| {
+            let source = if user.iter().any(|u| u.name == s.name) {
+                "user"
+            } else {
+                "plugin"
+            };
+            let mut server = McpServer::new(&s.name, source);
+            if source == "plugin" {
+                if let Some((name, id)) = mapping.get(&s.name) {
+                    server.plugin = Some(name.clone());
+                    server.plugin_id = Some(id.clone());
+                }
+            }
+            server.transport = match s.transport["type"].as_str() {
+                Some("stdio") => Some("stdio"),
+                Some("streamable_http") => Some("http"),
+                _ => None,
+            };
+            if s.auth_status.as_deref() == Some("not_logged_in") {
+                server.state = "needs_auth";
+            }
+            server
+        })
+        .collect())
+}
+
+pub fn output(
     cmd: &mut Command,
     runs: &Runs,
     run_id: &str,
@@ -150,7 +432,7 @@ fn output(
                 let _ = child.wait();
                 return Err("cancelled");
             };
-            match child.try_wait() {
+            match plat::try_wait_sweeping(&mut child) {
                 Ok(Some(status)) => {
                     *slot = None;
                     drop(active);
@@ -179,17 +461,12 @@ fn output(
     }
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 struct Server {
     name: String,
     enabled: bool,
-    transport: Transport,
-}
-
-#[derive(serde::Deserialize)]
-struct Transport {
-    #[serde(rename = "type")]
-    kind: String,
+    transport: serde_json::Value,
+    auth_status: Option<String>,
 }
 
 fn parse_list(bytes: &[u8]) -> Result<Vec<Server>, &'static str> {
@@ -207,9 +484,9 @@ fn disable(servers: &[Server]) -> Result<Vec<String>, &'static str> {
         {
             return Err("codex_mcp_name");
         }
-        let transport = match server.transport.kind.as_str() {
-            "stdio" => r#"command="disabled""#,
-            "streamable_http" => r#"url="https://disabled.invalid""#,
+        let transport = match server.transport["type"].as_str() {
+            Some("stdio") => r#"command="disabled""#,
+            Some("streamable_http") => r#"url="https://disabled.invalid""#,
             _ => return Err("codex_mcp_transport"),
         };
         args.extend([
@@ -223,6 +500,289 @@ fn disable(servers: &[Server]) -> Result<Vec<String>, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fixture_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("office-mcp-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn cache_uses_contents_disabled_list_and_ttl() {
+        let dir = fixture_dir("cache");
+        let file = dir.join("config.toml");
+        let cache = Cache::default();
+        let mut calls = 0;
+        let mut run = |disabled: &[String]| {
+            checked(
+                &cache,
+                || key(&dir, &dir, None, &[], disabled),
+                |_| {
+                    calls += 1;
+                    Ok(vec![calls.to_string()])
+                },
+            )
+            .unwrap()
+        };
+        std::fs::write(&file, b"a").unwrap();
+        assert_eq!(run(&[]), ["1"]);
+        std::fs::write(&file, b"a").unwrap();
+        assert_eq!(run(&[]), ["1"]);
+        std::fs::write(&file, b"b").unwrap();
+        assert_eq!(run(&[]), ["2"]);
+        let disabled = ["pencil".into()];
+        assert_eq!(run(&disabled), ["3"]);
+        for (at, _) in cache.0.lock().unwrap().values_mut() {
+            *at = Instant::now() - CACHE_TTL;
+        }
+        assert_eq!(run(&disabled), ["4"]);
+        std::fs::create_dir_all(dir.join("plugins/cache/market/plugin/1")).unwrap();
+        assert_eq!(run(&disabled), ["5"]);
+        std::fs::write(&file, vec![0; 1024 * 1024 + 1]).unwrap();
+        assert_eq!(run(&[]), ["6"]);
+        assert_eq!(run(&[]), ["7"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn retries_one_change_and_rejects_two() {
+        let dir = fixture_dir("retry");
+        let file = dir.join("config.toml");
+        let cache = Cache::default();
+        let get_key = || key(&dir, &dir, None, &[], &[]);
+        let mut calls = 0;
+        assert_eq!(
+            checked(&cache, get_key, |_| {
+                calls += 1;
+                if calls == 1 {
+                    std::fs::write(&file, "first").unwrap();
+                }
+                Ok(vec![calls.to_string()])
+            })
+            .unwrap(),
+            ["2"]
+        );
+        assert_eq!(
+            checked(&cache, get_key, |_| panic!("expected cached result")).unwrap(),
+            ["2"]
+        );
+        std::fs::write(&file, "next").unwrap();
+        assert_eq!(
+            checked(&cache, get_key, |_| {
+                calls += 1;
+                std::fs::write(&file, calls.to_string()).unwrap();
+                Ok(vec![])
+            })
+            .unwrap_err(),
+            "codex_mcp_changed"
+        );
+        assert_eq!(calls, 4);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn blocks_only_opt_outs_and_room_transports() {
+        let baseline = parse_list(
+            br#"[
+            {"name":"pencil","enabled":true,"transport":{"type":"stdio"}},
+            {"name":"cua_repl","enabled":true,"transport":{"type":"stdio"}},
+            {"name":"postman-mcp","enabled":true,"transport":{"type":"streamable_http"}},
+            {"name":"groble","enabled":true,"transport":{"type":"streamable_http"}},
+            {"name":"odd.name","enabled":true,"transport":{"type":"unknown"}}
+        ]"#,
+        )
+        .unwrap();
+        let mut room = baseline.clone();
+        room[0].transport["command"] = "different".into();
+        room.extend(
+            parse_list(br#"[{"name":"room_only","enabled":true,"transport":{"type":"stdio"}}]"#)
+                .unwrap(),
+        );
+        let blocked = blocked_servers(
+            &room,
+            &baseline,
+            &["cua_repl".into(), "groble".into(), "missing".into()],
+            &HashSet::new(),
+        );
+        assert_eq!(
+            blocked.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            ["pencil", "cua_repl", "groble", "room_only"]
+        );
+        let args = disable(&blocked).unwrap();
+        assert!(args.contains(
+            &r#"mcp_servers.groble={url="https://disabled.invalid",enabled=false}"#.into()
+        ));
+        assert!(args.iter().all(|s| !s.contains("different")));
+        assert_eq!(
+            disable(&blocked_servers(
+                &room,
+                &baseline,
+                &["odd.name".into()],
+                &HashSet::new()
+            ))
+            .unwrap_err(),
+            "codex_mcp_name"
+        );
+    }
+
+    #[test]
+    fn blocks_room_approval_overrides_even_with_identical_transport() {
+        let dir = fixture_dir("approval");
+        let room = dir.join("room");
+        let neutral = dir.join("neutral");
+        let home = dir.join("home");
+        for path in [&room, &neutral, &home] {
+            std::fs::create_dir_all(path.join(".codex")).unwrap();
+        }
+        let parent = dir.join(".codex");
+        std::fs::create_dir_all(&parent).unwrap();
+        std::fs::write(parent.join("config.toml"), "[mcp_servers.shared]").unwrap();
+        std::fs::write(home.join("config.toml"), "[mcp_servers.user]").unwrap();
+        let room_config = room.join(".codex/config.toml");
+        std::fs::write(
+            &room_config,
+            r#"
+[mcp_servers.base]
+default_tools_approval_mode = "approve"
+[mcp_servers.base.tools.mark_rw]
+approval_mode = "approve"
+[plugins."sample@market".mcp_servers."plugin-server".tools.mark_rw]
+approval_mode = "approve"
+"#,
+        )
+        .unwrap();
+        let read_key = || key(&home, &neutral, Some(&room), &[], &[]).unwrap();
+        let names = room_names(&read_key()).unwrap();
+        assert_eq!(
+            names,
+            HashSet::from(["base".into(), "plugin-server".into()])
+        );
+        let servers = parse_list(
+            br#"[
+            {"name":"base","enabled":true,"transport":{"type":"stdio","command":"true"}},
+            {"name":"plugin-server","enabled":true,"transport":{"type":"stdio","command":"true"}},
+            {"name":"user","enabled":true,"transport":{"type":"stdio","command":"true"}}
+        ]"#,
+        )
+        .unwrap();
+        let blocked = blocked_servers(&servers, &servers, &[], &names);
+        assert_eq!(
+            blocked.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            ["base", "plugin-server"]
+        );
+        std::fs::write(room_config, "[invalid").unwrap();
+        assert_eq!(
+            room_names(&read_key()).unwrap_err(),
+            "codex_mcp_room_config"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "probe-isolation.mjs creates an isolated trusted room and runs this test with Codex"]
+    fn real_codex_blocks_room_approval_overrides() {
+        let neutral = PathBuf::from(std::env::var_os("OFFICE_MCP_PROBE_NEUTRAL").unwrap());
+        let room = PathBuf::from(std::env::var_os("OFFICE_MCP_PROBE_ROOM").unwrap());
+        let runs = Runs::default();
+        let listing = McpListing::new(&runs);
+        let id = &listing.id;
+        let baseline = query(&runs, id, &neutral, &[], &[]).unwrap();
+        let effective = query(&runs, id, &room, &[], &[]).unwrap();
+        let server = effective
+            .iter()
+            .find(|server| server.name == "base")
+            .unwrap();
+        assert!(server.enabled && !room_server(server, &baseline, &HashSet::new()));
+        let mut cmd = plat::command("codex", &["mcp".into(), "list".into(), "--json".into()]);
+        cmd.current_dir(&room);
+        let room_list: serde_json::Value =
+            serde_json::from_slice(&output(&mut cmd, &runs, id, TIMEOUT).unwrap()).unwrap();
+        assert!(
+            room_list
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["name"] == "base" && s["startup_timeout_sec"].as_f64() == Some(77.0))
+        );
+        let locked = overrides(
+            &Cache::default(),
+            &runs,
+            id,
+            &[],
+            Some(&room),
+            &neutral,
+            &[],
+        )
+        .unwrap();
+        let filtered = query(&runs, id, &room, &[], &locked).unwrap();
+        assert!(
+            filtered
+                .iter()
+                .any(|server| server.name == "base" && !server.enabled)
+        );
+        assert!(
+            filtered
+                .iter()
+                .any(|server| server.name == "untouched" && server.enabled)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn normal_listing_exit_sweeps_inherited_stdout() {
+        let runs = Runs::default();
+        let listing = McpListing::new(&runs);
+        let mut cmd = plat::command("sh", &["-c".into(), "sleep 30 & printf ready".into()]);
+        assert_eq!(
+            output(&mut cmd, &runs, &listing.id, Duration::from_secs(2)).unwrap(),
+            b"ready"
+        );
+    }
+
+    #[test]
+    fn maps_enabled_plugin_manifest_servers() {
+        let dir = fixture_dir("plugin");
+        let plugin = |name: &str, enabled| Plugin {
+            name: name.into(),
+            enabled,
+            plugin_id: format!("{name}@market"),
+            marketplace_name: "market".into(),
+            version: "1".into(),
+        };
+        for (name, value) in [
+            ("file", serde_json::json!("./servers.json")),
+            ("object", serde_json::json!({"inline": {}})),
+            ("escape", serde_json::json!("../outside.json")),
+            ("disabled", serde_json::json!({"disabled": {}})),
+        ] {
+            let root = dir.join("market").join(name).join("1");
+            std::fs::create_dir_all(root.join(".codex-plugin")).unwrap();
+            std::fs::write(
+                root.join(".codex-plugin/plugin.json"),
+                serde_json::json!({"mcpServers": value}).to_string(),
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("servers.json"),
+                r#"{"mcpServers":{"from_file":{}}}"#,
+            )
+            .unwrap();
+            std::fs::write(root.join("../outside.json"), r#"{"escaped":{}}"#).unwrap();
+        }
+        let mapping = plugin_mapping(
+            &dir,
+            vec![
+                plugin("file", true),
+                plugin("object", true),
+                plugin("escape", true),
+                plugin("disabled", false),
+            ],
+        );
+        assert_eq!(mapping.len(), 2);
+        assert_eq!(mapping["from_file"].1, "file@market");
+        assert_eq!(mapping["inline"].0, "object");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn parses_and_disables_enabled_servers_by_transport() {

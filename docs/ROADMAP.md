@@ -22,7 +22,12 @@
 
 새 세션은 여기부터 본다. 세션을 넘길 때마다 이 칸을 새로 쓴다.
 
-- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). 공개 릴리스는 **`v0.1.21`**(`e98c493`)까지 올렸고, 그 위에 **개별 에이전트 훅·사용자 설정 살리기(Stage A)**를 로컬 커밋으로 쌓았다(미푸시·미릴리스).
+- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). 공개 릴리스는 **`v0.1.21`**(`e98c493`)까지 올렸고, 그 위에 **개별 에이전트 훅·사용자 설정 살리기(Stage A)**와 **MCP 서버 제어(Stage B)**를 로컬 커밋으로 쌓았다(미푸시·미릴리스).
+- **MCP 서버 제어: 기본 켬 + 끄기 목록 (Stage B, 2026-12-10, 미릴리스)**:
+  - 클로드 Opus(`high`) AI 미호출 사전 실측·설계 → 대표님 확정(1. `cua_repl` 포함 예외 없이 모두 기본 켬·끄기 목록 저장, 2. 코덱스 MCP 기본 `auto` 읽기 도구만, 3. 클로드 켠 MCP 모든 역할 허용, 4. 제미나이 후속) → 코덱스 Sol(`medium`) 구현·검증 → 클로드 Fable 5.2(`high`) 교차 검토(필수 1건 방 폴더 TOML 승인 키 우회 + 권장 5건 발견·수정 후 재검토 최종 **통과**, 필수 0건) → 클로드 Opus(`high`) 문서·도움말·개인정보 안내(`docs/개인정보_및_보안안내.md`·`app/src/privacy.md` 바이트 일치) 갱신.
+  - 주요 변경: `claude_mcp.rs`(`.claude.json`/커넥터/플러그인 최소 역직렬화, `CLAUDE_CONFIG_DIR` 통일, 60초 실측 간격·이름 기억 분리, `deniedMcpServers` 차단 + `--allowedTools mcp__<접두어>` 허용, 0개·훅 끔 시 `--strict-mcp-config`), `codex_mcp.rs`(내용 바이트 5분 캐시·1MB 상한·1회 자동 재검사, 중립/방 목록 비교 + 방 쪽 `.codex/config.toml` `toml` 1.2.3 파싱 차단, 표 전체 덮어쓰기로 끈 서버와 방 서버만 차단), Rust `mcp_list`/`mcp_disabled_get`/`mcp_set` 및 정상 종료 `sweep_group`, 설정 **제어** 탭 **MCP 서버** 구역(본문 스크롤 허용, 640px 5배율 탭 무스크롤·훅 스위치 첫 화면 유지), `MCP 서버 확인 실패`/`MCP 서버 확인 시간 초과` 문구 다듬기.
+  - 검증: 단위 **544건**(35파일), Rust **66건**(`cargo test --locked`), `cargo xwin check --tests`, 실제 CLI 격리 실측 **13건** + `--doctor-only` **5건** 통과, AI 미호출 e2e **36건**(`settings` 등) 통과.
+  - 남겨 둔 참고 사항(Fable 검토 비필수): ① `probe-isolation.mjs`의 코덱스 켬/끔 케이스가 `--ignore-user-config`를 쓰고 클로드 미등록 서버 거부 케이스가 없음, ② 실제 AI e2e(`chat`/`flow` 등)에서 기본 켬 사용자 MCP가 뜸(입력 토큰·시작 시간 증가), ③ 커넥터 이름 특수문자 밑줄 축약 미확인, ④ 방 상위 폴더의 `.codex/config.toml`이 깨져 있으면 코덱스 턴이 안전 쪽(`MCP 서버 확인 실패`)으로 막힘, ⑤ 제미나이(`agy`) MCP와 오멘(윈도우) 실기 확인은 후속.
 - **개별 에이전트 훅·사용자 설정 살리기 (Stage A, 2026-12-10, 미릴리스)**:
   - 클로드 Fable 5.2(`high`) 0단계 실측(클로드 5회·코덱스 7회) 및 설계 → 대표님 확정(사용자 훅·설정·전역 지침 살리기, 방 폴더 훅·MCP 차단, MCP는 Stage B에서 설정 제어 탭으로 켠 서버만 허용, 리팩토링 Phase 3~4는 문제 해결 뒤로 잠정 보류) → 코덱스 Sol(`medium`) 구현·검증 → 클로드 Fable 5.2(`high`) 교차 검토(필수 5건 발견·수정 후 재검토 최종 **통과**, 필수 0건) → 클로드 Opus(`high`) 문서·도움말·개인정보 안내(`docs/개인정보_및_보안안내.md`·`app/src/privacy.md` 바이트 일치) 갱신.
   - 주요 변경: 클로드 `--setting-sources user --add-dir <방>` + `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` + 읽기 역할 `permissions.deny`(`Write`/`Edit`/`NotebookEdit`/`Bash`) + `disableAllHooks`/`claudeMdExcludes`/`user_rule_dirs` 제거, 코덱스 `--ignore-user-config` 제거 + `--ignore-rules` 유지 + 난수 프로필 `office-<UUID>` + 덮기 키 6개 + `codex_mcp.rs` 미허용 MCP 차단(10초 제한·취소 정리), Rust `plat::sweep_group` 종료 시 손자 정리 및 `ORCA_*` 제거, `훅 실행 중`/`훅 실패` 표시, 설정 **제어** 탭 AI별 사용자 훅 스위치(`hooks.claude`, `hooks.codex`, 기본 켬), `npm run probe:isolation` 실제 CLI 격리 실측 스크립트.

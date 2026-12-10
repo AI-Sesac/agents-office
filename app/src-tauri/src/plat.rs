@@ -149,6 +149,23 @@ pub fn sweep_group(_pid: u32) {
     }
 }
 
+/// 종료가 확인되면 그룹을 쓸고 리더를 거둔다. 실행 중에는 기다리지 않는다.
+pub fn try_wait_sweeping(child: &mut std::process::Child) -> std::io::Result<Option<std::process::ExitStatus>> {
+    #[cfg(unix)]
+    {
+        let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
+        let pid = child.id();
+        let result = unsafe { libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT | libc::WNOHANG) };
+        if result != 0 {
+            let error = std::io::Error::last_os_error();
+            return if error.kind() == std::io::ErrorKind::Interrupted { Ok(None) } else { Err(error) };
+        }
+        if unsafe { info.si_pid() } == 0 { return Ok(None); }
+        sweep_group(pid);
+    }
+    child.try_wait()
+}
+
 /// 실행 하나와 그 자손을 모두 끝낸다.
 pub fn kill_group(pid: u32) {
     #[cfg(unix)]

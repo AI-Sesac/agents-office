@@ -1,6 +1,6 @@
 import { memoryBackend } from "./backend";
 import { describe, expect, it } from "vitest";
-import { groupAllows, parseRoomMode, settingsKey } from "./settings";
+import { claudeToolPrefix, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
 
 describe("설정 단축키", () => {
   const comma = { code: "Comma", key: ",", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
@@ -78,4 +78,23 @@ it("사용자 훅은 AI별로 기본값이 켜져 있고 독립적으로 저장�
   await backend.hooksSet("claude", false);
   expect(await backend.hooksGet("claude")).toBe(false);
   expect(await backend.hooksGet("codex")).toBe(true);
+});
+
+it("MCP 도구 접두어와 플러그인 상태를 표시한다", () => {
+  expect(claudeToolPrefix("plugin:test-name:claude.ai X")).toBe("mcp__plugin_test-name_claude_ai_X");
+  expect(mcpSourceLabel({ name: "postman-mcp", source: "plugin", plugin: "postman", state: "needs_auth" })).toBe("postman, 로그인 필요");
+  expect(mcpSourceLabel({ name: "claude.ai Supabase", source: "connector", plugin: null, state: "failed" })).toBe("연결 실패");
+  expect(mcpSourceLabel({ name: "plugin:postman:server", source: "plugin", plugin: "postman", state: "needs_auth" })).toBe("로그인 필요");
+  expect(mcpSourceLabel({ name: "pencil", source: "user", plugin: null, state: "connected" })).toBe("");
+});
+
+it("MCP 스위치는 기본 켬이며 AI별로 끄기 목록을 저장한다", async () => {
+  const backend = memoryBackend();
+  expect(await backend.mcpDisabled("claude")).toEqual([]);
+  expect(await backend.mcpDisabled("codex")).toEqual([]);
+  expect((await backend.mcpList("claude")).every((server) => server.on)).toBe(true);
+  await backend.mcpSet("claude", "pencil", false);
+  expect((await backend.mcpList("claude")).find(({ name }) => name === "pencil")?.on).toBe(false);
+  expect((await backend.mcpList("codex")).find(({ name }) => name === "pencil")?.on).toBe(true);
+  expect(await backend.mcpSet("claude", "pencil", true)).toEqual([]);
 });

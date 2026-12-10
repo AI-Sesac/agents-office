@@ -1,7 +1,7 @@
 import { AI_NAME } from "./roles";
 import type { Ended, Problem } from "./talk";
 
-export const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", server: "서버 오류", network: "연결 끊김", model: "쓸 수 있는 모델 없음", hook: "훅 실패", mcp: "MCP 설정 확인 실패", mcpTimeout: "MCP 설정 확인 시간 초과", failed: "응답을 받지 못했습니다" };
+export const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", server: "서버 오류", network: "연결 끊김", model: "쓸 수 있는 모델 없음", hook: "훅 실패", mcp: "MCP 서버 확인 실패", mcpTimeout: "MCP 서버 확인 시간 초과", failed: "응답을 받지 못했습니다" };
 
 const NOTIFY_KEY = "office.notify";
 

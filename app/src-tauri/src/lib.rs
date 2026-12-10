@@ -1,5 +1,6 @@
 mod browser;
 mod codex_mcp;
+mod claude_mcp;
 mod plat;
 mod rules;
 mod state;
@@ -19,6 +20,27 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 /// 실행 중인 CLI: 실행 id -> 프로세스 그룹 id. 설정을 검사하는 동안은 None.
 #[derive(Default)]
 struct Runs(Mutex<HashMap<String, Option<u32>>>);
+
+struct McpListing<'a> {
+    runs: &'a Runs,
+    id: String,
+}
+
+impl<'a> McpListing<'a> {
+    fn new(runs: &'a Runs) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let id = format!("mcp-list-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        runs.0.lock().unwrap().insert(id.clone(), None);
+        Self { runs, id }
+    }
+}
+
+impl Drop for McpListing<'_> {
+    fn drop(&mut self) {
+        self.runs.0.lock().unwrap().remove(&self.id);
+    }
+}
 
 /// 입력을 열어 둔 실행: 실행 id -> 표준 입력. 로그인 명령처럼 실행 중에 사용자의 입력을 받아야 하는 경우에 쓴다.
 #[derive(Default)]
@@ -208,7 +230,13 @@ async fn run_cli(
         let runs_state = app.state::<Runs>();
         let mut c = plat::command(&cmd, &args);
         let overrides = if codex_mcp::needs_check(&cmd, &args) {
-            codex_mcp::overrides(&app.state::<codex_mcp::Cache>(), &runs_state, &run_id, &args, cwd.as_deref()).map_err(String::from)
+            (|| {
+                let disabled = mcp_disabled(&app.state::<store::Db>(), "codex")?;
+                codex_mcp::overrides(
+                    &app.state::<codex_mcp::Cache>(), &runs_state, &run_id, &args,
+                    cwd.as_deref().map(std::path::Path::new), &data_dir(&app)?, &disabled,
+                ).map_err(String::from)
+            })()
         } else {
             Ok(vec![])
         };
@@ -514,6 +542,117 @@ fn hooks_get(db: State<store::Db>, ai: String) -> Result<bool, String> {
 #[tauri::command]
 fn hooks_set(db: State<store::Db>, ai: String, on: bool) -> Result<(), String> {
     store::setting_set(&db.0.lock().unwrap(), hooks_key(&ai)?, Some(if on { "true" } else { "false" }))
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpServer {
+    name: String,
+    source: &'static str,
+    plugin: Option<String>,
+    plugin_id: Option<String>,
+    transport: Option<&'static str>,
+    state: &'static str,
+    on: bool,
+}
+
+impl McpServer {
+    fn new(name: &str, source: &'static str) -> Self {
+        Self { name: name.into(), source, plugin: None, plugin_id: None, transport: None, state: "unknown", on: true }
+    }
+}
+
+fn mcp_key(ai: &str) -> Result<&'static str, String> {
+    match ai {
+        "claude" => Ok("mcp.disabled.claude"),
+        "codex" => Ok("mcp.disabled.codex"),
+        _ => Err("bad_ai".into()),
+    }
+}
+
+fn read_mcp_disabled(conn: &rusqlite::Connection, key: &str) -> Result<Vec<String>, String> {
+    let mut names: Vec<String> = match store::setting_get(conn, key)? {
+        Some(value) => serde_json::from_str(&value).map_err(|_| "mcp_disabled_parse")?,
+        None => Vec::new(),
+    };
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
+fn mcp_disabled(db: &store::Db, ai: &str) -> Result<Vec<String>, String> {
+    read_mcp_disabled(&db.0.lock().unwrap(), mcp_key(ai)?)
+}
+
+#[tauri::command]
+fn mcp_disabled_get(db: State<store::Db>, ai: String) -> Result<Vec<String>, String> {
+    mcp_disabled(&db, &ai)
+}
+
+fn update_mcp_disabled(db: &store::Db, ai: &str, name: String, on: bool) -> Result<(Vec<String>, bool), String> {
+    let key = mcp_key(ai)?;
+    if name.is_empty() || name.len() > 200 || name.chars().any(char::is_control) {
+        return Err("bad_name".into());
+    }
+    let conn = db.0.lock().unwrap();
+    let mut names = read_mcp_disabled(&conn, key)?;
+    match (names.binary_search(&name), on) {
+        (Ok(index), true) => { names.remove(index); }
+        (Err(index), false) => names.insert(index, name),
+        _ => return Ok((names, false)),
+    }
+    let value = serde_json::to_string(&names).map_err(|_| "mcp_disabled_serialize")?;
+    store::setting_set(&conn, key, Some(&value))?;
+    Ok((names, true))
+}
+
+#[cfg(test)]
+#[test]
+fn mcp_disabled_updates_preserve_concurrent_changes() {
+    let db = store::Db(Mutex::new(store::open(std::path::Path::new(":memory:")).unwrap()));
+    assert!(mcp_disabled(&db, "codex").unwrap().is_empty());
+    std::thread::scope(|scope| {
+        for name in ["zeta", "alpha"] {
+            let db = &db;
+            scope.spawn(move || update_mcp_disabled(db, "codex", name.into(), false).unwrap());
+        }
+    });
+    assert_eq!(mcp_disabled(&db, "codex").unwrap(), ["alpha", "zeta"]);
+    assert!(mcp_disabled(&db, "claude").unwrap().is_empty());
+    assert_eq!(update_mcp_disabled(&db, "codex", "alpha".into(), true).unwrap().0, ["zeta"]);
+    assert_eq!(update_mcp_disabled(&db, "codex", "a\n".into(), false).unwrap_err(), "bad_name");
+    assert_eq!(mcp_disabled(&db, "gemini").unwrap_err(), "bad_ai");
+}
+
+#[tauri::command]
+fn mcp_set(db: State<store::Db>, cache: State<codex_mcp::Cache>, ai: String, name: String, on: bool) -> Result<Vec<String>, String> {
+    let (names, changed) = update_mcp_disabled(&db, &ai, name, on)?;
+    if changed && ai == "codex" { cache.clear(); }
+    Ok(names)
+}
+
+#[tauri::command]
+async fn mcp_list(app: AppHandle, ai: String, folder: Option<String>, probe: Option<bool>) -> Result<Vec<McpServer>, String> {
+    mcp_key(&ai)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = folder.as_deref().map(absolute_folder).transpose()?;
+        let neutral = data_dir(&app)?;
+        let db = app.state::<store::Db>();
+        let hooks = store::setting_get(&db.0.lock().unwrap(), hooks_key(&ai)?)?.as_deref() != Some("false");
+        let runs = app.state::<Runs>();
+        let listing = McpListing::new(&runs);
+        let mut servers = if ai == "claude" {
+            let disabled = mcp_disabled(&db, &ai)?;
+            claude_mcp::list(&app.state::<claude_mcp::Known>(), &neutral, hooks && probe == Some(true), &disabled, &listing)
+        } else {
+            codex_mcp::list(&neutral, folder, &listing)
+        }.map_err(|error| error.replace("codex_mcp_", "mcp_list_"))?;
+        let disabled = mcp_disabled(&db, &ai)?;
+        for server in &mut servers { server.on = !disabled.contains(&server.name); }
+        servers.sort_by_key(|s| (match s.source { "user" => 0, "plugin" => 1, _ => 2 }, s.name.clone()));
+        servers.dedup_by(|a, b| a.name == b.name && a.source == b.source);
+        Ok(servers)
+    }).await.map_err(|_| "mcp_list_wait".to_owned())?
 }
 
 #[derive(serde::Serialize)]
@@ -982,10 +1121,10 @@ fn e2e_window(app: AppHandle, action: String, width: Option<f64>, height: Option
     w.is_visible().map_err(|e| e.to_string())
 }
 
-/// 상태와 사용량을 읽는 실행은 AI의 작업이 아니다.
+/// 상태, 사용량, MCP 목록 확인은 AI 작업에서 제외한다.
 pub(crate) fn working(app: &AppHandle) -> bool {
     browser::working(app)
-        || app.state::<Runs>().0.lock().unwrap().keys().any(|k| !k.starts_with("status-") && !k.starts_with("usage-"))
+        || app.state::<Runs>().0.lock().unwrap().keys().any(|k| !k.starts_with("status-") && !k.starts_with("usage-") && !k.starts_with("mcp-list-"))
 }
 
 /// 앱 종료와 업데이트 때 돌던 CLI, 방의 터미널, 전용 브라우저를 끝낸다.
@@ -1007,6 +1146,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(Runs::default())
         .manage(codex_mcp::Cache::default())
+        .manage(claude_mcp::Known::default())
         .manage(Inputs::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build());
@@ -1084,6 +1224,9 @@ pub fn run() {
             reach_paths,
             hooks_get,
             hooks_set,
+            mcp_list,
+            mcp_disabled_get,
+            mcp_set,
             rules_sync,
             codex_context,
             codex_calls,

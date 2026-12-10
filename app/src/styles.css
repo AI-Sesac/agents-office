@@ -464,6 +464,9 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 #settings-privacy h4:first-child { margin-top: 0; }
 #settings-privacy h5 { font-size: 17px; margin: 4px 0 0; }
 .settings-desc { margin: 0 0 8px; color: var(--muted); font-size: 15px; }
+#settings-mcp-claude, #settings-mcp-codex { display: flex; flex-wrap: wrap; gap: 8px; }
+#settings-mcp-claude h4, #settings-mcp-codex h4 { flex-basis: 100%; margin: 8px 0 0; }
+#settings-body [data-mcp-name] { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 #settings-body section + section { margin-top: 24px; }
 #settings-sheet[data-tab="control"] section + section { margin-top: 12px; }
 .settings-row { flex-wrap: wrap; }

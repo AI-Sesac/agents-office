@@ -1,3 +1,4 @@
+import { claudeToolPrefix } from "../settings";
 import type { Level } from "../roles";
 import type { Adapter } from "./adapter";
 import { denialLines, failed, toolDetail, withDetail, type AiEvent } from "./events";
@@ -16,9 +17,10 @@ const BASE_SETTINGS = {
  * 고치는 쪽에 범위(reach)를 받으면 클로드의 샌드박스 안에서 셸을 연다. 샌드박스 밖으로 도는 명령은 허용하지 않는다.
  * 없으면 셸은 물어볼 곳이 없어 모두 거부된다(파일 도구만 쓴다). (CLI_FLAGS.md 15번)
  */
-export function claudeSettings(reach: Reach | null | undefined, write: boolean, hooks = true): string {
+export function claudeSettings(reach: Reach | null | undefined, write: boolean, hooks = true, deniedMcp?: string[]): string {
   const base = {
     ...BASE_SETTINGS,
+    ...(deniedMcp ? { deniedMcpServers: deniedMcp.map((serverName) => ({ serverName })) } : {}),
     ...(!hooks ? { disableAllHooks: true } : {}),
     ...(!write ? { permissions: { deny: ["Write", "Edit", "NotebookEdit", "Bash"] } } : {}),
   };
@@ -36,7 +38,9 @@ export function claudeSettings(reach: Reach | null | undefined, write: boolean, 
 }
 
 /** claude에 넘기는 옵션. 권한과 추론 수준를 항상 명시한다. (docs/기술명세.md 4장, 실측은 docs/CLI_FLAGS.md) */
-export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null; reach?: Reach | null; hooks?: boolean; folder?: string }): string[] {
+export function claudeArgs(o: { resume: string | null; write: boolean; level: Level; model?: string | null; reach?: Reach | null; hooks?: boolean; folder?: string; mcp?: { allow: string[]; deny: string[] } }): string[] {
+  const mcp = o.hooks !== false && o.mcp?.allow.length ? o.mcp : undefined;
+  const allowed = [...(o.write ? [] : ["WebFetch", "WebSearch"]), ...(mcp?.allow.map(claudeToolPrefix) ?? [])];
   return [
     "-p",
     "--output-format", "stream-json",
@@ -44,13 +48,13 @@ export function claudeArgs(o: { resume: string | null; write: boolean; level: Le
     "--include-partial-messages",
     "--setting-sources", "user",
     ...(o.folder ? ["--add-dir", o.folder] : []),
-    "--strict-mcp-config",
-    "--settings", claudeSettings(o.reach, o.write, o.hooks),
+    ...(!mcp ? ["--strict-mcp-config"] : []),
+    "--settings", claudeSettings(o.reach, o.write, o.hooks, mcp?.deny),
     // 물어볼 사람이 없다. 승인이 필요한 일은 멈추지 않고 바로 거부된다.
     "--permission-prompts", "none",
     // manual: 읽기만. acceptEdits: 방의 폴더 안 파일 고치기까지.
     "--permission-mode", o.write ? "acceptEdits" : "manual",
-    ...(!o.write ? ["--allowedTools", "WebFetch,WebSearch"] : []),
+    ...(allowed.length ? ["--allowedTools", allowed.join(",")] : []),
     // 별칭(sonnet, opus 등)을 주면 CLI가 최신 모델 이름으로 푼다.
     ...(o.model ? ["--model", o.model] : []),
     "--effort", o.level,

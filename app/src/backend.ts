@@ -24,6 +24,17 @@ export type UpdateProgress = { got: number; total: number | null } | { installin
 export type AllowedProgram = { roomId: string; topic: string; program: string };
 
 /** 뒤쪽 창구. 화면과 로직은 이것만 쓴다. 시험과 브라우저에서는 가짜로 바꿔 끼운다. */
+export type McpAi = "claude" | "codex";
+export type McpServer = {
+  name: string;
+  source: "user" | "plugin" | "connector";
+  plugin: string | null;
+  pluginId: string | null;
+  transport: "stdio" | "http" | null;
+  state: "unknown" | "connected" | "needs_auth" | "failed";
+  on: boolean;
+};
+
 export type Backend = {
   fetchPage(url: string): Promise<FetchedPage | null>;
   listRooms(): Promise<Room[]>;
@@ -99,6 +110,9 @@ export type Backend = {
   /** AI가 셸로 닿는 범위를 정하는 데 쓰는 경로. 홈 폴더와 맥의 사용자 캐시 폴더. */
   reachPaths(): Promise<{ home: string | null; userCache: string | null }>;
   /** AI별 사용자 훅 설정. 저장된 값이 없으면 켬. */
+  mcpList(ai: McpAi, opts?: { folder?: string; probe?: boolean }): Promise<McpServer[]>;
+  mcpDisabled(ai: McpAi): Promise<string[]>;
+  mcpSet(ai: McpAi, name: string, on: boolean): Promise<string[]>;
   hooksGet(ai: HookAi): Promise<boolean>;
   hooksSet(ai: HookAi, on: boolean): Promise<void>;
   /** 방의 폴더에 지침 파일이 있으면, 켜진 AI가 읽는 이름으로 없는 것을 채운다. 만든 것과 만든 방식(link: 바로가기, same: 하드 링크, copy: 사본)을 돌려준다. */
@@ -224,6 +238,9 @@ export async function tauriBackend(): Promise<Backend> {
     clearAllows: () => invoke("allow_clear"),
     which: (cmd) => invoke("which", { cmd }),
     reachPaths: () => invoke("reach_paths"),
+    mcpList: (ai, opts) => invoke("mcp_list", { ai, ...opts }),
+    mcpDisabled: (ai) => invoke("mcp_disabled_get", { ai }),
+    mcpSet: (ai, name, on) => invoke("mcp_set", { ai, name, on }),
     hooksGet: (ai) => invoke("hooks_get", { ai }),
     hooksSet: (ai, on) => invoke("hooks_set", { ai, on }),
     syncRules: (folder, ais) => invoke("rules_sync", { folder, ais }),
@@ -326,6 +343,12 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
   const confirms: Confirm[] = [];
   const allows = new Map<string, Set<string>>();
   let browser: BrowserStatus = { on: true, apps: [{ id: "chrome", name: "Chrome" }], app: "chrome", running: false };
+  const disabled = new Map<McpAi, Set<string>>();
+  const fakeServers: Omit<McpServer, "on">[] = [
+    { name: "pencil", source: "user", plugin: null, pluginId: null, transport: "stdio", state: "unknown" },
+    { name: "postman-mcp", source: "plugin", plugin: "postman", pluginId: "postman@postman", transport: "http", state: "needs_auth" },
+    { name: "claude.ai Supabase", source: "connector", plugin: null, pluginId: null, transport: "http", state: "unknown" },
+  ];
   const hooks = new Map<HookAi, boolean>();
   const tabs = new Map<string, string>();
   const defaultBase = "/Documents/agent_office";
@@ -502,6 +525,17 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     clearAllows: async () => { allows.clear(); },
     which: async (cmd) => `/usr/local/bin/${cmd}`,
     reachPaths: async () => ({ home: "/Users/me", userCache: "/var/folders/xx/C" }),
+    mcpList: async (ai) => fakeServers
+      .filter(({ source }) => ai === "claude" || source !== "connector")
+      .map((server) => ({ ...server, on: !disabled.get(ai)?.has(server.name) })),
+    mcpDisabled: async (ai) => [...(disabled.get(ai) ?? [])].sort(),
+    mcpSet: async (ai, name, on) => {
+      const names = disabled.get(ai) ?? new Set<string>();
+      if (on) names.delete(name);
+      else names.add(name);
+      disabled.set(ai, names);
+      return [...names].sort();
+    },
     hooksGet: async (ai) => hooks.get(ai) ?? true,
     hooksSet: async (ai, on) => { hooks.set(ai, on); },
     syncRules: async () => [],

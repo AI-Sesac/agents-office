@@ -14,6 +14,12 @@ if [ "$2" = "/usage" ]; then
   exit 0
 fi
 if [ "$2" = "/model" ]; then
+  for arg in "$@"; do
+    if [ "$arg" = "--verbose" ]; then
+      printf '%s\n' '{"type":"system","subtype":"init","mcp_servers":[]}'
+      exit 0
+    fi
+  done
   printf 'Current model: `Opus 5.5` (effort: high)\nUsage: /model <name>. Available: sonnet, opus, haiku, fable, best, default, or a full model ID.\n'
   sleep 0.2
   exit 0

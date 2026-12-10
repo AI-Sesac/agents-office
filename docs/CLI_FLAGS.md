@@ -515,9 +515,50 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 - 지연과 토큰은 차이가 없었다. 다만 띄울 때마다 플러그인 마켓에 `git ls-remote`를 SSH로 보내고, 정상 종료 뒤 0.5초 시점에 한 쌍이 남았다가 3초 안에 사라졌다. 취소 때는 자식 27개 가운데 16개가 다른 프로세스 그룹(MCP 서버)이었고, 자손을 먼저 모으는 `kill_group`으로 0.5초 뒤 0개였다.
 - `mcp_tool_call`의 실패 글이 `MCP tool call requires approval, but approval policy is never`이면 앱은 막힘으로 잡는다.
 
-**다시 재는 법**: `cd app && npm run probe:isolation`(`scripts/probe-isolation.mjs`). 앱의 `claudeArgs`, `codexArgs`를 그대로 불러 여덟 가지를 보고 `격리 실측 8/8`을 낸다. 실제 구독 호출은 많아야 네 번이다. `--doctor-only`는 AI를 부르지 않는 `codex doctor --json` 검사 둘만 돈다. 덮는 키는 차단 목록이라 CLI의 판이 바뀌면 돌린다.
+**Stage B: MCP 기본 켬과 끄기 목록 (2026-12-10, claude 2.1.341, codex-cli 0.175.0, agy 1.5.28)**
 
-**재지 못한 것**: 제미나이(`agy`), 윈도우(`taskkill /T`가 끝난 부모의 자손을 못 찾는 경우, `.cmd`를 거치는 빈 문자열 `-c` 인자), 느린 훅과 턴을 막는 훅, `model_catalog_json`을 비우는 옵션.
+Stage A의 "MCP 전부 끔"을 "사용자가 깔아 둔 서버는 기본 켬, 끈 서버만 막음"으로 바꾸기 전에 쟀다. 모델은 부르지 않았다(`claude -p "/model"`, `codex mcp list`, `codex plugin list`, `agy mcp list`만). 서버의 `env`, 헤더, URL 값은 읽지 않았다. 위 표의 클로드 둘째 줄(사용자 허용 규칙 `mcp__pencil`이 읽기 역할을 뚫음)은 이제 의도된 동작이다: 켠 서버는 모든 역할에서 허용한다.
+
+코덱스
+
+| 인자 | 결과(`codex mcp list --json`) |
+| --- | --- |
+| `-c mcp_servers.pencil.enabled=false`(사용자 서버) | `pencil`만 꺼짐 |
+| `-c mcp_servers.postman-mcp.<아무 키>=…`(플러그인 서버) | `failed to load bootstrap configuration … invalid transport`. 부분 덮어쓰기 불가 |
+| `-c 'mcp_servers.cua_repl={command="disabled",enabled=false}'`(표 전체) | 플러그인 서버도 꺼짐. 플러그인 ID가 필요 없고 플러그인의 훅과 스킬은 남는다. **앱이 쓰는 방식** |
+| `-c plugins.unified-computer-use@openai-bundled.mcp_servers.cua_repl.enabled=false` | `cua_repl`만 꺼짐, 플러그인은 살아 있음 |
+| 같은 키를 `plugins."unified-computer-use@openai-bundled"…`처럼 따옴표로 | **오류 없이 무시됨**(서버가 켜진 채). 그래서 플러그인 단위 키는 쓰지 않는다 |
+| `-c plugins.<ID>.enabled=false` | 플러그인 통째로 꺼짐(훅과 스킬도) |
+| `-c plugins.postman@postman.bogus_key=1` | `unknown configuration field`. 플러그인 키는 엄격히 검사된다 |
+
+- 플러그인 서버 가르기: `codex mcp list --json --disable plugins`(0.15초)에서 사라지는 이름이 플러그인 서버다. `mcp list --json`에는 출처 칸이 없다.
+- 플러그인 이름 붙이기: `codex plugin list --json`의 `installed[]`(`installed && enabled`만) → `$CODEX_HOME/plugins/cache/<마켓>/<이름>/<판>/.codex-plugin/plugin.json`의 `mcpServers`. 값은 파일 경로 문자열(`"./.mcp.json"`, postman은 `"./mcp.codex.json"`)이거나 객체다. 실측 매핑: `codex-app-tools` → `codex_app`, `unified-computer-use` → `cua_repl`, `postman` → `postman-mcp`(같은 폴더의 `mcp.json`은 다른 이름이라 `plugin.json`이 가리키는 파일만 본다). 원격 플러그인(`source == "remote"`)은 로컬 사본에 MCP 선언이 없었다.
+- 서버별 승인 키 `default_tools_approval_mode`가 **있다**(`codex --help`, `codex doctor --json`에는 없고 실행 파일과 앱 서버 스키마 `AppToolApproval = "auto" | "prompt" | "writes" | "approve"`에서 찾았다). 사용자 서버 `-c 'mcp_servers.pencil.default_tools_approval_mode="approve"'`, 플러그인 서버 `-c 'plugins.postman@postman.mcp_servers.postman-mcp.default_tools_approval_mode="approve"'` 모두 통과, `"bogus"`는 `unknown variant bogus, expected one of auto, prompt, writes, approve`. 도구 하나는 `tools.<도구>.approval_mode`. 각 값의 실제 동작은 모델 호출이 필요해 재지 않았다. 앱은 이 키를 주지 않는다(기본 `auto`: `approval_policy="never"`에서 `readOnlyHint` 도구만 돈다. 격리 실측이 확인).
+- 같은 키를 신뢰한 방의 `.codex/config.toml`이 사용자 서버에 덮으면 `transport`가 같아 목록 비교로는 안 보인다. 앱은 방 쪽 설정을 TOML로 읽어 적힌 서버 이름을 모두 끈다(격리 실측 `real_codex_blocks_room_approval_overrides`).
+
+클로드
+
+| 인자 | 도구 | 서버 프로세스 |
+| --- | --- | --- |
+| `--disallowedTools mcp__pencil`(`'mcp__pencil__*'`, 도구 하나, `'mcp__*'`도 같음) | 빠짐 | **뜬다**(`init.mcp_servers`에 `connected`) |
+| `--settings '{"deniedMcpServers":[{"serverName":"pencil"}]}'` | 빠짐 | **안 뜬다**(시작 표시 파일 없음). **앱이 쓰는 방식** |
+| `deniedMcpServers` + `"claude.ai Supabase"` | `mcp__claude_ai_Supabase__*` 빠짐 | 연결 안 함 |
+| `deniedMcpServers` + `"plugin:<플러그인>:<서버>"` | 빠짐 | 안 뜬다. 짧은 이름 `<서버>`는 듣지 않는다 |
+| `--settings '{"allowedMcpServers":[…]}'` | 그것만 남음 | 그것만 뜬다(허용 목록 방식. "기본 켬"과 맞지 않아 쓰지 않는다) |
+| `--settings '{"env":{"ENABLE_CLAUDEAI_MCP_SERVERS":"false"}}'` | 커넥터 전부 빠짐 | 새 커넥터까지 꺼져 쓰지 않는다 |
+
+- 켠 서버의 도구는 허용 규칙이 없으면 `--permission-prompts none`에서 거부된다(`manual`, `acceptEdits` 모두). 그래서 켠 서버마다 `--allowedTools mcp__<접두어>`를 준다. 접두어는 서버 이름에서 `[A-Za-z0-9_-]` 밖의 글자를 `_`로(`claude.ai Supabase` → `mcp__claude_ai_Supabase`), 플러그인은 `mcp__plugin_<플러그인>_<서버>`(격리 실측이 `--plugin-dir` 가짜 플러그인으로 확인). 거부가 허용을 이기고, 읽기 역할의 `permissions.deny`(`Write`, `Edit`, `NotebookEdit`, `Bash`)는 MCP 도구에 영향이 없다.
+- 목록 읽기: `$CLAUDE_CONFIG_DIR/.claude.json`(없으면 `~/.claude.json`)의 `mcpServers` 키(사용자 서버)와 `claudeAiMcpEverConnected`(커넥터), `plugins/installed_plugins.json` ∩ `settings.json`의 `enabledPlugins`의 각 `installPath`에서 `.mcp.json` 또는 `.claude-plugin/plugin.json`의 `mcpServers`(이름 `plugin:<플러그인>:<서버>`)를 수 ms에 읽는다. `projects[<방>].mcpServers`(로컬 범위)와 방 폴더 `.mcp.json`은 `--setting-sources user`에서 뜨지 않아 읽지 않는다. 상태는 `claude -p "/model" --output-format stream-json --verbose --setting-sources user --permission-mode manual`(`--strict-mcp-config` 없이, 1.1초대)의 `init.mcp_servers`(`name`, `status`, `source`)로 채운다. 이것은 사용자 서버를 실제로 띄우고, 커넥터는 7번 중 5번 아예 없었다(불안정). 그래서 파일 읽기가 기본이고 실측은 제어 탭을 열 때만 한다. `claude mcp list`는 3.4초에 글 출력이라 쓰지 않는다.
+
+제미나이(`agy` 1.5.28)
+
+- MCP는 `~/.gemini/config/mcp_config.json`(전역)과 `~/.gemini/config/plugins/<이름>/mcp_config.json`(플러그인)에서 읽는다. `~/.gemini/settings.json`의 `mcpServers`는 옛 gemini-cli의 것이라 읽지 않는다.
+- 끄는 실행 옵션이 없다. `--settings`(이 세션만)에서 서버를 끄는 키는 찾지 못했다(`allowMcpServers` 문자열만 있고 문맥 불명). `agy mcp disable`은 사용자 파일을 고친다(세션 한정 아님).
+- 원래 기기는 서버 0개(`agy mcp list` → `No MCP servers configured.`)라 잴 수 없었다. 작업 폴더 단위 설정(`.agents`)의 MCP가 뜨는지도 미확인. 앱은 제미나이를 후속으로 미뤘다.
+
+**다시 재는 법**: `cd app && npm run probe:isolation`(`scripts/probe-isolation.mjs`). 앱의 `claudeArgs`, `codexArgs`를 그대로 불러 열세 가지(Stage A 여덟, Stage B 다섯)를 보고 `격리 실측 13/13`을 낸다. 실제 구독 호출은 많아야 여섯 번이다. `--doctor-only`는 모델을 부르지 않는 다섯(`codex doctor --json` 검사 둘, 방 설정의 승인 키 덮기 차단, 코덱스 켬과 끔 목록, 클로드 플러그인 접두어와 끈 서버)만 돈다. 덮는 키는 차단 목록이라 CLI의 판이 바뀌면 돌린다.
+
+**재지 못한 것**: 제미나이(`agy`)의 훅과 MCP, 윈도우(`taskkill /T`가 끝난 부모의 자손을 못 찾는 경우, `.cmd`를 거치는 빈 문자열 `-c` 인자와 MCP 끄는 표 인자, 클로드 `--settings` JSON 안의 공백 든 서버 이름), 느린 훅과 턴을 막는 훅, `model_catalog_json`을 비우는 옵션, 코덱스 `default_tools_approval_mode` 각 값의 실제 동작.
 
 ## agy (Antigravity CLI) 1.5.19
 

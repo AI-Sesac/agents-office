@@ -149,3 +149,23 @@ it("훅 실행과 실패를 표시하고 생각 토큰 줄을 건너뛴다", () 
   ]);
   expect(parseClaude(L.thinkingTokens)).toEqual([]);
 });
+
+it("켜 둔 서버만 두 역할의 도구 목록에 추가한다", () => {
+  const mcp = { allow: ["pencil", "claude.ai Supabase"], deny: ["groble", "plugin:x:y"] };
+  for (const write of [false, true]) {
+    const args = claudeArgs({ resume: null, write, level: "low", mcp });
+    expect(args).not.toContain("--strict-mcp-config");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe(
+      (write ? "" : "WebFetch,WebSearch,") + "mcp__pencil,mcp__claude_ai_Supabase",
+    );
+    const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+    expect(settings.deniedMcpServers).toEqual([{ serverName: "groble" }, { serverName: "plugin:x:y" }]);
+    expect(settings.permissions?.deny).toEqual(write ? undefined : ["Write", "Edit", "NotebookEdit", "Bash"]);
+  }
+  for (const input of [{ hooks: false, mcp }, { mcp: { ...mcp, allow: [] } }]) {
+    const args = claudeArgs({ resume: null, write: true, level: "low", ...input });
+    expect(args).toContain("--strict-mcp-config");
+    expect(args).not.toContain("--allowedTools");
+    expect(JSON.parse(args[args.indexOf("--settings") + 1]).deniedMcpServers).toBeUndefined();
+  }
+});

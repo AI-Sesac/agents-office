@@ -1,3 +1,4 @@
+import type { McpAi, McpServer } from "../../backend";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import privacy from "../../privacy.md?raw";
@@ -9,7 +10,7 @@ import { MOD_KEY } from "../../platform";
 import { savedNotify, saveNotify, TEST_NOTICE } from "../../notify";
 import { saveAuto, savedAuto, type AutoCheck } from "../../update";
 import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, savedSize, sizeScale, stepSize, type SizeId, type ThemeMode } from "../../theme";
-import { allowLabel, groupAllows, HOOK_AIS, type HookAi, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
+import { allowLabel, groupAllows, HOOK_AIS, type HookAi, MCP_AIS, mcpSourceLabel, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
 import { Veil } from "../../components/Veil";
 
 const SETTINGS_THEME_MODES: ThemeMode[] = ["system", ...THEME_IDS];
@@ -128,13 +129,12 @@ function AllowSettings({ backend }: { backend: Backend }) {
   );
 }
 
-function HookSwitch({ backend, ai, id }: { backend: Backend; ai: HookAi; id: string }) {
-  const [on, setOn] = useState<boolean | null>(null);
+function HookSwitch({ backend, ai, id, on, setOn }: { backend: Backend; ai: HookAi; id: string; on: boolean | null; setOn: (on: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     backend.hooksGet(ai).then(setOn).catch(() => setError("훅 설정을 불러오지 못했습니다."));
-  }, [backend, ai]);
+  }, [backend, ai, setOn]);
 
   async function toggle() {
     setBusy(true);
@@ -161,7 +161,76 @@ function HookSwitch({ backend, ai, id }: { backend: Backend; ai: HookAi; id: str
   );
 }
 
+function McpSwitch({ ai, server, locked, backend, saved }: {
+  ai: McpAi; server: McpServer; locked: boolean; backend: Backend; saved: (on: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const detail = mcpSourceLabel(server);
+  const label = detail ? server.name + " (" + detail + ")" : server.name;
+  async function toggle() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await backend.mcpSet(ai, server.name, !server.on);
+      saved(!server.on);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" role="switch" data-mcp-ai={ai} data-mcp-name={server.name}
+        aria-label={label} aria-checked={server.on} disabled={busy || locked} onClick={() => void toggle()}>
+        {label}: {server.on ? "켬" : "끔"}
+      </button>
+      {failed && <span className="fail" role="alert">MCP 설정을 저장하지 못했습니다.</span>}
+    </>
+  );
+}
+
+function McpGroup({ ai, id, hooks, backend }: { ai: McpAi; id: string; hooks: boolean | null; backend: Backend }) {
+  const [servers, setServers] = useState<McpServer[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [switches, setSwitches] = useState<Map<string, boolean>>(new Map());
+  useEffect(() => {
+    let active = true;
+    backend.mcpList(ai).then((list) => {
+      if (active) setServers(list);
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [backend, ai]);
+
+  const loaded = servers !== null;
+  useEffect(() => {
+    if (!loaded || ai !== "claude" || hooks !== true) return;
+    let active = true;
+    backend.mcpList(ai, { probe: true }).then((list) => {
+      if (active) setServers(list);
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [backend, ai, hooks, loaded]);
+
+  return (
+    <div id={id} role="group" aria-label={MCP_AIS[ai]}>
+      <h4>{MCP_AIS[ai]}{hooks === false ? " (사용자 훅 끔)" : ""}</h4>
+      {!servers && !failed && <span role="status">확인 중</span>}
+      {servers?.length === 0 && <span>없음</span>}
+      {servers?.map((server) => (
+        <McpSwitch key={server.name} ai={ai} backend={backend} locked={hooks !== true}
+          server={{ ...server, on: switches.get(server.name) ?? server.on }}
+          saved={(on) => setSwitches((current) => new Map(current).set(server.name, on))} />
+      ))}
+      {failed && <span className="fail" role="alert">MCP 서버 목록을 불러오지 못했습니다.</span>}
+    </div>
+  );
+}
+
 function ControlSettings({ backend }: { backend: Backend }) {
+  const [claudeHooks, setClaudeHooks] = useState<boolean | null>(null);
+  const [codexHooks, setCodexHooks] = useState<boolean | null>(null);
   const [status, setStatus] = useState<BrowserStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [line, setLine] = useState({ text: "", failed: false });
@@ -231,8 +300,14 @@ function ControlSettings({ backend }: { backend: Backend }) {
       </section>
       <section className="row settings-row" aria-labelledby="settings-hooks-title">
         <h3 id="settings-hooks-title">사용자 훅</h3>
-        <HookSwitch backend={backend} ai="claude" id="settings-hooks-claude" />
-        <HookSwitch backend={backend} ai="codex" id="settings-hooks-codex" />
+        <HookSwitch backend={backend} ai="claude" id="settings-hooks-claude" on={claudeHooks} setOn={setClaudeHooks} />
+        <HookSwitch backend={backend} ai="codex" id="settings-hooks-codex" on={codexHooks} setOn={setCodexHooks} />
+      </section>
+      <section aria-labelledby="settings-mcp-title">
+        <h3 id="settings-mcp-title">MCP 서버</h3>
+        <p className="settings-desc">AI에 설치된 MCP 서버입니다. 끈 서버는 실행하지 않습니다.</p>
+        <McpGroup id="settings-mcp-claude" ai="claude" hooks={claudeHooks} backend={backend} />
+        <McpGroup id="settings-mcp-codex" ai="codex" hooks={codexHooks} backend={backend} />
       </section>
     </>
   );
@@ -299,7 +374,7 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
               }}>{SETTINGS_TABS[id]}</button>
             ))}
           </div>
-          <div id="settings-body" key={tab} role="region" aria-labelledby={`settings-tab-${tab}`} tabIndex={tab === "privacy" ? 0 : undefined}>
+          <div id="settings-body" key={tab} role="region" aria-labelledby={`settings-tab-${tab}`} tabIndex={tab === "privacy" || tab === "control" ? 0 : undefined}>
             {tab === "theme" && (
               <section>
                 <h3 id="settings-theme-title">테마</h3>
