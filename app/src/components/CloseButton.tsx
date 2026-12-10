@@ -5,7 +5,7 @@ export function CloseButton({ id, onClose, autoFocus }: { id: string; onClose: (
   return (
     <button type="button" id={id} className="icon bare-icon sheet-close" aria-label="닫기" title="닫기 (Esc)"
       autoFocus={autoFocus} onClick={onClose}>
-      <Glyph name="x" />
+      <Glyph name="squareX" size={28} />
     </button>
   );
 }

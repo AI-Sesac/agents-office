@@ -436,8 +436,6 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 .sheet.help { height: min(740px, 100vh - 48px); gap: 12px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; flex: none; }
 .sheet-head h2 { min-width: 0; overflow-wrap: anywhere; }
-/* 닫기와 본문의 오른쪽 선을 맞춘다(스크롤 칸 12px + 본문 여백 12px). */
-.sheet.settings > .sheet-head, .sheet.help > .sheet-head { padding-right: 24px; }
 button.sheet-close > svg { pointer-events: none; }
 .settings-content { flex: 1; min-height: 0; display: grid; grid-template-columns: min(216px, 44%) minmax(0, 1fr); gap: 16px; }
 .settings-tabs { display: flex; flex-direction: column; gap: 4px; scroll-padding-block: 6px; border-right: 1px solid var(--line); padding-right: 12px; overflow-y: auto; }

@@ -12,7 +12,7 @@ import { Who } from "./components/Who";
 import { RoleIcon } from "./icons";
 import { ROLE_NAME } from "./roles";
 
-it("CloseButton은 닫기 이름표와 글자 없는 ×를 그린다", () => {
+it("CloseButton은 닫기 이름표와 글자 없는 28px SquareX를 그린다", () => {
   const markup = renderToStaticMarkup(createElement(CloseButton, { id: "x", onClose: () => {} }));
   expect(markup).toMatch(/aria-label="닫기"/);
   expect(markup.replace(/<[^>]+>/g, "")).toBe("");

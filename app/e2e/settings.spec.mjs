@@ -62,22 +62,28 @@ const noScroll = async (p, label, tab, percent = 100) => {
   const { gutter, ...layout } = await p.evaluate(`(() => {
     const body = document.querySelector('#settings-body');
     const bounds = body.getBoundingClientRect();
+    const sheet = document.querySelector('#settings-sheet').getBoundingClientRect();
+    const title = document.querySelector('#settings-title').getBoundingClientRect();
     const close = document.querySelector('#settings-close').getBoundingClientRect();
+    const titleInset = title.left - sheet.left;
+    const contentRight = bounds.right - 12 - 12;
     return {
       gutter: body.offsetWidth - body.clientWidth,
       fits: body.scrollWidth <= body.clientWidth,
-      aligned: Math.abs(bounds.right - 12 - 12 - close.right) <= 1,
+      closeInCorner: Math.abs(sheet.right - close.right - titleInset) <= 1
+        && Math.abs(close.top - sheet.top - titleInset) <= 1,
+      bodyAligned: Math.abs(sheet.right - contentRight - 48) <= 1,
       below: close.bottom <= bounds.top,
       switchesAligned: [...body.querySelectorAll('[role=switch]')]
-        .every(el => Math.abs(el.getBoundingClientRect().right - close.right) <= 1),
+        .every(el => Math.abs(el.getBoundingClientRect().right - contentRight) <= 1),
       buttonsAligned: [...body.querySelectorAll('.settings-item > button.small')]
-        .every(el => Math.abs(el.getBoundingClientRect().right - close.right) <= 1),
+        .every(el => Math.abs(el.getBoundingClientRect().right - contentRight) <= 1),
     };
   })()`);
   // WebKit은 배율에 따라 스크롤 칸의 정수 너비를 반올림한다.
   expect(Math.abs(gutter - 12), `${label} 스크롤 칸`).toBeLessThanOrEqual(percent === 100 ? 0 : 1);
-  expect(layout, `${label} 닫기 줄맞춤`).toEqual({
-    fits: true, aligned: true, below: true, switchesAligned: true, buttonsAligned: true,
+  expect(layout, `${label} 닫기 위치와 본문 줄맞춤`).toEqual({
+    fits: true, closeInCorner: true, bodyAligned: true, below: true, switchesAligned: true, buttonsAligned: true,
   });
   const sectionCount = { update: 2, newroom: 2, notify: 2, control: 3 }[tab];
   // WebKit은 확대·축소 시 테두리를 화면 픽셀에 맞춰 반올림한다.

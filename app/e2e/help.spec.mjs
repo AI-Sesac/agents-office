@@ -114,7 +114,7 @@ test('다섯 배율에서 본문은 가로로 넘치지 않고 왼쪽 조작부�
   const closePosition = (modal) => p.evaluate(`(() => {
     const sheet = document.querySelector('#${modal}-sheet').getBoundingClientRect();
     const close = document.querySelector('#${modal}-close').getBoundingClientRect();
-    return { right: close.right - sheet.right, top: close.top - sheet.top };
+    return { right: sheet.right - close.right, top: close.top - sheet.top };
   })()`);
   try {
     await shortcut(p, 'Digit0', '0');
@@ -133,13 +133,14 @@ test('다섯 배율에서 본문은 가로로 넘치지 않고 왼쪽 조작부�
         await p.click('#help-tab-' + tab);
         const { height, width, scrollWidth, rightGap } = await p.evaluate(`(() => {
           const body = document.querySelector('#help-body');
-          const close = document.querySelector('#help-close').getBoundingClientRect();
+          const sheet = document.querySelector('#help-sheet').getBoundingClientRect();
+          const contentRight = body.getBoundingClientRect().right - 12 - 12;
           return { height: body.clientHeight, width: body.clientWidth, scrollWidth: body.scrollWidth,
-            rightGap: Math.abs(body.getBoundingClientRect().right - 12 - 12 - close.right) };
+            rightGap: Math.abs(sheet.right - contentRight - 48) };
         })()`);
         expect(height, `${percent}% ${tab} 본문`).toBeGreaterThan(0);
         expect(scrollWidth, `${percent}% ${tab} 본문`).toBeLessThanOrEqual(width);
-        expect(rightGap, `${percent}% ${tab} 닫기 줄맞춤`).toBeLessThanOrEqual(1);
+        expect(rightGap, `${percent}% ${tab} 본문 오른쪽 여백`).toBeLessThanOrEqual(1);
         for (const selector of ['#help-search', '#help-tab-' + tab, '#help-tour', '#help-close']) {
           expect(await p.evaluate(`(() => {
             const control = document.querySelector('${selector}');

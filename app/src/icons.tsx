@@ -2,7 +2,7 @@ import {
   AppWindow, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Ban, Check, ChevronDown,
   ChevronLeft, ChevronUp, CircleArrowUp, CircleHelp, Copy, ExternalLink, File, Flag,
   Folder, Hammer, Image, Layers2, MessageSquare, MessageSquarePlus, Minus, Monitor, Moon, PanelLeft, PanelRight, PanelsTopBottom,
-  Pencil, Plug, Plus, RefreshCw, Reply, Search, Settings, Square, SquareTerminal, Sun, Trash2,
+  Pencil, Plug, Plus, RefreshCw, Reply, Search, Settings, Square, SquareTerminal, SquareX, Sun, Trash2,
   TriangleAlert, Users, X, type LucideProps,
 } from "lucide-react";
 import type { Role } from "./roles";
@@ -30,6 +30,7 @@ const GLYPH = {
   file: File,
   image: Image,
   x: X,
+  squareX: SquareX,
   copy: Copy,
   reply: Reply,
   back: ChevronLeft,
