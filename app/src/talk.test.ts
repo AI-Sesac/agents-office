@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import L from "./ai/claude.lines.json";
 import { memoryBackend, type FakeCli } from "./backend";
+import { KINDS } from "./confirm";
 import { transcript } from "./ref";
 import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
@@ -674,6 +675,33 @@ describe("구체화와 합의안", () => {
     expect(review.prompt).toContain(`[사용자의 요청]\n${BRIEF}`);
   });
 
+  it("설계와 검토가 확인을 구해도 카드가 생기지 않고, 팀장과 만들기는 카드를 낼 수 있다", async () => {
+    const kinds = KINDS.filter((kind) => kind !== "plan" && kind !== "halt");
+    const cards = (role: string) => kinds.map((kind) =>
+      `<confirm kind="${kind}" summary="${role} ${kind}?">${role}-${kind}</confirm>`).join("\n");
+    const { backend, talk, log } = await setupPlan([
+      `${PLAN}\n${cards("lead")}`,
+      `설계했습니다.\n${cards("design")}`,
+      `만들었습니다.\n${cards("build")}`,
+      `문제없습니다.\n<verdict>pass</verdict>\n${cards("review")}`,
+      "다 됐습니다.",
+    ]);
+    await talk.say(duo, "가계부 만들자");
+    const plan = (await backend.listConfirms("r")).find((c) => c.kind === "plan")!;
+    await talk.decide(duo, plan, true);
+    expect((await log()).map((l) => l.split(":")[0])).toEqual(["나", "lead/claude", "design/claude", "build/codex", "review/claude", "lead/claude"]);
+    expect((await backend.listConfirms("r")).map((c) => c.detail).sort()).toEqual(
+      ["lead", "build"].flatMap((role) => kinds.map((kind) => `${role}-${kind}`)).sort(),
+    );
+  });
+
+  it("1:1 방의 AI도 확인 카드를 낼 수 있다", async () => {
+    const solo: Room = { ...room, id: "s", mode: "solo" };
+    const { backend, talk } = await setupPlan(['<confirm kind="export" summary="내보낼까요?">완성.txt</confirm>'], solo);
+    await talk.say(solo, "완성본 꺼내 줘");
+    expect(await backend.listConfirms("s")).toMatchObject([{ kind: "export", detail: "완성.txt", status: "pending" }]);
+  });
+
   it("고친 합의안이 오면 옛 카드는 닫히고 새 카드 하나만 남는다", async () => {
     const { backend, talk } = await setupPlan([PLAN, PLAN.replace("로그인", "통계")]);
     await talk.say(duo, "가계부 만들자");
@@ -861,26 +889,34 @@ describe("확인 카드", () => {
     expect(backend.runs[1].prompt).toContain("보내지 못한 터미널: 3");
   });
 
-  it("실행 카드의 명령이 끝나지 않으면 정해진 시간에 멈추고, 실패로 팀장에게 알린다", async () => {
-    const RUN = '<confirm kind="run" summary="앱을 띄울까요?">flutter run -d macos</confirm>띄워 볼게요.';
-    let n = 0;
-    const lead = scripted([RUN, "멈췄어요."]);
+  it.each(["run", "install", "uninstall", "publish", "pay"])("%s 명령을 10분 뒤 멈추고, 실패로 팀장에게 알린다", async (kind) => {
+    const lead = scripted([`<confirm kind="${kind}" summary="진행할까요?">작업 명령</confirm>`, "멈췄어요."]);
     const backend = memoryBackend(async (run, out, cancelled) => {
       if (run.cmd !== "sh") return lead(run, out, cancelled);
-      n++;
-      out("Launching lib/main.dart on macOS…");
+      out("명령 실행 중");
       await cancelled;
     });
     await backend.createRoom(room);
-    const talk = createTalk(backend, () => {}, undefined, 20);
-    await talk.say(room, "앱 띄워 줘");
+    const talk = createTalk(backend, () => {});
+    await talk.say(room, "진행해 줘");
     const [card] = await backend.listConfirms("r");
-    await talk.decide(room, card, true);
-    expect(n).toBe(1);
-    const report = backend.runs.at(-1)!.prompt;
-    expect(report).toContain("[확인 카드 결과: 사용자가 승인했지만 실행에 실패했다]");
-    expect(report).toContain("Launching lib/main.dart on macOS…\n[0분이 지나 멈췄다]");
-    expect(talk.state("r")).toEqual({ live: null, work: null, problem: null });
+    const cancel = vi.spyOn(backend, "cancel");
+    vi.useFakeTimers();
+    try {
+      const decision = talk.decide(room, card, true);
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000 - 1);
+      expect(backend.runs.filter((r) => r.cmd === "sh")).toHaveLength(1);
+      expect(cancel).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(`confirm-${card.id}`);
+      await decision;
+      const report = backend.runs.at(-1)!.prompt;
+      expect(report).toContain("[확인 카드 결과: 사용자가 승인했지만 실행에 실패했다]");
+      expect(report).toContain("명령 실행 중\n[10분이 지나 멈췄다]");
+      expect(talk.state("r")).toEqual({ live: null, work: null, problem: null });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

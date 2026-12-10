@@ -455,7 +455,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     }
     // 되돌리기 어려운 일은 AI가 하지 못한다. 확인을 구하면 카드로 만들어 사용자에게 묻는다.
     // 합의안 카드는 팀 방의 팀장만 낸다. 새 합의안이 오면 옛 합의안은 닫는다.
-    for (const c of parseConfirms(r.raw)) {
+    const confirms = role === "design" || role === "review" ? [] : parseConfirms(r.raw);
+    for (const c of confirms) {
       if ((c.kind === "plan" || c.kind === "halt") && (solo || role !== "lead")) continue;
       // 멈출 작업이 없으면 멈추기 카드는 만들지 않는다.
       if (c.kind === "halt" && !current.has(room.id) && !(jobs.get(room.id) ?? []).length) continue;
@@ -774,14 +775,14 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         const runId = `confirm-${card.id}`;
         // 실행 카드의 명령은 끝나지 않을 수 있다(개발 서버 같은 것). 정해진 시간이 지나면 멈춘다.
         let late = false;
-        const timer = card.kind === "run" ? setTimeout(() => { late = true; void backend.cancel(runId); }, runLimitMs) : null;
+        const timer = setTimeout(() => { late = true; void backend.cancel(runId); }, runLimitMs);
         try {
           await backend.runCli({ runId, cmd: "sh", args: ["-lc", out], prompt: "", cwd: room.folder }, (l) => lines.push(l));
         } catch (e) {
           ok = false;
           lines.push(late ? `[${Math.round(runLimitMs / 60000)}분이 지나 멈췄다]` : String(e));
         } finally {
-          if (timer) clearTimeout(timer);
+          clearTimeout(timer);
         }
         result = lines.join("\n").slice(-2000);
         await backend.finishConfirm(card.id, ok, result);

@@ -927,14 +927,13 @@ function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (approve
       <span className="effect">{EFFECT[kind]}</span>
       {takesFiles(card.kind) ? (
         <ul className="files">{card.detail.split("\n").map((f) => <li key={f}>{fileName(f)}</li>)}</ul>
-      ) : card.kind === "run" ? (
-        // 제한 없이 돌 명령이라 접어 두지 않는다.
-        <pre>{card.detail}</pre>
-      ) : (
+      ) : card.kind === "plan" || card.kind === "halt" ? (
         <details>
           <summary>자세히</summary>
           <pre>{card.detail}</pre>
         </details>
+      ) : (
+        <pre>{card.detail}</pre>
       )}
       {waiting ? (
         <div className="row">

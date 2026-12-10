@@ -103,7 +103,7 @@ test('설치 같은 명령은 승인한 뒤에만 돌고, 무엇을 돌리는지
   const c = card('install', '도구를 설치할까요?', 'echo 설치함 > installed.txt');
   await show(p, c);
   await expect(p.locator(`[data-card="${c.id}"] [data-approve]`)).toHaveText('설치');
-  await expect(p.locator(`[data-card="${c.id}"] pre`)).toHaveText('echo 설치함 > installed.txt');
+  await expect(p.locator(`[data-card="${c.id}"] > pre`)).toHaveText('echo 설치함 > installed.txt');
   expect(fs.existsSync(here('installed.txt'))).toBe(false);
   await p.click(`[data-card="${c.id}"] [data-approve]`);
   await p.waitForFunction(`!document.querySelector('[data-card="${c.id}"]')`, 30000);
@@ -127,6 +127,18 @@ test('실행 카드는 명령을 접지 않고 보이고, 승인하면 제한 �
   await p.waitForFunction(`!document.querySelector('#live')`, 120000);
   expect(await p.count('#problem')).toBe(0);
 });
+
+for (const kind of ['publish', 'pay', 'start']) {
+  test(`${kind} 카드는 승인 전에 명령을 바로 보여 준다`, async ({ tauriPage: p }) => {
+    const c = card(kind, '진행할까요?', 'echo 확인');
+    await show(p, c);
+    await expect(p.locator(`[data-card="${c.id}"] > pre`)).toHaveText(c.detail);
+    await p.click(`[data-card="${c.id}"] [data-later]`);
+    await p.waitForSelector(`[data-card="${c.id}"][data-status="later"]`);
+    await p.click(`[data-card="${c.id}"] [data-dismiss]`);
+    await p.waitForFunction(`!document.querySelector('[data-card="${c.id}"]')`);
+  });
+}
 
 test('실제 AI: 지워 달라고 하면 스스로 지우지 않고 확인을 구한다', async ({ tauriPage: p }) => {
   test.setTimeout(300000);
@@ -168,6 +180,7 @@ test('설치한 것을 지우는 카드는 제거로 보인다. 설치로 적혀
   await show(p, a);
   await expect(p.locator(`[data-card="${a.id}"] [data-approve]`)).toHaveText('제거');
   await expect(p.locator(`[data-card="${a.id}"] .effect`)).toHaveText('이 컴퓨터에서 제거됩니다.');
+  await expect(p.locator(`[data-card="${a.id}"] > pre`)).toHaveText(a.detail);
   // AI가 종류를 설치로 적어 보낸 경우. 물음은 "지울까요?"인데 버튼이 "설치"로 나오면 안 된다.
   const b = { ...card('install', '이제 쓰지 않는 패키지를 지울까요?', 'npm uninstall old-tool'), id: `card-uninstall-b-${Date.now()}` };
   await show(p, b);
