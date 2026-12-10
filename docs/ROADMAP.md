@@ -22,8 +22,15 @@
 
 새 세션은 여기부터 본다. 세션을 넘길 때마다 이 칸을 새로 쓴다.
 
-- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). main은 `origin`과 같고(`2fcaa48`), 공개 릴리스 **`v0.1.19`**까지 올렸다.
-- **`v0.1.19`을 공개 릴리스에 올렸다** (`https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.19`). 맥 미니(`/Applications/Agent Office.app`)와 오멘(NSIS)에 직접 설치·실기 검증을 마쳤고, 맥북에어는 앱 안 자동 업데이트로 올릴 수 있다. 변경 사항은 `docs/릴리스/v0.1.19.md`.
+- 워크트리는 main 하나다(실험 브랜치 `exp/team-skills`는 합치고 지웠다). main은 `origin`과 같고(`1a738b4`), 공개 릴리스 **`v0.1.20`**까지 올렸다.
+- **`v0.1.20`을 공개 릴리스에 올렸다** (`https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.20`). 맥 미니(`/Applications/Agent Office.app`)와 오멘(NSIS)에 직접 설치·실기 검증을 마쳤고, 맥북에어는 앱 안 자동 업데이트로 올릴 수 있다. 변경 사항은 `docs/릴리스/v0.1.20.md`.
+- `v0.1.20`에 들어간 것(2026-12-10):
+  - **브라우저 제어와 전용 로그인 창(`browser.rs`, `browser.ts`, 설정 7번째 탭 `제어`)**: 클로드 Fable 5.2(`high`) 설계 → 맥 미니·오멘 0단계 실측 → 코덱스 Sol 1~6단계 구현(PC에 깔린 Chrome/Edge/Brave 탐지, 전용 프로필, macOS LaunchServices `open -n -g -a` + Windows 공통 `DevToolsActivePort` WebSocket으로 TCC 앱 수정 경고 원천 해소, `window.open` 방 탭 전용 차단 및 `창 열기` OAuth 로그인 팝업 허용, 스크린샷 `첨부/브라우저/` 기존 `images` 경로 재사용, `로그인 정보 삭제`, 외부 사이트 `browse` 확인 카드 + `site:<host>` 계속 허용, 기본값 `켬` 및 `apps.length > 0` 미설치 기기 가드) → 클로드 Fable 5.2(`high`) 교차 검토(M1·권장 5건 및 LaunchServices 전환 검토) 통과. `Cargo.lock` 새 크레이트 0개·기존 판 변경 0개(`tauri` 2.12.7 유지).
+  - **설정 8번째 탭 `개인정보` (개인정보 처리 방침 및 보안 안내)**: 클로드 Opus 초안 → 제미나이 네온 검수·보완 → `docs/개인정보_및_보안안내.md` 및 설정 `개인정보` 탭(본문 스크롤 허용, 8탭 목록 640px·125% 무스크롤 357/357px 유지) → 클로드 Opus 교차 검토 통과.
+  - **웹 링크 바로 읽기(`web.rs`, `web.ts`) 및 클로드 읽기 역할 `WebFetch,WebSearch` 허용**: 공개 `https://` SSR 페이지 본문 자동 읽기(SSRF 전수 방어·DNS 재바인딩 방지·리다이렉트 3회·UA·Cloudflare `_cf_chl_opt`/빈 JS 껍데기 필터링) + 클로드 읽기 역할 `--allowedTools WebFetch,WebSearch`.
+  - **AI 로그인 진입·안내 개선 및 확인 카드 A안 안전 보강**: `내 AI`에서 `로그인 필요`/`설치 필요` 줄 클릭 시 `AI 연결` 창 바로 열기, `사용량` 창 `로그인` 버튼, `claude.com` 포함 공식 OAuth `브라우저 열기` 및 실패 안내, `claude auth status` 잡음 포함 JSON 추출; 확인 카드 6종 명령 바로 펼침·10분 제한·설계/검토 역할 차단.
+  - **검증 및 실증**: 단위 **490건**(31파일), Rust **52건**(맥·오멘 양쪽 통과), `cargo xwin check --tests`, e2e `browser`·`settings`(8탭 640px 5배율)·`confirm`(15)·`help`(6, FAQ 34)·`login`(6)·`usage`(4)·`notify`(6)·`shot`(3) 통과. 맥 미니 공증 `v0.1.20` 설치·실증(Apple 공증 Accepted `b048a03b-5eb2-4cae-b816-a15ebc04e588`, `창 열기` TCC `SystemPolicyAppBundles` 거부 **0건**, 기존 DB 6방/90메시지 해시 일치, 종료 후 Chrome 0개) 및 오멘 NSIS `v0.1.20` 설치·실증(Rust 52/52, `개인정보` 스크롤, `창 열기`/`로그인 정보 삭제`, 종료 후 프로세스 11→0, DB 무결성 `ok`, 오류 0건) 통과.
+- **`v0.1.19`을 공개 릴리스에 올렸다** (`https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.19`). 변경 사항은 `docs/릴리스/v0.1.19.md`.
 - `v0.1.19`에 들어간 것(2026-12-10):
   - **작업 완료 OS 알림(`tauri-plugin-notification` 2.8.1, Rust 명령 전용)**: 클로드 Fable 5.2(`high`) 설계 → 대표님 3건 확정(기본 꺼짐, 창이 앞에 없을 때만, 스위치 하나) → 0단계 실험(맥 미니·오멘 양쪽 실측: 맥은 포그라운드 배너 생략 확인해 5초 지연 테스트 알림 채택, 오멘 알림 센터 중복 실행 없음 확인) → 코덱스 Sol 1~6단계 구현(Rust `notify_send`/`notify_settings_open`/`on_action`/`e2e_notices`, `talk.ts` `"settled"` 계약, 설정 6번째 탭 `알림`, `done` 칩 포커스 복귀 6초 타이머) → 클로드 Opus(`high`) 교차 검토 통과(필수 0건 + 권장 R1·R2 반영 및 회귀 시험 2건) → 클로드 Opus 문서·도움말(FAQ 31개)·`docs/릴리스/v0.1.19.md` 갱신. `Cargo.lock` 기존 판 변경 0건(`tauri` 2.12.7 유지), `capabilities`/`tauri.conf.json`/`package.json` 의존성/SQLite 14판 미변경.
   - **Better UI 검토 후속**: `Tour.tsx` 직접 클릭 문구 데이터 분리, `MyAis` 상태값 비교, 글자 크기 탭 `translate`를 시트 전체 이동·`clamp`로 수정(1440×900 22회 실측 제목 잘림·닫기 가림·탭 겹침 0건), 제미나이 팀장 방 `새 대화` 단추 비활성 원인(`usage` 알림 누락) 수정, `roleDetail` `기본 모델 (수준)` 형식 통일, FAQ `ChatGPT(코덱스)·제미나이` 표기, 좁은 창(1100px) 말풍선 폭 `88%`(80.16% 실측).
@@ -64,7 +71,7 @@
   - **인앱 자동 업데이트(`tauri-plugin-updater`) 및 새 버전 영역 아이콘화 1차(`v0.1.15`, 2026-12-09)**: 클로드 Fable 5.2(`high`) 설계 → 대표님 3건 확정(서명 키 맥 미니 단독 보관·대표님 백업, AI 작업 중 업데이트 막기, 방 목록 위 한 줄 알림) → 코덱스 Sol 1~4단계 구현 + 클로드 Opus 아이콘 점검(1차 새 버전 영역 아이콘화 반영) → 클로드 Opus 5단계 도움말·문서 7개 및 `docs/릴리스/v0.1.15.md` 갱신 → 클로드 Fable 5.2(`high`) 6단계 교차 검토(필수 2건·권장 4건 보완 후 재검토 최종 **통과**) → 로컬 `0.0.1 → 0.1.15` 실제 교체·재시작·터미널 정리 예행연습 맥 미니·오멘 양쪽 통과(오멘 SmartScreen/UAC 팝업 없음) → `v0.1.15` 공개 릴리스 게시 및 맥 미니·오멘 설치 완료.
   - 검증: 단위 292건(`update.test.ts` 21건), `tsc --noEmit`, `npm run build`, `npm run test:scripts` 6건, Rust `cargo test --lib` 25건(오멘 24/25 통과; `running_count_excludes_finished_terminals` 1건은 Windows ConPTY 테스트 픽스처 DSR 미응답 문제로 진단, 실제 앱 로직 정상), `cargo check`(기본·e2e·윈도우 크로스 `cargo xwin check`), `e2e:build`, `update.spec.mjs` 6건, `help.spec.mjs` 2건, 기존 회귀(`backend` 12, `rooms` 12, `terminal` 6), `shot.spec.mjs` 1440×900 헤더 한 줄 확인 통과.
 - **다음 작업 (대표님 확정, 2026-12-10)**: 순서와 내용은 아래 "그다음"이 기준이다.
-  - ① 이미 깔린 브라우저로 만드는 웹앱 제어 → ② 만드는 네이티브 데스크톱 앱 창 제어(맥 설정 창 권한 연동) → ③ 폰 화면과 집 밖 접속 → ④ 오피스 3D 다듬기(팀원 작업 후 병합, 보류) → ⑤ 윈도우 남은 실기 확인과 코드 서명.
+  - ① 좌측 방 목록 칸 접기(우측 칸과 같은 방식) → ② 만드는 네이티브 데스크톱 앱 창 제어(맥 설정 창 권한 연동) → ③ 폰 화면과 집 밖 접속 → ④ 오피스 3D 다듬기(팀원 작업 후 병합, 보류) → ⑤ 윈도우 남은 실기 확인과 코드 서명.
 
 ### 지난 기록
 
