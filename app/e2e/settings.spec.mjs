@@ -3,7 +3,7 @@ import path from 'node:path';
 import { cardPlace } from '../src/cardcol.ts';
 import { test, expect, inv, keep, keepSize, shortcut, DATA, setText, createRoom, openRoom } from './fixtures.mjs';
 
-const tabs = [['theme', '테마'], ['size', '글자 크기'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림'], ['control', '제어']];
+const tabs = [['theme', '테마'], ['size', '글자 크기'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림'], ['control', '제어'], ['privacy', '개인정보']];
 
 const open = async (p) => {
   await p.click('#settings');
@@ -30,7 +30,8 @@ const noScroll = async (p, label, tab) => {
   if (tab === 'control') await p.waitForFunction("!document.querySelector('#settings-browser-on').disabled");
   if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
   if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
-  for (const selector of ['#settings-body', '.settings-tabs']) {
+  const selectors = tab === 'privacy' ? ['.settings-tabs'] : ['#settings-body', '.settings-tabs'];
+  for (const selector of selectors) {
     const { scroll, client, moved, fits } = await p.evaluate(`(() => {
       const el = document.querySelector('${selector}');
       el.scrollTop = 1;
@@ -71,7 +72,7 @@ test('설정은 단추와 단축키로 열리고 닫기, Esc, 바깥 누르기�
   await p.click('#help-close');
 });
 
-test('설정의 일곱 탭이 같은 크기로 열리고 100%에서 스크롤이 없다', async ({ tauriPage: p }) => {
+test('설정의 여덟 탭이 같은 크기로 열리고 100%에서 개인정보 본문만 스크롤된다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
   const bounds = () => p.evaluate("document.querySelector('#settings-sheet').getBoundingClientRect().toJSON()");
@@ -82,6 +83,7 @@ test('설정의 일곱 탭이 같은 크기로 열리고 100%에서 스크롤이
     expect(await p.getAttribute('#settings-sheet', 'data-tab')).toBe('theme');
     const before = await bounds();
     expect(await p.count('.settings-tabs button')).toBe(tabs.length);
+    expect(await p.evaluate("[...document.querySelectorAll('.settings-tabs button')].map(button => button.dataset.tab)")).toEqual(tabs.map(([tab]) => tab));
     for (const [tab, label] of tabs) {
       const id = '#settings-tab-' + tab;
       await expect(p.locator(id)).toHaveText(label);
@@ -92,6 +94,25 @@ test('설정의 일곱 탭이 같은 크기로 열리고 100%에서 스크롤이
       expect(await p.getAttribute('#settings-sheet', 'data-tab')).toBe(tab);
       expect(await bounds()).toEqual(before);
       await noScroll(p, label, tab);
+      if (tab === 'privacy') {
+        await expect(p.locator('#settings-privacy-title')).toHaveText('개인정보 처리 방침 및 보안 안내');
+        await expect(p.locator('#settings-privacy h4:last-of-type')).toHaveText('사용자의 책임');
+        const { scroll, client, start, end, fits } = await p.evaluate(`(() => {
+          const body = document.querySelector('#settings-body');
+          const last = document.querySelector('#settings-privacy > ul:last-child > li:last-child');
+          const start = body.scrollTop;
+          body.scrollTop = body.scrollHeight;
+          return {
+            scroll: body.scrollHeight, client: body.clientHeight, start, end: body.scrollTop,
+            fits: last.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom,
+          };
+        })()`);
+        expect(start).toBe(0);
+        expect(scroll).toBeGreaterThan(client);
+        expect(end).toBeGreaterThan(0);
+        expect(fits).toBe(true);
+        console.log(`개인정보 #settings-body ${scroll}/${client}px, scrollTop ${start} → ${end}px`);
+      }
       if (tab === 'theme') {
         expect(await p.evaluate("[...document.querySelectorAll('#settings-theme [role=radio]')].every(button => parseFloat(getComputedStyle(button).fontSize) >= 15)")).toBe(true);
       }
@@ -103,7 +124,7 @@ test('설정의 일곱 탭이 같은 크기로 열리고 100%에서 스크롤이
   }
 });
 
-test('높이 640px에서 일곱 탭은 다섯 배율 모두 스크롤이 없다', async ({ tauriPage: p }) => {
+test('높이 640px의 다섯 배율에서 여덟 탭 목록과 개인정보 외 본문은 스크롤되지 않는다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
   try {

@@ -97,6 +97,10 @@ test('설정 창 캡처', async ({ tauriPage: p }) => {
       await p.waitForFunction("!document.querySelector('#settings-browser-on').disabled");
       await settle();
       await p.screenshot({ path: `/tmp/settings-tab-control-${theme}.png` });
+      await p.click('#settings-tab-privacy');
+      await expect(p.locator('#settings-privacy-title')).toHaveText('개인정보 처리 방침 및 보안 안내');
+      await settle();
+      await p.screenshot({ path: `/tmp/settings-tab-privacy-${theme}.png` });
     }
   } finally {
     try {

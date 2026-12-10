@@ -445,6 +445,16 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
     clamp(-1 * var(--free-y), var(--shift-y), var(--free-y));
 }
 #settings-body h3 { font-size: 17px; margin: 0 0 4px; }
+#settings-body:focus-visible { outline-offset: -2px; }
+#settings-body #settings-privacy-title { font-size: 21px; margin-bottom: 16px; }
+#settings-privacy {
+  display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px;
+  font-size: 17px; line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere;
+  -webkit-user-select: text; user-select: text;
+}
+#settings-privacy h4 { font-size: 18px; margin: 12px 0 0; }
+#settings-privacy h4:first-child { margin-top: 0; }
+#settings-privacy h5 { font-size: 17px; margin: 4px 0 0; }
 .settings-desc { margin: 0 0 8px; color: var(--muted); font-size: 15px; }
 #settings-body section + section { margin-top: 24px; }
 .settings-row { flex-wrap: wrap; }

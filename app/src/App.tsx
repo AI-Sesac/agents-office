@@ -2,6 +2,8 @@ import { cardPlace, colMin } from "./cardcol";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "./attach";
 import { Doc, Md, WEB } from "./markdown";
+import Markdown from "react-markdown";
+import privacy from "./privacy.md?raw";
 import { HELP_FAQ, HELP_MANUAL, HELP_TABS, helpDocs, helpKeys, searchHelp, type HelpTab } from "./help";
 import { EMPTY, changedAis, levelOf, loadCatalog, modelName, resolveModel, roleDetail, shownModel, type Catalog } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
@@ -1352,7 +1354,7 @@ function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled,
               }}>{SETTINGS_TABS[id]}</button>
             ))}
           </div>
-          <div id="settings-body" key={tab} role="region" aria-labelledby={`settings-tab-${tab}`}>
+          <div id="settings-body" key={tab} role="region" aria-labelledby={`settings-tab-${tab}`} tabIndex={tab === "privacy" ? 0 : undefined}>
             {tab === "theme" && (
               <section>
                 <h3 id="settings-theme-title">테마</h3>
@@ -1416,6 +1418,14 @@ function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled,
             {tab === "newroom" && <RoomSettings backend={backend} />}
             {tab === "allow" && <AllowSettings backend={backend} />}
             {tab === "control" && <ControlSettings backend={backend} />}
+            {tab === "privacy" && (
+              <section>
+                <h3 id="settings-privacy-title">개인정보 처리 방침 및 보안 안내</h3>
+                <div id="settings-privacy" className="md">
+                  <Markdown skipHtml components={{ h2: "h4", h3: "h5" }}>{privacy}</Markdown>
+                </div>
+              </section>
+            )}
             {tab === "notify" && (
               <>
                 <section>
