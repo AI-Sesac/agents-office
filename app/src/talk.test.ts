@@ -1752,7 +1752,6 @@ describe("브라우저 왕복", () => {
       "홈 화면입니다.",
     ]), target);
     const shot = target.folder + "/첨부/브라우저/화면-001.png";
-    await backend.browserSet(true);
     vi.spyOn(backend, "browserLook").mockResolvedValue({
       url: "http://localhost:5173", title: "홈", outline: "환영합니다", console: ["TypeError"], shot,
     });
@@ -1802,6 +1801,7 @@ describe("브라우저 왕복", () => {
   it("꺼져 있으면 태그만 숨기고, 켜진 방의 설계 역할은 실행하지 않는다", async () => {
     const handoff = '<handoff to="design">설계</handoff>';
     const { backend, talk, bodies } = await setup(scripted([`답합니다.\n${open}`, handoff, `설계했습니다.\n${open}`, "요약했습니다."]));
+    await backend.browserSet(false);
     const run = vi.spyOn(backend, "browserDo");
     await talk.say(room, "확인");
     expect(await bodies()).toContain("ai:답합니다.");
@@ -1809,6 +1809,16 @@ describe("브라우저 왕복", () => {
     await talk.say(room, "설계");
     expect(run).not.toHaveBeenCalled();
     expect(await bodies()).toContain("ai:설계했습니다.");
+  });
+
+  it("켜져 있어도 설치된 브라우저가 없으면 규칙을 붙이거나 명령을 실행하지 않는다", async () => {
+    const { backend, talk, bodies } = await setup(scripted([`답합니다.\n${open}`]));
+    vi.spyOn(backend, "browserStatus").mockResolvedValue({ on: true, apps: [], app: null, running: false });
+    const run = vi.spyOn(backend, "browserDo");
+    await talk.say(room, "확인");
+    expect(run).not.toHaveBeenCalled();
+    expect(backend.runs[0].prompt).not.toContain("<browser>");
+    expect(await bodies()).toContain("ai:답합니다.");
   });
 
   it("왕복 뒤 마지막 넘기기와 판정만 반영하고 검토에 터미널 상황을 붙인다", async () => {

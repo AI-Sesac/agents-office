@@ -29,7 +29,7 @@ const settings = async (p, tab = 'control') => {
   await p.click('#settings-tab-' + tab);
 };
 
-test('꺼짐, 브라우저 조작, 사이트 승인, 탭과 로그인 정보 정리', async ({ tauriPage: p }) => {
+test('기본 켬, 끔 전환, 브라우저 조작, 사이트 승인, 탭과 로그인 정보 정리', async ({ tauriPage: p }) => {
   test.setTimeout(120000);
   const data = process.env.OFFICE_BROWSER_E2E_DATA;
   expect(data, 'e2e/run.sh browser.spec.mjs로 실행').toMatch(/^\/private\/tmp\/office-browser-e2e\./);
@@ -80,7 +80,7 @@ test('꺼짐, 브라우저 조작, 사이트 승인, 탭과 로그인 정보 정
     await p.waitForSelector('#settings');
     saved = await p.evaluate('Object.entries(localStorage)');
     const initial = await status(p);
-    expect(initial).toMatchObject({ on: false, running: false });
+    expect(initial).toMatchObject({ on: true, running: false });
     expect(initial.apps.some(({ id }) => id === 'chrome')).toBe(true);
     if (initial.app !== 'chrome') expect((await inv(p, 'browser_set', { app: 'chrome' })).ok.app).toBe('chrome');
 
@@ -96,7 +96,14 @@ test('꺼짐, 브라우저 조작, 사이트 승인, 탭과 로그인 정보 정
       return (await messages()).at(-1);
     };
     const look = async () => (await inv(p, 'browser_look', { roomId: room.id, shot: false })).ok;
-    await test.step('기본 꺼짐에서 명령을 실행하지 않는다', async () => {
+    await test.step('기본 켬에서 끔으로 바꾸면 명령을 실행하지 않는다', async () => {
+      await settings(p);
+      await expect(p.locator('#settings-browser-on')).toHaveAttribute('aria-pressed', 'true');
+      expect(await p.evaluate("document.querySelector('#settings-browser-open').disabled")).toBe(false);
+      await p.click('#settings-browser-off');
+      await expect(p.locator('#settings-browser-off')).toHaveAttribute('aria-pressed', 'true');
+      expect(await p.evaluate("document.querySelector('#settings-browser-open').disabled")).toBe(true);
+      await p.click('#settings-close');
       const reply = await send(`open ${local}/disabled`);
       expect(reply.body).toBe('브라우저 시험 응답');
       expect(requests).toEqual([]);
@@ -213,6 +220,7 @@ test('꺼짐, 브라우저 조작, 사이트 승인, 탭과 로그인 정보 정
       await expect(p.locator('#settings-browser-line')).toHaveText('열었습니다.');
       expect(processes().length).toBeGreaterThan(0);
       await restore();
+      expect(Object.fromEntries(await p.evaluate('Object.entries(localStorage)'))).toEqual(Object.fromEntries(saved));
       await p.evaluate("(setTimeout(() => window.__TAURI__.core.invoke('quit'), 50), true)");
       await expect.poll(processes, { timeout: 10000 }).toEqual([]);
       exited = true;

@@ -1056,6 +1056,10 @@ pub struct Look {
     shot: Option<String>,
 }
 
+fn browser_enabled(setting: Option<&str>) -> bool {
+    matches!(setting, None | Some("1" | "on"))
+}
+
 fn read_status(handle: &AppHandle, running: &AtomicBool) -> Result<Status> {
     let apps = plat::browsers();
     let db = handle.state::<store::Db>();
@@ -1066,7 +1070,7 @@ fn read_status(handle: &AppHandle, running: &AtomicBool) -> Result<Status> {
         .find(|app| Some(app.id) == setting.as_deref())
         .or_else(|| apps.first())
         .map(|app| app.id);
-    let on = store::setting_get(&c, "browser")?.as_deref() == Some("on");
+    let on = browser_enabled(store::setting_get(&c, "browser")?.as_deref());
     Ok(Status {
         on,
         apps,
@@ -1098,7 +1102,7 @@ impl Worker {
             let mut c = db.0.lock().unwrap();
             let tx = c.transaction().map_err(|e| e.to_string())?;
             if let Some(on) = on {
-                store::setting_set(&tx, "browser", Some(if on { "on" } else { "off" }))?;
+                store::setting_set(&tx, "browser", if on { None } else { Some("0") })?;
             }
             if let Some(app) = app {
                 store::setting_set(&tx, "browser_app", Some(app))?;
@@ -1195,8 +1199,12 @@ impl Worker {
         step: &str,
         allowed: Option<&str>,
     ) -> Result<String> {
-        if !self.status()?.on {
+        let status = self.status()?;
+        if !status.on {
             return Err("off".into());
+        }
+        if status.apps.is_empty() {
+            return Err("no_app".into());
         }
         let folder = self.folder(room)?;
         let (verb, arg) = step
@@ -1663,6 +1671,16 @@ mod tests {
     impl Drop for Temp {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn browser_defaults_to_on_and_respects_saved_choices() {
+        for setting in [None, Some("1"), Some("on")] {
+            assert!(browser_enabled(setting));
+        }
+        for setting in [Some("0"), Some("off")] {
+            assert!(!browser_enabled(setting));
         }
     }
 

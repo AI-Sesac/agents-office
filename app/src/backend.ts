@@ -322,7 +322,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
   const fixed: { folder: string; sinceMs: number }[] = [];
   const confirms: Confirm[] = [];
   const allows = new Map<string, Set<string>>();
-  let browser: BrowserStatus = { on: false, apps: [{ id: "chrome", name: "Chrome" }], app: "chrome", running: false };
+  let browser: BrowserStatus = { on: true, apps: [{ id: "chrome", name: "Chrome" }], app: "chrome", running: false };
   const tabs = new Map<string, string>();
   const defaultBase = "/Documents/agent_office";
   let baseFolder = defaultBase;

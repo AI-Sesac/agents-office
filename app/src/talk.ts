@@ -455,7 +455,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     set(room.id, { [slot(role)]: live, problem: null });
     const solo = room.mode === "solo";
     const browser = role !== "design" && room.kind !== "sample"
-      && await backend.browserStatus().then((status) => status.on, () => false);
+      && await backend.browserStatus().then((status) => status.on && status.apps.length > 0, () => false);
     // 사용자와 직접 말하는 쪽(팀장, 1:1의 AI)이 새 대화로 시작하는데 방에 앞선 대화가 있으면, 그것을 글로 건넨다.
     // 1:1 방을 팀으로 키웠을 때, 이어가던 대화가 사라졌을 때가 그렇다.
     // 대화가 정해진 만큼 찼으면 인계 노트를 받고 새 대화로 옮긴다(대화창 크기를 아는 AI만).

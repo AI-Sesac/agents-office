@@ -27,7 +27,7 @@ const resizeContent = async (p, height) => {
   await p.waitForFunction(`innerWidth === 1440 && innerHeight === ${height}`);
 };
 const noScroll = async (p, label, tab) => {
-  if (tab === 'control') await p.waitForFunction("!document.querySelector('#settings-browser-on').disabled");
+  if (tab === 'control') await expect(p.locator('#settings-browser-on')).toHaveAttribute('aria-pressed', 'true');
   if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
   if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
   const selectors = tab === 'privacy' ? ['.settings-tabs'] : ['#settings-body', '.settings-tabs'];
