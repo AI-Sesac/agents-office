@@ -544,8 +544,19 @@ fn hooks_set(db: State<store::Db>, ai: String, on: bool) -> Result<(), String> {
     store::setting_set(&db.0.lock().unwrap(), hooks_key(&ai)?, Some(if on { "true" } else { "false" }))
 }
 
+fn skip_codex_hooks_pending() -> bool {
+    #[cfg(feature = "e2e")]
+    if std::env::var_os("OFFICE_DATA_DIR").is_some() && std::env::var_os("OFFICE_E2E_CODEX_HOME").is_none() {
+        return true;
+    }
+    false
+}
+
 #[tauri::command]
 async fn codex_hooks_pending(app: AppHandle) -> Result<codex_mcp::HooksPending, String> {
+    if skip_codex_hooks_pending() {
+        return Ok(Default::default());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let db = app.state::<store::Db>();
         if !hooks_get(db, "codex".into())? {
@@ -646,7 +657,9 @@ fn mcp_set(db: State<store::Db>, cache: State<codex_mcp::Cache>, ai: String, nam
 }
 
 #[tauri::command]
-async fn mcp_list(app: AppHandle, ai: String, folder: Option<String>, probe: Option<bool>) -> Result<Vec<McpServer>, String> {
+async fn mcp_list(app: AppHandle, ai: String, folder: Option<String>, probe: Option<bool>, fresh: Option<bool>) -> Result<Vec<McpServer>, String> {
+    use claude_mcp::Probe;
+    let fresh = fresh == Some(true);
     mcp_key(&ai)?;
     tauri::async_runtime::spawn_blocking(move || {
         let folder = folder.as_deref().map(absolute_folder).transpose()?;
@@ -657,8 +670,11 @@ async fn mcp_list(app: AppHandle, ai: String, folder: Option<String>, probe: Opt
         let listing = McpListing::new(&runs);
         let mut servers = if ai == "claude" {
             let disabled = mcp_disabled(&db, &ai)?;
-            claude_mcp::list(&app.state::<claude_mcp::Known>(), &neutral, hooks && probe == Some(true), &disabled, &listing)
+            let probe = if !hooks { Probe::No } else if fresh { Probe::Fresh }
+                else if probe == Some(true) { Probe::Due } else { Probe::No };
+            claude_mcp::list(&app.state::<claude_mcp::Known>(), &neutral, probe, &disabled, &listing)
         } else {
+            if fresh { app.state::<codex_mcp::Cache>().clear(); }
             codex_mcp::list(&neutral, folder, &listing)
         }.map_err(|error| error.replace("codex_mcp_", "mcp_list_"))?;
         let disabled = mcp_disabled(&db, &ai)?;
@@ -1374,6 +1390,28 @@ mod codex_trace_tests {
                 child.env("OFFICE_DATA_DIR", dir);
             } else {
                 child.env_remove("OFFICE_DATA_DIR");
+            }
+            let output = child.output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+        }
+    }
+
+    #[test]
+    fn codex_hooks_pending_respects_test_home_only_in_e2e_builds() {
+        use std::process::Command;
+        const EXPECT: &str = "OFFICE_TEST_EXPECT_SKIP_CODEX_HOOKS";
+        if let Ok(expected) = std::env::var(EXPECT) {
+            assert_eq!(super::skip_codex_hooks_pending().to_string(), expected);
+            return;
+        }
+        let exe = std::env::current_exe().unwrap();
+        for (data_dir, codex_home) in [(false, false), (true, false), (true, true)] {
+            let expected = cfg!(feature = "e2e") && data_dir && !codex_home;
+            let mut child = Command::new(&exe);
+            child.args(["--exact", "codex_trace_tests::codex_hooks_pending_respects_test_home_only_in_e2e_builds"])
+                .env(EXPECT, expected.to_string());
+            for (name, present) in [("OFFICE_DATA_DIR", data_dir), ("OFFICE_E2E_CODEX_HOME", codex_home)] {
+                if present { child.env(name, "fixture"); } else { child.env_remove(name); }
             }
             let output = child.output().unwrap();
             assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));

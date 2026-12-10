@@ -18,7 +18,8 @@ import { createTalk, type Live, type Problem } from "./talk";
 import { aiBrief, level, readUsage } from "./usage";
 import { createUpdater, savedAuto, scheduleAuto } from "./update";
 import { SIZE_EVENT, THEMES, saveSize, savedMode, savedSize, setMode, sizeKey, sizeScale, stepSize, type SizeId, type ThemeMode } from "./theme";
-import { settingsKey } from "./settings";
+import { settingsKey, type HooksPending } from "./settings";
+import { watchCodexHooks } from "./hooksWatch";
 import { doing, firstNew, keep, spotOf } from "./chatview";
 import { EDGE, WIN, WIN_MIN, all, around, down, follow, retainVisible, tail, up, type Win } from "./chatwindow";
 import { seedSample } from "./sample";
@@ -490,6 +491,23 @@ export default function App({ backend }: { backend: Backend }) {
       setTour("first");
     }
   }, [welcome, connectionChecked, modalOpen, sample, tour]);
+  const [codexPending, setCodexPending] = useState<HooksPending | null>(null);
+  const hooksWatch = useRef<ReturnType<typeof watchCodexHooks> | null>(null);
+  useEffect(() => {
+    const watch = watchCodexHooks(backend, setCodexPending);
+    hooksWatch.current = watch;
+    watch.check();
+    window.addEventListener("focus", watch.check);
+    return () => {
+      window.removeEventListener("focus", watch.check);
+      watch.stop();
+      hooksWatch.current = null;
+    };
+  }, [backend]);
+  const onControlTab = useCallback((open: boolean) => hooksWatch.current?.setFast(open), []);
+  const onCodexHooks = useCallback((on: boolean) => hooksWatch.current?.hooksChanged(on), []);
+  const hooksAlert = (codexPending?.pending ?? 0) > 0;
+
   const autoTimer = useRef<ReturnType<typeof scheduleAuto> | null>(null);
   useEffect(() => {
     const timer = scheduleAuto(() => void updater.check(false), savedAuto());
@@ -875,7 +893,12 @@ export default function App({ backend }: { backend: Backend }) {
             <button type="button" id="side-rail" className="icon" aria-label={sideRailed ? "왼쪽 칸 펼치기" : "왼쪽 칸 접기"} title={sideRailed ? "펼치기" : "접기"} aria-expanded={!sideRailed} onClick={(e) => { e.stopPropagation(); toggleSide(); }}><Glyph name={sideRailed ? "panelLeft" : "panelLeftOpen"} size={20} /></button>
             <span className="brand-name">Agent Office</span>
             <span className="row tools">
-              <button type="button" id="settings" className="icon" aria-label="설정" title={`설정 (${MOD_KEY} ,)`} aria-haspopup="dialog" aria-expanded={sheet === "settings"} onClick={() => setSheet("settings")}><Glyph name="settings" size={22} /></button>
+              <button type="button" id="settings" className="icon" aria-label="설정" title={`설정 (${MOD_KEY} ,)`}
+                data-alert={hooksAlert || undefined} aria-describedby={hooksAlert ? "settings-alert" : undefined}
+                aria-haspopup="dialog" aria-expanded={sheet === "settings"} onClick={() => setSheet("settings")}>
+                <Glyph name="settings" size={22} />
+                {hooksAlert && <span id="settings-alert" className="alert-dot" role="img" aria-label="코덱스 훅 승인 필요" />}
+              </button>
               <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
             </span>
           </div>
@@ -1147,6 +1170,7 @@ export default function App({ backend }: { backend: Backend }) {
       {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} focusLogin={focusLogin} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => { setFocusLogin(null); setSheet(null); }} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
       {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={() => setSheet(null)}
+        codexPending={codexPending} onControlTab={onControlTab} onCodexHooks={onCodexHooks}
         onAuto={(next) => autoTimer.current?.setMode(next)} check={checkUpdate} checkDisabled={checkDisabled} backend={backend}
         updateLine={<UpdateLine {...updateLineProps} prefix="settings-" />} />}
       {update.kind === "ask" && <UpdateAsk state={update} working={working} onConfirm={() => void updater.confirm(isWorking())} onClose={updater.cancel} />}

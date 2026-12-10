@@ -13,6 +13,13 @@ pub struct Known {
     probing: Mutex<()>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Probe {
+    No,
+    Due,
+    Fresh,
+}
+
 #[derive(Default)]
 struct ProbeState {
     last_probe: Option<Instant>,
@@ -20,15 +27,24 @@ struct ProbeState {
 }
 
 impl ProbeState {
-    fn due(&self) -> bool {
-        self.last_probe
-            .is_none_or(|at| at.elapsed() >= Duration::from_secs(60))
+    fn wanted(&self, probe: Probe, asked: Instant) -> bool {
+        match probe {
+            Probe::No => false,
+            Probe::Due => self
+                .last_probe
+                .is_none_or(|at| at.elapsed() >= Duration::from_secs(60)),
+            Probe::Fresh => self.last_probe.is_none_or(|at| at < asked),
+        }
     }
 
-    fn record(&mut self, observed: Vec<McpServer>) {
-        self.last_probe = Some(Instant::now());
-        for server in self.servers.values_mut() {
-            server.state = "unknown";
+    fn record(&mut self, started: Instant, observed: Vec<McpServer>, replace: bool) {
+        self.last_probe = Some(started);
+        if replace {
+            self.servers.clear();
+        } else {
+            for server in self.servers.values_mut() {
+                server.state = "unknown";
+            }
         }
         self.servers.extend(
             observed
@@ -39,6 +55,10 @@ impl ProbeState {
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let metadata = path.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > 4 * 1024 * 1024 {
+        return None;
+    }
     serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(path).ok()?)).ok()
 }
 
@@ -106,9 +126,14 @@ fn plugin_servers(root: &Path, entry: PluginServers) -> Option<BTreeMap<String, 
 }
 
 pub fn manifest_server_names(root: &Path, manifest: &Path) -> Option<Vec<String>> {
-    let manifest: Manifest = read_json(manifest)?;
+    let root = root.canonicalize().ok()?;
+    let manifest = manifest.canonicalize().ok()?;
+    if !manifest.starts_with(&root) {
+        return None;
+    }
+    let manifest: Manifest = read_json(&manifest)?;
     Some(
-        plugin_servers(root, manifest.mcp_servers?)?
+        plugin_servers(&root, manifest.mcp_servers?)?
             .into_keys()
             .collect(),
     )
@@ -278,7 +303,7 @@ fn probe(
 pub fn list(
     known: &Known,
     neutral: &Path,
-    probe_now: bool,
+    probe: Probe,
     disabled: &[String],
     listing: &McpListing,
 ) -> Result<Vec<McpServer>, &'static str> {
@@ -287,12 +312,17 @@ pub fn list(
     let root = profile.clone().unwrap_or_else(|| home.join(".claude"));
     let config = profile.as_ref().unwrap_or(&home).join(".claude.json");
     let mut result = servers(&root, &config)?;
-    if probe_now {
+    if probe != Probe::No {
+        let asked = Instant::now();
         let _guard = known.probing.lock().unwrap();
-        let due = known.state.lock().unwrap().due();
-        if due {
-            let observed = probe(neutral, disabled, listing)?;
-            known.state.lock().unwrap().record(observed);
+        if known.state.lock().unwrap().wanted(probe, asked) {
+            let started = Instant::now();
+            let observed = self::probe(neutral, disabled, listing)?;
+            known
+                .state
+                .lock()
+                .unwrap()
+                .record(started, observed, probe == Probe::Fresh);
         }
     }
 
@@ -327,15 +357,58 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejects_oversized_json() {
+        let path =
+            std::env::temp_dir().join(format!("office-oversized-json-{}", std::process::id()));
+        let mut json = b"{}".to_vec();
+        json.resize(4 * 1024 * 1024, b' ');
+        std::fs::write(&path, &json).unwrap();
+        assert!(read_json::<Value>(&path).is_some());
+        json.push(b' ');
+        std::fs::write(&path, &json).unwrap();
+        assert!(read_json::<Value>(&path).is_none());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn probe_interval_does_not_discard_names_omitted_by_later_probes() {
         let mut state = ProbeState::default();
-        assert!(state.due());
-        state.record(vec![McpServer::new("discovered", "connector")]);
-        assert!(!state.due());
+        assert!(state.wanted(Probe::Due, Instant::now()));
+        state.record(
+            Instant::now(),
+            vec![McpServer::new("discovered", "connector")],
+            false,
+        );
+        assert!(!state.wanted(Probe::Due, Instant::now()));
         state.last_probe = Some(Instant::now() - Duration::from_secs(60));
-        assert!(state.due());
-        state.record(vec![]);
+        assert!(state.wanted(Probe::Due, Instant::now()));
+        state.record(Instant::now(), vec![], false);
         assert!(state.servers.contains_key("discovered"));
+    }
+
+    #[test]
+    fn forced_probe_ignores_cooldown() {
+        let asked = Instant::now();
+        let mut state = ProbeState {
+            last_probe: Some(asked - Duration::from_millis(1)),
+            ..Default::default()
+        };
+        assert!(!state.wanted(Probe::Due, asked));
+        assert!(state.wanted(Probe::Fresh, asked));
+        state.last_probe = Some(asked + Duration::from_millis(1));
+        assert!(!state.wanted(Probe::Fresh, asked));
+    }
+
+    #[test]
+    fn fresh_probe_replaces_earlier_names() {
+        let mut state = ProbeState::default();
+        state.record(
+            Instant::now(),
+            vec![McpServer::new("discovered", "connector")],
+            false,
+        );
+        state.record(Instant::now(), vec![], true);
+        assert!(state.servers.is_empty());
     }
 
     #[test]

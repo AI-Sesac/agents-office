@@ -96,6 +96,8 @@ describe("테마", () => {
     const error = cssVars(id)["--error"];
     expect(error).toBe(t.kind === "light" ? "#b91c1c" : "#fca5a5");
     expect(contrast(error, t.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(error, t.side)).toBeGreaterThanOrEqual(3);
+    expect(contrast(error, t.sel)).toBeGreaterThanOrEqual(3);
     // 밝은 구성은 밝은 바탕, 어두운 구성은 어두운 바탕이다.
     expect(contrast(t.bg, "#000000") > contrast(t.bg, "#ffffff")).toBe(t.kind === "light");
   });

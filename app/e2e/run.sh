@@ -16,8 +16,12 @@ if [[ $SPEC == settings.spec.mjs ]]; then
   printf '%s\n' '[mcp_servers.office-test-codex]' 'command = "true"' > "$SETTINGS_TMP/codex/config.toml"
   printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"true"}]}]}}' > "$SETTINGS_TMP/codex/hooks.json"
   printf '\n[hooks.state."%s"]\ntrusted_hash = "sha256:0"\n' "$SETTINGS_TMP/codex/hooks.json:stop:0:0" >> "$SETTINGS_TMP/codex/config.toml"
+  MANIFEST=$SETTINGS_TMP/codex/plugins/cache/office-market/office-plugin/1/.codex-plugin
+  mkdir -p "$MANIFEST"
+  printf '%s\n' '{"mcpServers":{"office-test-plugin":{"command":"true"}}}' > "$MANIFEST/plugin.json"
   export OFFICE_E2E_CODEX_HOME=$SETTINGS_TMP/codex
-  set -- "$@" env CLAUDE_CONFIG_DIR="$SETTINGS_TMP/claude" CODEX_HOME="$SETTINGS_TMP/codex" PATH="$PWD/e2e/fake-cut:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1
+  export OFFICE_E2E_CLAUDE_HOME=$SETTINGS_TMP/claude
+  set -- "$@" env CLAUDE_CONFIG_DIR="$SETTINGS_TMP/claude" CODEX_HOME="$SETTINGS_TMP/codex" PATH="$PWD/e2e/fake-mcp:$PWD/e2e/fake-cut:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1
 fi
 if [[ $SPEC == perf.spec.mjs ]]; then
   PERF_TMP=$(mktemp -d /private/tmp/office-perf-e2e.XXXXXX) || exit 2

@@ -128,3 +128,8 @@ it("코덱스의 승인 전 훅 이름을 보조 상태로 표시한다", () => 
     "승인 필요", "ponytail, 승인 필요", "ponytail, postman, 승인 필요", "ponytail 외 2개, 승인 필요",
   ]);
 });
+
+it("가짜 백엔드는 코덱스 MCP 목록을 새로 고칠 수 있다", async () => {
+  const backend = memoryBackend();
+  await expect(backend.mcpList("codex", { fresh: true })).resolves.toEqual(await backend.mcpList("codex"));
+});

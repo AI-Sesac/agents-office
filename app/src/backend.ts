@@ -110,7 +110,7 @@ export type Backend = {
   /** AI가 셸로 닿는 범위를 정하는 데 쓰는 경로. 홈 폴더와 맥의 사용자 캐시 폴더. */
   reachPaths(): Promise<{ home: string | null; userCache: string | null }>;
   /** AI별 사용자 훅 설정. 저장된 값이 없으면 켬. */
-  mcpList(ai: McpAi, opts?: { folder?: string; probe?: boolean }): Promise<McpServer[]>;
+  mcpList(ai: McpAi, opts?: { folder?: string; probe?: boolean; fresh?: boolean }): Promise<McpServer[]>;
   mcpDisabled(ai: McpAi): Promise<string[]>;
   mcpSet(ai: McpAi, name: string, on: boolean): Promise<string[]>;
   hooksGet(ai: HookAi): Promise<boolean>;
@@ -527,7 +527,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     clearAllows: async () => { allows.clear(); },
     which: async (cmd) => `/usr/local/bin/${cmd}`,
     reachPaths: async () => ({ home: "/Users/me", userCache: "/var/folders/xx/C" }),
-    mcpList: async (ai) => fakeServers
+    mcpList: async (ai, _opts) => fakeServers
       .filter(({ source }) => ai === "claude" || source !== "connector")
       .map((server) => ({ ...server, on: !disabled.get(ai)?.has(server.name) })),
     mcpDisabled: async (ai) => [...(disabled.get(ai) ?? [])].sort(),

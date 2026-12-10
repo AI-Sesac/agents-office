@@ -30,6 +30,19 @@ const resizeContent = async (p, height) => {
 };
 const noScroll = async (p, label, tab, percent = 100) => {
   if (tab === 'control') {
+    expect(await p.evaluate(`[...document.querySelectorAll('[data-mcp-refresh]')].map(button => {
+      const title = button.parentElement.querySelector('h4').getBoundingClientRect();
+      const bounds = button.getBoundingClientRect();
+      return {
+        text: button.textContent,
+        label: button.getAttribute('aria-label'),
+        font: parseFloat(getComputedStyle(button).fontSize) >= 15,
+        sameRow: bounds.left >= title.right && bounds.top < title.bottom && bounds.bottom > title.top,
+      };
+    })`)).toEqual([
+      { text: '새로 고침', label: '클로드 MCP 서버 새로 고침', font: true, sameRow: true },
+      { text: '새로 고침', label: '코덱스 MCP 서버 새로 고침', font: true, sameRow: true },
+    ]);
     await expect(p.locator('#settings-browser-switch')).toHaveAttribute('aria-checked', 'true');
     for (const ai of ['claude', 'codex']) await p.waitForSelector(`#settings-hooks-${ai}:enabled`);
     expect(await p.evaluate(`(() => {
@@ -114,6 +127,33 @@ const noScroll = async (p, label, tab, percent = 100) => {
     expect({ moved, fits }, `${label} ${selector}`).toEqual({ moved: false, fits: true });
   }
 };
+
+test('클로드 새로 고침은 파일을 다시 읽고 실측을 한 번 더 한다', async ({ tauriPage: p }) => {
+  const home = process.env.OFFICE_E2E_CLAUDE_HOME;
+  const config = path.join(home, '.claude.json');
+  const original = fs.readFileSync(config, 'utf8');
+  const probes = path.join(home, 'office-e2e-probes');
+  const count = () => fs.existsSync(probes) ? fs.readFileSync(probes, 'utf8').trim().split('\n').length : 0;
+  const initialHooks = (await inv(p, 'hooks_get', { ai: 'claude' })).ok;
+  const refresh = '[data-mcp-refresh="claude"]';
+  try {
+    await inv(p, 'hooks_set', { ai: 'claude', on: true });
+    await open(p);
+    await p.click('#settings-tab-control');
+    await expect.poll(count).toBe(1);
+    await p.waitForSelector(refresh + ':enabled');
+    const changed = JSON.parse(original);
+    changed.mcpServers['office-test-claude-2'] = { command: 'true' };
+    fs.writeFileSync(config, JSON.stringify(changed));
+    await p.click(refresh);
+    await p.waitForSelector('[data-mcp-ai="claude"][data-mcp-name="office-test-claude-2"]');
+    expect(count()).toBe(2);
+  } finally {
+    fs.writeFileSync(config, original);
+    await inv(p, 'hooks_set', { ai: 'claude', on: initialHooks });
+    await esc(p);
+  }
+});
 
 test('설정은 단추와 단축키로 열리고 닫기, Esc, 바깥 누르기로 닫힌다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
@@ -648,17 +688,69 @@ test('코덱스 훅이 승인 전이면 승인 필요를 보이고, 창으로 �
     expect(guidance).toBe('코덱스를 열어 승인해야 실행됩니다.');
     expect(guidance).not.toMatch(/[·—]/);
 
+    await expect(p.locator('#settings[data-alert]')).toHaveAttribute('aria-describedby', 'settings-alert');
+    expect(await p.getAttribute('#settings', 'aria-label')).toBe('설정');
+    expect(await p.count('#settings-alert')).toBe(1);
+    expect(await p.evaluate(`(() => {
+      const probe = document.createElement('i');
+      probe.style.color = 'var(--error)';
+      document.body.append(probe);
+      const error = getComputedStyle(probe).color;
+      probe.remove();
+      const tab = document.querySelector('#settings-tab-control[data-alert]');
+      const bounds = tab.getBoundingClientRect();
+      const dot = tab.querySelector('.alert-dot').getBoundingClientRect();
+      const row = document.querySelector('${codexHook}').closest('.settings-item[data-alert]');
+      return dot.width === 8 && dot.height === 8
+        && dot.left >= bounds.left && dot.right <= bounds.right && dot.top >= bounds.top && dot.bottom <= bounds.bottom
+        && bounds.height === document.querySelector('#settings-tab-notify').getBoundingClientRect().height
+        && getComputedStyle(row.querySelector('.settings-item-state')).color === error
+        && getComputedStyle(row.querySelector('${codexNote}')).color === error
+        && !document.querySelector('#settings-hooks-claude').closest('.settings-item').hasAttribute('data-alert');
+    })()`)).toBe(true);
+
+    await p.click('#settings-close');
+    await closed(p);
+    const checkGear = async () => {
+      await expect(p.locator('#settings .alert-dot')).toBeVisible();
+      expect(await p.evaluate(`(() => {
+        const gear = document.querySelector('#settings');
+        const dot = gear.querySelector('.alert-dot');
+        const bounds = gear.getBoundingClientRect();
+        const mark = dot.getBoundingClientRect();
+        const probe = document.createElement('i');
+        probe.style.color = 'var(--error)';
+        gear.append(probe);
+        const error = getComputedStyle(probe).color;
+        probe.remove();
+        return getComputedStyle(dot).backgroundColor === error
+          && mark.left >= bounds.left + bounds.width / 2 && mark.right <= bounds.right
+          && mark.top >= bounds.top && mark.bottom <= bounds.top + bounds.height / 2;
+      })()`)).toBe(true);
+    };
+    await checkGear();
+    await p.click('#side-rail');
+    await p.waitForSelector('nav.side[data-rail]');
+    await checkGear();
+    await p.click('#side-rail');
+    await open(p);
+    await p.click('#settings-tab-control');
+    await expect(codex).toHaveAttribute('aria-label', approvalNeeded);
+
     fs.renameSync(hooksPath, offPath);
     await refreshUntil('코덱스');
     expect(await p.count(codexNote)).toBe(0);
+    expect(await p.count('[data-alert]')).toBe(0);
 
     fs.renameSync(offPath, hooksPath);
     await refreshUntil(approvalNeeded);
     await expect(note).toBeVisible();
+    expect(await p.count('[data-alert]')).toBe(3);
 
     await p.click(codexHook);
     await expect(codex).toHaveAttribute('aria-checked', 'false');
     await expect(codex).toHaveAttribute('aria-label', '코덱스');
+    await p.waitForFunction("!document.querySelector('[data-alert]')");
     expect(await p.count(codexNote)).toBe(0);
   } finally {
     if (fs.existsSync(offPath)) fs.renameSync(offPath, hooksPath);
@@ -695,10 +787,71 @@ test('MCP 서버는 기본 켬이며 끄기와 훅 설정이 다시 열어도 �
     await expect(hook).toHaveAttribute('aria-checked', 'true');
     await p.click('#settings-hooks-claude');
     await p.waitForSelector(selector + ':disabled');
+    await p.waitForSelector('[data-mcp-refresh="claude"]:disabled');
     await expect(p.locator('#settings-mcp-claude h4')).toHaveText('클로드 (사용자 훅 끔)');
   } finally {
     await inv(p, 'hooks_set', { ai: 'claude', on: initialHooks });
     await inv(p, 'mcp_set', { ...args, on: !initialDisabled.includes(args.name) });
+    await esc(p);
+  }
+});
+
+test('코덱스 MCP 목록은 플러그인 조회 없이 바로 뜨고, 새로 고침이 목록 실패를 알리고 되살린다', async ({ tauriPage: p }) => {
+  const home = process.env.OFFICE_E2E_CODEX_HOME;
+  const mode = path.join(home, 'office-e2e-mcp');
+  const called = path.join(home, 'office-e2e-plugin-called');
+  const args = { ai: 'codex', name: 'office-test-plugin' };
+  const refresh = '[data-mcp-refresh="codex"]';
+  const user = '[data-mcp-ai="codex"][data-mcp-name="office-test-codex"]';
+  const plugin = '[data-mcp-ai="codex"][data-mcp-name="office-test-plugin"]';
+  const alert = '#settings-mcp-codex [role="alert"]';
+  const initialHooks = (await inv(p, 'hooks_get', { ai: 'codex' })).ok;
+  try {
+    await inv(p, 'hooks_set', { ai: 'codex', on: true });
+    await inv(p, 'mcp_set', { ...args, on: true });
+    await open(p);
+    await p.click('#settings-tab-control');
+    await p.waitForSelector(user);
+    await p.waitForSelector(refresh + ':enabled');
+    fs.writeFileSync(mode, 'plugin');
+    const elapsed = await p.evaluate(`new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        if (document.querySelector('${plugin}')) {
+          observer.disconnect();
+          clearTimeout(timer);
+          resolve(performance.now() - started);
+        }
+      });
+      observer.observe(document.querySelector('#settings-mcp-codex'), { childList: true, subtree: true });
+      const timer = setTimeout(() => { observer.disconnect(); resolve(2000); }, 2000);
+      const started = performance.now();
+      document.querySelector('${refresh}').click();
+    })`);
+    expect(elapsed).toBeLessThan(500);
+    await expect(p.locator(plugin)).toHaveAttribute('aria-label', 'office-test-plugin (office-plugin)');
+    expect(fs.existsSync(called)).toBe(false);
+    await p.click(plugin);
+    await expect(p.locator(plugin)).toHaveAttribute('aria-checked', 'false');
+    expect((await inv(p, 'mcp_disabled_get', { ai: 'codex' })).ok).toContain(args.name);
+    await p.click(refresh);
+    await p.waitForSelector(refresh + ':enabled');
+    await expect(p.locator(plugin)).toHaveAttribute('aria-checked', 'false');
+
+    fs.writeFileSync(mode, 'fail');
+    await p.click(refresh);
+    await expect(p.locator(alert)).toHaveText('MCP 서버 목록을 불러오지 못했습니다.');
+    expect(await p.count(user)).toBe(1);
+    expect(await p.count(plugin)).toBe(1);
+
+    fs.rmSync(mode);
+    await p.click(refresh);
+    await p.waitForFunction(`!document.querySelector('${plugin}') && !document.querySelector('${alert}')`);
+    expect(await p.count(user)).toBe(1);
+  } finally {
+    fs.rmSync(mode, { force: true });
+    fs.rmSync(called, { force: true });
+    await inv(p, 'mcp_set', { ...args, on: true });
+    await inv(p, 'hooks_set', { ai: 'codex', on: initialHooks });
     await esc(p);
   }
 });

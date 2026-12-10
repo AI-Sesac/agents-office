@@ -1,5 +1,5 @@
 import type { McpAi, McpServer } from "../../backend";
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import privacy from "../../privacy.md?raw";
 import type { Backend } from "../../backend";
@@ -157,7 +157,7 @@ function HookSwitch({ backend, ai, id, on, setOn, pending, note }: {
   }
 
   return (
-    <div className="settings-item">
+    <div className="settings-item" data-alert={detail ? true : undefined}>
       <div className="settings-item-text">
         <div className="settings-item-label" title={label}>
           <span className="settings-item-name">{name}</span>
@@ -208,29 +208,43 @@ function McpSwitch({ ai, server, locked, backend, saved }: {
 function McpGroup({ ai, id, hooks, backend }: { ai: McpAi; id: string; hooks: boolean | null; backend: Backend }) {
   const [servers, setServers] = useState<McpServer[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [switches, setSwitches] = useState<Map<string, boolean>>(new Map());
-  useEffect(() => {
-    let active = true;
-    backend.mcpList(ai).then((list) => {
-      if (active) setServers(list);
-    }).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
+  const run = useRef(0);
+  const load = useCallback((opts?: { probe?: boolean; fresh?: boolean }) => {
+    const mine = ++run.current;
+    setLoading(true);
+    setFailed(false);
+    backend.mcpList(ai, opts).then(
+      (list) => {
+        if (mine !== run.current) return;
+        setServers(list);
+        setLoading(false);
+      },
+      () => {
+        if (mine !== run.current) return;
+        setFailed(true);
+        setLoading(false);
+      },
+    );
   }, [backend, ai]);
 
+  useEffect(() => { load(); return () => { run.current++; }; }, [load]);
   const loaded = servers !== null;
   useEffect(() => {
-    if (!loaded || ai !== "claude" || hooks !== true) return;
-    let active = true;
-    backend.mcpList(ai, { probe: true }).then((list) => {
-      if (active) setServers(list);
-    }).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
-  }, [backend, ai, hooks, loaded]);
+    if (loaded && ai === "claude" && hooks === true) load({ probe: true });
+  }, [loaded, ai, hooks, load]);
 
+  const name = MCP_AIS[ai];
   return (
-    <div id={id} className="settings-items" role="group" aria-label={MCP_AIS[ai]}>
-      <h4>{MCP_AIS[ai]}{hooks === false ? " (사용자 훅 끔)" : ""}</h4>
-      {!servers && !failed && <span className="settings-empty" role="status">확인 중</span>}
+    <div id={id} className="settings-items" role="group" aria-label={name}>
+      <div className="settings-item settings-mcp-head">
+        <h4 className="settings-item-text">{name}{hooks === false ? " (사용자 훅 끔)" : ""}</h4>
+        <button type="button" className="small" data-mcp-refresh={ai} aria-label={`${name} MCP 서버 새로 고침`}
+          aria-busy={loading} disabled={loading || hooks !== true}
+          onClick={() => load(ai === "claude" ? { probe: true, fresh: true } : { fresh: true })}>새로 고침</button>
+      </div>
+      {loading && !servers && <span className="settings-empty" role="status">확인 중</span>}
       {servers?.length === 0 && <span className="settings-empty">없음</span>}
       {servers?.map((server) => (
         <McpSwitch key={server.name} ai={ai} backend={backend} locked={hooks !== true}
@@ -242,10 +256,11 @@ function McpGroup({ ai, id, hooks, backend }: { ai: McpAi; id: string; hooks: bo
   );
 }
 
-function ControlSettings({ backend }: { backend: Backend }) {
+function ControlSettings({ backend, codexPending, onCodexHooks }: {
+  backend: Backend; codexPending: HooksPending | null; onCodexHooks: (on: boolean) => void;
+}) {
   const [claudeHooks, setClaudeHooks] = useState<boolean | null>(null);
   const [codexHooks, setCodexHooks] = useState<boolean | null>(null);
-  const [codexPending, setCodexPending] = useState<HooksPending | null>(null);
   const [status, setStatus] = useState<BrowserStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [line, setLine] = useState({ text: "", failed: false });
@@ -254,35 +269,11 @@ function ControlSettings({ backend }: { backend: Backend }) {
     backend.browserStatus().then(setStatus).catch(() => setLine({ text: "브라우저 설정을 불러오지 못했습니다.", failed: true }));
   }, [backend]);
 
+  const before = useRef<boolean | null>(null);
   useEffect(() => {
-    if (codexHooks !== true) {
-      setCodexPending(null);
-      return;
-    }
-    let active = true;
-    let checking = false;
-    let lastCheck = -Infinity;
-    async function check() {
-      const now = performance.now();
-      if (checking || now - lastCheck < 2000) return;
-      checking = true;
-      lastCheck = now;
-      try {
-        const pending = await backend.codexHooksPending();
-        if (active) setCodexPending(pending);
-      } catch {
-        // 다음 확인에서 다시 읽는다.
-      } finally {
-        checking = false;
-      }
-    }
-    void check();
-    window.addEventListener("focus", check);
-    return () => {
-      active = false;
-      window.removeEventListener("focus", check);
-    };
-  }, [backend, codexHooks]);
+    if (before.current !== null && codexHooks !== null && before.current !== codexHooks) onCodexHooks(codexHooks);
+    before.current = codexHooks;
+  }, [codexHooks, onCodexHooks]);
 
   async function change(action: () => Promise<void>, failure: string, success = "") {
     setBusy(true);
@@ -375,11 +366,17 @@ const AUTO_CHECK_LABELS: Record<AutoCheck, string> = {
   always: "실행할 때와 6시간마다", start: "실행할 때만", off: "안 함",
 };
 
-export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled, updateLine, backend }: {
+export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDisabled, updateLine, backend, codexPending, onControlTab, onCodexHooks }: {
+  codexPending: HooksPending | null; onControlTab: (open: boolean) => void; onCodexHooks: (on: boolean) => void;
   onAuto: (auto: AutoCheck) => void; check: () => void; checkDisabled: boolean; updateLine: ReactNode; backend: Backend;
   mode: ThemeMode; onPick: (mode: ThemeMode) => void; onSize: (size: SizeId) => void; onClose: () => void;
 }) {
   const [tab, setTab] = useState<keyof typeof SETTINGS_TABS>("theme");
+  const alert = (codexPending?.pending ?? 0) > 0;
+  useEffect(() => {
+    onControlTab(tab === "control");
+    return () => onControlTab(false);
+  }, [tab, onControlTab]);
   const [size, setSize] = useState(savedSize);
   const [sizeAtOpen, setSizeAtOpen] = useState(size);
   const [auto, setAuto] = useState(savedAuto);
@@ -429,10 +426,14 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
         <div className="settings-content">
           <div className="settings-tabs" role="group" aria-labelledby="settings-title">
             {(Object.keys(SETTINGS_TABS) as (keyof typeof SETTINGS_TABS)[]).map((id) => (
-              <button type="button" key={id} data-tab={id} id={`settings-tab-${id}`} aria-pressed={tab === id} onClick={() => {
+              <button type="button" key={id} data-tab={id} id={`settings-tab-${id}`} aria-pressed={tab === id}
+                data-alert={id === "control" && alert ? true : undefined} onClick={() => {
                 if (id === "size" && tab !== id) setSizeAtOpen(size);
                 setTab(id);
-              }}>{SETTINGS_TABS[id]}</button>
+              }}>
+                {SETTINGS_TABS[id]}
+                {id === "control" && alert && <span className="alert-dot" role="img" aria-label="승인 필요" />}
+              </button>
             ))}
           </div>
           <div id="settings-body" key={tab} role="region" aria-labelledby={`settings-tab-${tab}`} tabIndex={tab === "privacy" || tab === "control" ? 0 : undefined}>
@@ -498,7 +499,7 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
             )}
             {tab === "newroom" && <RoomSettings backend={backend} />}
             {tab === "allow" && <AllowSettings backend={backend} />}
-            {tab === "control" && <ControlSettings backend={backend} />}
+            {tab === "control" && <ControlSettings backend={backend} codexPending={codexPending} onCodexHooks={onCodexHooks} />}
             {tab === "privacy" && (
               <section>
                 <h3 id="settings-privacy-title">개인정보 처리 방침 및 보안 안내</h3>

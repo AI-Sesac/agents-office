@@ -1,0 +1,18 @@
+#!/bin/sh
+# 설정 시험용 목록 응답. 나머지 명령은 실제 codex로 넘긴다.
+self=$(cd "$(dirname "$0")" && pwd)
+mode=$(cat "$CODEX_HOME/office-e2e-mcp" 2>/dev/null)
+case "$1 $2" in
+  "plugin list") : > "$CODEX_HOME/office-e2e-plugin-called"; exec sleep 30 ;;
+  "mcp list")
+    case "$mode" in
+      fail) exit 1 ;;
+      plugin)
+        user='{"name":"office-test-codex","enabled":true,"transport":{"type":"stdio"},"auth_status":"unsupported"}'
+        extra='{"name":"office-test-plugin","enabled":true,"transport":{"type":"stdio"},"auth_status":"unsupported"}'
+        case " $* " in *" --disable plugins "*) printf '[%s]\n' "$user" ;; *) printf '[%s,%s]\n' "$user" "$extra" ;; esac
+        exit 0 ;;
+    esac ;;
+esac
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$self" | paste -sd: -)
+exec codex "$@"

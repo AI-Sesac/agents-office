@@ -490,8 +490,14 @@ button.sheet-close > svg { pointer-events: none; }
 /* 전역 .fail은 화면 전체 실패용 배치다. */
 #settings-body .settings-fail { display: block; flex: none; gap: 0; margin: 2px 0 0; color: var(--error); font-size: 15px; }
 .settings-empty { display: flex; align-items: center; min-height: 40px; color: var(--muted); font-size: 15px; }
-:is(#settings-mcp-claude, #settings-mcp-codex) > h4 { font-size: 17px; font-weight: 600; margin: 16px 0 4px; }
-#settings-mcp-claude > h4 { margin-top: 12px; }
+.alert-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--error); }
+#settings[data-alert] { position: relative; }
+#settings > .alert-dot { position: absolute; top: 3px; right: 3px; box-shadow: 0 0 0 2px var(--side); pointer-events: none; }
+.settings-tabs .alert-dot { display: inline-block; margin-left: 6px; vertical-align: middle; }
+.settings-item[data-alert] :is(.settings-item-state, .settings-desc) { color: var(--error); }
+.settings-mcp-head { margin: 16px 0 4px; }
+#settings-mcp-claude > .settings-mcp-head { margin-top: 12px; }
+.settings-mcp-head > h4 { margin: 0; font-size: 17px; font-weight: 600; }
 #settings-body > section + section { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
 #settings-sheet:is([data-tab="control"], [data-tab="privacy"]) #settings-body > section:last-child { padding-bottom: 32px; }
 .settings-row { flex-wrap: wrap; }

@@ -261,7 +261,18 @@ fn query(
     config: &[String],
     extra: &[String],
 ) -> Result<Vec<Server>, &'static str> {
-    let mut cmd = plat::command("codex", &["mcp".into(), "list".into(), "--json".into()]);
+    query_with("codex", runs, id, dir, config, extra)
+}
+
+fn query_with(
+    program: &str,
+    runs: &Runs,
+    id: &str,
+    dir: &Path,
+    config: &[String],
+    extra: &[String],
+) -> Result<Vec<Server>, &'static str> {
+    let mut cmd = plat::command(program, &["mcp".into(), "list".into(), "--json".into()]);
     cmd.current_dir(dir).args(config).args(extra);
     parse_list(&output(&mut cmd, runs, id, TIMEOUT)?)
 }
@@ -289,40 +300,47 @@ fn blocked_servers(
         .collect()
 }
 
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Plugin {
-    name: String,
-    plugin_id: String,
-    marketplace_name: String,
-    version: String,
-    enabled: bool,
-}
-
-fn plugin_mapping(root: &Path, plugins: Vec<Plugin>) -> HashMap<String, (String, String)> {
-    let mut mapping = HashMap::new();
-    for plugin in plugins.into_iter().filter(|p| p.enabled) {
-        let parts = [&plugin.marketplace_name, &plugin.name, &plugin.version];
-        if !parts.iter().all(|part| {
-            let mut components = Path::new(part).components();
-            matches!(components.next(), Some(std::path::Component::Normal(_)))
-                && components.next().is_none()
-        }) {
+/// 로컬 사본만 읽고, 서로 다른 플러그인이 내는 이름에는 이름표를 붙이지 않는다.
+fn plugin_mapping(root: &Path) -> HashMap<String, (String, String)> {
+    let safe = |part: &str| {
+        (1..=40).contains(&part.len())
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
+    let mut found: HashMap<String, Option<(String, String)>> = HashMap::new();
+    for dir in plugin_dirs(root) {
+        let Ok(rel) = dir.strip_prefix(root) else {
+            continue;
+        };
+        let mut parts = rel.components().map(|c| c.as_os_str().to_str());
+        let (Some(Some(market)), Some(Some(name))) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if !safe(market) || !safe(name) {
             continue;
         }
-        let dir = root
-            .join(&plugin.marketplace_name)
-            .join(&plugin.name)
-            .join(&plugin.version);
-        if let Some(names) =
+        let Some(servers) =
             claude_mcp::manifest_server_names(&dir, &dir.join(".codex-plugin/plugin.json"))
-        {
-            for name in names {
-                mapping.insert(name, (plugin.name.clone(), plugin.plugin_id.clone()));
-            }
+        else {
+            continue;
+        };
+        let plugin = (name.to_owned(), format!("{name}@{market}"));
+        for server in servers {
+            found
+                .entry(server)
+                .and_modify(|seen| {
+                    if seen.as_ref() != Some(&plugin) {
+                        *seen = None;
+                    }
+                })
+                .or_insert_with(|| Some(plugin.clone()));
         }
     }
-    mapping
+    found
+        .into_iter()
+        .filter_map(|(server, plugin)| Some((server, plugin?)))
+        .collect()
 }
 
 pub fn list(
@@ -330,14 +348,20 @@ pub fn list(
     cwd: Option<&Path>,
     listing: &McpListing,
 ) -> Result<Vec<McpServer>, &'static str> {
-    #[derive(serde::Deserialize)]
-    struct Plugins {
-        installed: Vec<Plugin>,
-    }
+    list_with("codex", &home(), neutral, cwd, listing)
+}
 
+fn list_with(
+    program: &str,
+    home: &Path,
+    neutral: &Path,
+    cwd: Option<&Path>,
+    listing: &McpListing,
+) -> Result<Vec<McpServer>, &'static str> {
     let (runs, id) = (listing.runs, listing.id.as_str());
-    let baseline = query(runs, id, neutral, &[], &[])?;
-    let user = query(
+    let baseline = query_with(program, runs, id, neutral, &[], &[])?;
+    let user = query_with(
+        program,
         runs,
         id,
         neutral,
@@ -348,27 +372,33 @@ pub fn list(
         .iter()
         .any(|s| s.enabled && !user.iter().any(|u| u.name == s.name))
     {
-        let mut cmd = plat::command("codex", &["plugin".into(), "list".into(), "--json".into()]);
-        cmd.current_dir(neutral);
-        let plugins: Plugins = serde_json::from_slice(&output(&mut cmd, runs, id, TIMEOUT)?)
-            .map_err(|_| "codex_mcp_parse")?;
-        plugin_mapping(&home().join("plugins/cache"), plugins.installed)
+        plugin_mapping(&home.join("plugins/cache"))
     } else {
         HashMap::new()
     };
     let effective = if let Some(dir) = cwd {
-        query(runs, id, dir, &[], &[])?
+        query_with(program, runs, id, dir, &[], &[])?
     } else {
         baseline.clone()
     };
     let names = if cwd.is_some() {
-        room_names(&key(&home(), neutral, cwd, &[], &[])?)?
+        room_names(&key(home, neutral, cwd, &[], &[])?)?
     } else {
         HashSet::new()
     };
-    Ok(effective
+    Ok(rows(&effective, &baseline, &user, &names, &mapping))
+}
+
+fn rows(
+    effective: &[Server],
+    baseline: &[Server],
+    user: &[Server],
+    names: &HashSet<String>,
+    mapping: &HashMap<String, (String, String)>,
+) -> Vec<McpServer> {
+    effective
         .iter()
-        .filter(|s| s.enabled && !room_server(s, &baseline, &names))
+        .filter(|s| s.enabled && !room_server(s, baseline, names))
         .map(|s| {
             let source = if user.iter().any(|u| u.name == s.name) {
                 "user"
@@ -392,7 +422,7 @@ pub fn list(
             }
             server
         })
-        .collect())
+        .collect()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
@@ -1092,48 +1122,131 @@ approval_mode = "approve"
         );
     }
 
+    fn put_manifest(cache: &Path, plugin: &str, version: &str, value: Value) -> PathBuf {
+        let root = cache.join("market").join(plugin).join(version);
+        std::fs::create_dir_all(root.join(".codex-plugin")).unwrap();
+        std::fs::write(
+            root.join(".codex-plugin/plugin.json"),
+            json!({"mcpServers": value}).to_string(),
+        )
+        .unwrap();
+        root
+    }
+
     #[test]
-    fn maps_enabled_plugin_manifest_servers() {
+    fn maps_plugin_servers_from_local_cache_only() {
         let dir = fixture_dir("plugin");
-        let plugin = |name: &str, enabled| Plugin {
-            name: name.into(),
-            enabled,
-            plugin_id: format!("{name}@market"),
-            marketplace_name: "market".into(),
-            version: "1".into(),
-        };
-        for (name, value) in [
-            ("file", serde_json::json!("./servers.json")),
-            ("object", serde_json::json!({"inline": {}})),
-            ("escape", serde_json::json!("../outside.json")),
-            ("disabled", serde_json::json!({"disabled": {}})),
-        ] {
-            let root = dir.join("market").join(name).join("1");
-            std::fs::create_dir_all(root.join(".codex-plugin")).unwrap();
-            std::fs::write(
-                root.join(".codex-plugin/plugin.json"),
-                serde_json::json!({"mcpServers": value}).to_string(),
-            )
-            .unwrap();
-            std::fs::write(
-                root.join("servers.json"),
-                r#"{"mcpServers":{"from_file":{}}}"#,
-            )
-            .unwrap();
-            std::fs::write(root.join("../outside.json"), r#"{"escaped":{}}"#).unwrap();
+        let file = put_manifest(&dir, "file", "1", json!("./servers.json"));
+        std::fs::write(
+            file.join("servers.json"),
+            r#"{"mcpServers":{"from_file":{}}}"#,
+        )
+        .unwrap();
+        for version in ["1", "2"] {
+            put_manifest(&dir, "object", version, json!({"inline": {}, "shared": {}}));
         }
-        let mapping = plugin_mapping(
-            &dir,
-            vec![
-                plugin("file", true),
-                plugin("object", true),
-                plugin("escape", true),
-                plugin("disabled", false),
-            ],
-        );
+        put_manifest(&dir, "escape", "1", json!("../outside.json"));
+        std::fs::write(dir.join("market/escape/outside.json"), r#"{"escaped":{}}"#).unwrap();
+        put_manifest(&dir, "ambiguous", "1", json!({"shared": {}}));
+        put_manifest(&dir, "with space", "1", json!({"invalid": {}}));
+        let mapping = plugin_mapping(&dir);
         assert_eq!(mapping.len(), 2);
-        assert_eq!(mapping["from_file"].1, "file@market");
-        assert_eq!(mapping["inline"].0, "object");
+        assert_eq!(mapping["from_file"], ("file".into(), "file@market".into()));
+        assert_eq!(mapping["inline"], ("object".into(), "object@market".into()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    const LIST_USER: &str = r#"{"name":"local","enabled":true,"transport":{"type":"stdio"}},{"name":"remote","enabled":true,"transport":{"type":"streamable_http"}},{"name":"third","enabled":true,"transport":{"type":"stdio"}}"#;
+    const LIST_PLUGIN: &str = r#"{"name":"extra","enabled":true,"transport":{"type":"streamable_http"},"auth_status":"not_logged_in"}"#;
+    const LIST_OFF: &str = r#"{"name":"off","enabled":false,"transport":{"type":"stdio"}}"#;
+
+    #[test]
+    fn rows_split_user_and_plugin_servers() {
+        let baseline =
+            parse_list(format!("[{LIST_USER},{LIST_PLUGIN},{LIST_OFF}]").as_bytes()).unwrap();
+        let user = parse_list(format!("[{LIST_USER},{LIST_OFF}]").as_bytes()).unwrap();
+        let names = HashSet::new();
+        let mapping = HashMap::from([("extra".into(), ("object".into(), "object@market".into()))]);
+        for (mapping, plugin) in [(mapping, Some("object")), (HashMap::new(), None)] {
+            let result = rows(&baseline, &baseline, &user, &names, &mapping);
+            assert_eq!(result.len(), 4);
+            assert!(result[..3].iter().all(|server| server.source == "user"));
+            assert_eq!(result[3].source, "plugin");
+            assert_eq!(result[3].state, "needs_auth");
+            assert_eq!(result[3].plugin.as_deref(), plugin);
+        }
+    }
+
+    #[cfg(unix)]
+    fn fake_listing(dir: &Path, script: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("codex");
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fake_codex_listing_never_runs_plugin_command() {
+        let dir = fixture_dir("fake-list");
+        put_manifest(
+            &dir.join("plugins/cache"),
+            "object",
+            "1",
+            json!({"extra": {}}),
+        );
+        let program = fake_listing(
+            &dir,
+            &format!(
+                r#"
+printf '%s\n' "$*" >> calls
+case "$1 $2" in
+  "plugin list") exec sleep 30 ;;
+  "mcp list")
+    case " $* " in
+      *" --disable plugins "*) printf '%s\n' '[{LIST_USER}]' ;;
+      *) printf '%s\n' '[{LIST_USER},{LIST_PLUGIN}]' ;;
+    esac ;;
+  *) exit 3 ;;
+esac
+"#
+            ),
+        );
+        let runs = Runs::default();
+        let listing = McpListing::new(&runs);
+        let started = Instant::now();
+        let result = list_with(program.to_str().unwrap(), &dir, &dir, None, &listing).unwrap();
+        assert!(started.elapsed() < Duration::from_millis(500));
+        assert_eq!(result.len(), 4);
+        assert_eq!(result[3].plugin.as_deref(), Some("object"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("calls")).unwrap(),
+            "mcp list --json\nmcp list --json --disable plugins\n"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fake_codex_listing_failure_is_reported() {
+        let dir = fixture_dir("fake-list-fail");
+        let runs = Runs::default();
+        let listing = McpListing::new(&runs);
+        for (script, expected) in [
+            ("exit 3", "codex_mcp_exit"),
+            ("echo bad-json", "codex_mcp_parse"),
+            ("exit 3", "cancelled"),
+        ] {
+            if expected == "cancelled" {
+                runs.0.lock().unwrap().remove(&listing.id);
+            }
+            let program = fake_listing(&dir, script);
+            assert_eq!(
+                list_with(program.to_str().unwrap(), &dir, &dir, None, &listing).err(),
+                Some(expected)
+            );
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

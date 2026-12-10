@@ -16,6 +16,9 @@ fi
 if [ "$2" = "/model" ]; then
   for arg in "$@"; do
     if [ "$arg" = "--verbose" ]; then
+      if [ -n "$OFFICE_E2E_CLAUDE_HOME" ]; then
+        printf "probe\n" >> "$OFFICE_E2E_CLAUDE_HOME/office-e2e-probes"
+      fi
       printf '%s\n' '{"type":"system","subtype":"init","mcp_servers":[]}'
       exit 0
     fi
