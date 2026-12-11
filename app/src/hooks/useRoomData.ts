@@ -23,7 +23,7 @@ export function useRoomData(backend: Backend, { currentId, current }: {
   const lastWaiting = useRef<{ room: string | null; n: number }>({ room: null, n: 0 });
   const cards = useMemo(() => allCards.filter((c) => c.roomId === currentId), [allCards, currentId]);
   // 글에서 가리킨 다른 방의 말. 아이디(앞 여덟 글자)로 찾아 둔다. 없으면 null.
-  const [found, setFound] = useState<Record<string, Message | null>>({});
+  const [foreignRefs, setForeignRefs] = useState<Record<string, Message | null>>({});
   useEffect(() => {
     setMessages([]);
     setCards([]);
@@ -50,10 +50,10 @@ export function useRoomData(backend: Backend, { currentId, current }: {
   useEffect(() => backend.onTerm((e) => { if ("exit" in e && current.current) void loadTermsFor(current.current); }), [backend]);
   const loadTerms = () => { if (current.current) void loadTermsFor(current.current); };
 
-  const refMsg = (key: string) => messages.find((m) => m.id.startsWith(key)) ?? found[key] ?? null;
+  const refMsg = (key: string) => messages.find((m) => m.id.startsWith(key)) ?? foreignRefs[key] ?? null;
   useEffect(() => {
-    const keys = messages.flatMap((m) => (m.author === "user" ? parseRefs(m.body) : [])).filter((r) => r.kind === "msg" && !(r.key in found) && !messages.some((m) => m.id.startsWith(r.key))).map((r) => r.key);
-    for (const key of new Set(keys)) backend.findMessage(key).then((m) => setFound((f) => ({ ...f, [key]: m })));
-  }, [backend, messages, found]);
-  return { messages, setMessages, talkUsage, setTalkUsage, reply, setReply, cards, setCards, terms, loadTermsFor, loadTerms, found, refMsg, lastWaiting };
+    const keys = messages.flatMap((m) => (m.author === "user" ? parseRefs(m.body) : [])).filter((r) => r.kind === "msg" && !(r.key in foreignRefs) && !messages.some((m) => m.id.startsWith(r.key))).map((r) => r.key);
+    for (const key of new Set(keys)) backend.findMessage(key).then((m) => setForeignRefs((f) => ({ ...f, [key]: m })));
+  }, [backend, messages, foreignRefs]);
+  return { messages, setMessages, talkUsage, setTalkUsage, reply, setReply, cards, setCards, terms, loadTermsFor, loadTerms, foreignRefs, refMsg, lastWaiting };
 }

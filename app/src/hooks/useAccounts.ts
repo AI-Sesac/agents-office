@@ -71,9 +71,9 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
   // 계정이 바뀌었을 수 있을 때(로그인, 다시 찾기, 앱으로 돌아옴) 모델 목록을 다시 읽는다. 유료에서 무료로 바꿔 로그인하면 고를 수 있는 모델과 한도가 달라진다.
   // 사용량은 all이면 연결된 AI 모두, 아니면 목록이나 연결 상태가 달라진 AI만 다시 읽는다. AI를 부르지 않는다.
   const accountsChanged = useCallback(async (found: Partial<Statuses>, before: Partial<Statuses>, all: boolean) => {
-    const was = catalogShown.current;
+    const prevCatalog = catalogShown.current;
     const now = await reloadCatalog();
-    const moved = changedAis(was, now);
+    const moved = changedAis(prevCatalog, now);
     refreshUsage(AIS.filter((ai) => found[ai] === "ok" && (all || moved.includes(ai) || before[ai] !== "ok")));
   }, [reloadCatalog, refreshUsage]);
   /** 다시 찾기와 로그인 뒤. 상태를 처음부터 다시 확인하고 계정에 딸린 것을 다시 읽는다. */
@@ -105,17 +105,17 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
   // 연결이 확인된 AI는 한 번 읽고, 어느 방이든 일이 끝나면 다시 읽고, 10분마다 다시 읽는다. 초기화까지 남은 시간은 1분마다 다시 그린다.
   const askedUsage = useRef(new Set<Ai>());
   useEffect(() => {
-    const fresh = okAis.filter((ai) => !askedUsage.current.has(ai));
-    fresh.forEach((ai) => askedUsage.current.add(ai));
-    refreshUsage(fresh);
+    const newAis = okAis.filter((ai) => !askedUsage.current.has(ai));
+    newAis.forEach((ai) => askedUsage.current.add(ai));
+    refreshUsage(newAis);
   }, [okAis, refreshUsage]);
   useEffect(() => {
-    const t = setInterval(refreshAllUsage, 600000);
-    const m = setInterval(() => {
+    const usageTimer = setInterval(refreshAllUsage, 600000);
+    const clockTimer = setInterval(() => {
       setDayTick(new Date().toDateString());
       redraw((n) => n + 1);
     }, 60000);
-    return () => { clearInterval(t); clearInterval(m); };
+    return () => { clearInterval(usageTimer); clearInterval(clockTimer); };
   }, [refreshAllUsage]);
   return {
     statuses, checked, authBad, setAuthBad, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,

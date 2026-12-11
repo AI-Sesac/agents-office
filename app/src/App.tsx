@@ -53,7 +53,7 @@ export default function App({ backend }: { backend: Backend }) {
   } = useAccounts(backend, { sheet, setDayTick, redraw });
   const { rooms, setRooms, currentId, setCurrentId, current, loadRooms, loadFailed, welcome, setWelcome, tour, setTour, replayTour } = useRooms(backend, { setView, setSheet });
   // 쌓인 말을 고치려고 입력칸으로 돌려놓은 것. n이 바뀔 때마다 입력칸이 받는다.
-  const [pull, setPull] = useState<{ n: number; body: string; files: string[] }>({ n: 0, body: "", files: [] });
+  const [refill, setRefill] = useState<{ n: number; body: string; files: string[] }>({ n: 0, body: "", files: [] });
   const [connectionChecked, setConnectionChecked] = useState(false);
   // 방의 가운데에 보이는 것(대화, 터미널)과 지금 방의 터미널.
   const room = rooms?.find((r) => r.id === currentId) ?? null;
@@ -84,7 +84,7 @@ export default function App({ backend }: { backend: Backend }) {
   const askDelete = (id: string) => { setDoomedId(id); setSheet("delete"); };
   const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }); };
 
-  const { messages, setMessages, talkUsage, setTalkUsage, reply, setReply, cards, setCards, terms, loadTermsFor, loadTerms, found, refMsg, lastWaiting } = useRoomData(backend, { currentId, current });
+  const { messages, setMessages, talkUsage, setTalkUsage, reply, setReply, cards, setCards, terms, loadTermsFor, loadTerms, foreignRefs, refMsg, lastWaiting } = useRoomData(backend, { currentId, current });
   const { talk, forgetLive, busyOf, running, done } = useTalk(backend, {
     redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow,
     sink: { setMessages, setCards, setTalkUsage, loadTermsFor },
@@ -176,12 +176,12 @@ export default function App({ backend }: { backend: Backend }) {
       { label: "메시지 아이디 복사", icon: "copy", run: () => void backend.copyText(msgRef(m.id)) },
     ]);
   };
-  const rowHands: RowHands = { menu: msgMenu, reply: setReply, copy: (m) => backend.copyText(m.body), go: goTo, refs: withRefs };
-  const hands = useRef(rowHands);
-  hands.current = rowHands;
-  const refsTick = useMemo(() => ({}), [rooms, found, messages]);
+  const rowActionsNow: RowHands = { menu: msgMenu, reply: setReply, copy: (m) => backend.copyText(m.body), go: goTo, refs: withRefs };
+  const rowActions = useRef(rowActionsNow);
+  rowActions.current = rowActionsNow;
+  const refsTick = useMemo(() => ({}), [rooms, foreignRefs, messages]);
   const refsRows = useMemo(() => new Set(users.filter((m) => parseRefs(m.body).length)), [users]);
-  const mapGo = useCallback((id: string) => hands.current.go(id), []);
+  const mapGo = useCallback((id: string) => rowActions.current.go(id), []);
 
   async function saveTopic(topic: string) {
     await backend.setTopic(room!.id, topic);
@@ -193,10 +193,10 @@ export default function App({ backend }: { backend: Backend }) {
   const brief = roomBrief({ room: room ? { solo: room.mode === "solo", sample } : null, busy, problem, waiting: waitingCards });
   const [reveal, setReveal] = useState(0);
   useEffect(() => {
-    const was = lastWaiting.current;
+    const prevWaiting = lastWaiting.current;
     const now = { room: currentId, n: waitingCards };
     lastWaiting.current = now;
-    if (cardArrived(was, now)) {
+    if (cardArrived(prevWaiting, now)) {
       if (railed) setRailed(false);
       setReveal((n) => n + 1);
     }
@@ -242,9 +242,9 @@ export default function App({ backend }: { backend: Backend }) {
             pane={pane} headWidth={headWidth} loadFailed={loadFailed} loadRooms={loadRooms} rooms={rooms} setSheet={setSheet}
             replayTour={replayTour} room={room} live={live} terms={terms} setPane={setPane} saveTopic={saveTopic}
             backend={backend} askDelete={askDelete} scroll={scroll} messages={messages} byId={byId} sample={sample}
-            hands={hands} refsRows={refsRows} refsTick={refsTick} dayTick={dayTick} busy={busy} work={work} problem={problem}
-            who={who} code={code} talk={talk} mapGo={mapGo} dragging={dragging} setReply={setReply} setPull={setPull}
-            drafts={drafts} pull={pull} reply={reply} loadTerms={loadTerms}
+            hands={rowActions} refsRows={refsRows} refsTick={refsTick} dayTick={dayTick} busy={busy} work={work} problem={problem}
+            who={who} code={code} talk={talk} mapGo={mapGo} dragging={dragging} setReply={setReply} setPull={setRefill}
+            drafts={drafts} pull={refill} reply={reply} loadTerms={loadTerms}
           />
 
           <InfoPane

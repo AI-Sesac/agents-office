@@ -29,18 +29,18 @@ export function StatusBar({
             <div className="usage-sum">
               {AIS.map((ai) => {
                 const status = statuses[ai];
-                const b = aiBrief(ai, status, usage[ai]);
-                const open = b.kind === "off" ? () => openAiSetup() : status === "ok" ? onOpenUsage : undefined;
+                const aiLine = aiBrief(ai, status, usage[ai]);
+                const open = aiLine.kind === "off" ? () => openAiSetup() : status === "ok" ? onOpenUsage : undefined;
                 return (
                   <button key={ai} type="button" className="rail-ai" id={ai === firstConnected ? "rail-usage-open" : undefined}
-                    data-ai={ai} data-status={status ?? ""} data-used={b.used ?? undefined}
-                    aria-label={b.label} title={b.title} aria-haspopup={b.kind === "ok" ? "dialog" : undefined}
-                    aria-expanded={b.kind === "ok" ? usageOpen : undefined} disabled={b.kind === "checking" && !status} onClick={open}>
-                    {b.kind === "off" ? <Glyph name="ban" size={16} className={"mark " + ai} /> : <i className={"dot " + (b.kind === "checking" ? "wait" : "mark " + ai)} />}
+                    data-ai={ai} data-status={status ?? ""} data-used={aiLine.used ?? undefined}
+                    aria-label={aiLine.label} title={aiLine.title} aria-haspopup={aiLine.kind === "ok" ? "dialog" : undefined}
+                    aria-expanded={aiLine.kind === "ok" ? usageOpen : undefined} disabled={aiLine.kind === "checking" && !status} onClick={open}>
+                    {aiLine.kind === "off" ? <Glyph name="ban" size={16} className={"mark " + ai} /> : <i className={"dot " + (aiLine.kind === "checking" ? "wait" : "mark " + ai)} />}
                     <span className="name">{AI_NAME[ai]}</span>
-                    {b.used != null && <Bar ai={ai} used={b.used} />}
-                    {b.pct && <span className={"pct " + level(b.used!)}>{b.pct}</span>}
-                    {b.window && <span className="win">{b.window}</span>}
+                    {aiLine.used != null && <Bar ai={ai} used={aiLine.used} />}
+                    {aiLine.pct && <span className={"pct " + level(aiLine.used!)}>{aiLine.pct}</span>}
+                    {aiLine.window && <span className="win">{aiLine.window}</span>}
                   </button>
                 );
               })}

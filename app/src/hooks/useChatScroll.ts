@@ -57,12 +57,12 @@ export function useChatScroll({ currentId, setCurrentId, view, pane, messages, l
   };
 
   const users = useMemo(() => messages.filter((m) => m.author === "user"), [messages]);
-  const fresh = useMemo(() => firstNew(messages, entry.key === entryKey ? entry.seen : null), [messages, entry, entryKey]);
+  const firstNewId = useMemo(() => firstNew(messages, entry.key === entryKey ? entry.seen : null), [messages, entry, entryKey]);
   const messageIndex = useMemo(() => new Map(messages.map((m, i) => [m.id, i])), [messages]);
   const len = messages.length;
   const windowed = len > WIN_MIN;
   const [windowEntry, setWindowEntry] = useState({ key: "", roomId: currentId, len: 0 });
-  const was = currentId ? spots.current.get(currentId) : undefined;
+  const savedSpot = currentId ? spots.current.get(currentId) : undefined;
   const target = pending.current?.roomId === currentId ? pending.current?.id : undefined;
   if (windowEntry.key !== entryKey || windowEntry.roomId !== currentId || windowEntry.len !== len) {
     setWindowEntry({ key: entryKey, roomId: currentId, len });
@@ -70,16 +70,16 @@ export function useChatScroll({ currentId, setCurrentId, view, pane, messages, l
     let next = tail(len);
     if (windowed) {
       const idx = target ? messageIndex.get(target) : undefined;
-      const first = fresh ? messageIndex.get(fresh) : undefined;
+      const first = firstNewId ? messageIndex.get(firstNewId) : undefined;
       if (restoring && idx !== undefined) next = around(idx, len);
-      else if (restoring && was && !was.end) {
-        const at = was.id ? messageIndex.get(was.id) : undefined;
-        next = was.win ? follow(was.win, was.win.to, len, false) : around(at ?? 0, len);
+      else if (restoring && savedSpot && !savedSpot.end) {
+        const at = savedSpot.id ? messageIndex.get(savedSpot.id) : undefined;
+        next = savedSpot.win ? follow(savedSpot.win, savedSpot.win.to, len, false) : around(at ?? 0, len);
       } else if (restoring && first !== undefined && first < next.from) {
         const from = Math.max(0, first - 2);
         next = { from, to: from + WIN };
       } else if (!restoring) {
-        const at = was?.id ? messageIndex.get(was.id) : undefined;
+        const at = savedSpot?.id ? messageIndex.get(savedSpot.id) : undefined;
         next = !stick.current && windowEntry.len <= WIN_MIN && at !== undefined
           ? around(at, len) : follow(win, windowEntry.len, len, stick.current);
       }
@@ -115,9 +115,9 @@ export function useChatScroll({ currentId, setCurrentId, view, pane, messages, l
         const first = (id ? messageIndex.get(id) : undefined) ?? win.from;
         const lower = next.to < win.to ? anchorOf(el, bottomEdge)?.el : null;
         const last = (lower?.id.startsWith("m-") ? messageIndex.get(lower.id.slice(2)) : undefined) ?? win.to - 1;
-        const keep = document.getElementById(`m-${messages[first].id}`);
-        if (keep) {
-          keepAt.current = { id: keep.id, top: keep.getBoundingClientRect().top };
+        const anchorRow = document.getElementById(`m-${messages[first].id}`);
+        if (anchorRow) {
+          keepAt.current = { id: anchorRow.id, top: anchorRow.getBoundingClientRect().top };
           setWin(retainVisible(next, { from: first, to: last + 1 }));
           return;
         }
@@ -201,10 +201,10 @@ export function useChatScroll({ currentId, setCurrentId, view, pane, messages, l
     // 적지 않으면 크기를 지켜보는 쪽이 알아채기 전(같은 프레임)에 난 스크롤을 버리고, 뒤늦게 맨 아래로 되돌린다.
     box.current = boxOf(el);
     const restore = () => {
-      if (!was) return;
-      const row = was.id ? document.getElementById(`m-${was.id}`) : null;
-      if (windowed && row && was.off !== undefined) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
-      else el.scrollTop = was.top;
+      if (!savedSpot) return;
+      const row = savedSpot.id ? document.getElementById(`m-${savedSpot.id}`) : null;
+      if (windowed && row && savedSpot.off !== undefined) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - savedSpot.off;
+      else el.scrollTop = savedSpot.top;
     };
     if (entering.current) {
       // 방의 말이 아직 뜨지 않았다.
@@ -213,9 +213,9 @@ export function useChatScroll({ currentId, setCurrentId, view, pane, messages, l
       // 다른 방의 말을 찾아온 것이면 그 말로 간다.
       if (target && jump(target, windowed ? "instant" : "smooth")) pending.current = null;
       // 위로 올려 읽던 방이면 그 자리로.
-      else if (was && !was.end) restore();
+      else if (savedSpot && !savedSpot.end) restore();
       // 맨 아래에 있었는데(또는 처음 여는데) 그 뒤에 새 말이 왔으면 새 말의 처음으로.
-      else if (fresh) document.getElementById(`m-${fresh}`)?.scrollIntoView({ block: "start" });
+      else if (firstNewId) document.getElementById(`m-${firstNewId}`)?.scrollIntoView({ block: "start" });
       else el.scrollTop = el.scrollHeight;
       onScroll(false);
       return;
@@ -225,7 +225,7 @@ export function useChatScroll({ currentId, setCurrentId, view, pane, messages, l
       onScroll(false);
       return;
     }
-    if (windowed && was && !was.end && !was.win && !stick.current) {
+    if (windowed && savedSpot && !savedSpot.end && !savedSpot.win && !stick.current) {
       restore();
       onScroll(false);
     }
@@ -236,5 +236,5 @@ export function useChatScroll({ currentId, setCurrentId, view, pane, messages, l
     }
   }, [win, messages, live?.text, !!live, live?.detail, work?.text, !!work, work?.detail, problem, entryKey, pane]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { setLog, onScroll, onWheel, toEnd, followEnd, atEnd, spot, fresh, win, windowed, users, goTo, goMsg };
+  return { setLog, onScroll, onWheel, toEnd, followEnd, atEnd, spot, firstNewId, win, windowed, users, goTo, goMsg };
 }

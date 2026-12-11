@@ -33,7 +33,7 @@ export function ChatPane({
   backend: Backend;
   askDelete: (id: string) => void;
   scroll: Pick<ReturnType<typeof useChatScroll>,
-    "setLog" | "onScroll" | "onWheel" | "toEnd" | "followEnd" | "atEnd" | "spot" | "fresh" | "win" | "windowed" | "users">;
+    "setLog" | "onScroll" | "onWheel" | "toEnd" | "followEnd" | "atEnd" | "spot" | "firstNewId" | "win" | "windowed" | "users">;
   messages: Message[];
   byId: Map<string, Message>;
   sample: boolean;
@@ -56,7 +56,7 @@ export function ChatPane({
   reply: Message | null;
   loadTerms: () => void;
 }) {
-  const { setLog, onScroll, onWheel, toEnd, followEnd, atEnd, spot, fresh, win, windowed, users } = scroll;
+  const { setLog, onScroll, onWheel, toEnd, followEnd, atEnd, spot, firstNewId, win, windowed, users } = scroll;
   return (
       <main className="chat" data-pane={pane}
         data-head-wrap={headWidth <= HEAD.wrap || undefined}
@@ -91,7 +91,7 @@ export function ChatPane({
             <div className="log" id="log" ref={setLog} onScroll={() => onScroll()} onWheel={onWheel} style={windowed ? { overflowAnchor: "none" } : undefined}>
               {messages.slice(win.from, win.to).map((m) => (
                 <Fragment key={m.id}>
-                  {m.id === fresh && <div className="new-line" id="new-line"><span>새 메시지</span></div>}
+                  {m.id === firstNewId && <div className="new-line" id="new-line"><span>새 메시지</span></div>}
                   <MessageRow m={m} quote={byId.get(m.replyTo ?? "") ?? null} sample={sample} h={hands}
                     refsTick={refsRows.has(m) ? refsTick : null} dayTick={dayTick} />
                 </Fragment>

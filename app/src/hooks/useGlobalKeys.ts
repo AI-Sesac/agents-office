@@ -67,12 +67,12 @@ export function useGlobalKeys({ backend, sheet, setSheet, applySize, talk, curre
   // 오른쪽 버튼을 누르는 순간의 선택. 맥은 선택 없이 오른쪽 버튼을 누르면 그 자리의 단어를 골라 버리므로 메뉴가 뜬 뒤에는 읽지 않는다.
   const picked = useRef<{ text: string; node: Node } | null>(null);
   useEffect(() => {
-    const keep = (e: MouseEvent) => {
+    const rememberSelection = (e: MouseEvent) => {
       if (e.button !== 2 && !e.ctrlKey) return;
       const s = window.getSelection();
       picked.current = s && !s.isCollapsed && s.rangeCount ? { text: s.toString(), node: s.getRangeAt(0).commonAncestorContainer } : null;
     };
-    return listen(document, "mousedown", keep, true);
+    return listen(document, "mousedown", rememberSelection, true);
   }, []);
   return { picked };
 }
