@@ -41,6 +41,7 @@ function moduleReferences(source: ts.SourceFile) {
 const violations = { tauri: [] as string[], logic: [] as string[], officeOutbound: [] as string[], officeInbound: [] as string[], components: [] as string[] };
 const screenViolations: string[] = [];
 const hookViolations: string[] = [];
+const shellViolations: string[] = [];
 let edges = 0;
 
 beforeAll(() => {
@@ -58,6 +59,8 @@ beforeAll(() => {
       const module = target.replace(/\.[cm]?[jt]sx?$/, "");
       const inOffice = file.startsWith("office/");
       const inHooks = file.startsWith("hooks/");
+      const inShell = file.startsWith("screens/shell/");
+      const targetsShell = relative && /^screens\/shell(\/|$)/.test(module);
       const targetsOffice = relative && (module === "office" || module.startsWith("office/"));
       if (specifier.startsWith("@tauri-apps/") && file !== "backend.ts") violations.tauri.push(edge);
       const targetsView = relative && (target.endsWith(".tsx")
@@ -84,10 +87,13 @@ beforeAll(() => {
       if (file.startsWith("screens/") && relative) {
         const screen = file.split("/")[1];
         const targetScreen = module.startsWith("screens/") ? module.split("/")[1] : undefined;
-        if (module === "App" || (targetScreen && targetScreen !== screen
+        if (module === "App" || (!inShell && targetScreen && targetScreen !== screen
           && !(screen === "newroom" && targetScreen === "team"))) {
           screenViolations.push(edge);
         }
+      }
+      if (targetsShell && !inShell && /^(screens|components|hooks)\//.test(file)) {
+        shellViolations.push(edge);
       }
     }
   }
@@ -98,10 +104,14 @@ it("앱 소스의 계층 의존 방향을 지킨다", () => {
   expect(violations).toEqual({ tauri: [], logic: [], officeOutbound: [], officeInbound: [], components: [] });
 });
 
-it("화면은 App이나 다른 화면을 가져오지 않는다 (새 방의 팀 구성 제외)", () => {
+it("화면은 App이나 다른 화면을 가져오지 않는다 (껍데기와 새 방의 팀 구성 제외)", () => {
   expect(screenViolations).toEqual([]);
 });
 
 it("훅은 App이나 화면, 공통 UI를 가져오지 않는다", () => {
   expect(hookViolations).toEqual([]);
+});
+
+it("화면, 공통 UI, 훅은 껍데기를 가져오지 않는다", () => {
+  expect(shellViolations).toEqual([]);
 });

@@ -1,5 +1,5 @@
-import { HEAD, minChatWidth, cardArrived } from "./columns";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { minChatWidth, cardArrived } from "./columns";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAccounts } from "./hooks/useAccounts";
 import { useChatScroll } from "./hooks/useChatScroll";
 import { useFold } from "./hooks/useFold";
@@ -10,48 +10,34 @@ import { useSettingsAlerts } from "./hooks/useSettingsAlerts";
 import { useTalk } from "./hooks/useTalk";
 import { useUpdater } from "./hooks/useUpdater";
 import { useWidth } from "./hooks/useWidth";
-import { roleDetail } from "./models";
 import type { Backend } from "./backend";
-import { Glyph } from "./icons";
-import { AIS, AI_NAME, ROLES, recommendLevels, type Ai, type Role } from "./roles";
+import { AIS, recommendLevels, type Ai } from "./roles";
 import type { Message } from "./rooms";
-import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
+import { msgRef, parseRefs, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
 import { lookOf, seatsOf, spokeAfterUser, statesOf } from "./office/layout";
 import { usable } from "./status";
 import { roomBrief } from "./statusbar";
-import { MOD_KEY } from "./platform";
-import { PROBLEM_NAME } from "./notify";
-import type { Live } from "./talk";
-import { aiBrief, level } from "./usage";
 import { SIZE_EVENT, THEMES, saveSize, savedMode, setMode, sizeScale, type SizeId, type ThemeMode } from "./theme";
-import { alertLabel } from "./settings";
-import { doing } from "./chatview";
 import { writeTour } from "./tour";
 import { Tour } from "./screens/tour/Tour.tsx";
-import { Bar } from "./components/Bar";
-import { Elapsed } from "./components/Elapsed";
 import { Menu, type MenuAt, type MenuItem } from "./components/Menu";
-import { RoleList } from "./components/RoleList";
-import { RoleRow } from "./components/RoleRow";
-import { RoleStates } from "./components/RoleStates";
-import { MyAis, UsagePop, AiSetup } from "./screens/ai/Ai";
+import { UsagePop, AiSetup } from "./screens/ai/Ai";
 import { NewRoom } from "./screens/newroom/NewRoom";
-import { TalkMeter, DeleteRoom, type Pane, Panes, Topic } from "./screens/room/Room";
+import { TalkMeter, DeleteRoom, type Pane } from "./screens/room/Room";
 import { RoleSheet, SoloSheet } from "./screens/team/Team";
 import { UpdateLine, UpdateAsk } from "./screens/update/Update";
-import { type Draft, Composer, Card, ChatMap, AiSays, JobList, QueueList, MessageRow, type RowHands } from "./screens/chat/Chat";
+import { type Draft, type RowHands } from "./screens/chat/Chat";
 import { Help } from "./screens/help/Help";
 import { Settings } from "./screens/settings/Settings";
-import { Others } from "./screens/status/Others";
+import { ChatPane } from "./screens/shell/ChatPane";
+import { InfoPane } from "./screens/shell/InfoPane";
+import { SideNav } from "./screens/shell/SideNav";
+import { StatusBar } from "./screens/shell/StatusBar";
+import { Office } from "./screens/shell/lazy";
 
 // server는 AI 쪽 서버의 오류, network는 서버에 닿지 못한 것이다. failed는 까닭을 모를 때다.
 
-const SOLO: readonly Role[] = ["lead"];
-
-// 오피스는 3D 그리기 도구가 커서, 처음 열 때 따로 불러온다.
-const Office = lazy(() => import("./office/Office"));
-const Terminals = lazy(() => import("./screens/terminal/Terminals"));
 
 export default function App({ backend }: { backend: Backend }) {
   const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | "help" | "settings" | null>(null);
@@ -160,8 +146,8 @@ export default function App({ backend }: { backend: Backend }) {
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   // 지금 방의 역할마다의 상태: 진행 중, 완료, 대기, 슬립, 꺼짐.
   const states = room ? statesOf(room, usable(statuses), [work, live], sample ? [] : spokeAfterUser(messages)) : null;
-  const { setLog, onScroll, onWheel, toEnd, followEnd, atEnd, spot, fresh, win, windowed, users, goTo, goMsg } =
-    useChatScroll({ currentId, setCurrentId, view, pane, messages, live, work, problem });
+  const scroll = useChatScroll({ currentId, setCurrentId, view, pane, messages, live, work, problem });
+  const { users, goTo, goMsg } = scroll;
   /** 내 말의 글. 가리킨 말과 방은 누를 수 있게 그린다. 찾지 못한 것은 적힌 그대로 둔다. */
   const withRefs = (text: string) =>
     splitRefs(text).map((part, i) => {
@@ -227,79 +213,22 @@ export default function App({ backend }: { backend: Backend }) {
   const infoRailed = railed && !!room;
   // 좌측 칸을 접고 펴도 방 머리와 첨부 파일 줄의 높이는 좁은 쪽을 기준으로 유지한다.
   const headWidth = minChatWidth(width, infoRailed);
-  const cardList = room && cards.length > 0 && (
-            <ul className="cards" id="cards">
-            {cards.map((card) => (
-              <Card
-                key={card.id}
-                card={card}
-                onDecide={async (approve, remember) => {
-                  // 내보내기는 어디로 꺼낼지 사용자가 고른다. 고르지 않으면 아무 일도 하지 않는다.
-                  const dest = approve && card.kind === "export" ? await backend.pickFolder() : undefined;
-                  if (dest !== null) talk.decide(room, card, approve, dest, remember);
-                }}
-                onDismiss={() => talk.dismiss(room, card)}
-              />
-            ))}
-          </ul>
-  );
-
   const firstConnected = AIS.find((ai) => statuses[ai] === "ok");
   const onOpenUsage = () => {
     if (!usageOpen) refreshUsage(okAis);
     setUsageOpen(!usageOpen);
   };
 
-  const rolesTitle = <h2><button type="button" id="roles-fold" className="fold-title" aria-expanded={!rolesShut} title={rolesShut ? "펼치기" : "접기"} onClick={toggleRoles}><Glyph name={rolesShut ? "chevDown" : "chevUp"} size={18} />역할</button></h2>;
   const layout = (
     <div className="app" data-side-rail={sideRailed || undefined} data-rail={infoRailed || undefined}>
-      <nav className="side" data-rail={sideRailed || undefined} onClick={sideRailed ? (e) => {
-        if (!(e.target as Element).closest("button, a, input, [role=dialog]")) setSideRailed(false);
-      } : undefined}>
-        <header className="side-head">
-          <div className="brand">
-            <button type="button" id="side-rail" className="icon" aria-label={sideRailed ? "왼쪽 칸 펼치기" : "왼쪽 칸 접기"} title={sideRailed ? "펼치기" : "접기"} aria-expanded={!sideRailed} onClick={(e) => { e.stopPropagation(); toggleSide(); }}><Glyph name={sideRailed ? "panelLeft" : "panelLeftOpen"} size={20} /></button>
-            <span className="brand-name">Agent Office</span>
-            <span className="row tools">
-              <button type="button" id="settings" className="icon" aria-label="설정" title={`설정 (${MOD_KEY} ,)`}
-                data-alert={settingsAlert || undefined} aria-describedby={settingsAlert ? "settings-alert" : undefined}
-                aria-haspopup="dialog" aria-expanded={sheet === "settings"} onClick={() => setSheet("settings")}>
-                <Glyph name="settings" size={22} />
-                {settingsAlert && <span id="settings-alert" className="alert-dot" role="img" aria-label={alertLabel(hooksAlert, mcpAlert)} />}
-              </button>
-              <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
-            </span>
-          </div>
-          <div className="version-area">
-            <button id="version" className="ver" type="button" aria-label="업데이트 확인" title="업데이트 확인"
-              disabled={checkDisabled} onClick={checkUpdate}>v{__APP_VERSION__}<Glyph name="refresh" size={14} /></button>
-            <UpdateLine {...updateLineProps} />
-          </div>
-        </header>
-        <button id="new-room" className="wide with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={18} />새 방</button>
-        <ul className="rooms" id="rooms">
-          {rooms?.map((r) => (
-            <li key={r.id}>
-              <button className="room" data-room={r.id} aria-current={r.id === currentId} onClick={() => setCurrentId(r.id)} onContextMenu={(e) => openMenu(e, r.kind === "sample" ? [deleteItem(r.id)] : [{ label: "방 아이디 복사", icon: "copy", run: () => void backend.copyText(roomRef(r.id)) }, deleteItem(r.id)])}>
-                <b>{r.topic}</b>
-                {busyOf(r.id) && <i className="dot s-working busy" data-busy={busyOf(r.id)!.ai} />}
-                {r.last && <small>{r.last.replace(/\*\*|`/g, "")}</small>}
-              </button>
-            </li>
-          ))}
-        </ul>
-        {/* 방 목록과 내 AI 사이의 줄. 가운데의 단추로 내 AI를 접는다. 접으면 AI마다 점과 사용량만 한 줄로 남는다. */}
-        <div className="fold-line">
-          <button type="button" id="ais-fold" className="fold" aria-label={aisFolded ? "내 AI 펼치기" : "내 AI 접기"} title={aisFolded ? "펼치기" : "접기"} aria-expanded={!aisFolded} onClick={toggleAis}><Glyph name={aisFolded ? "chevUp" : "chevDown"} size={18} /></button>
-        </div>
-        <section className="mine" id="my-ais" data-folded={aisFolded}>
-          <div className="row between">
-            <h2>내 AI</h2>
-            <button id="ai-manage" className="small with-icon" onClick={() => openAiSetup()}><Glyph name="plug" size={16} />관리</button>
-          </div>
-          <MyAis statuses={statuses} usage={usage} open={usageOpen} onManage={() => openAiSetup()} onOpen={onOpenUsage} />
-        </section>
-      </nav>
+      <SideNav
+        sideRailed={sideRailed} setSideRailed={setSideRailed} toggleSide={toggleSide} settingsAlert={settingsAlert}
+        sheet={sheet} setSheet={setSheet} hooksAlert={hooksAlert} mcpAlert={mcpAlert} checkDisabled={checkDisabled}
+        checkUpdate={checkUpdate} updateLineProps={updateLineProps} rooms={rooms} currentId={currentId}
+        setCurrentId={setCurrentId} openMenu={openMenu} deleteItem={deleteItem} backend={backend} busyOf={busyOf}
+        aisFolded={aisFolded} toggleAis={toggleAis} openAiSetup={openAiSetup} statuses={statuses} usage={usage}
+        usageOpen={usageOpen} onOpenUsage={onOpenUsage}
+      />
 
       {view === "office" ? (
         <Suspense fallback={<div className="office" />}>
@@ -307,153 +236,21 @@ export default function App({ backend }: { backend: Backend }) {
         </Suspense>
       ) : (
         <>
-      <main className="chat" data-pane={pane}
-        data-head-wrap={headWidth <= HEAD.wrap || undefined}
-        data-head-tight={headWidth <= HEAD.tight || undefined}
-        data-head-icons={headWidth <= HEAD.icons || undefined} style={{
-        "--min-chat-width": `${headWidth}px`,
-        "--head-width": headWidth <= HEAD.wrap ? `${headWidth}px` : "100%",
-      } as CSSProperties}>
-        {loadFailed && (
-          <div className="fail" id="load-failed">
-            <span className="icon-label"><Glyph name="alert" size={18} className="warn" />불러오지 못했습니다.</span>
-            <button className="with-icon" id="load-retry" onClick={loadRooms}><Glyph name="refresh" size={16} />다시</button>
-          </div>
-        )}
-        {rooms && rooms.length === 0 && (
-          <div className="empty" id="empty">
-            <button className="primary with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={20} />새 방</button>
-            <button type="button" id="empty-tour" onClick={replayTour}>시작 가이드</button>
-          </div>
-        )}
-        {room && (
-          <>
-            <div className="head-slot">
-              <div className="head-width">
-              <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => askDelete(room.id)} />
-              </div>
-            </div>
-            {/* 가운데: 대화, 터미널, 또는 위아래로 나눠 둘 다(위에 대화, 아래에 터미널). */}
-            {pane !== "term" && (
-            <div className="part part-talk" id="part-talk">
-            <div className="logwrap">
-            <div className="log" id="log" ref={setLog} onScroll={() => onScroll()} onWheel={onWheel} style={windowed ? { overflowAnchor: "none" } : undefined}>
-              {messages.slice(win.from, win.to).map((m) => (
-                <Fragment key={m.id}>
-                  {m.id === fresh && <div className="new-line" id="new-line"><span>새 메시지</span></div>}
-                  <MessageRow m={m} quote={byId.get(m.replyTo ?? "") ?? null} sample={sample} h={hands}
-                    refsTick={refsRows.has(m) ? refsTick : null} dayTick={dayTick} />
-                </Fragment>
-              ))}
-              {busy && (
-                <div id="live">
-                  {[work, live].filter((l): l is Live => !!l).map((l, i, all) => (
-                    <AiSays key={l.runId} ai={l.ai} role={room.mode === "solo" ? null : l.role} text={l.text} note={doing(l)} working took={<Elapsed key={l.began} id={i === all.length - 1 ? "elapsed" : undefined} since={l.began} />} />
-                  ))}
-                </div>
-              )}
-              {problem && (
-                <div className="problem" id="problem" data-problem={problem}>
-                  <Glyph name="alert" size={18} />
-                  {/* 어느 AI에서 난 문제인지. 팀 방에서는 역할마다 AI가 다르다. */}
-                  {who && <b className="who" id="problem-who" data-ai={who}><i className={"dot " + who} />{AI_NAME[who]}</b>}
-                  {/* 서버 오류면 서버가 낸 상태 코드를 붙인다(예: "서버 오류 (529)"). 원인을 찾아볼 때 쓴다. */}
-                  <span>{PROBLEM_NAME[problem]}{code ? ` (${code})` : ""}</span>
-                  {problem === "auth" && <button id="problem-login" className="small" onClick={() => setSheet("ai")}>로그인</button>}
-                  <button id="retry" className="small with-icon" onClick={() => talk.retry(room)}><Glyph name="refresh" size={16} />다시</button>
-                </div>
-              )}
-            </div>
-            {users.length >= 2 && <ChatMap users={users} spot={spot} onGo={mapGo} dayTick={dayTick} />}
-            <div className="floaters">
-              {!atEnd && (
-                <button type="button" id="to-end" className="icon to-end" aria-label="맨 아래로" onClick={toEnd}>
-                  <Glyph name="down" />
-                </button>
-              )}
-            </div>
-            </div>
-            {!sample && dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
-            {talk.jobs(room.id).length > 0 && <JobList items={talk.jobs(room.id)} onDelete={(id) => void talk.unjob(room.id, id)} />}
-            {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { followEnd(); void talk.sendNow(room, id); }} onEdit={(id) => {
-              const q = talk.queue(room.id).find((x) => x.id === id);
-              if (!q) return;
-              talk.unqueue(room.id, id);
-              if (q.replyTo) setReply(byId.get(q.replyTo) ?? null);
-              setPull((n) => ({ n: n.n + 1, body: q.body, files: q.attachments }));
-            }} onDelete={(id) => talk.unqueue(room.id, id)} />}
-            {sample ? (
-              <div className="sample-actions">
-                <button type="button" id="sample-new" className="primary with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={20} />새 방</button>
-              </div>
-            ) : <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!busy} suggest={talk.next(room.id)} since={busy ? Math.min(...[live, work].filter((x) => x !== null).map((x) => x!.began)) : null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { followEnd(); talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />}
-            </div>
-            )}
-            {pane !== "talk" && (
-              <div className="part part-term" id="part-term">
-                <Suspense fallback={<div className="terms" />}>
-                  <Terminals backend={backend} room={room} terms={terms} onChanged={loadTerms} />
-                </Suspense>
-              </div>
-            )}
-          </>
-        )}
-      </main>
+          <ChatPane
+            pane={pane} headWidth={headWidth} loadFailed={loadFailed} loadRooms={loadRooms} rooms={rooms} setSheet={setSheet}
+            replayTour={replayTour} room={room} live={live} terms={terms} setPane={setPane} saveTopic={saveTopic}
+            backend={backend} askDelete={askDelete} scroll={scroll} messages={messages} byId={byId} sample={sample}
+            hands={hands} refsRows={refsRows} refsTick={refsTick} dayTick={dayTick} busy={busy} work={work} problem={problem}
+            who={who} code={code} talk={talk} mapGo={mapGo} dragging={dragging} setReply={setReply} setPull={setPull}
+            drafts={drafts} pull={pull} reply={reply} loadTerms={loadTerms}
+          />
 
-      <aside className="info" id="info" data-rail={infoRailed || undefined} onClick={railed && room ? toggleRail : undefined}>
-        {/* 옆으로 접는 단추: 칸의 맨 위, 작은 오피스 위에 자리를 두고 오른쪽 끝에 둔다. 접어도 같은 자리에 있고, 방 머리줄의 단추들과 높이가 같다. */}
-        {room && (
-          <div className="info-top">
-            {!railed && <h2><button type="button" id="office-fold" className="fold-title" aria-expanded={!officeShut} title={officeShut ? "펼치기" : "접기"} onClick={toggleOffice}><Glyph name={officeShut ? "chevDown" : "chevUp"} size={18} />오피스</button></h2>}
-            <button type="button" id="info-side" className="icon" aria-label={railed ? "오른쪽 칸 펼치기" : "오른쪽 칸 접기"} title={railed ? "펼치기" : "접기"} aria-expanded={!railed} onClick={(e) => { e.stopPropagation(); toggleRail(); }}><Glyph name={railed ? "panelRight" : "panelRightOpen"} size={20} /></button>
-          </div>
-        )}
-        {/* 옆으로 접은 띠: 역할의 그림과 상태 점을 세로로, 그 아래에 카드의 수. 어디를 눌러도 펼쳐진다. */}
-        {railed && room && (
-          <>
-            {states && <RoleStates id="info-rail" className="rail" roles={room.mode === "solo" ? SOLO : ROLES} states={states} />}
-            {cards.length > 0 && <button type="button" id="rail-cards" className="rail-cards" aria-label={`확인 카드 ${cards.length}`} title="확인 카드"><Glyph name="cards" />{cards.length}</button>}
-          </>
-        )}
-        {!(railed && room) && (
-          <>
-        {room && !officeShut && (
-          <Suspense fallback={<div className="office mini" />}>
-            <Office roomId={room.id} seats={states ? seatsOf(room, states) : []} look={lookOf(room.id)} solo={room.mode === "solo"} onOpen={() => setView("office")} />
-          </Suspense>
-        )}
-        {room && room.mode === "solo" && (
-          <section id="room-solo" data-folded={rolesShut}>
-            <div className="row between">
-              {rolesTitle}
-              <div className="row">
-                {!rolesShut && <button id="to-team" className="small with-icon" disabled={!!live} onClick={() => setSheet("toteam")}><Glyph name="team" size={16} />팀으로</button>}
-                <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("solo")}>바꾸기</button>
-              </div>
-            </div>
-            {rolesShut && states && <RoleStates id="roles-strip" className="role-strip" roles={SOLO} states={states} />}
-            {/* 1:1 방의 역할은 팀장 하나다. 팀 방의 역할 줄과 같은 모양으로 보인다. */}
-            {!rolesShut && <ul className="roles detailed">
-              <RoleRow role="lead" ai={room.roles.lead} state={states?.lead} detail={roleDetail(room, "lead", catalog)}>
-                {meter}
-              </RoleRow>
-            </ul>}
-          </section>
-        )}
-        {room && room.mode !== "solo" && (
-          <section id="room-roles" data-folded={rolesShut}>
-            <div className="row between">
-              {rolesTitle}
-              {!sample && <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("roles")}>바꾸기</button>}
-            </div>
-            {rolesShut && states && <RoleStates id="roles-strip" className="role-strip" roles={ROLES} states={states} />}
-            {!rolesShut && <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />}
-          </section>
-        )}
-        {cardList}
-          </>
-        )}
-      </aside>
+          <InfoPane
+            infoRailed={infoRailed} railed={railed} room={room} toggleRail={toggleRail} officeShut={officeShut}
+            toggleOffice={toggleOffice} states={states} cards={cards} setView={setView} rolesShut={rolesShut}
+            toggleRoles={toggleRoles} live={live} setSheet={setSheet} catalog={catalog} meter={meter} sample={sample}
+            backend={backend} talk={talk}
+          />
         </>
       )}
 
@@ -546,41 +343,11 @@ export default function App({ backend }: { backend: Backend }) {
   return (
     <div className="frame" data-side-rail={sideRailed || undefined}>
       {layout}
-      <footer id="statusbar" className="statusbar">
-        {sideRailed ? (
-          <div id="rail-ais" className="bar-start" role="group" aria-label="내 AI">
-            <div className="usage-sum">
-              {AIS.map((ai) => {
-                const status = statuses[ai];
-                const b = aiBrief(ai, status, usage[ai]);
-                const open = b.kind === "off" ? () => openAiSetup() : status === "ok" ? onOpenUsage : undefined;
-                return (
-                  <button key={ai} type="button" className="rail-ai" id={ai === firstConnected ? "rail-usage-open" : undefined}
-                    data-ai={ai} data-status={status ?? ""} data-used={b.used ?? undefined}
-                    aria-label={b.label} title={b.title} aria-haspopup={b.kind === "ok" ? "dialog" : undefined}
-                    aria-expanded={b.kind === "ok" ? usageOpen : undefined} disabled={b.kind === "checking" && !status} onClick={open}>
-                    {b.kind === "off" ? <Glyph name="ban" size={16} className={"mark " + ai} /> : <i className={"dot " + (b.kind === "checking" ? "wait" : "mark " + ai)} />}
-                    <span className="name">{AI_NAME[ai]}</span>
-                    {b.used != null && <Bar ai={ai} used={b.used} />}
-                    {b.pct && <span className={"pct " + level(b.used!)}>{b.pct}</span>}
-                    {b.window && <span className="win">{b.window}</span>}
-                  </button>
-                );
-              })}
-            </div>
-            <button type="button" id="rail-ai-manage" className="small with-icon" onClick={() => openAiSetup()}><Glyph name="plug" size={16} />관리</button>
-          </div>
-        ) : (
-          <div id="bar-room" className="bar-start">
-            {brief.work && <span className="bar-work"><i className="dot s-working" />{brief.work}</span>}
-            {brief.cards && <span className="bar-cards"><i className="dot s-waiting" />{brief.cards}</span>}
-            {brief.problem && <span className="bar-problem"><Glyph name="alert" size={16} className="warn" />{brief.problem}</span>}
-          </div>
-        )}
-        <div id="bar-global" className="bar-end">
-          {(running.length > 0 || done) && <Others running={running} done={done} onGo={setCurrentId} />}
-        </div>
-      </footer>
+      <StatusBar
+        sideRailed={sideRailed} statuses={statuses} usage={usage} openAiSetup={openAiSetup} onOpenUsage={onOpenUsage}
+        firstConnected={firstConnected} usageOpen={usageOpen} brief={brief} running={running} done={done}
+        setCurrentId={setCurrentId}
+      />
       {usageOpen && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} at={usageAt} onRefresh={() => refreshUsage(okAis)} onClose={closeUsage} onLogin={openAiSetup} />}
     </div>
   );
