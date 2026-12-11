@@ -9,12 +9,15 @@ export const TAIL_LINES = 30;
 
 const KEYS = /<keys\b([^>]*)>([\s\S]*?)<\/keys>/gi;
 
-/** 답에서 키 보내기를 읽는다. to는 터미널 번호다. 번호가 없거나 키가 빈 것은 버린다. */
+/** 답에서 키 보내기를 읽는다. to는 터미널 번호다. 번호가 없거나 키가 빈 것은 버린다. 덩어리는 바깥 줄바꿈을 떼고, 같은 줄에서 시작하면 끝 줄바꿈을 Enter로 남긴다. */
 export function parseKeys(text: string): { to: number; keys: string }[] {
   const out: { to: number; keys: string }[] = [];
   for (const m of text.matchAll(KEYS)) {
     const to = Number(/to\s*=\s*["']?(\d+)/i.exec(m[1])?.[1]);
-    const keys = m[2].replace(/^\s*\n|\n\s*$/g, "");
+    const body = m[2];
+    const keys = /^\s*\n/.test(body)
+      ? body.replace(/^\s*\n|\n\s*$/g, "")
+      : body.replace(/(\n)[ \t]+$/, "$1");
     if (to > 0 && keys) out.push({ to, keys });
   }
   return out;

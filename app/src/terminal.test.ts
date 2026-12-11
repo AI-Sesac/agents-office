@@ -10,6 +10,20 @@ describe("터미널 키", () => {
     ]);
   });
 
+  it.each([
+    ["ping-42\n", "ping-42\n"],
+    ["ping-42\n \t", "ping-42\n"],
+    ["ls\r\n", "ls\r\n"],
+    [" \nls{enter}\n", "ls{enter}"],
+    ["r", "r"],
+  ])("태그 안의 %j를 키 %j로 읽는다", (input, keys) => {
+    expect(parseKeys(`<keys to="2">${input}</keys>`)).toEqual([{ to: 2, keys }]);
+  });
+
+  it("같은 줄에서 시작한 키의 마지막 줄바꿈을 터미널 Enter로 보낸다", () => {
+    expect(keyBytes(parseKeys('<keys to="2">ping-42\n</keys>')[0].keys)).toBe("ping-42\r");
+  });
+
   it("이름 붙은 키와 줄바꿈을 터미널 글로 바꾼다", () => {
     expect(keyBytes("ls -la{enter}")).toBe("ls -la\r");
     expect(keyBytes("{ctrl-c}")).toBe("\x03");
