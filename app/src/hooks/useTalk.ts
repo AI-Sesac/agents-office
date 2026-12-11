@@ -6,6 +6,7 @@ import { EMPTY, type Catalog } from "../models";
 import { noticeText, savedNotify, shouldNotify } from "../notify";
 import type { Message, Room } from "../rooms";
 import { createTalk, type Problem } from "../talk";
+import { listen } from "../listen";
 
 export function useTalk(backend: Backend, {
   redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow,
@@ -119,13 +120,13 @@ export function useTalk(backend: Backend, {
         if (document.hasFocus()) setDone(null);
       }, 6000);
     };
-    window.addEventListener("focus", start);
-    window.addEventListener("blur", pause);
+    const unlistenFocus = listen(window, "focus", start);
+    const unlistenBlur = listen(window, "blur", pause);
     start();
     return () => {
       pause();
-      window.removeEventListener("focus", start);
-      window.removeEventListener("blur", pause);
+      unlistenFocus();
+      unlistenBlur();
     };
   }, [done]);
   // 그 방으로 가면 끝났다는 표시는 필요 없다.

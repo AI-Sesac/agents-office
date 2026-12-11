@@ -4,6 +4,7 @@ import { EMPTY, changedAis, loadCatalog, type Catalog } from "../models";
 import { AIS, type Ai } from "../roles";
 import { checkAll, type AiStatus, type Statuses } from "../status";
 import { readUsage, type UsageMap } from "../usage";
+import { listen } from "../listen";
 
 export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
   sheet: string | null;
@@ -96,8 +97,7 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
         void accountsChanged(found, before, false);
       });
     };
-    window.addEventListener("focus", back);
-    return () => window.removeEventListener("focus", back);
+    return listen(window, "focus", back);
   }, [backend, accountsChanged]);
 
   const okAis = useMemo(() => AIS.filter((ai) => statuses[ai] === "ok"), [statuses]);

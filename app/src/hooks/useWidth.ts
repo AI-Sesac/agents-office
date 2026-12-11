@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { widthQueries } from "../columns";
+import { listen } from "../listen";
 
 export function useWidth(): number {
   const [width, setWidth] = useState(() => window.innerWidth);
@@ -9,12 +10,12 @@ export function useWidth(): number {
     const queries = widthQueries().map((n) => window.matchMedia(`(min-width: ${n}px)`));
     const viewport = new ResizeObserver(read);
     viewport.observe(document.documentElement);
-    window.addEventListener("resize", read);
-    queries.forEach((q) => q.addEventListener("change", read));
+    const unlistenResize = listen(window, "resize", read);
+    const unlistenQueries = queries.map((q) => listen(q, "change", read));
     return () => {
       viewport.disconnect();
-      window.removeEventListener("resize", read);
-      queries.forEach((q) => q.removeEventListener("change", read));
+      unlistenResize();
+      unlistenQueries.forEach((unlisten) => unlisten());
     };
   }, []);
   return width;

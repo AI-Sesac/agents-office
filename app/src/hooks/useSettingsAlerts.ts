@@ -4,6 +4,7 @@ import { watchCodexHooks } from "../hooksWatch";
 import { watchMcp } from "../mcpWatch";
 import type { Ai } from "../roles";
 import type { HookAi, HooksPending } from "../settings";
+import { listen } from "../listen";
 
 export function useSettingsAlerts(backend: Backend, okAis: Ai[]) {
   const [codexPending, setCodexPending] = useState<HooksPending | null>(null);
@@ -12,9 +13,9 @@ export function useSettingsAlerts(backend: Backend, okAis: Ai[]) {
     const watch = watchCodexHooks(backend, setCodexPending);
     hooksWatch.current = watch;
     watch.check();
-    window.addEventListener("focus", watch.check);
+    const unlisten = listen(window, "focus", watch.check);
     return () => {
-      window.removeEventListener("focus", watch.check);
+      unlisten();
       watch.stop();
       hooksWatch.current = null;
     };
@@ -24,9 +25,9 @@ export function useSettingsAlerts(backend: Backend, okAis: Ai[]) {
   useLayoutEffect(() => {
     const watch = watchMcp(backend, (ai, alert) => setMcpAlerts((prev) => prev[ai] === alert ? prev : { ...prev, [ai]: alert }));
     mcpWatch.current = watch;
-    window.addEventListener("focus", watch.check);
+    const unlisten = listen(window, "focus", watch.check);
     return () => {
-      window.removeEventListener("focus", watch.check);
+      unlisten();
       watch.stop();
       mcpWatch.current = null;
     };

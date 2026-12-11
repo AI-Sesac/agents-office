@@ -5,6 +5,7 @@ import { ON_WINDOWS } from "../platform";
 import { settingsKey } from "../settings";
 import type { Talk } from "../talk";
 import { savedSize, sizeKey, stepSize, type SizeId } from "../theme";
+import { listen } from "../listen";
 
 export function useGlobalKeys({ backend, sheet, setSheet, applySize, talk, current }: {
   backend: Backend;
@@ -37,8 +38,7 @@ export function useGlobalKeys({ backend, sheet, setSheet, applySize, talk, curre
       const next = stepSize(now, how);
       if (how === "reset" || next !== now) applySize(next);
     };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
+    return listen(window, "keydown", key, true);
   }, [applySize, sheet]);
   // Esc로 멈춘다. 멈추기 단추가 보이는 동안에만 듣는다. Esc를 먼저 받을 것이 있으면 그쪽에 맡긴다:
   // 열려 있는 창과 메뉴와 목록, 답글 취소, 메시지 칸이 아닌 입력칸, 터미널, 대화 맵. 한글을 조합하는 중의 Esc는 조합을 지우는 것이다.
@@ -51,8 +51,7 @@ export function useGlobalKeys({ backend, sheet, setSheet, applySize, talk, curre
       if (at instanceof HTMLElement && at.id !== "msg" && (at.closest("#part-term, #map") || at.matches("input, textarea, select, [contenteditable]"))) return;
       if (current.current) void talk.stop(current.current);
     };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
+    return listen(window, "keydown", key, true);
   }, [talk]);
   // 답의 웹 링크는 브라우저로 연다. 앱 창은 어떤 링크로도 다른 페이지로 넘어가지 않는다.
   useEffect(() => {
@@ -63,8 +62,7 @@ export function useGlobalKeys({ backend, sheet, setSheet, applySize, talk, curre
       const href = a.getAttribute("href") ?? "";
       if (WEB.test(href)) void backend.openWebUrl(href).catch(() => {});
     };
-    document.addEventListener("click", openLink);
-    return () => document.removeEventListener("click", openLink);
+    return listen(document, "click", openLink);
   }, [backend]);
   // 오른쪽 버튼을 누르는 순간의 선택. 맥은 선택 없이 오른쪽 버튼을 누르면 그 자리의 단어를 골라 버리므로 메뉴가 뜬 뒤에는 읽지 않는다.
   const picked = useRef<{ text: string; node: Node } | null>(null);
@@ -74,8 +72,7 @@ export function useGlobalKeys({ backend, sheet, setSheet, applySize, talk, curre
       const s = window.getSelection();
       picked.current = s && !s.isCollapsed && s.rangeCount ? { text: s.toString(), node: s.getRangeAt(0).commonAncestorContainer } : null;
     };
-    document.addEventListener("mousedown", keep, true);
-    return () => document.removeEventListener("mousedown", keep, true);
+    return listen(document, "mousedown", keep, true);
   }, []);
   return { picked };
 }
