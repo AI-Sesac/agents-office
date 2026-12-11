@@ -30,12 +30,14 @@ export function agyArgs(o: { resume: string | null; write: boolean; level: Level
 /** agy는 파일 이름을 `[이름](file:///경로)`로 바꿔 쓴다. 화면에는 경로를 보이지 않는다. */
 export const stripFileLinks = (s: string) => s.replace(/\[([^\]]+)\]\(file:\/\/[^)]*\)/g, "$1");
 
+export const geminiNeedsVerification = (text: string) => /eligibility check failed|not eligible for antigravity/i.test(text);
+
 export function parseAgy(line: string): AiEvent[] {
   let j: any;
   try {
     j = JSON.parse(line);
   } catch {
-    return [];
+    return geminiNeedsVerification(line) ? [{ kind: "fail", reason: "verify" }] : [];
   }
   if (j?.event === "init") return typeof j.conversation_id === "string" ? [{ kind: "session", id: j.conversation_id }] : [];
   if (j?.event === "step_update") {
@@ -58,9 +60,11 @@ export function parseAgy(line: string): AiEvent[] {
     const r = j.result ?? {};
     const text = stripFileLinks(String(r.response ?? "")).trim();
     // 종료 코드와 status만으로는 성공을 알 수 없다. 권한이 거부되면 SUCCESS인데 답이 비어 온다.
-    if (/invalid model selection/i.test(String(r.error ?? ""))) return [{ kind: "fail", reason: "model" }, { kind: "done", ok: false }];
+    const error = String(r.error ?? "");
+    if (geminiNeedsVerification(error)) return [{ kind: "fail", reason: "verify" }, { kind: "done", ok: false }];
+    if (/invalid model selection/i.test(error)) return [{ kind: "fail", reason: "model" }, { kind: "done", ok: false }];
     // 오류의 글이 있으면 까닭을 가린다(서버 오류, 연결 문제). 제미나이의 서버 오류는 재 보지 못했다. 권한이 거부돼 답이 빈 것은 글이 없어 other다.
-    if (r.status !== "SUCCESS" || !text) return [r.error ? failed(String(r.error)) : { kind: "fail", reason: "other" }, { kind: "done", ok: false }];
+    if (r.status !== "SUCCESS" || !text) return [r.error ? failed(error) : { kind: "fail", reason: "other" }, { kind: "done", ok: false }];
     return [{ kind: "message", text }, { kind: "done", ok: true, text }];
   }
   return [];

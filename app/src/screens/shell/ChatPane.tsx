@@ -16,7 +16,7 @@ import { Terminals } from "./lazy";
 
 export function ChatPane({
   pane, headWidth, loadFailed, loadRooms, rooms, setSheet, replayTour, room, live, terms, setPane, saveTopic, backend,
-  askDelete, scroll, messages, byId, sample, hands, refsRows, refsTick, dayTick, busy, work, problem, who, code,
+  askDelete, scroll, messages, byId, sample, hands, refsRows, refsTick, dayTick, busy, work, problem, who, code, onVerify,
   talk, mapGo, dragging, setReply, setPull, drafts, pull, reply, loadTerms,
 }: {
   pane: Pane;
@@ -47,6 +47,7 @@ export function ChatPane({
   problem: Problem | null;
   who: Ai | null | undefined;
   code: number | null | undefined;
+  onVerify: () => void;
   talk: Pick<Talk, "retry" | "jobs" | "unjob" | "queue" | "sendNow" | "unqueue" | "next" | "say" | "stop">;
   mapGo: (id: string) => void;
   dragging: boolean;
@@ -113,6 +114,7 @@ export function ChatPane({
                   {/* 서버 오류면 서버가 낸 상태 코드를 붙인다(예: "서버 오류 (529)"). 원인을 찾아볼 때 쓴다. */}
                   <span>{PROBLEM_NAME[problem]}{code ? ` (${code})` : ""}</span>
                   {problem === "auth" && <button id="problem-login" className="small" onClick={() => setSheet("ai")}>{t.common.logIn}</button>}
+                  {problem === "verify" && <button id="problem-verify" className="small" onClick={onVerify}>{t.common.verify}</button>}
                   <button id="retry" className="small with-icon" onClick={() => talk.retry(room)}><Glyph name="refresh" size={16} />{t.common.retry}</button>
                 </div>
               )}

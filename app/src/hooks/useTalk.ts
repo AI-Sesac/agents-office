@@ -9,7 +9,7 @@ import { busyOf as busyState, busyRooms, createTalk, type Problem } from "../tal
 import { listen } from "../listen";
 
 export function useTalk(backend: Backend, {
-  redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow,
+  redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow, markGeminiVerify,
   sink: { setMessages, setCards, setTalkUsage, loadTermsFor },
 }: {
   redraw: Dispatch<SetStateAction<number>>;
@@ -19,6 +19,7 @@ export function useTalk(backend: Backend, {
   setCurrentId: Dispatch<SetStateAction<string | null>>;
   current: RefObject<string | null>;
   reloadCatalog: () => Promise<Catalog>;
+  markGeminiVerify: () => void;
   catalogNow: RefObject<Promise<Catalog> | null>;
   sink: {
     setMessages: Dispatch<SetStateAction<Message[]>>;
@@ -50,9 +51,10 @@ export function useTalk(backend: Backend, {
       };
       const engine = createTalk(backend, (roomId, what) => {
         if (what === "settled") {
+          const ended = engine.ended(roomId);
+          if (ended?.problem === "verify") markGeminiVerify();
           if (!shouldNotify(savedNotify(), document.hasFocus())) return;
           const room = noticeRooms.current?.find((r) => r.id === roomId);
-          const ended = engine.ended(roomId);
           if (room && ended) {
             const { title, body } = noticeText(room.topic, ended);
             void backend.notify(title, body, roomId).catch(() => {});
@@ -92,7 +94,7 @@ export function useTalk(backend: Backend, {
         };
       } };
     },
-    [backend, reloadCatalog],
+    [backend, reloadCatalog, markGeminiVerify],
   );
   useEffect(watchLive, [watchLive]);
 

@@ -1,4 +1,5 @@
 import { tr } from "./i18n/lang";
+import { geminiNeedsVerification } from "./ai/agy";
 import { claudeLoggedIn } from "./ai/claude";
 import type { Backend } from "./backend";
 import { AIS, AI_CMD, READY, type Ai } from "./roles";
@@ -31,7 +32,7 @@ const geminiModels = (backend: Backend) => output(backend, "agy", ["models"], tr
 /** `agy models`의 출력(stdout과 stderr)과 성공 여부로 제미나이 상태를 고른다. 자격 확인에 걸리면 로그인은 됐지만 계정 확인이 필요하다. */
 export function geminiStatus(text: string, ok: boolean): "ok" | "verify" | "login" {
   if (ok && /^gemini-/m.test(text)) return "ok";
-  return /eligibility check failed|not eligible for antigravity/i.test(text) ? "verify" : "login";
+  return geminiNeedsVerification(text) ? "verify" : "login";
 }
 
 /** AI 하나의 상태. 로그인은 각 CLI의 상태 명령으로 본다. AI를 부르지 않으므로 사용량이 나가지 않는다. */

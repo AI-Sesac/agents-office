@@ -62,11 +62,22 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
 
   /** 마지막으로 로그인 상태를 확인한 때. 앱으로 돌아올 때마다 확인하지 않도록 간격을 둔다. */
   const checkedAt = useRef(0);
+  const geminiTurn = useRef(0);
+  const markGeminiVerify = useCallback(() => {
+    geminiTurn.current++;
+    checkedAt.current = 0;
+    setStatuses((prev) => ({ ...prev, gemini: "verify" }));
+  }, []);
   const find = useCallback(() => {
     const run = ++findRun.current;
     checkedAt.current = Date.now();
-    setStatuses({});
-    return checkAll(backend, (ai, status) => run === findRun.current && setStatuses((prev) => ({ ...prev, [ai]: status })));
+    const turn = geminiTurn.current;
+    setStatuses((prev) => prev.gemini === "verify" ? { gemini: "verify" } : {});
+    return checkAll(backend, (ai, status) => {
+      if (run === findRun.current && (ai !== "gemini" || turn === geminiTurn.current)) {
+        setStatuses((prev) => ({ ...prev, [ai]: status }));
+      }
+    }).then<Statuses>((found) => turn === geminiTurn.current ? found : { ...found, gemini: "verify" });
   }, [backend]);
   // 계정이 바뀌었을 수 있을 때(로그인, 다시 찾기, 앱으로 돌아옴) 모델 목록을 다시 읽는다. 유료에서 무료로 바꿔 로그인하면 고를 수 있는 모델과 한도가 달라진다.
   // 사용량은 all이면 연결된 AI 모두, 아니면 목록이나 연결 상태가 달라진 AI만 다시 읽는다. AI를 부르지 않는다.
@@ -91,10 +102,12 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
       checkedAt.current = Date.now();
       const run = ++findRun.current;
       const before = checkedNow.current;
+      const turn = geminiTurn.current;
       void checkAll(backend).then((found) => {
         if (run !== findRun.current) return;
-        setStatuses(found);
-        void accountsChanged(found, before, false);
+        const next: Statuses = turn === geminiTurn.current ? found : { ...found, gemini: "verify" };
+        setStatuses(next);
+        void accountsChanged(next, before, false);
       });
     };
     return listen(window, "focus", back);
@@ -118,7 +131,7 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
     return () => { clearInterval(usageTimer); clearInterval(clockTimer); };
   }, [refreshAllUsage]);
   return {
-    statuses, checked, authBad, setAuthBad, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
+    statuses, checked, authBad, setAuthBad, markGeminiVerify, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
     usage, usageAt, reading, refreshUsage, refreshAllUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
   };
 }

@@ -4,6 +4,7 @@ import type { Ended, Problem } from "./talk";
 
 export const PROBLEM_NAME: Record<Problem, string> = {
   get auth() { return tr().connection.login; },
+  get verify() { return tr().connection.verify; },
   get limit() { return tr().limits.limit; },
   get server() { return tr().problems.server; },
   get network() { return tr().problems.network; },

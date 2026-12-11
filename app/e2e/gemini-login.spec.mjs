@@ -133,3 +133,34 @@ test('로그인 후 계정 확인이 필요하면 확인과 다시 로그인 버
     fs.rmSync(INELIGIBLE, { force: true });
   }
 });
+
+test('대화 중 계정 확인이 필요하면 실패 줄에서 확인할 수 있다', async ({ tauriPage: p }) => {
+  const turnIneligible = path.join(DATA, 'fake-agy-turn-ineligible');
+  await p.click('#ai-find');
+  await p.waitForSelector(gemini('#ai-setup', 'ok'), 30000);
+  await p.click('#ai-close');
+  await openRoom(p, '제미나이 방');
+  fs.writeFileSync(turnIneligible, '');
+  try {
+    await setText(p, '#msg', '안녕');
+    await p.click('#send');
+    await p.waitForSelector('#problem[data-problem="verify"]', 30000);
+    await expect(p.locator('#problem span')).toHaveText('계정 확인 필요');
+    await expect(p.locator(`${gemini('#my-ais', 'verify')} .status`)).toHaveText('계정 확인 필요');
+    await expect(p.locator('#problem-verify')).toHaveText('계정 확인');
+    await p.click('#problem-verify');
+    const verify = '#ai-setup [data-verify="gemini"]';
+    await p.waitForSelector(verify);
+    expect(await p.evaluate(`document.activeElement?.matches('${verify}')`)).toBe(true);
+    fs.writeFileSync(INELIGIBLE, '');
+    await p.click(verify);
+    await p.waitForFunction(`!document.querySelector('${verify}')?.disabled`);
+    fs.rmSync(INELIGIBLE, { force: true });
+    await p.evaluate(`(window.dispatchEvent(new Event('focus')), true)`);
+    await p.waitForSelector(gemini('#ai-setup', 'ok'), 30000);
+    await p.click('#ai-close');
+  } finally {
+    fs.rmSync(turnIneligible, { force: true });
+    fs.rmSync(INELIGIBLE, { force: true });
+  }
+});

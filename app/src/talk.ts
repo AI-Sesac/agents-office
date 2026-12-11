@@ -21,7 +21,7 @@ import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, chang
 /** retry: CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이면 몇 번째인지. 글이나 도구가 다시 오면 지운다. */
 export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null; detail: string | null; began: number; hook?: boolean; retry?: { attempt: number; max: number; network: boolean; code?: number } | null };
 /** 답을 받지 못한 까닭. server: AI 쪽 서버의 오류. network: 서버에 닿지 못했다. failed: 그 밖(까닭을 모른다). */
-export type Problem = "auth" | "limit" | "server" | "network" | "model" | "hook" | "mcp" | "mcpTimeout" | "failed";
+export type Problem = "auth" | "verify" | "limit" | "server" | "network" | "model" | "hook" | "mcp" | "mcpTimeout" | "failed";
 /**
  * live는 팀장(1:1이면 그 AI)이 답하는 중인 것, work는 뒤에서 도는 작업(설계, 만들기, 검토)이 답하는 중인 것이다.
  * 팀장과 작업은 따로 돈다. 작업이 도는 동안에도 사용자는 팀장과 말한다.
@@ -264,7 +264,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const startedIso = new Date().toISOString();
     let partial = "";
     let session: string | null = null;
-    let fail: "auth" | "model" | "server" | "network" | "hook" | "other" | null = null;
+    let fail: Extract<AiEvent, { kind: "fail" }>["reason"] | null = null;
     let code: number | null = null;
     let limit = false;
     let done: Extract<AiEvent, { kind: "done" }> | null = null;
@@ -329,10 +329,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
             blocked.push({ tool: e.tool ?? call?.tool, detail: e.detail ?? call?.detail, reason: e.reason });
           }
           else if (e.kind === "limit") limit = true;
-          else if (e.kind === "fail" && ((e.reason !== "other" && e.reason !== "hook") || !fail || (e.reason === "hook" && fail === "other"))) { fail = e.reason; code = e.code ?? null; }
+          else if (e.kind === "fail" && fail !== "verify" && ((e.reason !== "other" && e.reason !== "hook") || !fail || (e.reason === "hook" && fail === "other"))) { fail = e.reason; code = e.code ?? null; }
           else if (e.kind === "done") done = e;
       };
-      await backend.runCli({ runId: live.runId, cmd: adapter.cmd, args, prompt, cwd: room.folder }, (line) => {
+      await backend.runCli({ runId: live.runId, cmd: adapter.cmd, args, prompt, cwd: room.folder, streamStderr: live.ai === "gemini" || undefined }, (line) => {
         for (const e of adapter.parse(line)) take(e);
       });
     } catch (e) {
@@ -595,7 +595,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       onChange(room.id, "log");
     }
     if (cancelled) throw new Stop(null);
-    if (!r.ok) throw new Stop(r.fail === "auth" ? "auth" : r.limit ? "limit" : r.fail === "server" || r.fail === "network" || r.fail === "model" || r.fail === "hook" ? r.fail : r.mcpProblem ?? "failed", ai, r.fail === "server" ? r.code : null);
+    if (!r.ok) throw new Stop(r.fail === "auth" || r.fail === "verify" ? r.fail : r.limit ? "limit" : r.fail === "server" || r.fail === "network" || r.fail === "model" || r.fail === "hook" ? r.fail : r.mcpProblem ?? "failed", ai, r.fail === "server" ? r.code : null);
     if (r.session) {
       await backend.setSession(room.id, ai, role, r.session, rules);
       if (r.used !== null) await backend.setUsage(room.id, ai, role, r.used, r.window);

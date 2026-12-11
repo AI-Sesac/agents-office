@@ -50,7 +50,7 @@ export default function App({ backend }: { backend: Backend }) {
   // 대화 화면과 오피스 화면.
   const [view, setView] = useState<"chat" | "office">("chat");
   const {
-    statuses, setAuthBad, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
+    statuses, setAuthBad, markGeminiVerify, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
     usage, usageAt, reading, refreshAllUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
   } = useAccounts(backend, { sheet, setDayTick, redraw });
   const { rooms, setRooms, currentId, setCurrentId, current, loadRooms, loadFailed, welcome, setWelcome, tour, setTour, replayTour } = useRooms(backend, { setView, setSheet });
@@ -88,7 +88,7 @@ export default function App({ backend }: { backend: Backend }) {
 
   const { messages, setMessages, talkUsage, setTalkUsage, reply, setReply, cards, setCards, terms, loadTermsFor, loadTerms, foreignRefs, refMsg, lastWaiting } = useRoomData(backend, { currentId, current });
   const { talk, forgetLive, busyOf, running, done } = useTalk(backend, {
-    redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow,
+    redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow, markGeminiVerify,
     sink: { setMessages, setCards, setTalkUsage, loadTermsFor },
   });
 
@@ -245,7 +245,7 @@ export default function App({ backend }: { backend: Backend }) {
             replayTour={replayTour} room={room} live={live} terms={terms} setPane={setPane} saveTopic={saveTopic}
             backend={backend} askDelete={askDelete} scroll={scroll} messages={messages} byId={byId} sample={sample}
             hands={rowActions} refsRows={refsRows} refsTick={refsTick} dayTick={dayTick} busy={busy} work={work} problem={problem}
-            who={who} code={code} talk={talk} mapGo={mapGo} dragging={dragging} setReply={setReply} setPull={setRefill}
+            who={who} code={code} onVerify={() => openAiSetup("gemini")} talk={talk} mapGo={mapGo} dragging={dragging} setReply={setReply} setPull={setRefill}
             drafts={drafts} pull={refill} reply={reply} loadTerms={loadTerms}
           />
 

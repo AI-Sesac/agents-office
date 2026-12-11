@@ -1840,6 +1840,21 @@ describe("방 흐름 종료", () => {
     await expectEnd(2);
   });
 
+  it.each([
+    "Error: ELIGIBILITY CHECK FAILED",
+    JSON.stringify({ event: "result", result: { status: "ERROR", error: "not eligible for Antigravity" } }),
+  ])("제미나이의 계정 확인 실패를 따로 알린다 (%s)", async (line) => {
+    const gemini: Room = { ...room, mode: "solo", ais: ["gemini"], roles: recommendRoles(["gemini"]) };
+    const { talk, expectEnd } = await setupEnded(async (run, out) => {
+      expect(run.streamStderr).toBe(true);
+      out(line);
+      throw "exit:1:";
+    }, gemini);
+    await talk.say(gemini, "질문");
+    expect(talk.state(room.id).problem).toBe("verify");
+    await expectEnd(1, { ...done, problem: "verify", who: "gemini" });
+  });
+
   it("사용량 값 없이 대화 id만 받아도 usage를 알린다", async () => {
     const gemini: Room = { ...room, mode: "solo", ais: ["gemini"], roles: recommendRoles(["gemini"]) };
     const { backend, talk, changes } = await setupEnded(async (_run, out) => {

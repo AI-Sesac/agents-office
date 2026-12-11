@@ -1,5 +1,5 @@
 #!/bin/bash
-# 시험용 가짜 agy. 제미나이 로그인 흐름만 흉내 낸다(e2e/gemini-login.spec.mjs).
+# 시험용 가짜 agy. 로그인과 계정 확인 실패를 흉내 낸다(e2e/gemini-login.spec.mjs).
 # 처음에는 로그인이 안 돼 있고, `acp --login`에 good-code를 넣으면 로그인된다. 표시는 시험 자료 폴더에 둔다.
 # 로그인하는 계정의 플랜은 fake-agy-plan에 적는다(없으면 pro). 표시에 그 플랜을 적고, 모델 목록이 플랜을 따른다.
 MARK="$OFFICE_DATA_DIR/fake-agy-login"
@@ -26,6 +26,12 @@ case "$1 $2" in
     else
       printf 'gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n'
     fi
+    ;;
+  "--output-format stream-json")
+    if [ -f "$OFFICE_DATA_DIR/fake-agy-turn-ineligible" ]; then
+      echo 'Error: Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.' >&2
+    fi
+    exit 1
     ;;
   "acp --login")
     echo "Open this link in a browser to log in with Google:"
