@@ -1,7 +1,7 @@
 import { tr } from "./i18n/lang";
 import { ko } from "./i18n/ko";
 import type { Backend } from "./backend";
-import { BROWSER_STEP_MS, browserOpenAddress, classifyBrowserAddress, formatBrowserResult, MAX_BROWSER_BATCH_MS, MAX_BROWSER_ROUNDS, parseBrowser, stripBrowser, type BrowserLook } from "./browser";
+import { formatBrowserResult, MAX_BROWSER_ROUNDS, parseBrowser, stripBrowser, type BrowserLook } from "./browser";
 import { fileName, isImage, withFiles } from "./attach";
 import { EMPTY, modelName, nextModel, refuseModel, resolveModel, type Catalog } from "./models";
 import { ACTION, allowKey, parseConfirms, promptAction, resultPrompt, shownKind, takesFiles, type Confirm } from "./confirm";
@@ -16,6 +16,7 @@ import { Steer, Stop, type Blocked, type Inbox, type Job, type Lane, type Live, 
 import { problemOf } from "./talk/outcome";
 import { createTurn } from "./talk/turn";
 import { createFlow, IDLE } from "./talk/flow";
+import { createTab } from "./talk/tab";
 
 export type { Ended, Live, Problem, Queued, TalkState, Waiting } from "./talk/types";
 
@@ -78,8 +79,6 @@ export const TERM_WAIT_MS = 4000;
 export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log" | "usage" | "terms" | "models" | "settled") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS, termWaitMs = TERM_WAIT_MS) {
   const states = new Map<string, TalkState>();
   const stopped = new Set<string>();
-  const leadBrowser = new Map<string, Promise<void>>();
-  const workBrowser = new Map<string, Role>();
   const queues = new Map<string, Queued[]>();
   const appNote = (roomId: string, body: string) =>
     backend.addMessage({ id: crypto.randomUUID(), roomId, author: "app", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] });
@@ -236,53 +235,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     onChange(room.id, "log");
   }
 
-  async function browseBatch(room: Room, role: Role, live: Live, steps: string[], stop: string) {
-    const notes: string[] = [];
-    let shot = false;
-    const deadline = Date.now() + MAX_BROWSER_BATCH_MS;
-    for (const step of steps) {
-      if (stopped.has(stop)) break;
-      // 마지막 명령과 화면 읽기에 Rust 명령 두 번의 최대 시간을 남긴다.
-      if (Date.now() > deadline - 2 * BROWSER_STEP_MS) {
-        notes.push("묶음의 시간 제한에 도달했습니다.");
-        break;
-      }
-      const verb = step.split(/\s/, 1)[0];
-      // workNote reads the original tool text; doing translates it for the screen.
-      set(room.id, { [laneOf(role)]: Object.assign(live, { tool: ko.settings.browserTitle, detail: ko.browserSteps[verb as keyof typeof ko.browserSteps] }), problem: null });
-      const address = browserOpenAddress(step);
-      const target = address === null ? null : classifyBrowserAddress(address);
-      if (address !== null && !target) {
-        notes.push("open 실패: 허용되지 않는 주소입니다.");
-        break;
-      }
-      const result = await backend.browserDo(room.id, step).catch((error) => ({ ok: false, note: String(error) }));
-      if (stopped.has(stop)) break;
-      if (result.ok) {
-        notes.push(`${verb} 됨`);
-        shot ||= step === "shot";
-        continue;
-      }
-      if (address !== null && target?.kind === "external" && result.note === `need_allow:${target.host}`) {
-        if (role === "review") notes.push("open 실패: 검토는 계속 허용된 사이트만 열 수 있습니다.");
-        else {
-          await addCard(room, { kind: "browse", summary: tr().record.browserQuestion(target.host), detail: address });
-          notes.push("open 대기: 사용자 확인이 필요합니다.");
-        }
-      } else {
-        notes.push(`${verb} 실패: ${result.note}`);
-      }
-      break;
-    }
-    let look: BrowserLook | undefined;
-    if (!stopped.has(stop) && Date.now() <= deadline - BROWSER_STEP_MS) {
-      look = await backend.browserLook(room.id, shot).catch((error) => {
-        notes.push(`화면 읽기 실패: ${String(error)}`);
-        return undefined;
-      });
-    }
-    return { notes, look };
-  }
+  const tab = createTab(backend, {
+    stopped,
+    show: (room, role, live, change) => set(room.id, { [laneOf(role)]: Object.assign(live, change), problem: null }),
+    addCard,
+  });
 
   /** 역할 하나에게 말을 건네고 답을 받아 남긴다. 받지 못하면 Stop을 던진다. */
   async function ask(room: Room, role: Role, prompt: string, images: string[] = []): Promise<Said> {
@@ -349,7 +306,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       for (let round = 0; browser && round < MAX_BROWSER_ROUNDS && r.ok && !stopped.has(stop); round++) {
         const steps = parseBrowser(r.raw);
         if (!steps.length) break;
-        const worker = workBrowser.get(room.id);
+        const worker = tab.workBrowser.get(room.id);
         let notes: string[];
         let look: BrowserLook | undefined;
         if (role === "lead" && worker) {
@@ -357,15 +314,15 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         } else {
           if (role === "lead") {
             if (!releaseBrowser) {
-              leadBrowser.set(room.id, new Promise<void>((resolve) => { releaseBrowser = resolve; }));
+              tab.leadBrowser.set(room.id, new Promise<void>((resolve) => { releaseBrowser = resolve; }));
             }
           } else {
             // 작업이 먼저 쓴 탭은 일이 끝날 때까지 팀장이 조작하지 않는다.
-            while (leadBrowser.has(room.id) && !stopped.has(stop)) await leadBrowser.get(room.id);
+            for (const waiting of tab.waitForLead(room.id, stop)) await waiting;
             if (stopped.has(stop)) break;
-            workBrowser.set(room.id, role);
+            tab.workBrowser.set(room.id, role);
           }
-          ({ notes, look } = await browseBatch(room, role, live, steps, stop));
+          ({ notes, look } = await tab.browseBatch(room, role, live, steps, stop));
         }
         if (stopped.has(stop)) break;
         if (look?.shot) lastShot = `첨부/브라우저/${fileName(look.shot)}`;
@@ -390,7 +347,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       }
     } finally {
       if (releaseBrowser) {
-        leadBrowser.delete(room.id);
+        tab.leadBrowser.delete(room.id);
         releaseBrowser();
       }
     }
@@ -615,7 +572,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       stopped.delete(stop);
       pumping.delete(room.id);
       current.delete(room.id);
-      workBrowser.delete(room.id);
+      tab.workBrowser.delete(room.id);
       if (toLead && !halted) append(inbox, room.id, [{ first: toLead, request: job.request, images: job.images, depth: job.depth }]);
       // 팀장이 먼저 자리를 잡고 나서 작업의 자리를 비운다. 그 사이에 쉬는 것으로 보이지 않게 한다.
       if (!halted) flow.follow(room.id, leadNext(room));
@@ -732,7 +689,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     let result = "";
     const stop = stopKey(room.id, "build");
     if (card.kind === "browse") {
-      while (leadBrowser.has(room.id) && !stopped.has(stop)) await leadBrowser.get(room.id);
+      for (const waiting of tab.waitForLead(room.id, stop)) await waiting;
     }
     if (stopped.has(stop)) {
       await backend.decideConfirm(card.id, false);
@@ -740,7 +697,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       return "";
     }
     if (card.kind === "browse") {
-      workBrowser.set(room.id, "build");
+      tab.workBrowser.set(room.id, "build");
       const step = await backend.browserDo(room.id, `open ${card.detail}`, card.id)
         .catch((error) => ({ ok: false, note: String(error) }));
       try {
