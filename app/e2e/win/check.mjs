@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as waitMs } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
+import { checkChat, seedChat } from './chat.mjs';
 import { inspectScreen } from '../en-inspect.mjs';
 
 const [dataDir, lang = 'en', endpoint = 'http://127.0.0.1:19226'] = process.argv.slice(2);
@@ -13,7 +15,12 @@ process.env.OFFICE_SHOT_DIR ??= `office-${lang}-win-shots`;
 
 const browser = await chromium.connectOverCDP(endpoint, { timeout: 10000 });
 try {
-  const page = browser.contexts().flatMap(context => context.pages()).find(p => /tauri\.localhost/.test(p.url()));
+  const findPage = () => browser.contexts().flatMap(context => context.pages()).find(p => /tauri\.localhost/.test(p.url()));
+  let page = findPage();
+  for (let attempt = 0; !page && attempt < 40; attempt++) {
+    await waitMs(250);
+    page = findPage();
+  }
   assert.ok(page, 'Agent Office WebView2 page missing');
   const cdp = await page.context().newCDPSession(page);
   const inspectPage = {
@@ -55,17 +62,85 @@ try {
   await visible('#side-rail');
   assert.equal(await invoke('base_folder_default'), path.win32.join(dataDir, 'rooms'));
 
+  let problemCount = 0;
+  const checkAtSizes = async visit => {
+    for (const [width, height] of [[1440, 900], [1100, 640]]) {
+      for (const percent of [100, 115, 125]) {
+        const key = async code => page.evaluate(code => {
+          window.dispatchEvent(new KeyboardEvent('keydown', {
+            code, key: code === 'Digit0' ? '0' : '=', ctrlKey: true, bubbles: true, cancelable: true,
+          }));
+        }, code);
+        await key('Digit0');
+        await wait("localStorage.getItem('office.size') === '100' || !localStorage.getItem('office.size')");
+        await invoke('e2e_window', { action: 'size', width, height });
+        await wait(`Math.abs(innerWidth - ${width}) <= 1 && Math.abs(innerHeight - ${height}) <= 1`);
+        for (const step of [115, 125].filter(step => step <= percent)) {
+          await key('Equal');
+          await wait(`localStorage.getItem('office.size') === '${step}'`);
+        }
+        await wait(`Math.abs(innerWidth - ${width * 100 / percent}) <= 1 && Math.abs(innerHeight - ${height * 100 / percent}) <= 1`);
+        const viewport = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]);
+        console.log(JSON.stringify({ lang, width, height, percent, viewport }));
+        const check = async (screen, selector, required = []) => {
+          if (selector) await visible(selector);
+          const file = `${screen}-${width}-${percent}.png`;
+          const issues = [...await inspectScreen(inspectPage, file, { checkHangul: lang === 'en', required }), ...await inspectNativeSelects()];
+          problemCount += issues.length;
+          console.log(JSON.stringify({ screen, width, percent, file, issues }));
+        };
+
+        await visit(check);
+      }
+    }
+  };
+
+  const chat = process.env.OFFICE_WIN_CHAT === '1';
+  if (chat) {
+    const intro = '.tour-card[data-step="0"][data-waiting="false"]';
+    assert.equal(await invoke('tour_auto'), true);
+    await visible(intro);
+    const sample = await invoke('room_list');
+    assert.deepEqual(sample.map(room => room.kind), ['sample']);
+    if (await page.evaluate(() => document.documentElement.lang) !== lang) {
+      // 초기 언어를 바꾸면 빈 자료에서 그 언어로 샘플을 다시 만든다.
+      await invoke('room_delete', { id: sample[0].id });
+      assert.deepEqual(await invoke('room_list'), []);
+      await page.evaluate(() => localStorage.clear());
+      await page.addInitScript(lang => {
+        Object.defineProperty(navigator, 'languages', { value: [lang] });
+      }, lang);
+      await page.reload();
+      await visible(intro);
+    }
+    assert.deepEqual((await invoke('room_list')).map(({ kind, topic }) => [kind, topic]), [
+      ['sample', lang === 'en' ? 'Getting started' : '시작 가이드'],
+    ]);
+    assert.equal(await page.evaluate(() => localStorage.getItem('office.tour')), null);
+    assert.equal(await page.evaluate(() => document.documentElement.lang), lang);
+    await checkAtSizes(check => check('tour-intro', intro, [
+      '#tour-title', '#tour-description', `${intro} .tour-actions button:first-child`, `${intro} .primary`,
+    ]));
+    await click(`${intro} .tour-actions button:first-child`);
+  }
+
   const topic = 'English screen check';
   const saved = (await invoke('room_list')).find(room => room.topic === topic);
   const id = saved?.id ?? randomUUID();
   const ais = ['claude', 'codex', 'gemini'];
-  if (!saved) await invoke('room_create', { room: {
+  const room = {
     id, topic, folder: path.win32.join(dataDir, 'english-check'),
     createdAt: new Date().toISOString(), kind: 'normal', mode: 'team', ais,
     roles: { lead: 'claude', design: 'codex', build: 'codex', review: 'gemini' },
     levels: { lead: 'high', design: 'medium', build: 'medium', review: 'high' }, models: {},
-  } });
-  if (!saved) await page.reload();
+  };
+  if (!saved) await invoke('room_create', { room });
+  const chatRoom = { ...room, id: randomUUID(), topic: 'Draft review', folder: path.win32.join(dataDir, 'draft-review') };
+  if (chat) {
+    assert.match(await invoke('which', { cmd: 'claude' }), /[\\/]e2e[\\/]win[\\/]fake[\\/]claude\.cmd$/i);
+    await seedChat(invoke, chatRoom);
+  }
+  if (!saved || chat) await page.reload();
   await visible('#side-rail');
   await click('#settings');
   await click('#settings-tab-lang');
@@ -82,79 +157,55 @@ try {
       if (await page.locator(`#${toggle}[aria-expanded="false"]`).count()) await click('#' + toggle);
     }
   };
-  let problemCount = 0;
-  for (const [width, height] of [[1440, 900], [1100, 640]]) {
-    for (const percent of [100, 115, 125]) {
-      const key = async code => page.evaluate(code => {
-        window.dispatchEvent(new KeyboardEvent('keydown', {
-          code, key: code === 'Digit0' ? '0' : '=', ctrlKey: true, bubbles: true, cancelable: true,
-        }));
-      }, code);
-      await key('Digit0');
-      await wait("localStorage.getItem('office.size') === '100' || !localStorage.getItem('office.size')");
-      await invoke('e2e_window', { action: 'size', width, height });
-      await wait(`Math.abs(innerWidth - ${width}) <= 1 && Math.abs(innerHeight - ${height}) <= 1`);
-      for (const step of [115, 125].filter(step => step <= percent)) {
-        await key('Equal');
-        await wait(`localStorage.getItem('office.size') === '${step}'`);
-      }
-      await wait(`Math.abs(innerWidth - ${width * 100 / percent}) <= 1 && Math.abs(innerHeight - ${height * 100 / percent}) <= 1`);
-      const viewport = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]);
-      console.log(JSON.stringify({ lang, width, height, percent, viewport }));
-      const check = async (screen, selector) => {
-        if (selector) await visible(selector);
-        const file = `${screen}-${width}-${percent}.png`;
-        const issues = [...await inspectScreen(inspectPage, file, { checkHangul: lang === 'en' }), ...await inspectNativeSelects()];
-        problemCount += issues.length;
-        console.log(JSON.stringify({ screen, width, percent, file, issues }));
-      };
+  await checkAtSizes(async check => {
+    await openRoom();
+    await check('main', '#room-roles');
+    await click('#roles-edit');
+    await wait("document.querySelectorAll('#team input[type=checkbox]:checked').length === 3 && document.querySelectorAll('#team select[data-model] option').length > 4");
+    await check('room-roles', '#team');
+    await click('#team-cancel');
 
-      await openRoom();
-      await check('main', '#room-roles');
-      await click('#roles-edit');
-      await wait("document.querySelectorAll('#team input[type=checkbox]:checked').length === 3 && document.querySelectorAll('#team select[data-model] option').length > 4");
-      await check('room-roles', '#team');
-      await click('#team-cancel');
+    await click('#new-room');
+    await click('#new-mode-team');
+    await wait("document.querySelectorAll('.sheet .checks input:checked').length === 3");
+    await check('new-team', '#new-roles-edit');
+    await click('#new-roles-edit');
+    await wait("document.querySelector('#new-team [data-role=review] select[data-model]')?.selectedOptions[0]?.textContent.includes('Gemini')");
+    await page.locator('#new-team').scrollIntoViewIfNeeded();
+    await check('new-roles', '#new-team');
+    await click('#new-roles-done');
+    await click('#new-mode-solo');
+    await check('new-solo', '#new-roles');
+    await click('#new-cancel');
 
-      await click('#new-room');
-      await click('#new-mode-team');
-      await wait("document.querySelectorAll('.sheet .checks input:checked').length === 3");
-      await check('new-team', '#new-roles-edit');
-      await click('#new-roles-edit');
-      await wait("document.querySelector('#new-team [data-role=review] select[data-model]')?.selectedOptions[0]?.textContent.includes('Gemini')");
-      await page.locator('#new-team').scrollIntoViewIfNeeded();
-      await check('new-roles', '#new-team');
-      await click('#new-roles-done');
-      await click('#new-mode-solo');
-      await check('new-solo', '#new-roles');
-      await click('#new-cancel');
-
-      await click('#settings');
-      const settings = await page.locator('#settings-sheet button[data-tab]').evaluateAll(els => els.map(el => el.dataset.tab));
-      assert.equal(settings.length, 9);
-      for (const tab of settings) {
-        await click('#settings-tab-' + tab);
-        if (tab === 'allow') await visible('#allow-empty, [data-allow]');
-        if (tab === 'newroom') await wait("!!document.querySelector('#settings-base')?.textContent");
-        await check('settings-' + tab, `#settings-sheet[data-tab="${tab}"]`);
-      }
-      await click('#settings-close');
-      await click('#help');
-      const help = await page.locator('[id^=help-tab-]').evaluateAll(els => els.map(el => el.id));
-      assert.ok(help.length);
-      for (const tab of help) {
-        await click('#' + tab);
-        await page.locator('#help-body details').evaluateAll(els => els.forEach(el => { el.open = true; }));
-        await check(tab);
-      }
-
-      await click('#help-tour');
-      for (let step = 1; step <= 7; step++) {
-        const card = `.tour-card[data-step="${step}"][data-waiting="false"]`;
-        await check('tour-' + step, card);
-        await click(card + ' .primary');
-      }
+    await click('#settings');
+    const settings = await page.locator('#settings-sheet button[data-tab]').evaluateAll(els => els.map(el => el.dataset.tab));
+    assert.equal(settings.length, 9);
+    for (const tab of settings) {
+      await click('#settings-tab-' + tab);
+      if (tab === 'allow') await visible('#allow-empty, [data-allow]');
+      if (tab === 'newroom') await wait("!!document.querySelector('#settings-base')?.textContent");
+      await check('settings-' + tab, `#settings-sheet[data-tab="${tab}"]`);
     }
+    await click('#settings-close');
+    await click('#help');
+    const help = await page.locator('[id^=help-tab-]').evaluateAll(els => els.map(el => el.id));
+    assert.ok(help.length);
+    for (const tab of help) {
+      await click('#' + tab);
+      await page.locator('#help-body details').evaluateAll(els => els.forEach(el => { el.open = true; }));
+      await check(tab);
+    }
+
+    await click('#help-tour');
+    for (let step = 1; step <= 7; step++) {
+      const card = `.tour-card[data-step="${step}"][data-waiting="false"]`;
+      await check('tour-' + step, card);
+      await click(card + ' .primary');
+    }
+  });
+  if (chat) {
+    await checkAtSizes(check => checkChat({ page, dataDir, room: chatRoom, check, click, visible }));
   }
   if (problemCount) process.exitCode = 1;
 } finally {

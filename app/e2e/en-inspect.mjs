@@ -23,7 +23,7 @@ const requiredHeight = [
   ['.sheet', 'button.primary'],
 ];
 
-export async function inspectScreen(p, filename, { scope = 'body', checkHangul = true } = {}) {
+export async function inspectScreen(p, filename, { scope = 'body', checkHangul = true, required = [] } = {}) {
   await p.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
   // 방 주제는 권한 목록의 제목이나 버튼 이름(`<주제>: Revoke ...`)에도 섞여 나온다. 글에서 지우고 본다.
   const topics = checkHangul ? (await p.evaluate("window.__TAURI__.core.invoke('room_list')")).map(room => room.topic).filter(Boolean).sort((a, b) => b.length - a.length) : [];
@@ -83,7 +83,8 @@ export async function inspectScreen(p, filename, { scope = 'body', checkHangul =
       }
     }
     // 넓어진 칸이 창 전체를 가로로 밀어도 글 하나하나는 맞아 보인다. 창과 시트의 가로 스크롤을 따로 본다.
-    for (const el of [document.scrollingElement, root, ...root.querySelectorAll('dialog[open], .sheet, .sheet .new-cols')]) {
+    const panels = 'dialog[open], .sheet, .sheet .new-cols' + (${Boolean(required.length)} ? ', .tour-card, #log, #info, #map-list ul' : '');
+    for (const el of [document.scrollingElement, root, ...root.querySelectorAll(panels)]) {
       if (el && visible(el) && el.scrollWidth > el.clientWidth + 1) {
         results.push(selector(el) + ' horizontal scroll [' + el.clientWidth + ' → ' + el.scrollWidth + ']');
       }
@@ -102,6 +103,16 @@ export async function inspectScreen(p, filename, { scope = 'body', checkHangul =
       }
       return Math.max(0, bottom - top);
     };
+    for (const target of ${JSON.stringify(required)}) {
+      const els = [...root.querySelectorAll(target)];
+      if (!els.length) results.push(target + ' missing');
+      if (${checkHangul} && target === '#live .note' && els.some(el => (${hasHangul.toString()})(el.textContent))) {
+        results.push(target + ' Hangul: ' + els[0].textContent);
+      }
+      if (els.length && !els.some(el => visibleHeight(el) >= el.getBoundingClientRect().height - 1 && visibleHeight(el) >= 1)) {
+        results.push(target + ' is outside the visible area');
+      }
+    }
     for (const [container, target, row] of ${JSON.stringify(requiredHeight)}) {
       for (const area of document.querySelectorAll(container)) {
         if (!root.contains(area) || area.closest('dialog:not([open])')) continue;

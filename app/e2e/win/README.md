@@ -1,19 +1,25 @@
 # Windows 한국어·영어 화면 검사
 
-1. Windows의 `app`에서 `npm install`, `npm run e2e:build`를 실행한다.
+1. Windows의 임시 복제본에서 `app`으로 들어가 `npm ci`, `npm run e2e:build`를 실행한다.
 2. Windows 데스크톱 세션의 PowerShell에서 아래 명령으로 시험용 앱을 띄운다. SSH로 띄울 때는 같은 명령을 로그인한 사용자의 `-LogonType Interactive` 예약 작업으로 실행한다. `$run`은 존재하지 않는 임시 경로여야 한다.
 
    ```powershell
    $run = Join-Path $env:TEMP ('office-win-' + [guid]::NewGuid())
    $run
-   powershell -NoProfile -ExecutionPolicy Bypass -File e2e\win\launch.ps1 -Exe src-tauri\target\debug\agents-office.exe -RunDir $run
+   powershell -NoProfile -ExecutionPolicy Bypass -File e2e\win\launch.ps1 -Exe src-tauri\target\debug\agents-office.exe -RunDir $run -Chat
    ```
 
-3. 다른 Windows 셸의 `app`에서 `$run`을 2번에서 출력된 경로로 설정하고 아래 명령을 실행한다. AI 세 개가 연결된 Windows 계정에서 실행한다. `OFFICE_SHOT_DIR`로 그림 폴더를 지정할 수 있다. 영어에서만 한글을 검사한다. 두 언어에서 잘림, 가로 스크롤, 필수 칸의 높이를 본다. 세 번째 인자로 CDP 주소를 지정할 수 있다. 각 화면의 검사 결과는 JSON Lines로 출력되며 문제가 있으면 종료 코드는 1이다.
+3. 다른 Windows 셸의 `app`에서 `$run`을 2번에서 출력된 경로로 설정한다. 한 언어를 검사한 뒤 4번으로 정리하고, 새 `$run`으로 2번부터 다시 시작해 다른 언어를 검사한다. 빈 자료와 빈 WebView2 프로필로 시작해야 자동으로 뜨는 소개 카드를 검사할 수 있다.
 
    ```powershell
-   node e2e/win/check.mjs (Join-Path $run 'data') en
-   node e2e/win/check.mjs (Join-Path $run 'data') ko
+   $lang = 'en' # 두 번째 실행은 'ko'
+   $env:OFFICE_WIN_CHAT = '1'
+   $env:OFFICE_SHOT_DIR = Join-Path $PWD "office-$lang-win-shots"
+   node e2e/win/check.mjs (Join-Path $run 'data') $lang
    ```
 
-4. 결과를 보관하고 시험 앱 창을 닫는다. `$run\app.pid`의 프로세스와 `$run\profile`에 속한 WebView2 프로세스가 끝나면 시험 폴더와 만든 예약 작업을 제거한다.
+   `-Chat`은 가짜 CLI를 PATH 맨 앞에 놓고 시험용 빌드의 자동 시작 가이드를 켠다. 기존 29개 화면과 소개, 대화, 대화 맵, 도구 진행, 서버 오류, 확인 카드 11종을 창 1440×900과 1100×640, 글자 크기 100%, 115%, 125%에서 검사한다. 카드의 실행 버튼은 누르지 않는다. 두 언어에서 잘림, 가로 스크롤, 필수 칸의 높이를 확인하고 영어에서 한글도 확인한다. 각 화면의 검사 결과는 JSON Lines로 출력되며 문제가 있으면 종료 코드는 1이다. CDP 주소가 다르면 세 번째 인자로 지정한다.
+
+4. 결과를 보관하고 시험 앱 창을 닫는다. `$run\app.pid`의 프로세스와 `$run\profile`에 속한 WebView2 프로세스가 끝나면 시험 폴더와 만든 예약 작업을 제거한다. 두 언어 검사와 결과 복사가 끝나면 임시 복제본도 제거한다.
+
+기존 화면만 검사하려면 `-Chat`을 빼고 `OFFICE_WIN_CHAT`을 지운다. 이 모드에는 AI 세 개가 연결된 Windows 계정이 필요하다.

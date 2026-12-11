@@ -207,7 +207,7 @@ fn absolute_folder(folder: &str) -> Result<&std::path::Path, String> {
 #[tauri::command]
 fn tour_auto() -> bool {
     #[cfg(feature = "e2e")]
-    if std::env::var_os("OFFICE_DATA_DIR").is_some() {
+    if std::env::var_os("OFFICE_DATA_DIR").is_some() && std::env::var_os("OFFICE_E2E_TOUR_AUTO").as_deref() != Some(std::ffi::OsStr::new("1")) {
         return false;
     }
     true
@@ -1449,10 +1449,15 @@ mod codex_trace_tests {
             return;
         }
         let exe = std::env::current_exe().unwrap();
-        for (data_dir, expected) in [(None, true), (Some("test-data"), !cfg!(feature = "e2e"))] {
+        for (data_dir, auto, expected) in [
+            (None, "0", true),
+            (Some("test-data"), "0", !cfg!(feature = "e2e")),
+            (Some("test-data"), "1", true),
+        ] {
             let mut child = Command::new(&exe);
             child.args(["--exact", "codex_trace_tests::tour_auto_respects_test_data_only_in_e2e_builds"])
-                .env(EXPECT, expected.to_string());
+                .env(EXPECT, expected.to_string())
+                .env("OFFICE_E2E_TOUR_AUTO", auto);
             if let Some(dir) = data_dir {
                 child.env("OFFICE_DATA_DIR", dir);
             } else {
