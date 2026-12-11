@@ -1,12 +1,12 @@
 import { test, expect, keepMyAisExpanded } from './fixtures.mjs';
-import { checkStateSizes } from './en-check.mjs';
+import { checkStateSizes, englishScreen } from './en-check.mjs';
 
-test('영어 AI 연결 상태와 빈 화면', async ({ tauriPage: p }) => {
+test('AI 연결 상태와 빈 화면', async ({ tauriPage: p }) => {
   const restoreAis = await keepMyAisExpanded(p);
   const rows = [
-    ['claude', 'missing', 'Not installed', 'install'],
-    ['codex', 'login', 'Login required', 'login'],
-    ['gemini', 'verify', 'Verification required', 'verify'],
+    ['claude', 'missing', englishScreen ? 'Not installed' : '설치 필요', 'install'],
+    ['codex', 'login', englishScreen ? 'Login required' : '로그인 필요', 'login'],
+    ['gemini', 'verify', englishScreen ? 'Verification required' : '계정 확인 필요', 'verify'],
   ];
   try {
     await checkStateSizes(p, async (shot) => {

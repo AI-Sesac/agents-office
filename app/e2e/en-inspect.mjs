@@ -16,7 +16,14 @@ const nativeLanguageLabel = '#settings-lang [data-item="ko"]';
 
 export const hasHangul = value => /[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(value);
 
-export async function inspectEnglish(p, filename, { scope = 'body', checkHangul = true } = {}) {
+// 켜진 화면에서 차지해야 하는 최소 높이를 검사한다.
+const requiredHeight = [
+  ['.side:not([data-rail]):has(.room)', '#rooms', '.room'],
+  ['#part-talk:not(:has(.sample-actions))', '#msg'],
+  ['.sheet', 'button.primary'],
+];
+
+export async function inspectScreen(p, filename, { scope = 'body', checkHangul = true } = {}) {
   await p.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
   // 방 주제는 권한 목록의 제목이나 버튼 이름(`<주제>: Revoke ...`)에도 섞여 나온다. 글에서 지우고 본다.
   const topics = checkHangul ? (await p.evaluate("window.__TAURI__.core.invoke('room_list')")).map(room => room.topic).filter(Boolean).sort((a, b) => b.length - a.length) : [];
@@ -76,9 +83,44 @@ export async function inspectEnglish(p, filename, { scope = 'body', checkHangul 
       }
     }
     // 넓어진 칸이 창 전체를 가로로 밀어도 글 하나하나는 맞아 보인다. 창과 시트의 가로 스크롤을 따로 본다.
-    for (const el of [document.scrollingElement, root, ...root.querySelectorAll('dialog[open], .sheet')]) {
+    for (const el of [document.scrollingElement, root, ...root.querySelectorAll('dialog[open], .sheet, .sheet .new-cols')]) {
       if (el && visible(el) && el.scrollWidth > el.clientWidth + 1) {
         results.push(selector(el) + ' horizontal scroll [' + el.clientWidth + ' → ' + el.scrollWidth + ']');
+      }
+    }
+    const visibleHeight = el => {
+      if (!visible(el)) return 0;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 1) return 0;
+      let top = Math.max(rect.top, 0);
+      let bottom = Math.min(rect.bottom, innerHeight);
+      for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+        if (getComputedStyle(parent).overflowY === 'visible') continue;
+        const edge = parent.getBoundingClientRect().top + parent.clientTop;
+        top = Math.max(top, edge);
+        bottom = Math.min(bottom, edge + parent.clientHeight);
+      }
+      return Math.max(0, bottom - top);
+    };
+    for (const [container, target, row] of ${JSON.stringify(requiredHeight)}) {
+      for (const area of document.querySelectorAll(container)) {
+        if (!root.contains(area) || area.closest('dialog:not([open])')) continue;
+        const elements = [...area.querySelectorAll(target)].filter(el => !el.closest('dialog:not([open])'));
+        if (!elements.length && container !== '.sheet') results.push(target + ' missing in ' + container);
+        const firstRow = row && area.querySelector(row);
+        // 미리보기가 붙은 방도 제목 한 줄과 행의 여백을 기준으로 본다.
+        const rowStyle = firstRow && getComputedStyle(firstRow);
+        const rowHeight = firstRow && (firstRow.querySelector('b').getBoundingClientRect().height
+          + parseFloat(rowStyle.paddingTop) + parseFloat(rowStyle.paddingBottom));
+        for (const el of elements) {
+          const style = getComputedStyle(el);
+          const textHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize);
+          const minimum = rowHeight || textHeight;
+          const height = visibleHeight(el);
+          if (height < 1 || height < minimum - 1) {
+            results.push(selector(el) + ' visible height [' + height.toFixed(1) + ' < ' + minimum.toFixed(1) + ']');
+          }
+        }
       }
     }
     return [...new Set(results)];

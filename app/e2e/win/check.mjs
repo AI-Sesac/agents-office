@@ -4,11 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
-import { inspectEnglish } from '../en-inspect.mjs';
+import { inspectScreen } from '../en-inspect.mjs';
 
-const [dataDir, endpoint = 'http://127.0.0.1:19226'] = process.argv.slice(2);
+const [dataDir, lang = 'en', endpoint = 'http://127.0.0.1:19226'] = process.argv.slice(2);
 assert.ok(path.win32.isAbsolute(dataDir ?? ''), 'Pass the Windows OFFICE_DATA_DIR');
-process.env.OFFICE_SHOT_DIR ??= 'office-en-win-shots';
+assert.ok(['en', 'ko'].includes(lang), 'Pass en or ko');
+process.env.OFFICE_SHOT_DIR ??= `office-${lang}-win-shots`;
 
 const browser = await chromium.connectOverCDP(endpoint, { timeout: 10000 });
 try {
@@ -68,9 +69,11 @@ try {
   await visible('#side-rail');
   await click('#settings');
   await click('#settings-tab-lang');
-  await click('#settings-lang [data-item="en"]');
-  await wait("document.documentElement.lang === 'en'");
+  await click(`#settings-lang [data-item="${lang}"]`);
+  await wait(`document.documentElement.lang === ${JSON.stringify(lang)}`);
   await click('#settings-close');
+
+  if (await page.locator('#my-ais[data-folded=true]').count()) await click('#ais-fold');
 
   const openRoom = async () => {
     await click(`#rooms [data-room="${id}"]`);
@@ -97,11 +100,11 @@ try {
       }
       await wait(`Math.abs(innerWidth - ${width * 100 / percent}) <= 1 && Math.abs(innerHeight - ${height * 100 / percent}) <= 1`);
       const viewport = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]);
-      console.log(JSON.stringify({ width, height, percent, viewport }));
+      console.log(JSON.stringify({ lang, width, height, percent, viewport }));
       const check = async (screen, selector) => {
         if (selector) await visible(selector);
         const file = `${screen}-${width}-${percent}.png`;
-        const issues = [...await inspectEnglish(inspectPage, file), ...await inspectNativeSelects()];
+        const issues = [...await inspectScreen(inspectPage, file, { checkHangul: lang === 'en' }), ...await inspectNativeSelects()];
         problemCount += issues.length;
         console.log(JSON.stringify({ screen, width, percent, file, issues }));
       };

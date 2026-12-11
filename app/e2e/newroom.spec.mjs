@@ -1,5 +1,5 @@
 import { test, expect, inv, setText, aiReady, openSections, keepSize, shortcut } from './fixtures.mjs';
-import { inspectEnglish, resize, setTextSize } from './en-check.mjs';
+import { inspectScreen, resize, setTextSize } from './en-check.mjs';
 
 // 새 방 창에서 역할 바꾸기. 처음에는 추천이 채워져 있고, 바꾸기를 누르면 역할 창과 같은 표로 고친다. AI를 부르지 않는다.
 const picked = (p, role) => p.evaluate(`document.querySelector('#new-team tr[data-role="${role}"] input:checked').dataset.ai`);
@@ -137,7 +137,7 @@ test('한국어 새 방의 역할 표에 잘린 글이나 가로 스크롤이 �
       for (const percent of [100, 115, 125]) {
         await setTextSize(p, width, percent);
         await p.evaluate("document.querySelector('#new-team').scrollIntoView({ block: 'center' })");
-        const issues = await inspectEnglish(p, `shot-ko-new-roles-${width}-${percent}.png`, {
+        const issues = await inspectScreen(p, `shot-ko-new-roles-${width}-${percent}.png`, {
           scope: '.sheet.new-team.editing', checkHangul: false,
         });
         expect.soft(issues, `${width} ${percent}%\n${issues.join('\n')}`).toEqual([]);

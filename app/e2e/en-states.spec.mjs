@@ -1,19 +1,19 @@
 import { test, expect, inv, keep, setText, createRoom, makeFast, openRoom, openTour, shortcut } from './fixtures.mjs';
-import { checkStateSizes, hasHangul } from './en-check.mjs';
+import { checkStateSizes, englishScreen, hasHangul } from './en-check.mjs';
 
 const reveal = (p, selector, block = 'nearest') => p.evaluate(
   `(document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: '${block}' }), true)`,
 );
 
-test('영어 제어 탭의 MCP 문제와 훅 승인 경고', async ({ tauriPage: p }) => {
+test('제어 탭의 MCP 문제와 훅 승인 경고', async ({ tauriPage: p }) => {
   await checkStateSizes(p, async (shot) => {
     await p.waitForSelector('#settings[data-alert] #settings-alert', 30000);
-    await expect(p.locator('#settings-alert')).toHaveAttribute('aria-label', /Check MCP servers/);
+    await expect(p.locator('#settings-alert')).toHaveAttribute('aria-label', englishScreen ? /Check MCP servers/ : /MCP 서버 확인 필요/);
     await shot('settings-alert');
     await p.click('#settings');
     await p.click('#settings-tab-control');
     await p.waitForSelector('#settings-hooks-codex-note');
-    await expect(p.locator('#settings-hooks-codex')).toHaveAttribute('aria-label', /Approval required/);
+    await expect(p.locator('#settings-hooks-codex')).toHaveAttribute('aria-label', englishScreen ? /Approval required/ : /승인 필요/);
     await shot('hooks-approval');
     for (const [ai, marker, action] of [
       ['claude', 'office-test-claude', '[data-mcp-open="claude.ai Office Test"]'],
@@ -21,7 +21,9 @@ test('영어 제어 탭의 MCP 문제와 훅 승인 경고', async ({ tauriPage:
     ]) {
       const row = `#settings-mcp-${ai} .settings-item[data-alert]:has([data-mcp-name="${marker}"])`;
       await expect(p.locator(`${row} .settings-item-state`)).toHaveText(
-        ai === 'claude' ? '(Connection failed)' : '(Login required)',
+        ai === 'claude'
+          ? (englishScreen ? '(Connection failed)' : '(연결 실패)')
+          : (englishScreen ? '(Login required)' : '(로그인 필요)'),
       );
       if (ai === 'claude') await p.waitForSelector(`${row} .settings-desc`);
       await p.waitForSelector(action);
@@ -33,7 +35,7 @@ test('영어 제어 탭의 MCP 문제와 훅 승인 경고', async ({ tauriPage:
   });
 });
 
-test('영어 확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p }) => {
+test('확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p }) => {
   const restoreNotify = await keep(p, 'office.notify');
   const restoreRail = await keep(p, 'office.info.rail');
   const wasRailed = !!await p.count('#info[data-rail]');
@@ -61,7 +63,7 @@ test('영어 확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p
       await expect.poll(() => p.count('#cards .card')).toBe(4);
       await expect(p.locator('#cards [data-kind="delete"] .files li')).toHaveText('지난 초안.txt');
       await p.waitForSelector('#cards [data-kind="run"] [data-remember]');
-      expect.soft(await p.evaluate(`(() => {
+      if (englishScreen) expect.soft(await p.evaluate(`(() => {
         const range = document.createRange();
         range.selectNodeContents(document.querySelector('#cards [data-kind="run"] [data-remember]'));
         return range.getClientRects().length;
@@ -83,7 +85,7 @@ test('영어 확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p
       }).toBe(1);
       expect(notices[0]).toMatchObject({ title: topic, roomId: room.id });
       expect(notices[0].body).toBeTruthy();
-      expect(hasHangul(notices[0].title) || hasHangul(notices[0].body), JSON.stringify(notices[0])).toBe(false);
+      if (englishScreen) expect(hasHangul(notices[0].title) || hasHangul(notices[0].body), JSON.stringify(notices[0])).toBe(false);
     });
   } finally {
     if (await p.count('.tour')) await shortcut(p, 'Escape', 'Escape', false);

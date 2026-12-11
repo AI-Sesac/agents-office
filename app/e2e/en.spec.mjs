@@ -6,7 +6,7 @@ import {
   restorePaneState, restartLangFile, languageBeforeTest,
 } from './fixtures.mjs';
 
-import { inspectEnglish, resize, setTextSize } from './en-check.mjs';
+import { englishScreen, inspectScreen, resize, screenLang, setTextSize } from './en-check.mjs';
 
 const sizes = [[1440, 900], [1100, 640]];
 async function checkScreens(p, percent) {
@@ -26,14 +26,15 @@ async function checkScreens(p, percent) {
   const createdAt = new Date().toISOString();
   const problems = [];
   const inspect = async (name, width) => {
-    const issues = await inspectEnglish(p, `shot-en-${name}-${width}-${percent}.png`);
+    const issues = await inspectScreen(p, `shot-${screenLang}-${name}-${width}-${percent}.png`, { checkHangul: englishScreen });
     problems.push(...issues.map(issue => `${width} ${percent}% ${name}: ${issue}`));
   };
   let initialSize;
   try {
     await shortcut(p, 'Digit0', '0');
     initialSize = await p.evaluate('[innerWidth, innerHeight]');
-    await chooseLanguage(p, 'en');
+    await chooseLanguage(p, screenLang);
+    await p.waitForSelector('#my-ais[data-folded=false]');
     if (!before.length) {
       for (const [width, height] of sizes) {
         await shortcut(p, 'Digit0', '0');
@@ -164,11 +165,11 @@ async function checkScreens(p, percent) {
 
   // 재시작 시험이 읽을 원래 값을 e2e/.data에 먼저 보관한다. 중간에 끊기면
   // en-restart.spec을 실행해 원래 언어를 복구한다.
-  if (percent !== 125) return;
+  if (!englishScreen || percent !== 125) return;
   const original = languageBeforeTest(p);
   fs.writeFileSync(restartLangFile, JSON.stringify(original), { flag: 'wx' });
   try {
-    await chooseLanguage(p, 'en');
+    await chooseLanguage(p, screenLang);
     await restorePaneState(p, { restoreLang: false });
   } catch (error) {
     await restoreLanguage(p, original);
@@ -179,7 +180,7 @@ async function checkScreens(p, percent) {
 
 test.describe.configure({ mode: 'serial' });
 for (const percent of [100, 115, 125]) {
-  test(`영어 화면 ${percent}%에 한글이나 잘린 글이 없다`, async ({ tauriPage: p }) => {
+  test(`${screenLang} 화면 ${percent}%의 잘림과 필수 칸을 확인한다`, async ({ tauriPage: p }) => {
     test.setTimeout(300000);
     await checkScreens(p, percent);
   });

@@ -1,7 +1,11 @@
 import { chooseLanguage, expect, inv, keepSize, shortcut } from './fixtures.mjs';
 
-import { inspectEnglish } from './en-inspect.mjs';
-export { hasHangul, inspectEnglish } from './en-inspect.mjs';
+import { inspectScreen } from './en-inspect.mjs';
+export { hasHangul, inspectScreen } from './en-inspect.mjs';
+
+export const screenLang = process.env.OFFICE_SCREEN_LANG ?? 'en';
+if (!['en', 'ko'].includes(screenLang)) throw new Error('OFFICE_SCREEN_LANG must be en or ko');
+export const englishScreen = screenLang === 'en';
 
 export async function resize(p, width, height) {
   const size = (height) => inv(p, 'e2e_window', { action: 'size', width, height });
@@ -28,12 +32,12 @@ export async function checkStateSizes(p, run) {
   const initialSize = await p.evaluate('[innerWidth, innerHeight]');
   try {
     if (await p.count('#ai-close')) await p.click('#ai-close');
-    await chooseLanguage(p, 'en');
+    await chooseLanguage(p, screenLang);
     await resize(p, 1440, 900);
     for (const percent of [100, 125]) {
       await setTextSize(p, 1440, percent);
       await run(async (name) => {
-        const issues = await inspectEnglish(p, `shot-en-state-${name}-${percent}.png`);
+        const issues = await inspectScreen(p, `shot-${screenLang}-state-${name}-${percent}.png`, { checkHangul: englishScreen });
         expect.soft(issues, `${name} ${percent}%\n${issues.join('\n')}`).toEqual([]);
       }, percent);
     }
