@@ -1,3 +1,4 @@
+import { useT } from "../../hooks/useT";
 import { useEffect, useState } from "react";
 import { levelOf, modelName, resolveModel, roleDetail, type Catalog } from "../../models";
 import type { Backend } from "../../backend";
@@ -16,6 +17,7 @@ const newId = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 
 export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated }: { backend: Backend; rooms: Room[]; statuses: Partial<Statuses>; catalog: Catalog; onClose: () => void; onCreated: (room: Room) => void }) {
+  const t = useT();
   const [topic, setTopic] = useState("");
   const [base, setBase] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
@@ -86,7 +88,7 @@ export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated 
         onSubmit={(e) => { e.preventDefault(); create(); }}
         onKeyDown={(e) => e.key === "Escape" && onClose()}
       >
-        <h2 id="new-room-title">새 방</h2>
+        <h2 id="new-room-title">{t.common.newRoom}</h2>
         {/* 팀 방은 좌우 두 칸으로 편다: 왼쪽에 방의 정보, 오른쪽에 역할. 세로로 길어 스크롤하던 것을 한 화면에 담는다. */}
         <div className="new-cols">
         <RoomFields topic={topic} setTopic={setTopic} picked={picked} dir={dir} setDirName={setDirName} hangul={hangul} folder={folder} pick={pick} mode={mode} setMode={setMode} solo={solo} found={found} setChosen={setChosen} on={on} off={off} setOff={setOff} />
@@ -96,10 +98,10 @@ export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated 
           <NewSoloRoles editing={editing} setSoloLevel={setSoloLevel} setSoloModel={setSoloModel} setEditing={setEditing} solo={solo} all={all} soloShown={soloShown} soloModel={soloModel} catalog={catalog} />
         )}
         </div>
-        {failed && <p id="new-failed" className="problem" role="alert">방을 만들지 못했습니다.</p>}
+        {failed && <p id="new-failed" className="problem" role="alert">{t.newroom.createFailed}</p>}
         <div className="actions">
-          <button type="button" id="new-cancel" onClick={onClose}>취소</button>
-          <button type="submit" id="new-create" className="primary" disabled={!ready}>만들기</button>
+          <button type="button" id="new-cancel" onClick={onClose}>{t.common.cancel}</button>
+          <button type="submit" id="new-create" className="primary" disabled={!ready}>{t.newroom.create}</button>
         </div>
       </form>
     </Veil>
@@ -112,30 +114,31 @@ function RoomFields({ topic, setTopic, picked, dir, setDirName, hangul, folder, 
   mode: ReturnType<typeof parseRoomMode>; setMode: (mode: ReturnType<typeof parseRoomMode>) => void;
   solo: Ai | null; found: Ai[]; setChosen: (ai: Ai) => void; on: Ai[]; off: Ai[]; setOff: (off: Ai[]) => void;
 }) {
+  const t = useT();
   return (
     <div className="new-col">
     <label className="field">
-      <span>주제</span>
+      <span>{t.common.topic}</span>
       <input id="new-topic" autoFocus value={topic} onChange={(e) => setTopic(e.target.value)} />
     </label>
     {picked === null && (
       <label className="field">
-        <span>폴더 이름</span>
+        <span>{t.newroom.folderName}</span>
         <input id="new-folder-name" value={dir} onChange={(e) => setDirName(e.target.value)} aria-invalid={hangul} />
       </label>
     )}
     <div className="field">
-      <span id="new-folder-label">폴더</span>
+      <span id="new-folder-label">{t.common.folder}</span>
       <div className="row">
         <output id="new-folder" className="box path" aria-labelledby="new-folder-label">{showPath(folder)}</output>
-        <button className="with-icon" type="button" id="new-folder-pick" onClick={pick}><Glyph name="folder" size={16} />바꾸기</button>
+        <button className="with-icon" type="button" id="new-folder-pick" onClick={pick}><Glyph name="folder" size={16} />{t.common.change}</button>
       </div>
-      {hangul && <p id="new-folder-error" className="problem" role="alert">폴더 경로에는 한글을 쓸 수 없습니다.</p>}
+      {hangul && <p id="new-folder-error" className="problem" role="alert">{t.common.folderHangul}</p>}
     </div>
     <div className="field">
-      <span id="new-mode-label">방식</span>
+      <span id="new-mode-label">{t.newroom.mode}</span>
       <div className="views" role="group" aria-labelledby="new-mode-label">
-        <button type="button" id="new-mode-team" aria-pressed={mode === "team"} onClick={() => setMode("team")}>팀</button>
+        <button type="button" id="new-mode-team" aria-pressed={mode === "team"} onClick={() => setMode("team")}>{t.common.team}</button>
         <button type="button" id="new-mode-solo" aria-pressed={mode === "solo"} onClick={() => setMode("solo")}>1:1</button>
       </div>
     </div>
@@ -175,18 +178,19 @@ function NewTeamRoles({ editing, resetTeam, recommended, on, setEditing, team, s
   editing: boolean; resetTeam: (team: Team) => void; recommended: (ais: Ai[]) => Team; on: Ai[];
   setEditing: (editing: boolean) => void; team: Team; setTeam: (team: Team) => void; catalog: Catalog;
 }) {
+  const t = useT();
   return (
     <div className="field new-col" id="new-roles">
       <div className="row between">
-        <span>역할</span>
+        <span>{t.common.roles}</span>
         {editing ? (
           // 고친 것은 그대로 두고 목록으로 돌아간다.
           <span className="row">
-            <button type="button" className="small" id="new-team-recommend" onClick={() => resetTeam(recommended(on))}>추천으로</button>
-            <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>완료</button>
+            <button type="button" className="small" id="new-team-recommend" onClick={() => resetTeam(recommended(on))}>{t.common.resetRecommended}</button>
+            <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>{t.common.done}</button>
           </span>
         ) : (
-          <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>바꾸기</button>
+          <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>{t.common.change}</button>
         )}
       </div>
       {editing ? (
@@ -203,17 +207,18 @@ function NewSoloRoles({ editing, setSoloLevel, setSoloModel, setEditing, solo, a
   setEditing: (editing: boolean) => void; solo: Ai; all: <T>(value: T) => Record<Role, T>;
   soloShown: Level; soloModel: string | null; catalog: Catalog;
 }) {
+  const t = useT();
   return (
     <div className="field new-col" id="new-roles">
       <div className="row between">
-        <span>역할</span>
+        <span>{t.common.roles}</span>
         {editing ? (
           <span className="row">
-            <button type="button" className="small" id="new-solo-recommend" onClick={() => { setSoloLevel(recommendLevels().lead); setSoloModel(null); }}>추천으로</button>
-            <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>완료</button>
+            <button type="button" className="small" id="new-solo-recommend" onClick={() => { setSoloLevel(recommendLevels().lead); setSoloModel(null); }}>{t.common.resetRecommended}</button>
+            <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>{t.common.done}</button>
           </span>
         ) : (
-          <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>바꾸기</button>
+          <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>{t.common.change}</button>
         )}
       </div>
       <div className="panel">
@@ -224,15 +229,15 @@ function NewSoloRoles({ editing, setSoloLevel, setSoloModel, setEditing, solo, a
       {editing && (
         <>
           <label className="field">
-            <span>추론 수준</span>
+            <span>{t.common.reasoning}</span>
             <select id="new-solo-level" disabled={solo === "gemini"} value={soloShown} onChange={(e) => setSoloLevel(e.target.value as Level)}>
               {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
             </select>
           </label>
           <label className="field">
-            <span>모델</span>
+            <span>{t.common.model}</span>
             <select id="new-solo-model" value={soloModel ?? ""} onChange={(e) => setSoloModel(e.target.value || null)}>
-              <option value="">{["추천", modelName(solo, resolveModel(solo, soloShown, null, catalog), catalog)].filter(Boolean).join(": ")}</option>
+              <option value="">{[t.common.recommend, modelName(solo, resolveModel(solo, soloShown, null, catalog), catalog)].filter(Boolean).join(": ")}</option>
               {catalog[solo].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
             </select>
           </label>

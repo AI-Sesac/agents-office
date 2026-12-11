@@ -1,3 +1,4 @@
+import { useT } from "./hooks/useT";
 import { startLang } from "./i18n/lang";
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -12,10 +13,11 @@ startLang();
 
 /** 화면을 그리다 멈췄거나 뒤쪽에 붙지 못했을 때. 빈 창으로 두지 않고 다시 열 단추를 둔다. */
 function Crash() {
+  const t = useT();
   return (
     <div className="fail whole" id="crash" role="alert">
-      <span>문제가 생겼습니다.</span>
-      <button className="primary" id="crash-reload" onClick={() => location.reload()}>다시 열기</button>
+      <span>{t.common.crash}</span>
+      <button className="primary" id="crash-reload" onClick={() => location.reload()}>{t.common.reopen}</button>
     </div>
   );
 }

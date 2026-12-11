@@ -1,3 +1,4 @@
+import { useT } from "../../hooks/useT";
 import { Fragment, Suspense, type CSSProperties, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { Backend, TermInfo } from "../../backend";
 import { doing } from "../../chatview";
@@ -56,6 +57,7 @@ export function ChatPane({
   reply: Message | null;
   loadTerms: () => void;
 }) {
+  const t = useT();
   const { setLog, onScroll, onWheel, toEnd, followEnd, atEnd, spot, firstNewId, win, windowed, users } = scroll;
   return (
       <main className="chat" data-pane={pane}
@@ -67,14 +69,14 @@ export function ChatPane({
       } as CSSProperties}>
         {loadFailed && (
           <div className="fail" id="load-failed">
-            <span className="icon-label"><Glyph name="alert" size={18} className="warn" />불러오지 못했습니다.</span>
-            <button className="with-icon" id="load-retry" onClick={loadRooms}><Glyph name="refresh" size={16} />다시</button>
+            <span className="icon-label"><Glyph name="alert" size={18} className="warn" />{t.shell.loadFailed}</span>
+            <button className="with-icon" id="load-retry" onClick={loadRooms}><Glyph name="refresh" size={16} />{t.common.retry}</button>
           </div>
         )}
         {rooms && rooms.length === 0 && (
           <div className="empty" id="empty">
-            <button className="primary with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={20} />새 방</button>
-            <button type="button" id="empty-tour" onClick={replayTour}>시작 가이드</button>
+            <button className="primary with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={20} />{t.common.newRoom}</button>
+            <button type="button" id="empty-tour" onClick={replayTour}>{t.tour.title}</button>
           </div>
         )}
         {room && (
@@ -91,7 +93,7 @@ export function ChatPane({
             <div className="log" id="log" ref={setLog} onScroll={() => onScroll()} onWheel={onWheel} style={windowed ? { overflowAnchor: "none" } : undefined}>
               {messages.slice(win.from, win.to).map((m) => (
                 <Fragment key={m.id}>
-                  {m.id === firstNewId && <div className="new-line" id="new-line"><span>새 메시지</span></div>}
+                  {m.id === firstNewId && <div className="new-line" id="new-line"><span>{t.chat.newMessages}</span></div>}
                   <MessageRow m={m} quote={byId.get(m.replyTo ?? "") ?? null} sample={sample} h={hands}
                     refsTick={refsRows.has(m) ? refsTick : null} dayTick={dayTick} />
                 </Fragment>
@@ -110,21 +112,21 @@ export function ChatPane({
                   {who && <b className="who" id="problem-who" data-ai={who}><i className={"dot " + who} />{AI_NAME[who]}</b>}
                   {/* 서버 오류면 서버가 낸 상태 코드를 붙인다(예: "서버 오류 (529)"). 원인을 찾아볼 때 쓴다. */}
                   <span>{PROBLEM_NAME[problem]}{code ? ` (${code})` : ""}</span>
-                  {problem === "auth" && <button id="problem-login" className="small" onClick={() => setSheet("ai")}>로그인</button>}
-                  <button id="retry" className="small with-icon" onClick={() => talk.retry(room)}><Glyph name="refresh" size={16} />다시</button>
+                  {problem === "auth" && <button id="problem-login" className="small" onClick={() => setSheet("ai")}>{t.common.logIn}</button>}
+                  <button id="retry" className="small with-icon" onClick={() => talk.retry(room)}><Glyph name="refresh" size={16} />{t.common.retry}</button>
                 </div>
               )}
             </div>
             {users.length >= 2 && <ChatMap users={users} spot={spot} onGo={mapGo} dayTick={dayTick} />}
             <div className="floaters">
               {!atEnd && (
-                <button type="button" id="to-end" className="icon to-end" aria-label="맨 아래로" onClick={toEnd}>
+                <button type="button" id="to-end" className="icon to-end" aria-label={t.chat.toEnd} onClick={toEnd}>
                   <Glyph name="down" />
                 </button>
               )}
             </div>
             </div>
-            {!sample && dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>여기에 놓기</b></div></div>}
+            {!sample && dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>{t.chat.drop}</b></div></div>}
             {talk.jobs(room.id).length > 0 && <JobList items={talk.jobs(room.id)} onDelete={(id) => void talk.unjob(room.id, id)} />}
             {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { followEnd(); void talk.sendNow(room, id); }} onEdit={(id) => {
               const q = talk.queue(room.id).find((x) => x.id === id);
@@ -135,7 +137,7 @@ export function ChatPane({
             }} onDelete={(id) => talk.unqueue(room.id, id)} />}
             {sample ? (
               <div className="sample-actions">
-                <button type="button" id="sample-new" className="primary with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={20} />새 방</button>
+                <button type="button" id="sample-new" className="primary with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={20} />{t.common.newRoom}</button>
               </div>
             ) : <Composer key={room.id} backend={backend} room={room} drafts={drafts.current} busy={!!busy} suggest={talk.next(room.id)} since={busy ? Math.min(...[live, work].filter((x) => x !== null).map((x) => x!.began)) : null} pull={pull} reply={reply} onReply={setReply} onSend={(body, files, replyTo) => { followEnd(); talk.say(room, body, files, replyTo); }} onStop={() => talk.stop(room.id)} />}
             </div>

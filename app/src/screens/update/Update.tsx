@@ -19,9 +19,10 @@ const UPDATE_GLYPH: Partial<Record<UpdateState["kind"], { name: GlyphName; tone:
 const BUTTON_GLYPH = { "update-run": "download", "update-retry": "refresh", "update-manual": "external" } as const;
 
 export function UpdateLine({ state, working, updater, backend, isWorking, prefix = "", copy }: {
-  prefix?: string; copy?: Dict["settings"]["updateLine"]; state: UpdateState; working: boolean; updater: ReturnType<typeof createUpdater>; backend: Backend; isWorking: () => boolean;
+  prefix?: string; copy?: Dict["update"]; state: UpdateState; working: boolean; updater: ReturnType<typeof createUpdater>; backend: Backend; isWorking: () => boolean;
 }) {
-  const view = line(state, working, copy);
+  const t = useT().update;
+  const view = line(state, working, copy ?? t);
   if (!view) return null;
   const { text, buttons, percent } = view;
   const kind = state.kind === "ask" ? state.ready.kind : state.kind;
@@ -44,7 +45,7 @@ export function UpdateLine({ state, working, updater, backend, isWorking, prefix
         ))}
       </div>}
       {percent != null && (
-        <span id={prefix + "update-progress"} className="track" role="progressbar" aria-label={copy?.downloading ?? "받는 중"} aria-valuenow={percent}>
+        <span id={prefix + "update-progress"} className="track" role="progressbar" aria-label={(copy ?? t).downloading} aria-valuenow={percent}>
           <span className="fill" style={{ width: `${percent}%` }} />
         </span>
       )}
@@ -53,13 +54,13 @@ export function UpdateLine({ state, working, updater, backend, isWorking, prefix
 }
 
 export function SettingsUpdateLine(props: Omit<ComponentProps<typeof UpdateLine>, "prefix" | "copy">) {
-  const t = useT().settings;
-  return <UpdateLine {...props} prefix="settings-" copy={t.updateLine} />;
+  return <UpdateLine {...props} prefix="settings-" />;
 }
 
 export function UpdateAsk({ state, working, onConfirm, onClose }: {
   state: Extract<UpdateState, { kind: "ask" }>; working: boolean; onConfirm: () => void; onClose: () => void;
 }) {
+  const t = useT().update;
   const copy = askCopy(state);
   return (
     <Veil onClose={onClose}>
@@ -71,7 +72,7 @@ export function UpdateAsk({ state, working, onConfirm, onClose }: {
         </div>
         <div className="actions">
           <button id="update-ask-cancel" type="button" autoFocus onClick={onClose}>{copy.cancel}</button>
-          <button id="update-ask-ok" type="button" className="primary with-icon" disabled={working} title={working ? "AI 작업 중" : undefined} onClick={onConfirm}>
+          <button id="update-ask-ok" type="button" className="primary with-icon" disabled={working} title={working ? t.working : undefined} onClick={onConfirm}>
             <Glyph name="download" size={16} />{copy.confirm}
           </button>
         </div>

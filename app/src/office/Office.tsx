@@ -1,3 +1,4 @@
+import { useT } from "../hooks/useT";
 import { useEffect, useRef, useState } from "react";
 import { Glyph, RoleIcon } from "../icons";
 import { AI_NAME, ROLE_NAME } from "../roles";
@@ -11,6 +12,7 @@ import { DESK_Z, createStage, type Stage } from "./stage";
  * onOpen을 주면 대화 화면 옆에 두는 작은 오피스가 된다. 이름표가 없고 움직이지 않으며, 누르면 큰 오피스로 간다.
  */
 export default function Office({ roomId, seats, look, solo, onOpen, onBack }: { roomId: string | null; seats: Seat[]; look: Look; solo?: boolean; onOpen?: () => void; onBack?: () => void }) {
+  const t = useT();
   const mini = !!onOpen;
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<Stage | null>(null);
@@ -51,7 +53,7 @@ export default function Office({ roomId, seats, look, solo, onOpen, onBack }: { 
   const working = seats.filter((s) => s.state === "working").map((s) => s.role).join(" ");
   if (mini) {
     return (
-      <button type="button" className="office mini" id="office-mini" aria-label="오피스" data-ready={ready || undefined} data-room={roomId ?? undefined} data-working={working} onClick={onOpen}>
+      <button type="button" className="office mini" id="office-mini" aria-label={t.office.title} data-ready={ready || undefined} data-room={roomId ?? undefined} data-working={working} onClick={onOpen}>
         <canvas ref={canvas} />
         {/* 자리가 좁아 역할은 그림으로 보인다(아래 역할 목록의 그림과 같다). 상태는 점으로 보인다. */}
         <span className="tags" ref={tags}>
@@ -69,7 +71,7 @@ export default function Office({ roomId, seats, look, solo, onOpen, onBack }: { 
     <div className="office" id="office" data-ready={ready || undefined} data-room={roomId ?? undefined} data-working={working}>
       <canvas ref={canvas} />
       {/* 오피스는 대화 화면의 작은 오피스를 눌러 들어온다. 돌아가는 길은 이 버튼과 Esc. */}
-      <button type="button" className="office-back" id="view-chat" onClick={onBack}><Glyph name="back" size={18} />대화</button>
+      <button type="button" className="office-back" id="view-chat" onClick={onBack}><Glyph name="back" size={18} />{t.common.chat}</button>
       <div className="tags" ref={tags as React.RefObject<HTMLDivElement>}>
         {ready && seats.map((s) => (
           <span key={s.role} className={"tag seat-tag " + s.state} data-office-role={s.role} data-office-ai={s.ai} data-state={s.state} data-at={`${s.x},${s.state === "off" ? 1.25 : 1.5},${DESK_Z - 0.6}`}>

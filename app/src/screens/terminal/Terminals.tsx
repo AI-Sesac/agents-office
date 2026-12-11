@@ -1,3 +1,4 @@
+import { useT } from "../../hooks/useT";
 /**
  * 방의 터미널 탭. 터미널마다 화면(xterm.js)을 하나씩 만들어 두고, 탭을 바꾸거나 방을 오가도 다시 쓴다.
  * 키는 화면에서 친 것도, 팀장이 보낸 것도 같은 터미널로 들어간다. (docs/기술명세.md 4.13)
@@ -67,9 +68,8 @@ function drop(id: string) {
   views.delete(id);
 }
 
-const name = (t: TermInfo) => `${t.n}: ${t.command ?? "셸"}`;
-
 export default function Terminals({ backend, room, terms, onChanged }: { backend: Backend; room: Room; terms: TermInfo[]; onChanged: () => void }) {
+  const { terminal, common } = useT();
   listen(backend);
   const [sel, setSel] = useState<string | null>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -122,7 +122,7 @@ export default function Terminals({ backend, room, terms, onChanged }: { backend
   if (!current) {
     return (
       <div className="empty" id="term-empty">
-        <button className="primary with-icon" id="term-new" onClick={open}><Glyph name="plus" />새 터미널</button>
+        <button className="primary with-icon" id="term-new" onClick={open}><Glyph name="plus" />{terminal.newTerminal}</button>
       </div>
     );
   }
@@ -132,13 +132,13 @@ export default function Terminals({ backend, room, terms, onChanged }: { backend
         <div className="term-tabs" id="term-tabs" role="tablist">
           {terms.map((t) => (
             <button key={t.id} type="button" role="tab" className="small" data-term-tab={t.n} data-running={t.running} aria-selected={t.id === current.id} title={t.command ?? undefined} onClick={() => setSel(t.id)}>
-              {name(t)}
-              {!t.running && " (끝남)"}
+              {`${t.n}: ${t.command ?? terminal.shell}`}
+              {!t.running && terminal.ended}
             </button>
           ))}
-          <button type="button" id="term-new" className="icon" aria-label="새 터미널" title="새 터미널" onClick={open}><Glyph name="plus" /></button>
+          <button type="button" id="term-new" className="icon" aria-label={terminal.newTerminal} title={terminal.newTerminal} onClick={open}><Glyph name="plus" /></button>
         </div>
-        <button type="button" id="term-close" className="small with-icon" onClick={() => close(current)}><Glyph name="x" size={16} />닫기</button>
+        <button type="button" id="term-close" className="small with-icon" onClick={() => close(current)}><Glyph name="x" size={16} />{common.close}</button>
       </div>
       <div className="term-host" id="term-host" ref={host} />
     </div>

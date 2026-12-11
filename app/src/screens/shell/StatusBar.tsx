@@ -1,3 +1,4 @@
+import { useT } from "../../hooks/useT";
 import type { ComponentProps } from "react";
 import { Bar } from "../../components/Bar";
 import { Glyph } from "../../icons";
@@ -22,10 +23,11 @@ export function StatusBar({
   done: ComponentProps<typeof Others>["done"];
   setCurrentId: (id: string) => void;
 }) {
+  const t = useT();
   return (
       <footer id="statusbar" className="statusbar">
         {sideRailed ? (
-          <div id="rail-ais" className="bar-start" role="group" aria-label="내 AI">
+          <div id="rail-ais" className="bar-start" role="group" aria-label={t.common.myAis}>
             <div className="usage-sum">
               {AIS.map((ai) => {
                 const status = statuses[ai];
@@ -45,7 +47,7 @@ export function StatusBar({
                 );
               })}
             </div>
-            <button type="button" id="rail-ai-manage" className="small with-icon" onClick={() => openAiSetup()}><Glyph name="plug" size={16} />관리</button>
+            <button type="button" id="rail-ai-manage" className="small with-icon" onClick={() => openAiSetup()}><Glyph name="plug" size={16} />{t.common.manage}</button>
           </div>
         ) : (
           <div id="bar-room" className="bar-start">

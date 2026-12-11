@@ -1,4 +1,4 @@
-import { savedLang, setLang, tr, type LangChoice } from "../../i18n/lang";
+import { savedLang, setLang, type LangChoice } from "../../i18n/lang";
 import { useT } from "../../hooks/useT";
 import type { McpAi, McpServer } from "../../backend";
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
@@ -22,7 +22,7 @@ const SETTINGS_THEME_MODES: ThemeMode[] = ["system", ...THEME_IDS];
 const SETTINGS_THEME_ICONS: Partial<Record<ThemeMode, GlyphName>> = { system: "monitor", light: "sun", dark: "moon" };
 
 function RoomSettings({ backend }: { backend: Backend }) {
-  const t = useT().settings;
+  const { settings: t, common } = useT();
   const [folder, setFolder] = useState<{ path: string; defaultPath: string } | null>(null);
   const [roomMode, setRoomMode] = useState(() => parseRoomMode(localStorage.getItem(ROOM_MODE_KEY)));
   const [busy, setBusy] = useState(false);
@@ -65,7 +65,7 @@ function RoomSettings({ backend }: { backend: Backend }) {
         <p className="settings-desc">{t.baseDesc}</p>
         <div className="row settings-row">
           <output id="settings-base" className="box path" aria-labelledby="settings-base-label">{folder && (showPath(folder.path) || folder.path)}</output>
-          <button type="button" id="settings-base-pick" disabled={!folder || busy} onClick={() => void changeFolder(false)}>{t.change}</button>
+          <button type="button" id="settings-base-pick" disabled={!folder || busy} onClick={() => void changeFolder(false)}>{common.change}</button>
           <button type="button" id="settings-base-reset" disabled={!folder || busy || folder.path === folder.defaultPath} onClick={() => void changeFolder(true)}>{t.reset}</button>
         </div>
         {(error || hasHangul(folder?.path ?? "")) && <p id="settings-base-error" className="fail" role="alert">{error ? t[error] : t.baseHangul}</p>}
@@ -74,7 +74,7 @@ function RoomSettings({ backend }: { backend: Backend }) {
         <h3 id="settings-mode-label">{t.roomMode}</h3>
         <p className="settings-desc">{t.roomModeDesc}</p>
         <div className="views" role="group" aria-labelledby="settings-mode-label">
-          <button type="button" id="settings-mode-team" aria-pressed={roomMode === "team"} onClick={() => pickMode("team")}>{t.team}</button>
+          <button type="button" id="settings-mode-team" aria-pressed={roomMode === "team"} onClick={() => pickMode("team")}>{common.team}</button>
           <button type="button" id="settings-mode-solo" aria-pressed={roomMode === "solo"} onClick={() => pickMode("solo")}>{t.solo}</button>
         </div>
       </section>
@@ -180,7 +180,7 @@ function HookSwitch({ backend, ai, id, on, setOn, pending, note }: {
 function McpSwitch({ ai, server, locked, ready, backend, saved, refresh }: {
   ai: McpAi; server: McpServer; locked: boolean; ready: boolean; backend: Backend; saved: (on: boolean) => void; refresh: () => void;
 }) {
-  const t = useT().settings;
+  const { settings: t, common } = useT();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
@@ -239,13 +239,13 @@ function McpSwitch({ ai, server, locked, ready, backend, saved, refresh }: {
           {detail && <span className="settings-item-state">({detail})</span>}
         </div>
         {fix?.kind === "note" && <p className="settings-desc">{fix.text}</p>}
-        {fix && loginFailed && <p className="fail settings-fail" role="alert">{t.mcpLoginFailed}</p>}
+        {fix && loginFailed && <p className="fail settings-fail" role="alert">{common.loginFailed}</p>}
         {failed && <p className="fail settings-fail" role="alert">{t.mcpSaveFailed}</p>}
       </div>
       {fix?.kind === "open" && <button type="button" className="small" data-mcp-open={server.name} disabled={busy}
         onClick={() => void backend.openLoginUrl(fix.url).catch(() => {})}>{t.open}</button>}
       {fix?.kind === "login" && <button type="button" className="small" data-mcp-login={server.name} disabled={busy}
-        onClick={() => void login()}>{loggingIn ? t.cancel : t.logIn}</button>}
+        onClick={() => void login()}>{loggingIn ? common.cancel : common.logIn}</button>}
       <Switch label={label} on={server.on} disabled={busy || locked || loggingIn} onToggle={() => void toggle()}
         data-mcp-ai={ai} data-mcp-name={server.name} />
     </div>
@@ -253,7 +253,7 @@ function McpSwitch({ ai, server, locked, ready, backend, saved, refresh }: {
 }
 
 function McpGroup({ ai, id, hooks, ready, backend, onMcp }: { ai: McpAi; id: string; hooks: boolean | null; ready: boolean; backend: Backend; onMcp: (ai: McpAi, alert: boolean) => void }) {
-  const t = useT().settings;
+  const { settings: t, common } = useT();
   const [servers, setServers] = useState<McpServer[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -295,10 +295,10 @@ function McpGroup({ ai, id, hooks, ready, backend, onMcp }: { ai: McpAi; id: str
     <div id={id} className="settings-items" role="group" aria-label={name}>
       <div className="settings-item settings-mcp-head">
         <h4 className="settings-item-text">{name}{hooks === false ? t.hooksOff : ""}</h4>
-        <RefreshButton data-mcp-refresh={ai} label={t.mcpRefresh(name)} title={t.refresh} busy={loading} disabled={hooks !== true}
+        <RefreshButton data-mcp-refresh={ai} label={t.mcpRefresh(name)} busy={loading} disabled={hooks !== true}
           onClick={refresh} />
       </div>
-      {loading && !servers && <span className="settings-empty" role="status">{t.checking}</span>}
+      {loading && !servers && <span className="settings-empty" role="status">{common.checking}</span>}
       {servers?.length === 0 && <span className="settings-empty">{t.empty}</span>}
       {servers?.map((server) => (
         <McpSwitch key={server.name} ai={ai} backend={backend} locked={hooks !== true} ready={ready} refresh={refresh}
@@ -310,7 +310,7 @@ function McpGroup({ ai, id, hooks, ready, backend, onMcp }: { ai: McpAi; id: str
   );
 }
 
-type SettingsError = "baseReadFailed" | "baseHangul" | "baseChangeFailed" | "allowReadFailed" | "allowChangeFailed" | "hooksReadFailed" | "hooksSaveFailed";
+type SettingsError = "baseHangul" | "baseReadFailed" | "baseChangeFailed" | "allowReadFailed" | "allowChangeFailed" | "hooksReadFailed" | "hooksSaveFailed";
 
 type BrowserMessage = "browserReadFailed" | "browserSaveFailed" | "browserClearFailed" | "browserCleared" | "browserGetFailed" | "browserOpenFailed" | "browserOpened";
 
@@ -371,7 +371,7 @@ function ControlSettings({ backend, codexPending, onHooks, onMcp, mcpAis, onHook
       <section aria-labelledby="settings-hooks-title">
         <div className="settings-item settings-hooks-head">
           <h3 id="settings-hooks-title" className="settings-item-text">{t.hooksTitle}</h3>
-          <RefreshButton id="settings-hooks-refresh" label={t.hooksRefresh} title={t.refresh} busy={hooksChecking}
+          <RefreshButton id="settings-hooks-refresh" label={t.hooksRefresh} busy={hooksChecking}
             disabled={codexHooks !== true} onClick={() => void refreshHooks()} />
         </div>
         <div className="settings-items">
@@ -434,7 +434,7 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
     notifyTimer.current = setTimeout(async () => {
       notifyTimer.current = null;
       setNotifyLine("sending");
-      const sent = await backend.notify(TEST_NOTICE.title, tr().settings.notifyBody).then(() => true, () => false);
+      const sent = await backend.notify(TEST_NOTICE.title, TEST_NOTICE.body).then(() => true, () => false);
       if (!signal.aborted) setNotifyLine(sent ? "sent" : "failed");
     }, 5000);
   }
@@ -449,7 +449,7 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
       <div id="settings-sheet" data-tab={tab} style={tab === "size" ? { "--settings-scale": sizeScale(size), "--settings-scale0": sizeScale(sizeAtOpen) } as CSSProperties : undefined} className="sheet settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div className="sheet-head">
           <h2 id="settings-title">{t.title}</h2>
-          <CloseButton id="settings-close" onClose={onClose} label={t.close} title={t.closeTitle} />
+          <CloseButton id="settings-close" onClose={onClose} />
         </div>
         <div className="settings-content">
           <SettingsTabs tab={tab} alert={alert} size={size} setSizeAtOpen={setSizeAtOpen} setTab={setTab} hooksAlert={hooksAlert} mcpWarning={mcpWarning} />
@@ -475,7 +475,7 @@ function BrowserSettings({ status, busy, pick, change, backend, confirmClear, cl
   change: (action: () => Promise<void>, failure: BrowserMessage, success?: BrowserMessage) => Promise<void>;
   backend: Backend; confirmClear: RefObject<HTMLDialogElement | null>; clear: () => void; line: { text: BrowserMessage | ""; failed: boolean };
 }) {
-  const t = useT().settings;
+  const { settings: t, common } = useT();
   return (
     <section aria-labelledby="settings-browser-title">
       <div className="settings-items">
@@ -509,15 +509,15 @@ function BrowserSettings({ status, busy, pick, change, backend, confirmClear, cl
             <span className="settings-item-name" id="settings-browser-login">{t.browserLogin}</span>
             <p className="settings-desc">{t.browserLoginDesc}</p>
           </div>
-          <button className="small" type="button" id="settings-browser-clear" disabled={busy} onClick={() => confirmClear.current?.showModal()}>{t.delete}</button>
+          <button className="small" type="button" id="settings-browser-clear" disabled={busy} onClick={() => confirmClear.current?.showModal()}>{common.delete}</button>
         </div>
       </div>
       <dialog ref={confirmClear} id="settings-browser-confirm" className="sheet narrow" role="alertdialog" aria-labelledby="settings-browser-confirm-title" aria-describedby="settings-browser-confirm-effect" onKeyDown={(e) => e.stopPropagation()}>
         <h2 id="settings-browser-confirm-title">{t.browserClear}</h2>
         <p id="settings-browser-confirm-effect">{t.browserClearDesc}</p>
         <div className="actions">
-          <button type="button" onClick={() => confirmClear.current?.close()}>{t.cancel}</button>
-          <button type="button" className="primary" onClick={clear}>{t.delete}</button>
+          <button type="button" onClick={() => confirmClear.current?.close()}>{common.cancel}</button>
+          <button type="button" className="primary" onClick={clear}>{common.delete}</button>
         </div>
       </dialog>
       <p id="settings-browser-line" className={line.failed ? "fail" : undefined} role={line.failed ? "alert" : "status"}>{line.text && t[line.text]}</p>

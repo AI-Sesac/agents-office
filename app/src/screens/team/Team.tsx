@@ -1,3 +1,4 @@
+import { useT } from "../../hooks/useT";
 import { useState } from "react";
 import { levelOf, modelName, resolveModel, shownModel, type Catalog } from "../../models";
 import { Glyph, RoleIcon } from "../../icons";
@@ -31,6 +32,7 @@ export function useTeam(initial: Team, catalog: Catalog): [Team, (next: Team) =>
  * can을 주면 칸 머리의 체크로 AI를 켜고 끈다(역할 창). 주지 않으면 켠 AI 가운데서만 고른다(새 방 창, AI는 위에서 고른다).
  */
 export function TeamTable({ id, team, setTeam, catalog, can }: { id: string; team: Team; setTeam: (next: Team) => void; catalog: Catalog; can?: Ai[] }) {
+  const t = useT();
   const models = team.models ?? {};
   const { ais: on, roles, levels } = team;
   const suggest = otherReviewer(roles, on);
@@ -63,8 +65,8 @@ export function TeamTable({ id, team, setTeam, catalog, can }: { id: string; tea
                   </th>
                 );
               })}
-              <th scope="col" className="plain">추론 수준</th>
-              <th scope="col" className="plain">모델</th>
+              <th scope="col" className="plain">{t.common.reasoning}</th>
+              <th scope="col" className="plain">{t.common.model}</th>
             </tr>
           </thead>
           <tbody>
@@ -86,18 +88,18 @@ export function TeamTable({ id, team, setTeam, catalog, can }: { id: string; tea
                   </td>
                 ))}
                 <td>
-                  <select aria-label={`${ROLE_NAME[role]} 추론 수준`} data-level disabled={roles[role] === "gemini"} value={levels[role]} onChange={(e) => setTeam({ ...team, levels: { ...levels, [role]: e.target.value as Level } })}>
+                  <select aria-label={t.team.reasoningFor(ROLE_NAME[role])} data-level disabled={roles[role] === "gemini"} value={levels[role]} onChange={(e) => setTeam({ ...team, levels: { ...levels, [role]: e.target.value as Level } })}>
                     {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
                   </select>
                 </td>
                 <td>
                   <select
-                    aria-label={`${ROLE_NAME[role]} 모델`}
+                    aria-label={t.team.modelFor(ROLE_NAME[role])}
                     data-model
                     value={shownModel(roles[role], models[role], catalog, levels[role]) ?? ""}
                     onChange={(e) => setTeam({ ...team, models: { ...models, [role]: e.target.value || null } })}
                   >
-                    <option value="">{["추천", modelName(roles[role], resolveModel(roles[role], levels[role], null, catalog), catalog)].filter(Boolean).join(": ")}</option>
+                    <option value="">{[t.common.recommend, modelName(roles[role], resolveModel(roles[role], levels[role], null, catalog), catalog)].filter(Boolean).join(": ")}</option>
                     {catalog[roles[role]].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
                     {shownModel(roles[role], models[role], catalog, levels[role]) && !catalog[roles[role]].some((m) => m.id === shownModel(roles[role], models[role], catalog, levels[role])) && <option value={shownModel(roles[role], models[role], catalog, levels[role])!}>{models[role]}</option>}
                   </select>
@@ -108,8 +110,8 @@ export function TeamTable({ id, team, setTeam, catalog, can }: { id: string; tea
         </table>
         {suggest && (
           <div className="notice" id={`${id}-notice`}>
-            <span className="icon-label"><Glyph name="alert" size={18} className="warn" />만들기와 검토가 같은 AI입니다</span>
-            <button type="button" id={`${id}-fix`} onClick={() => setTeam({ ...team, roles: { ...roles, review: suggest } })}>검토를 {AI_NAME[suggest]}로 변경</button>
+            <span className="icon-label"><Glyph name="alert" size={18} className="warn" />{t.team.sameReviewer}</span>
+            <button type="button" id={`${id}-fix`} onClick={() => setTeam({ ...team, roles: { ...roles, review: suggest } })}>{t.team.changeReviewer(AI_NAME[suggest])}</button>
           </div>
         )}
     </>
@@ -117,6 +119,7 @@ export function TeamTable({ id, team, setTeam, catalog, can }: { id: string; tea
 }
 
 export function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Partial<Statuses>; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
+  const t = useT();
   const [team, setTeam] = useTeam({ ais: room.ais, roles: room.roles, levels: room.levels, models: room.models ?? {} }, catalog);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -136,14 +139,14 @@ export function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: 
   return (
     <Veil onClose={onClose}>
       <form className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="roles-title" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <h2 id="roles-title">역할</h2>
+        <h2 id="roles-title">{t.common.roles}</h2>
         <TeamTable id="team" team={team} setTeam={setTeam} catalog={catalog} can={usable(statuses)} />
-        {failed && <p id="team-failed" className="problem" role="alert">저장하지 못했습니다.</p>}
+        {failed && <p id="team-failed" className="problem" role="alert">{t.common.saveFailed}</p>}
         <div className="actions spread">
-          <button type="button" id="team-recommend" onClick={() => setTeam({ ais: on, roles: recommendRoles(on), levels: recommendLevels(), models: {} })}>추천으로</button>
+          <button type="button" id="team-recommend" onClick={() => setTeam({ ais: on, roles: recommendRoles(on), levels: recommendLevels(), models: {} })}>{t.common.resetRecommended}</button>
           <div className="row">
-            <button type="button" id="team-cancel" onClick={onClose}>취소</button>
-            <button type="submit" id="team-save" className="primary" disabled={busy}>저장</button>
+            <button type="button" id="team-cancel" onClick={onClose}>{t.common.cancel}</button>
+            <button type="submit" id="team-save" className="primary" disabled={busy}>{t.common.save}</button>
           </div>
         </div>
       </form>
@@ -153,6 +156,7 @@ export function RoleSheet({ room, statuses, catalog, onSave, onClose }: { room: 
 
 /** 1:1 방의 AI 화면: AI 하나와 그 추론 수준, 모델을 고른다. 저장은 팀과 같은 모양으로 한다(네 역할을 모두 그 AI가 맡는다). */
 export function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: Room; statuses: Partial<Statuses>; catalog: Catalog; onSave: (team: Team) => Promise<void>; onClose: () => void }) {
+  const t = useT();
   const [ai, setAi] = useState<Ai>(room.roles.lead);
   const [level, setLevel] = useState<Level>(room.levels.lead);
   const [model, setModel] = useState<string | null>(room.models?.lead ?? null);
@@ -177,7 +181,7 @@ export function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: 
   return (
     <Veil onClose={onClose}>
       <form className="sheet" id="solo-sheet" role="dialog" aria-modal="true" aria-labelledby="solo-title" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <h2 id="solo-title">역할</h2>
+        <h2 id="solo-title">{t.common.roles}</h2>
         <fieldset className="field">
           <legend>AI</legend>
           <div className="checks">
@@ -190,23 +194,23 @@ export function SoloSheet({ room, statuses, catalog, onSave, onClose }: { room: 
           </div>
         </fieldset>
         <label className="field">
-          <span>추론 수준</span>
+          <span>{t.common.reasoning}</span>
           <select id="solo-level" disabled={ai === "gemini"} value={shown} onChange={(e) => setLevel(e.target.value as Level)}>
             {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
           </select>
         </label>
         <label className="field">
-          <span>모델</span>
+          <span>{t.common.model}</span>
           <select id="solo-model" value={shownModel(ai, model, catalog, shown) ?? ""} onChange={(e) => setModel(e.target.value || null)}>
-            <option value="">{["추천", modelName(ai, resolveModel(ai, shown, null, catalog), catalog)].filter(Boolean).join(": ")}</option>
+            <option value="">{[t.common.recommend, modelName(ai, resolveModel(ai, shown, null, catalog), catalog)].filter(Boolean).join(": ")}</option>
             {catalog[ai].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
             {shownModel(ai, model, catalog, shown) && !catalog[ai].some((m) => m.id === shownModel(ai, model, catalog, shown)) && <option value={shownModel(ai, model, catalog, shown)!}>{model}</option>}
           </select>
         </label>
-        {failed && <p id="solo-failed" className="problem" role="alert">저장하지 못했습니다.</p>}
+        {failed && <p id="solo-failed" className="problem" role="alert">{t.common.saveFailed}</p>}
         <div className="actions">
-          <button type="button" id="solo-cancel" onClick={onClose}>취소</button>
-          <button type="submit" id="solo-save" className="primary" disabled={busy}>저장</button>
+          <button type="button" id="solo-cancel" onClick={onClose}>{t.common.cancel}</button>
+          <button type="submit" id="solo-save" className="primary" disabled={busy}>{t.common.save}</button>
         </div>
       </form>
     </Veil>

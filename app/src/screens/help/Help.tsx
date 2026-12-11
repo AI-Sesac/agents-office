@@ -1,3 +1,4 @@
+import { useT } from "../../hooks/useT";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Doc } from "../../markdown";
 import { HELP_FAQ, HELP_MANUAL, HELP_TABS, helpDocs, helpKeys, searchHelp, type HelpTab } from "../../help";
@@ -10,6 +11,7 @@ const HELP_DOCS = helpDocs(ON_WINDOWS);
 const HELP_KEYS = helpKeys(ON_WINDOWS);
 
 export function Help({ onClose, onTour }: { onClose: () => void; onTour: () => void }) {
+  const t = useT();
   const [tab, setTab] = useState<HelpTab>("start");
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState<string | null>(null);
@@ -47,19 +49,19 @@ export function Help({ onClose, onTour }: { onClose: () => void; onTour: () => v
           else if (!e.repeat) onClose();
         }}>
         <div className="sheet-head">
-          <h2 id="help-title">도움말</h2>
+          <h2 id="help-title">{t.common.help}</h2>
           <CloseButton id="help-close" onClose={onClose} />
         </div>
         <div className="settings-content help-content">
           <div className="help-tabs">
-            <input id="help-search" type="search" aria-label="도움말 검색" placeholder="검색" value={query}
+            <input id="help-search" type="search" aria-label={t.help.searchLabel} placeholder={t.help.search} value={query}
               onChange={(e) => { setTarget(null); setQuery(e.target.value); }} />
             <div className="help-tab-list settings-tabs" role="group" aria-labelledby="help-title">
               {(Object.keys(HELP_TABS) as HelpTab[]).map((id) => (
                 <button type="button" key={id} id={`help-tab-${id}`} aria-pressed={tab === id} onClick={() => show(id)}>{HELP_TABS[id]}</button>
               ))}
             </div>
-            <button type="button" id="help-tour" onClick={onTour}>시작 가이드 다시 보기</button>
+            <button type="button" id="help-tour" onClick={onTour}>{t.help.replayTour}</button>
           </div>
           <div className="help-body md" id="help-body" data-tab={tab} ref={body} role="region"
             aria-labelledby={searching ? "help-search" : `help-tab-${tab}`}>
@@ -73,7 +75,7 @@ export function Help({ onClose, onTour }: { onClose: () => void; onTour: () => v
                     </button>
                   </li>
                 ))}
-              </ul> : <p role="status">결과 없음</p>
+              </ul> : <p role="status">{t.help.noResults}</p>
             ) : tab === "keys" ? (
               HELP_KEYS.map(({ group, rows }) => (
                 <section className="help-keys" key={group}>
@@ -85,7 +87,7 @@ export function Help({ onClose, onTour }: { onClose: () => void; onTour: () => v
                           <th scope="row">{label}</th>
                           <td>{keys.map((chord, i) => (
                             <Fragment key={i}>
-                              {i > 0 && <span className="help-key-or">또는</span>}
+                              {i > 0 && <span className="help-key-or">{t.help.or}</span>}
                               <span className="help-chord">{chord.map((key) => <kbd key={key}>{key}</kbd>)}</span>
                             </Fragment>
                           ))}</td>

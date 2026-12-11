@@ -1,3 +1,4 @@
+import { useT } from "../../hooks/useT";
 import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "../../attach";
 import { Md } from "../../markdown";
@@ -23,6 +24,7 @@ const NO_DRAFT: Draft = { text: "", files: [] };
  * 파일을 넣는 길은 넷이다: + 버튼, 끌어다 놓기, @로 방 폴더의 파일 고르기, 붙여넣기.
  */
 export function Composer({ backend, room, drafts, busy, since, suggest, pull, reply, onReply, onSend, onStop }: { backend: Backend; room: Room; drafts: Map<string, Draft>; busy: boolean; since: number | null; suggest: string | null; pull: { n: number; body: string; files: string[] }; reply: Message | null; onReply: (m: Message | null) => void; onSend: (body: string, files: string[], replyTo: string | null) => void; onStop: () => void }) {
+  const t = useT();
   // 쓰던 것은 방마다 drafts에 남는다. 입력칸이 화면에서 빠졌다가(터미널, 오피스, 다른 방) 돌아오면 거기서 받는다.
   const [{ text, files }, setDraft] = useState(() => drafts.get(room.id) ?? NO_DRAFT);
   const change = (f: (d: Draft) => Partial<Draft>) => {
@@ -131,8 +133,8 @@ export function Composer({ backend, room, drafts, busy, since, suggest, pull, re
         <textarea
           id="msg"
           ref={input}
-          aria-label="메시지"
-          placeholder={suggest ?? "메시지"}
+          aria-label={t.chat.message}
+          placeholder={suggest ?? t.chat.message}
           rows={1}
           value={text}
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setActive(0); }}
@@ -183,11 +185,12 @@ function FileChoices({ matches, active, pickAt }: { matches: string[]; active: n
 }
 
 function Replying({ reply, onReply }: { reply: Message; onReply: (m: Message | null) => void; }) {
+  const t = useT();
   return (
     <div className="replying" id="replying" data-reply-to={reply.id}>
       <Glyph name="reply" size={18} />
       <div><b>{speaker(reply)}</b><span>{snippet(reply)}</span></div>
-      <button type="button" className="bare" id="reply-cancel" aria-label="답글 취소" onClick={() => onReply(null)}>
+      <button type="button" className="bare" id="reply-cancel" aria-label={t.chat.cancelReply} onClick={() => onReply(null)}>
         <Glyph name="x" size={16} />
       </button>
     </div>
@@ -206,9 +209,10 @@ function ComposerTools({ attach, backend, text, suggest, busy, since, body, file
   attach: (sources: string[]) => Promise<void>; backend: Backend; text: string; suggest: string | null;
   busy: boolean; since: number | null; body: string; files: string[]; onStop: () => void;
 }) {
+  const t = useT();
   return (
     <div className="row between">
-      <button type="button" id="attach" className="icon" aria-label="파일 넣기" onClick={async () => attach(await backend.pickFiles())}>
+      <button type="button" id="attach" className="icon" aria-label={t.chat.attach} onClick={async () => attach(await backend.pickFiles())}>
         <Glyph name="plus" />
       </button>
       {!text && suggest && <kbd className="tab-hint" id="next-tab">Tab</kbd>}
@@ -216,17 +220,16 @@ function ComposerTools({ attach, backend, text, suggest, busy, since, body, file
         {/* 일하는 동안: 도는 표시, "작업 중", 흐른 시간. 대화를 위로 올려 읽는 중이어도 여기서 보인다. */}
         {busy && since !== null && (
           <span className="working" id="working">
-            <i className="dot s-working" />작업 중
-            <Elapsed key={since} since={since} />
+            <i className="dot s-working" />{t.chat.working}<Elapsed key={since} since={since} />
           </span>
         )}
         {busy && (
-          <button type="button" id="stop" className={"icon" + (body || files.length > 0 ? "" : " primary")} aria-label="멈추기" title="멈추기" onClick={onStop}>
+          <button type="button" id="stop" className={"icon" + (body || files.length > 0 ? "" : " primary")} aria-label={t.chat.stop} title={t.chat.stop} onClick={onStop}>
             <Glyph name="stop" />
           </button>
         )}
         {(!busy || body || files.length > 0) && (
-          <button type="submit" id="send" className="icon primary" aria-label="보내기" disabled={!body && files.length === 0}>
+          <button type="submit" id="send" className="icon primary" aria-label={t.chat.send} disabled={!body && files.length === 0}>
             <Glyph name="up" />
           </button>
         )}
@@ -242,6 +245,7 @@ const CARD_GLYPH: Record<Exclude<ConfirmKind, "plan">, GlyphName> = {
 
 /** 확인 카드 하나. 무엇을 하는지, 하면 어떻게 되는지, 실행과 나중에. 나중에로 둔 카드는 삭제할 수 있다. (docs/기획서.md 6.5) */
 export function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (approve: boolean, remember?: boolean) => void; onDismiss: () => void }) {
+  const t = useT();
   const waiting = card.status === "pending" || card.status === "later";
   // 실행 카드의 프로그램을 이 방에서 계속 허용한다. 무엇이든 돌릴 수 있는 프로그램은 고를 수 없다.
   const key = allowKey(card);
@@ -254,7 +258,7 @@ export function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (
         <ul className="files">{card.detail.split("\n").map((f) => <li key={f}>{fileName(f)}</li>)}</ul>
       ) : card.kind === "plan" || card.kind === "halt" || card.kind === "browse" ? (
         <details>
-          <summary>{kind === "browse" ? "주소" : "자세히"}</summary>
+          <summary>{kind === "browse" ? t.chat.address : t.chat.details}</summary>
           <pre>{card.detail}</pre>
         </details>
       ) : (
@@ -263,13 +267,13 @@ export function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (
       {waiting ? (
         <div className="row">
           <button className="primary grow" data-approve onClick={() => onDecide(true)}>{ACTION[kind]}</button>
-          {key && <button data-remember onClick={() => onDecide(true, true)}>{kind === "browse" ? "계속 허용" : `${key} 계속 허용`}</button>}
-          {card.status === "pending" && <button data-later onClick={() => onDecide(false)}>나중에</button>}
-          {card.status === "later" && <button data-dismiss onClick={onDismiss}>삭제</button>}
+          {key && <button data-remember onClick={() => onDecide(true, true)}>{kind === "browse" ? t.chat.allow : t.chat.allowCommand(key)}</button>}
+          {card.status === "pending" && <button data-later onClick={() => onDecide(false)}>{t.common.later}</button>}
+          {card.status === "later" && <button data-dismiss onClick={onDismiss}>{t.common.delete}</button>}
         </div>
       ) : (
         // 승인한 실행 카드는 작업 줄에서 차례를 기다린다.
-        <span className="note"><i className={card.status === "approved" ? "dot s-waiting" : "dot s-working"} />{card.status === "approved" ? "대기 중" : "실행 중"}</span>
+        <span className="note"><i className={card.status === "approved" ? "dot s-waiting" : "dot s-working"} />{card.status === "approved" ? t.chat.waiting : t.chat.running}</span>
       )}
     </li>
   );
@@ -277,6 +281,7 @@ export function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (
 
 /** 말 아래의 버튼 줄: 답글, 복사, 남긴 시각. 평소에는 숨어 있다가 그 말에 포인터를 올리거나 키보드로 닿으면 보인다. */
 export function Acts({ id, at, onReply, onCopy }: { id: string; at: string; onReply?: () => void; onCopy: () => Promise<void> }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -285,10 +290,10 @@ export function Acts({ id, at, onReply, onCopy }: { id: string; at: string; onRe
   }, [copied]);
   return (
     <div className="acts">
-      {onReply && <button type="button" className="bare act" aria-label="답글" data-reply={id} onClick={onReply}>
+      {onReply && <button type="button" className="bare act" aria-label={t.common.reply} data-reply={id} onClick={onReply}>
         <Glyph name="reply" size={18} />
       </button>}
-      <button type="button" className="bare act" aria-label="복사" data-copy={id} data-copied={copied || undefined} onClick={() => onCopy().then(() => setCopied(true))}>
+      <button type="button" className="bare act" aria-label={t.common.copy} data-copy={id} data-copied={copied || undefined} onClick={() => onCopy().then(() => setCopied(true))}>
         <Glyph name={copied ? "check" : "copy"} size={18} />
       </button>
       {clock(at, new Date(), true) && <time className="when" data-when={id} dateTime={at}>{clock(at, new Date(), true)}</time>}
@@ -311,6 +316,7 @@ export function Quote({ to, onGo = jump }: { to: Message; onGo?: (id: string) =>
 const MapRow = memo(function MapRow({ m, n, active, go }: {
   m: Message; n: number; active: boolean; dayTick: string; go: (id: string) => void;
 }) {
+  useT();
   return (
     <li>
       <button type="button" data-map-row={m.id} aria-current={active} onClick={() => go(m.id)}>
@@ -327,6 +333,7 @@ const MapRow = memo(function MapRow({ m, n, active, go }: {
  * 눈금에 포인터를 올리거나 키보드로 닿으면 내 말 목록이 뜨고, 찾기로 거를 수 있다. 누르면 그 말로 간다.
  */
 export const ChatMap = memo(function ChatMap({ users, spot, onGo, dayTick }: { users: Message[]; spot: number; onGo: (id: string) => void; dayTick: string }) {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -372,7 +379,7 @@ export const ChatMap = memo(function ChatMap({ users, spot, onGo, dayTick }: { u
     (document.activeElement as HTMLElement | null)?.blur();
   }, [onGo]);
   return (
-    <nav className="map" id="map" ref={nav} aria-label="대화 맵" style={{ "--map-room": `${room}px` } as React.CSSProperties}
+    <nav className="map" id="map" ref={nav} aria-label={t.chat.map} style={{ "--map-room": `${room}px` } as React.CSSProperties}
       onMouseEnter={() => {
         clearTimeout(closeTimer.current);
         if (visible) {
@@ -395,7 +402,7 @@ export const ChatMap = memo(function ChatMap({ users, spot, onGo, dayTick }: { u
       <div className="map-list" id="map-list" style={{ display: visible ? "flex" : undefined }}>
         <label className="map-find">
           <Glyph name="search" size={18} />
-          <input id="map-find" aria-label="찾기" placeholder="찾기" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input id="map-find" aria-label={t.chat.find} placeholder={t.chat.find} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
         <ul ref={list}>
           {rows.map(({ n, m }) => <MapRow key={m.id} m={m} n={n} active={n - 1 === spot} dayTick={dayTick} go={go} />)}
@@ -403,7 +410,7 @@ export const ChatMap = memo(function ChatMap({ users, spot, onGo, dayTick }: { u
       </div>
       <div className="ticks" style={{ height: ticks.length * pitch }}>
         {ticks.map((m, k) => (
-          <button key={m.id} type="button" className="tick" data-map={m.id} aria-label={`${from + k + 1}번째 말`} aria-current={from + k === spot} tabIndex={from + k === spot ? 0 : -1} onClick={() => go(m.id)} />
+          <button key={m.id} type="button" className="tick" data-map={m.id} aria-label={t.chat.messageNumber(from + k + 1)} aria-current={from + k === spot} tabIndex={from + k === spot ? 0 : -1} onClick={() => go(m.id)} />
         ))}
       </div>
     </nav>
@@ -411,6 +418,7 @@ export const ChatMap = memo(function ChatMap({ users, spot, onGo, dayTick }: { u
 });
 
 export function AiSays({ ai, role, text, attachments, note, took, id, acts, onMenu, working, blocked, cut }: { ai: Ai; role?: Role | null; text: string; attachments?: string[]; note?: string; took?: React.ReactNode; id?: string; acts?: React.ReactNode; onMenu?: (e: React.MouseEvent) => void; working?: boolean; blocked?: string | null; cut?: boolean | null }) {
+  const t = useT();
   return (
     <div className="line theirs" data-role={role} id={id && `m-${id}`} onContextMenu={onMenu}>
       <div className="said">
@@ -421,14 +429,14 @@ export function AiSays({ ai, role, text, attachments, note, took, id, acts, onMe
           {note && <span className="note">{note}</span>}
           {took}
           {/* 답이 끝나기 전에 끊겼다. 끊기기 전까지 나온 글만 남은 것이다. */}
-          {cut && <span className="cut icon-label" data-cut={id}><Glyph name="alert" size={14} />끊김</span>}
+          {cut && <span className="cut icon-label" data-cut={id}><Glyph name="alert" size={14} />{t.chat.interrupted}</span>}
         </div>
         {text && <Md text={text} />}
         {!!attachments?.length && <div className="chips">{attachments.map((f) => <Chip key={f} path={f} />)}</div>}
         {/* 그 턴에 막힌 것의 원문. 말에는 짧게만 쓰게 했으므로 원인을 찾을 때 연다. 확인 카드의 "자세히"와 같은 예외다. */}
         {blocked && (
           <details className="blocked" data-blocked={id}>
-            <summary>막힌 것</summary>
+            <summary>{t.chat.blocked}</summary>
             <pre>{blocked}</pre>
           </details>
         )}
@@ -455,6 +463,7 @@ export const MessageRow = memo(function MessageRow({ m, quote, sample, h, refsTi
   m: Message; quote: Message | null; sample: boolean; h: RefObject<RowHands>;
   refsTick: object | null; dayTick: string;
 }) {
+  useT();
   if (m.author === "app") return <div className="app-line" id={`m-${m.id}`} data-app-line>{m.body}</div>;
   const menu = (e: React.MouseEvent) => h.current.menu(m, e);
   const acts = <Acts id={m.id} at={m.createdAt} onReply={sample ? undefined : () => h.current.reply(m)} onCopy={() => h.current.copy(m)} />;
@@ -474,6 +483,7 @@ export const MessageRow = memo(function MessageRow({ m, quote, sample, h, refsTi
 });
 
 export function JobList({ items, onDelete }: { items: Waiting[]; onDelete: (id: string) => void }) {
+  const t = useT();
   const [open, setOpen] = useState<string | null>(null);
   return (
     <ol className="queue jobs" id="jobs">
@@ -484,7 +494,7 @@ export function JobList({ items, onDelete }: { items: Waiting[]; onDelete: (id: 
           <button type="button" className="text" aria-expanded={open === j.id} onClick={() => setOpen(open === j.id ? null : j.id)}>
             {open === j.id ? j.task.trim() : j.task.replace(/\s+/g, " ").trim()}
           </button>
-          <button type="button" className="icon bare-icon" data-unjob={j.id} aria-label="삭제" title="삭제" onClick={() => onDelete(j.id)}>
+          <button type="button" className="icon bare-icon" data-unjob={j.id} aria-label={t.common.delete} title={t.common.delete} onClick={() => onDelete(j.id)}>
             <Glyph name="trash" size={20} />
           </button>
         </li>
@@ -494,18 +504,19 @@ export function JobList({ items, onDelete }: { items: Waiting[]; onDelete: (id: 
 }
 
 export function QueueList({ items, onNow, onEdit, onDelete }: { items: Queued[]; onNow: (id: string) => void; onEdit: (id: string) => void; onDelete: (id: string) => void }) {
+  const t = useT();
   return (
     <ol className="queue" id="queue">
       {items.map((q, i) => (
         <li key={q.id} data-queued={q.id} data-next={q.next || undefined}>
           <span className="n">{i + 1}</span>
           <span className="text">{q.body.replace(/\s+/g, " ").trim() || q.attachments.map(fileName).join(", ")}</span>
-          {q.body && q.attachments.length > 0 && <span className="files">파일 {q.attachments.length}개</span>}
-          {q.next ? <span className="soon">다음 차례</span> : <button type="button" className="icon bare-icon" data-now={q.id} aria-label="먼저 보내기" title="먼저 보내기" onClick={() => onNow(q.id)}><Glyph name="toFront" /></button>}
-          <button type="button" className="icon bare-icon" data-edit={q.id} aria-label="수정" title="수정" onClick={() => onEdit(q.id)}>
+          {q.body && q.attachments.length > 0 && <span className="files">{t.chat.fileCount(q.attachments.length)}</span>}
+          {q.next ? <span className="soon">{t.chat.nextInQueue}</span> : <button type="button" className="icon bare-icon" data-now={q.id} aria-label={t.chat.sendFirst} title={t.chat.sendFirst} onClick={() => onNow(q.id)}><Glyph name="toFront" /></button>}
+          <button type="button" className="icon bare-icon" data-edit={q.id} aria-label={t.chat.edit} title={t.chat.edit} onClick={() => onEdit(q.id)}>
             <Glyph name="pencil" size={20} />
           </button>
-          <button type="button" className="icon bare-icon" data-unqueue={q.id} aria-label="삭제" title="삭제" onClick={() => onDelete(q.id)}>
+          <button type="button" className="icon bare-icon" data-unqueue={q.id} aria-label={t.common.delete} title={t.common.delete} onClick={() => onDelete(q.id)}>
             <Glyph name="trash" size={20} />
           </button>
         </li>

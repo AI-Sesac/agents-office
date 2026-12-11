@@ -72,7 +72,8 @@ beforeAll(() => {
       )) {
         hookViolations.push(edge);
       }
-      if (inOffice && relative && !targetsOffice && !["icons", "roles", "rooms"].includes(module)) {
+      if (inOffice && relative && !targetsOffice && !["icons", "roles", "rooms"].includes(module)
+        && !(file === "office/Office.tsx" && module === "hooks/useT")) {
         violations.officeOutbound.push(edge);
       }
       if (!inOffice && targetsOffice && !["office/Office", "office/layout"].includes(module)) {
@@ -80,7 +81,7 @@ beforeAll(() => {
       }
       if (file.startsWith("components/") && relative && (
         ["App", "Tour", "Terminals"].includes(module)
-        || (module === "backend" && !typeOnly) || /^(screens|hooks)(\/|$)/.test(module)
+        || (module === "backend" && !typeOnly) || (/^(screens|hooks)(\/|$)/.test(module) && module !== "hooks/useT")
       )) {
         violations.components.push(edge);
       }

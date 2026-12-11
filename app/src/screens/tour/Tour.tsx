@@ -1,3 +1,4 @@
+import { useT } from "../../hooks/useT";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { SIZE_EVENT } from "../../theme";
@@ -167,6 +168,7 @@ function TourCard({ index, layout, card, last, step, onExit, move }: {
   index: number; layout: Layout | null; card: RefObject<HTMLDivElement | null>; last: number;
   step: (typeof TOUR_STEPS)[number]; onExit: (done: boolean) => void; move: (by: number) => void;
 }) {
+  const t = useT();
   return (
     <div className="tour-card" data-step={index} data-waiting={!layout} role="dialog" aria-modal="true"
       aria-labelledby="tour-title" aria-describedby="tour-description" tabIndex={-1} ref={card} style={{ left: layout?.left, top: layout?.top }}>
@@ -175,10 +177,10 @@ function TourCard({ index, layout, card, last, step, onExit, move }: {
       <p id="tour-description">{step.body}</p>
       {layout?.clip && <p className="tour-direct">{step.direct}</p>}
       <div className="tour-actions">
-        <button type="button" onClick={() => onExit(false)}>{index === 0 ? "나중에" : "건너뛰기"}</button>
-        {index > 1 && <button type="button" onClick={() => move(-1)}>뒤로</button>}
+        <button type="button" onClick={() => onExit(false)}>{index === 0 ? t.common.later : t.tour.skip}</button>
+        {index > 1 && <button type="button" onClick={() => move(-1)}>{t.tour.back}</button>}
         <button type="button" className="primary" onClick={() => index === last ? onExit(true) : move(1)}>
-          {index === 0 ? "시작" : index === last ? "완료" : "다음"}
+          {index === 0 ? t.tour.start : index === last ? t.common.done : t.tour.next}
         </button>
       </div>
     </div>

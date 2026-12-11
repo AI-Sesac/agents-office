@@ -1,4 +1,4 @@
-import { ko } from "./i18n/ko";
+import { tr } from "./i18n/lang";
 import { AI_NAME } from "./roles";
 import type { Ended, Problem } from "./talk";
 
@@ -32,4 +32,4 @@ export function noticeText(topic: string, { problem, who, cards }: Ended) {
   return { title, body: cards ? "확인이 필요합니다." : "작업을 마쳤습니다." };
 }
 
-export const TEST_NOTICE = { title: "Agent Office", body: ko.settings.notifyBody };
+export const TEST_NOTICE = { title: "Agent Office", get body() { return tr().settings.notifyBody; } };

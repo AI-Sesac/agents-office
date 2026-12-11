@@ -1,4 +1,5 @@
-import { ko, type Dict } from "./i18n/ko";
+import { tr } from "./i18n/lang";
+import type { Dict } from "./i18n/ko";
 import type { Backend, UpdateOffer, UpdateProgress } from "./backend";
 
 export type AutoCheck = "always" | "start" | "off";
@@ -108,7 +109,7 @@ type LineButton = { id: "update-run" | "update-retry" | "update-manual"; label: 
 type UpdateLine = { text: string; buttons?: LineButton[]; percent?: number };
 const UPDATE = "업데이트";
 
-export function line(state: UpdateState, working: boolean, t: Dict["settings"]["updateLine"] = ko.settings.updateLine): UpdateLine | null {
+export function line(state: UpdateState, working: boolean, t: Dict["update"] = tr().update): UpdateLine | null {
   const manual: LineButton = { id: "update-manual", label: t.manual };
   switch (state.kind) {
     case "idle": return null;

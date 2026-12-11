@@ -1,3 +1,4 @@
+import { useT } from "./hooks/useT";
 import { minChatWidth, cardArrived } from "./columns";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAccounts } from "./hooks/useAccounts";
@@ -41,6 +42,7 @@ import { Office } from "./screens/shell/lazy";
 
 
 export default function App({ backend }: { backend: Backend }) {
+  const t = useT();
   const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | "help" | "settings" | null>(null);
   const closeSheet = () => setSheet(null);
   const [, redraw] = useState(0);
@@ -156,13 +158,13 @@ export default function App({ backend }: { backend: Backend }) {
       if (typeof part === "string") return part;
       if (part.kind === "room") {
         const r = rooms?.find((x) => x.id.startsWith(part.key));
-        return r ? <button key={i} type="button" className="ref" data-ref={part.token} onClick={() => setCurrentId(r.id)}>방: {r.topic}</button> : part.token;
+        return r ? <button key={i} type="button" className="ref" data-ref={part.token} onClick={() => setCurrentId(r.id)}>{t.room.ref(r.topic)}</button> : part.token;
       }
       const m = refMsg(part.key);
       return m ? <button key={i} type="button" className="ref" data-ref={part.token} onClick={() => goMsg(m)}>{speaker(m)}: {snippet(m, 30)}</button> : part.token;
     });
   // 복사: 그 말 안에서 끌어 고른 글이 있으면 그것만, 없으면 말 전체.
-  const deleteItem = (id: string): MenuItem => ({ label: "삭제", icon: "trash", disabled: !!busyOf(id), run: () => askDelete(id) });
+  const deleteItem = (id: string): MenuItem => ({ label: t.common.delete, icon: "trash", disabled: !!busyOf(id), run: () => askDelete(id) });
   const msgMenu = (m: Message, e: React.MouseEvent) => {
     if (sample) {
       openMenu(e, [deleteItem(m.roomId)]);
@@ -171,9 +173,9 @@ export default function App({ backend }: { backend: Backend }) {
     const p = picked.current;
     const part = p && (e.currentTarget as HTMLElement).contains(p.node) ? p.text : "";
     openMenu(e, [
-      { label: "답글", icon: "reply", run: () => setReply(m) },
-      { label: "복사", icon: "copy", run: () => void backend.copyText(part || m.body) },
-      { label: "메시지 아이디 복사", icon: "copy", run: () => void backend.copyText(msgRef(m.id)) },
+      { label: t.common.reply, icon: "reply", run: () => setReply(m) },
+      { label: t.common.copy, icon: "copy", run: () => void backend.copyText(part || m.body) },
+      { label: t.chat.copyMessageId, icon: "copy", run: () => void backend.copyText(msgRef(m.id)) },
     ]);
   };
   const rowActionsNow: RowHands = { menu: msgMenu, reply: setReply, copy: (m) => backend.copyText(m.body), go: goTo, refs: withRefs };

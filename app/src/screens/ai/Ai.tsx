@@ -1,3 +1,4 @@
+import { useT } from "../../hooks/useT";
 import { useEffect, useRef, useState } from "react";
 import type { Backend } from "../../backend";
 import { Glyph } from "../../icons";
@@ -13,6 +14,7 @@ import { Veil } from "../../components/Veil";
 import { Who } from "../../components/Who";
 
 function AiList({ statuses, action, busy }: { statuses: Partial<Statuses>; action?: (ai: Ai, status: AiStatus) => React.ReactNode; busy?: Partial<Record<Ai, string>> }) {
+  const t = useT();
   return (
     <ul className="ais">
       {AIS.map((ai) => {
@@ -21,7 +23,7 @@ function AiList({ statuses, action, busy }: { statuses: Partial<Statuses>; actio
           <li key={ai} data-ai={ai} data-status={status ?? ""}>
             <Who ai={ai} off={status !== "ok"} />
             <span className="row">
-              <span className={"status " + (status ?? "")}>{busy?.[ai] ?? (status ? STATUS_NAME[status] : "확인 중")}</span>
+              <span className={"status " + (status ?? "")}>{busy?.[ai] ?? (status ? STATUS_NAME[status] : t.common.checking)}</span>
               {status && action?.(ai, status)}
             </span>
           </li>
@@ -37,6 +39,7 @@ export type { UsageMap } from "../../usage";
  * 연결된 AI는 사용량을 열고, 연결이 필요한 AI는 AI 연결을 연다.
  */
 export function MyAis({ statuses, usage, open, onOpen, onManage }: { statuses: Partial<Statuses>; usage: UsageMap; open: boolean; onOpen: () => void; onManage: () => void }) {
+  const t = useT();
   const firstConnected = AIS.find((ai) => statuses[ai] === "ok");
   return (
     <div className="usage-sum">
@@ -45,11 +48,11 @@ export function MyAis({ statuses, usage, open, onOpen, onManage }: { statuses: P
         const u = usage[ai];
         const top = status === "ok" ? topWindow(u) : null;
         const checking = !status || (status === "ok" && u === undefined);
-        const text = checking ? "확인 중" : STATUS_NAME[status];
+        const text = checking ? t.common.checking : STATUS_NAME[status];
         return (
           <button key={ai} type="button" className="ai-row" id={ai === firstConnected ? "usage-open" : undefined}
             data-ai={ai} data-status={status ?? ""} data-used={top?.used}
-            aria-label={`${AI_NAME[ai]} ${status === "ok" ? "사용량" : text}`}
+            aria-label={t.ai.usageOf(AI_NAME[ai], status === "ok" ? t.ai.usage : text)}
             aria-haspopup="dialog" aria-expanded={status === "ok" ? open : undefined} disabled={!status}
             onClick={status === "ok" ? onOpen : onManage}>
             <span className="row1">
@@ -67,6 +70,7 @@ export function MyAis({ statuses, usage, open, onOpen, onManage }: { statuses: P
 
 /** 사용량 창: AI마다 플랜, 모든 한도의 막대와 초기화까지, 크레딧. "내 AI" 칸 옆에 붙어 뜬다. 밖을 누르거나 Esc로 닫힌다. */
 export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onLogin }: { statuses: Partial<Statuses>; usage: UsageMap; reading: boolean; at: number | null; onRefresh: () => void; onClose: () => void; onLogin: (ai: Ai) => void }) {
+  const t = useT();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const out = (e: Event) => {
@@ -79,15 +83,15 @@ export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onL
     return () => { window.removeEventListener("pointerdown", out, true); window.removeEventListener("keydown", key); };
   }, [onClose]);
   return (
-    <div className="pop" id="usage-pop" role="dialog" aria-label="사용량" ref={box}>
+    <div className="pop" id="usage-pop" role="dialog" aria-label={t.ai.usage} ref={box}>
       <div className="row between">
         <div className="pop-title">
-          <h2>사용량</h2>
+          <h2>{t.ai.usage}</h2>
           {/* 읽는 동안은 "확인 중", 다 읽으면 그 시각. 새로 고침이 됐는지 여기서 보인다. */}
-          <span id="usage-at" data-reading={reading || undefined}>{reading ? "확인 중" : at ? `${clock(new Date(at).toISOString())} 기준` : ""}</span>
+          <span id="usage-at" data-reading={reading || undefined}>{reading ? t.common.checking : at ? t.ai.usageAt(clock(new Date(at).toISOString())) : ""}</span>
         </div>
         <div className="row">
-          <RefreshButton id="usage-refresh" label="새로 고침" busy={reading} onClick={onRefresh} />
+          <RefreshButton id="usage-refresh" label={t.common.refresh} busy={reading} onClick={onRefresh} />
           <CloseButton id="usage-close" onClose={onClose} />
         </div>
       </div>
@@ -98,12 +102,12 @@ export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onL
           <section key={ai} className="sec" data-usage={ai}>
             <span className="who-line"><Who ai={ai} off={status !== "ok"} />{status === "ok" && u?.plan && <span className="plan">: {u.plan}</span>}</span>
             {status !== "ok" ? <div className="row">
-                <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : "확인 중"}</span>
-                {status === "login" && LOGIN[ai] && <button type="button" className="small" onClick={() => onLogin(ai)}>로그인</button>}
-                {status === "verify" && <button type="button" className="small" onClick={() => onLogin(ai)}>계정 확인</button>}
+                <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : t.common.checking}</span>
+                {status === "login" && LOGIN[ai] && <button type="button" className="small" onClick={() => onLogin(ai)}>{t.common.logIn}</button>}
+                {status === "verify" && <button type="button" className="small" onClick={() => onLogin(ai)}>{t.common.verify}</button>}
               </div>
-              : u === undefined ? <span className="status">확인 중</span>
-              : u === null ? <span className="status">사용량을 읽지 못했습니다.</span>
+              : u === undefined ? <span className="status">{t.common.checking}</span>
+              : u === null ? <span className="status">{t.ai.usageFailed}</span>
               : (
                 <>
                   {u.windows.map((w) => (
@@ -114,7 +118,7 @@ export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onL
                       <span className="reset">{untilReset(w.resetsAt)}</span>
                     </div>
                   ))}
-                  {u.credits && <div className="wr credits"><span>크레딧</span><span className="pct">{u.credits}</span></div>}
+                  {u.credits && <div className="wr credits"><span>{t.ai.credits}</span><span className="pct">{u.credits}</span></div>}
                 </>
               )}
           </section>
@@ -125,6 +129,7 @@ export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onL
 }
 
 export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusLogin }: { backend: Backend; statuses: Partial<Statuses>; onFind: () => Promise<Statuses>; onLoggedIn: (ai: Ai) => void; onClose: () => void; focusLogin: Ai | null }) {
+  const t = useT();
   // 로그인하는 중인 AI와 그 실행. 브라우저에서 허용하면 명령이 스스로 끝난다.
   const [login, setLogin] = useState<{ ai: Ai; runId: string; url?: string } | null>(null);
   const [loginFailed, setLoginFailed] = useState(false);
@@ -199,17 +204,17 @@ export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusL
   const button = (ai: Ai, status: AiStatus) => {
     const url = login?.url;
     if (login?.ai === ai) return <>
-      {url && <button type="button" className="small with-icon" data-login-open={ai} onClick={() => openBrowser({ ...login, url })}><Glyph name="external" size={18} />브라우저 열기</button>}
-      <button type="button" className="small" data-login-cancel={ai} onClick={() => backend.cancel(login.runId)}>취소</button>
+      {url && <button type="button" className="small with-icon" data-login-open={ai} onClick={() => openBrowser({ ...login, url })}><Glyph name="external" size={18} />{t.ai.openBrowser}</button>}
+      <button type="button" className="small" data-login-cancel={ai} onClick={() => backend.cancel(login.runId)}>{t.common.cancel}</button>
     </>;
-    if (status === "login" && LOGIN[ai]) return <button type="button" className="small" data-login={ai} autoFocus={focusLogin === ai} disabled={!!login || verifying} onClick={() => start(ai)}>로그인</button>;
+    if (status === "login" && LOGIN[ai]) return <button type="button" className="small" data-login={ai} autoFocus={focusLogin === ai} disabled={!!login || verifying} onClick={() => start(ai)}>{t.common.logIn}</button>;
     // 연결됨이어도 저장된 로그인이 실제로는 쓸 수 없는 경우가 있다(상태 확인은 로그인 정보가 있는지만 본다). 다시 로그인할 길을 둔다.
     if ((status === "ok" || status === "verify") && LOGIN[ai]) return <>
-      {status === "verify" && <button type="button" className="small" data-verify={ai} autoFocus={focusLogin === ai} disabled={!!login || verifying} onClick={verifyAccount}>계정 확인</button>}
-      <button type="button" className="small" data-relogin={ai} disabled={!!login || verifying} onClick={() => start(ai)}>다시 로그인</button>
+      {status === "verify" && <button type="button" className="small" data-verify={ai} autoFocus={focusLogin === ai} disabled={!!login || verifying} onClick={verifyAccount}>{t.common.verify}</button>}
+      <button type="button" className="small" data-relogin={ai} disabled={!!login || verifying} onClick={() => start(ai)}>{t.ai.logInAgain}</button>
     </>;
-    if (installing?.ai === ai) return <button type="button" className="small" data-install-cancel={ai} onClick={() => backend.cancel(installing.runId)}>취소</button>;
-    if (status === "missing") return <button type="button" className="small" data-install={ai} disabled={!!installing || !!login} onClick={() => install(ai)}>설치</button>;
+    if (installing?.ai === ai) return <button type="button" className="small" data-install-cancel={ai} onClick={() => backend.cancel(installing.runId)}>{t.common.cancel}</button>;
+    if (status === "missing") return <button type="button" className="small" data-install={ai} disabled={!!installing || !!login} onClick={() => install(ai)}>{t.ai.install}</button>;
     return null;
   };
   const close = () => {
@@ -221,11 +226,11 @@ export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusL
     <Veil onClose={close}>
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && close()}>
         <div className="sheet-head">
-          <h2 id="ai-setup-title">AI 연결</h2>
+          <h2 id="ai-setup-title">{t.ai.setup}</h2>
           <CloseButton id="ai-close" onClose={close} autoFocus={!focusLogin} />
         </div>
-        <div id="ai-setup"><AiList statuses={statuses} action={button} busy={installing ? { [installing.ai]: "설치 중" } : undefined} /></div>
-        {loginFailed && <p className="fail login-fail" role="alert">로그인을 완료하지 못했습니다.</p>}
+        <div id="ai-setup"><AiList statuses={statuses} action={button} busy={installing ? { [installing.ai]: t.common.installing } : undefined} /></div>
+        {loginFailed && <p className="fail login-fail" role="alert">{t.common.loginFailed}</p>}
         {guide && statuses?.[guide] === "missing" && (
           <ol className="guide" id="ai-guide">
             {installSteps(guide, ON_WINDOWS).map((step) => (
@@ -234,7 +239,7 @@ export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusL
           </ol>
         )}
         <div className="actions">
-          <button className="with-icon" type="button" id="ai-find" onClick={onFind} disabled={AIS.some((ai) => !statuses[ai])}><Glyph name="refresh" size={18} />다시 찾기</button>
+          <button className="with-icon" type="button" id="ai-find" onClick={onFind} disabled={AIS.some((ai) => !statuses[ai])}><Glyph name="refresh" size={18} />{t.ai.findAgain}</button>
         </div>
       </div>
     </Veil>
@@ -245,6 +250,7 @@ export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusL
 
 /** 인증 코드 창. 브라우저에서 로그인을 마치면 나오는 코드를 받는다. 입력은 가려서 보이고 어디에도 남기지 않는다. */
 function LoginCode({ backend, ai, onOpen, onSubmit, onCancel }: { backend: Backend; ai: Ai; onOpen: () => void; onSubmit: (code: string) => Promise<void>; onCancel: () => void }) {
+  const t = useT();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   // 브라우저가 앞으로 나와 이 창이 가려진다. 작업 표시줄(맥은 Dock) 아이콘으로 돌아올 곳만 알린다.
@@ -270,15 +276,15 @@ function LoginCode({ backend, ai, onOpen, onSubmit, onCancel }: { backend: Backe
         onSubmit={(e) => { e.preventDefault(); submit(); }}
         onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}
       >
-        <h2 id="login-code-title">{AI_NAME[ai]} 로그인</h2>
+        <h2 id="login-code-title">{t.ai.loginTitle(AI_NAME[ai])}</h2>
         <label className="field">
-          <span>인증 코드</span>
+          <span>{t.ai.code}</span>
           <input id="login-code-input" type="password" autoFocus autoComplete="off" spellCheck={false} disabled={busy} value={code} onChange={(e) => setCode(e.target.value)} />
         </label>
         <div className="actions">
-          <button type="button" id="login-code-open" className="push with-icon" onClick={onOpen}><Glyph name="external" size={18} />브라우저 열기</button>
-          <button type="button" id="login-code-cancel" onClick={onCancel}>취소</button>
-          <button type="submit" id="login-code-ok" className="primary" disabled={!code.trim() || busy}>확인</button>
+          <button type="button" id="login-code-open" className="push with-icon" onClick={onOpen}><Glyph name="external" size={18} />{t.ai.openBrowser}</button>
+          <button type="button" id="login-code-cancel" onClick={onCancel}>{t.common.cancel}</button>
+          <button type="submit" id="login-code-ok" className="primary" disabled={!code.trim() || busy}>{t.ai.confirm}</button>
         </div>
       </form>
     </Veil>

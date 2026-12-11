@@ -1,3 +1,4 @@
+import { useT } from "../../hooks/useT";
 import { useEffect, useRef, useState } from "react";
 import { Glyph, RoleIcon } from "../../icons";
 import { ROLE_NAME } from "../../roles";
@@ -13,6 +14,7 @@ import { Who } from "../../components/Who";
  * 다른 방의 일이 끝나면 잠깐 "방: 완료"(또는 받지 못한 까닭)를 보이고, 누르면 그 방으로 간다.
  */
 export function Others({ running, done, onGo }: { running: { room: Room; live: Live }[]; done: { room: Room; problem: Problem | null } | null; onGo: (id: string) => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -50,7 +52,7 @@ export function Others({ running, done, onGo }: { running: { room: Room; live: L
       ) : done && (
         <button type="button" className="chip-run" id="others" data-done={done.room.id} onClick={() => go(done.room.id)}>
           <Glyph name={done.problem ? "alert" : "check"} size={16} className={done.problem ? "warn" : "ok"} />
-          <b>{done.room.topic}</b>: {done.problem ? PROBLEM_NAME[done.problem] : "완료"}
+          <b>{done.room.topic}</b>: {done.problem ? PROBLEM_NAME[done.problem] : t.status.completed}
         </button>
       )}
     </div>
