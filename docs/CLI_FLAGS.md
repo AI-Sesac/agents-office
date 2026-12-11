@@ -572,9 +572,17 @@ Stage A의 "MCP 전부 끔"을 "사용자가 깔아 둔 서버는 기본 켬, �
 - 끄는 실행 옵션이 없다. `--settings`(이 세션만)에서 서버를 끄는 키는 찾지 못했다(`allowMcpServers` 문자열만 있고 문맥 불명). `agy mcp disable`은 사용자 파일을 고친다(세션 한정 아님).
 - 원래 기기는 서버 0개(`agy mcp list` → `No MCP servers configured.`)라 잴 수 없었다. 작업 폴더 단위 설정(`.agents`)의 MCP가 뜨는지도 미확인. 앱은 제미나이를 후속으로 미뤘다.
 
+제미나이 다시 잼(`agy` 1.5.29, 2026-12-11, 코덱스 Astra. 임시 HOME, 가짜 MCP 서버, 구독 호출 0회)
+
+- 설정 출처: 사용자 `~/.gemini/config/mcp_config.json`(`agy mcp add`가 쓰는 곳), 사용자 플러그인 `~/.gemini/config/plugins/<이름>/mcp_config.json`(런타임 이름 `<플러그인>_<서버>`), **방 폴더 `<방>/.agents/mcp_config.json`**. 문서상 `.agent/`, `_agent/`, `_agents/`, 상위 폴더, 방의 `plugins/`도 찾는다(기동은 미측정). 설정 폴더를 바꾸는 환경 변수는 찾지 못했다(`ANTIGRAVITY_*`, `GEMINI_HOME`, `XDG_CONFIG_HOME` 모두 무시). HOME을 바꾸면 로그인도 갈린다.
+- 세션 한정 끄기 없음: `--settings`의 `allowMcpServers`, `allowedMcpServers`, `disabledMcpServers`, `enabledMcpServers`, `mcpServers`, `disabled`, `enabled`, `hooks`, `disableAllHooks`는 모두 `unknown setting`(종료 1). `permissions.deny: ["mcp(*)"]`와 `--sandbox`를 줘도 서버는 뜬다(도구 호출만 거부 대상). `agy mcp disable <이름>`은 파일에 `disabled: true`를 적고 목록에 `disabled`로 보이지만, 새 headless 실행에서 그 서버가 떠 `tools/list`까지 받았다.
+- 뜨는 때: `agy models`(모델 호출 없음)도 전역 서버를 띄운다. `agy mcp list`는 띄우지 않고 전역 서버만 보인다(플러그인과 방 서버 빠짐, `--json` 없음). 방 서버는 턴 입력 뒤에 접속했다.
+- **방 폴더 격리 안 됨**: 신뢰를 등록하지 않은 새 방에서 읽기 역할(앱과 같은 `--mode accept-edits`, 거부 규칙)의 첫 턴이 `.agents/mcp_config.json`의 HTTP 서버에 묻지 않고 접속했다. 방 폴더의 `.agents/hooks.json`도 로그에 로드됐다(실행 완료는 미확인). 방 stdio 서버의 기동은 미확인.
+- 앱의 결정(2026-12-11 대표님): `agy` 자체의 동작이라 앱이 막지 않는다. 기술명세 4장 "지킬 것" 2번의 agy 줄.
+
 **다시 재는 법**: `cd app && npm run probe:isolation`(`scripts/probe-isolation.mjs`). 앱의 `claudeArgs`, `codexArgs`를 그대로 불러 열세 가지(Stage A 여덟, Stage B 다섯)를 보고 `격리 실측 13/13`을 낸다. 실제 구독 호출은 많아야 여섯 번이다. `--doctor-only`는 모델을 부르지 않는 다섯(`codex doctor --json` 검사 둘, 방 설정의 승인 키 덮기 차단, 코덱스 켬과 끔 목록, 클로드 플러그인 접두어와 끈 서버)만 돈다. 덮는 키는 차단 목록이라 CLI의 판이 바뀌면 돌린다.
 
-**재지 못한 것**: 제미나이(`agy`)의 훅과 MCP, 윈도우(`taskkill /T`가 끝난 부모의 자손을 못 찾는 경우, `.cmd`를 거치는 빈 문자열 `-c` 인자와 MCP 끄는 표 인자, 클로드 `--settings` JSON 안의 공백 든 서버 이름), 느린 훅과 턴을 막는 훅, `model_catalog_json`을 비우는 옵션, 코덱스 `default_tools_approval_mode` 각 값의 실제 동작.
+**재지 못한 것**: 제미나이(`agy`)의 방 stdio 서버와 방 훅의 실제 실행, MCP 도구 호출의 허용과 거부, 윈도우(`taskkill /T`가 끝난 부모의 자손을 못 찾는 경우, `.cmd`를 거치는 빈 문자열 `-c` 인자와 MCP 끄는 표 인자, 클로드 `--settings` JSON 안의 공백 든 서버 이름), 느린 훅과 턴을 막는 훅, `model_catalog_json`을 비우는 옵션, 코덱스 `default_tools_approval_mode` 각 값의 실제 동작.
 
 ## agy (Antigravity CLI) 1.5.19
 
