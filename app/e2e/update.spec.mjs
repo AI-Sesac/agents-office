@@ -1,55 +1,13 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
+import { updateFeed } from './update-feed.mjs';
 import { test, expect, DATA, createRoom, inv, keep } from './fixtures.mjs';
 
-const origin = 'http://127.0.0.1:8765';
-const artifact = '/Agent-Office-mac.app.tar.gz';
 const bin = new URL('../src-tauri/target/debug/agents-office', import.meta.url);
 const checksum = () => createHash('sha256').update(fs.readFileSync(bin)).digest('hex');
 const opened = DATA + '/opened.txt';
 const manual = 'https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-mac.dmg';
-const { plugins } = createRequire(import.meta.url)('../src-tauri/tauri.conf.json');
-const publicKey = Buffer.from(plugins.updater.pubkey, 'base64').toString().split('\n')[1];
-// 공개 키 ID는 맞추고 서명 바이트를 비워 검증에서 거절되게 한다.
-const keyId = Buffer.from(publicKey, 'base64').subarray(2, 10);
-const invalid = Buffer.concat([Buffer.from('ED'), keyId, Buffer.alloc(64)]).toString('base64');
-const signature = Buffer.from(
-  `untrusted comment: test signature\n${invalid}\ntrusted comment: version:99.0.0\n${Buffer.alloc(64).toString('base64')}\n`,
-).toString('base64');
-
-let version = '99.0.0';
-let download;
-let downloads = 0;
-const server = createServer((req, res) => {
-  if (req.url === '/latest.json') {
-    const release = { url: origin + artifact, signature };
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ version, platforms: { 'darwin-aarch64': release, 'darwin-x86_64': release } }));
-  } else if (req.url === artifact) {
-    downloads++;
-    download = res;
-    // 진행률을 확인할 때까지 마지막 절반은 보내지 않는다.
-    res.writeHead(200, { 'Content-Length': 8 });
-    res.write('fake');
-  } else {
-    res.writeHead(404).end();
-  }
-});
-
-const listen = () => new Promise((resolve, reject) => {
-  const onError = (error) => reject(error);
-  server.once('error', onError);
-  server.listen(new URL(origin).port, '127.0.0.1', () => {
-    server.off('error', onError);
-    resolve();
-  });
-});
-const close = () => new Promise((resolve) => {
-  server.close(resolve);
-  server.closeAllConnections();
-});
+const { listen, close, setVersion, downloads, finish } = updateFeed();
 const status = '#update-line [role="status"]';
 const waitStatus = (p, value) => p.waitForFunction(
   `document.querySelector('${status}')?.textContent === ${JSON.stringify(value)}`,
@@ -68,8 +26,8 @@ test('받는 중을 표시하고 서명이 틀린 파일을 거절한다', async
   const before = checksum();
   await p.click('#update-run');
   await waitStatus(p, '받는 중 50%');
-  expect(downloads).toBe(1);
-  download.end('file');
+  expect(downloads()).toBe(1);
+  finish();
   await waitStatus(p, '업데이트하지 못했습니다.');
   await p.waitForSelector('#update-retry');
   await p.waitForSelector('#update-manual');
@@ -84,7 +42,7 @@ test('직접 받기를 누르면 맥 설치 파일 주소를 연다', async ({ t
 });
 
 test('최신 버전 안내는 잠시 뒤 사라진다', async ({ tauriPage: p }) => {
-  version = '0.0.1';
+  setVersion('0.0.1');
   await p.click('#version');
   await waitStatus(p, '최신 버전입니다.');
   await p.waitForFunction("!document.querySelector('#update-line')", 7000);
@@ -98,7 +56,7 @@ test('서버에 연결할 수 없으면 다시 확인할 수 있다', async ({ t
 });
 
 test('업데이트를 취소하면 실행 중인 터미널을 유지한다', async ({ tauriPage: p }) => {
-  version = '99.0.0';
+  setVersion('99.0.0');
   await listen();
   await p.click('#version');
   await waitStatus(p, '새 버전 v99.0.0');
@@ -123,7 +81,7 @@ test('업데이트를 취소하면 실행 중인 터미널을 유지한다', asy
     await p.waitForSelector('#settings-update-run');
     await p.click('#settings-close');
     expect(await inv(p, 'term_list', { roomId: room.id })).toEqual(before);
-    expect(downloads).toBe(1);
+    expect(downloads()).toBe(1);
     await p.click('#term-close');
     await p.waitForFunction("!document.querySelector('#term-tabs [data-term-tab]')");
   } finally {
@@ -157,7 +115,7 @@ test('설정에서 자동 확인 방식을 저장하고 안 함에서도 직접 
     await p.click('#settings-close');
     await open();
     expect(await p.inputValue('#settings-update-auto')).toBe('off');
-    version = '0.0.1';
+    setVersion('0.0.1');
     await p.click('#settings-update-check');
     await p.waitForFunction(`document.querySelector('#settings-update-line [role="status"]')?.textContent === '최신 버전입니다.'`);
     await p.click('#settings-close');

@@ -17,7 +17,7 @@ export const enUi = {
     logIn: "Log in",
     reply: "Reply",
     copy: "Copy",
-    verify: "Verify account",
+    verify: "Verification required",
     installing: "Installing",
     loginFailed: "Could not complete login.",
     newRoom: "New room",

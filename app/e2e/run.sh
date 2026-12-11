@@ -8,10 +8,29 @@ BIN=$PWD/src-tauri/target/debug/agents-office
 [ -x $BIN ] || { echo "시험용 빌드가 없다: npm run e2e:build"; exit 2; }
 DATA_DIR=${OFFICE_E2E_DATA_DIR:-$PWD/e2e/.data}
 LOG=e2e/app.log
-if [[ $SPEC == settings.spec.mjs ]]; then
+if [[ $SPEC == en-states*.spec.mjs ]]; then
+  STATES_TMP=$(mktemp -d /private/tmp/office-en-states.XXXXXX) || exit 2
+  trap 'rm -rf -- "$STATES_TMP"' EXIT
+  DATA_DIR=$STATES_TMP/data
+  export OFFICE_E2E_DATA_DIR=$DATA_DIR
+  mkdir -p "$DATA_DIR"
+  if [[ $SPEC == en-states-accounts.spec.mjs ]]; then
+    mkdir -p "$STATES_TMP/home"
+    ln -s "$PWD/e2e/fake-claude/codex" "$STATES_TMP/codex"
+    : > "$DATA_DIR/fake-agy-ineligible"
+    set -- env -i HOME="$STATES_TMP/home" USER="$USER" PATH="$STATES_TMP:$PWD/e2e/fake:/usr/bin:/bin" \
+      FAKE_CODEX_NO_LOGIN=1 OFFICE_NO_PATHFIX=1
+  elif [[ $SPEC == en-states-update.spec.mjs ]]; then
+    set -- env PATH="$PWD/e2e/fake-readme:/usr/bin:/bin:/usr/sbin:/sbin" OFFICE_NO_PATHFIX=1 \
+      OFFICE_UPDATE_URL=http://127.0.0.1:8765/latest.json
+  fi
+fi
+if [[ $SPEC == settings.spec.mjs || $SPEC == en-states.spec.mjs ]]; then
   mkdir -p "$DATA_DIR"
   SETTINGS_TMP=$(mktemp -d "$DATA_DIR/mcp.XXXXXX") || exit 2
-  trap 'rm -rf -- "$SETTINGS_TMP"' EXIT
+  if [[ $SPEC == settings.spec.mjs ]]; then
+    trap 'rm -rf -- "$SETTINGS_TMP"' EXIT
+  fi
   mkdir -p "$SETTINGS_TMP/claude" "$SETTINGS_TMP/codex"
   printf '%s\n' '{"mcpServers":{"office-test-claude":{"command":"true"}}}' > "$SETTINGS_TMP/claude/.claude.json"
   printf '%s\n' '[mcp_servers.office-test-codex]' 'command = "true"' > "$SETTINGS_TMP/codex/config.toml"
@@ -20,6 +39,11 @@ if [[ $SPEC == settings.spec.mjs ]]; then
   MANIFEST=$SETTINGS_TMP/codex/plugins/cache/office-market/office-plugin/1/.codex-plugin
   mkdir -p "$MANIFEST"
   printf '%s\n' '{"mcpServers":{"office-test-plugin":{"command":"true"}}}' > "$MANIFEST/plugin.json"
+  if [[ $SPEC == en-states.spec.mjs ]]; then
+    printf '%s\n' auth > "$SETTINGS_TMP/codex/office-e2e-mcp"
+    printf '%s\n' '[{"name":"office-test-claude","source":"user","status":"failed"},{"name":"claude.ai Office Test","source":"claudeai","status":"needs-auth"}]' \
+      > "$SETTINGS_TMP/claude/office-e2e-mcp-status"
+  fi
   export OFFICE_E2E_CODEX_HOME=$SETTINGS_TMP/codex
   export OFFICE_E2E_CLAUDE_HOME=$SETTINGS_TMP/claude
   set -- "$@" env CLAUDE_CONFIG_DIR="$SETTINGS_TMP/claude" CODEX_HOME="$SETTINGS_TMP/codex" PATH="$PWD/e2e/fake-mcp:$PWD/e2e/fake-cut:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1

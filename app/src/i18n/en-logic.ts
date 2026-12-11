@@ -17,7 +17,7 @@ export const enLogic = {
   connection: {
     ok: "Connected",
     login: "Login required",
-    verify: "Verify account",
+    verify: "Verification required",
     missing: "Not installed",
     installPowerShell: "Run this command in PowerShell.",
     installTerminal: "Run this command in a terminal.",
@@ -100,7 +100,7 @@ export const enLogic = {
     office: "Office",
     settings: "Settings and updates",
     keys: "Keyboard shortcuts",
-    faq: "Frequently asked questions",
+    faq: "FAQ",
   },
   shortcuts: {
     window: "Window",

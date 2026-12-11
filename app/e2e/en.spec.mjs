@@ -6,35 +6,12 @@ import {
   restorePaneState, restartLangFile, languageBeforeTest,
 } from './fixtures.mjs';
 
-// 사용자가 넣었거나 이전 언어로 저장된 값은 바뀌지 않는다.
-const userText = [
-  '#rooms .room b', '#topic', '[aria-labelledby="delete-title"] strong', // 방 이름
-  '#rooms .room small', '.map-list .text', // 이전 대화의 미리보기
-  '#log .bubble', '#log [data-app-line]', '#log .quote span', '#log .blocked pre', // 기존 대화와 도구 원문
-  '.chip b', '#at-list', '#new-folder', '#settings-base', // 파일 이름과 경로
-  '#cards .card > b span', '#cards pre', '#cards .files', // AI가 쓴 요약과 실행 원문
-  '#log .note', '#problem pre', // AI 작업과 Rust/CLI 오류 원문
-].join(', ');
-
-// 언어 이름은 그 언어로 쓴다. 영어 화면에서도 한국어를 찾아 돌아갈 수 있다.
-const nativeLanguageLabel = '#settings-lang [data-item="ko"]';
+import { inspectEnglish, resize, setTextSize } from './en-check.mjs';
 
 const sizes = [[1440, 900], [1100, 640]];
-async function resize(p, width, height) {
-  const size = (height) => inv(p, 'e2e_window', { action: 'size', width, height });
-  expect(await size(height)).toEqual({ ok: true });
-  await p.waitForFunction(`innerWidth === ${width}`);
-  const actualHeight = await p.evaluate('innerHeight');
-  if (actualHeight !== height) expect(await size(2 * height - actualHeight)).toEqual({ ok: true });
-  await p.waitForFunction(`innerHeight === ${height}`);
-}
-
-test('영어 화면에 한글이나 잘린 글이 없다', async ({ tauriPage: p }) => {
-  test.setTimeout(180000);
+async function checkScreens(p, percent) {
   expect(fs.existsSync(restartLangFile), '이전 재시작 시험의 언어를 먼저 복구해야 합니다').toBe(false);
   const originalLanguage = await storedLanguage(p);
-  const shotDir = process.env.OFFICE_SHOT_DIR ?? 'e2e';
-  fs.mkdirSync(shotDir, { recursive: true });
   const restoreTour = await keep(p, 'office.tour');
   const restoreRail = await keep(p, 'office.info.rail');
   const restoreSize = await keepSize(p);
@@ -49,67 +26,8 @@ test('영어 화면에 한글이나 잘린 글이 없다', async ({ tauriPage: p
   const createdAt = new Date().toISOString();
   const problems = [];
   const inspect = async (name, width) => {
-    await p.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
-    // 방 주제는 권한 목록의 제목이나 버튼 이름(`<주제>: Revoke ...`)에도 섞여 나온다. 글에서 지우고 본다.
-    const topics = (await inv(p, 'room_list')).ok.map(room => room.topic).filter(Boolean).sort((a, b) => b.length - a.length);
-    const issues = await p.evaluate(`(() => {
-      const excluded = ${JSON.stringify(userText)};
-      const topics = ${JSON.stringify(topics)};
-      const withoutTopics = value => topics.reduce((text, topic) => text.split(topic).join(''), value ?? '');
-      const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
-        && !el.closest('dialog:not([open])');
-      const selector = el => el.id ? '#' + CSS.escape(el.id)
-        : (el.parentElement?.closest('[id]')?.id ? '#' + CSS.escape(el.parentElement.closest('[id]').id) + ' ' : '')
-          + el.localName + [...el.classList].map(c => '.' + CSS.escape(c)).join('');
-      const direct = el => [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join(' ').trim();
-      const results = [];
-      for (const el of document.querySelectorAll('body *')) {
-        if (!visible(el) || el.closest(excluded) || el.closest('svg, canvas')) continue;
-        const label = direct(el);
-        const fields = [label, el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('placeholder')];
-        if (!el.closest(${JSON.stringify(nativeLanguageLabel)})) {
-          for (const value of new Set(fields)) {
-            if (/[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(withoutTopics(value))) results.push(selector(el) + ' Hangul: ' + value);
-          }
-        }
-        const text = el.matches('button, label, summary, select') ? el.selectedOptions?.[0]?.textContent ?? el.innerText?.trim() : label;
-        if (!text || el.closest('.sr-only')) continue;
-        const style = getComputedStyle(el);
-        const range = document.createRange();
-        const words = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
-        const lines = words.flatMap(node => {
-          range.selectNodeContents(node);
-          return [...range.getClientRects()];
-        });
-        // 안쪽 요소 자체가 맞아도 상태 줄처럼 바깥 칸에서 자를 수 있다.
-        let scrolledX = false;
-        let scrolledY = false;
-        for (let parent = el; parent && parent !== document.body; parent = parent.parentElement) {
-          const css = getComputedStyle(parent);
-          const bounds = parent.getBoundingClientRect();
-          const left = bounds.left + parent.clientLeft;
-          const top = bounds.top + parent.clientTop;
-          scrolledX ||= /auto|scroll/.test(css.overflowX);
-          scrolledY ||= /auto|scroll/.test(css.overflowY);
-          const cutX = !scrolledX && parent.clientWidth && /hidden|clip/.test(css.overflowX);
-          const cutY = !scrolledY && parent.clientHeight && /hidden|clip/.test(css.overflowY);
-          if (lines.some(line => (cutX && (line.left < left - 1 || line.right > left + parent.clientWidth + 1)) ||
-                                 (cutY && (line.top < top - 1 || line.bottom > top + parent.clientHeight + 1)))) {
-            results.push(selector(el) + ' clipped by ' + selector(parent) + ': ' + text);
-            break;
-          }
-        }
-        if ((el.clientWidth && el.scrollWidth > el.clientWidth + 1) ||
-            (el.clientHeight && (el.matches('button, label, select') || /hidden|clip/.test(style.overflowY))
-              && el.scrollHeight > el.clientHeight + 1)) {
-          results.push(selector(el) + ' overflow [' + el.clientWidth + 'x' + el.clientHeight +
-            ' → ' + el.scrollWidth + 'x' + el.scrollHeight + ']: ' + text);
-        }
-      }
-      return [...new Set(results)];
-    })()`);
-    problems.push(...issues.map(issue => `${width} ${name}: ${issue}`));
-    await p.screenshot({ path: path.join(shotDir, `shot-en-${name}${width === 1440 ? '' : '-narrow'}.png`) });
+    const issues = await inspectEnglish(p, `shot-en-${name}-${width}-${percent}.png`);
+    problems.push(...issues.map(issue => `${width} ${percent}% ${name}: ${issue}`));
   };
   let initialSize;
   try {
@@ -118,7 +36,9 @@ test('영어 화면에 한글이나 잘린 글이 없다', async ({ tauriPage: p
     await chooseLanguage(p, 'en');
     if (!before.length) {
       for (const [width, height] of sizes) {
+        await shortcut(p, 'Digit0', '0');
         await resize(p, width, height);
+        await setTextSize(p, width, percent);
         await inspect('empty', width);
       }
     }
@@ -135,7 +55,9 @@ test('영어 화면에 한글이나 잘린 글이 없다', async ({ tauriPage: p
       id: crypto.randomUUID(), roomId: id, kind: 'run', summary: 'Run the checks?', detail: 'npm test', createdAt,
     } })).toEqual({ ok: null });
     for (const [width, height] of sizes) {
+      await shortcut(p, 'Digit0', '0');
       await resize(p, width, height);
+      await setTextSize(p, width, percent);
       const check = (name) => inspect(name, width);
       if (width === 1440) {
         // 샘플 가이드를 열면 앱이 방 목록을 다시 읽는다.
@@ -228,6 +150,7 @@ test('영어 화면에 한글이나 잘린 글이 없다', async ({ tauriPage: p
     } finally {
       try {
         fs.rmdirSync(folder);
+        await shortcut(p, 'Digit0', '0');
         if (initialSize) await resize(p, ...initialSize);
         await restoreSize();
         await restoreRail();
@@ -241,6 +164,7 @@ test('영어 화면에 한글이나 잘린 글이 없다', async ({ tauriPage: p
 
   // 재시작 시험이 읽을 원래 값을 e2e/.data에 먼저 보관한다. 중간에 끊기면
   // en-restart.spec을 실행해 원래 언어를 복구한다.
+  if (percent !== 125) return;
   const original = languageBeforeTest(p);
   fs.writeFileSync(restartLangFile, JSON.stringify(original), { flag: 'wx' });
   try {
@@ -251,4 +175,12 @@ test('영어 화면에 한글이나 잘린 글이 없다', async ({ tauriPage: p
     fs.unlinkSync(restartLangFile);
     throw error;
   }
-});
+}
+
+test.describe.configure({ mode: 'serial' });
+for (const percent of [100, 115, 125]) {
+  test(`영어 화면 ${percent}%에 한글이나 잘린 글이 없다`, async ({ tauriPage: p }) => {
+    test.setTimeout(300000);
+    await checkScreens(p, percent);
+  });
+}

@@ -1,0 +1,95 @@
+import { test, expect, inv, keep, setText, createRoom, makeFast, openRoom, openTour, shortcut } from './fixtures.mjs';
+import { checkStateSizes, hasHangul } from './en-check.mjs';
+
+const reveal = (p, selector, block = 'nearest') => p.evaluate(
+  `(document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: '${block}' }), true)`,
+);
+
+test('영어 제어 탭의 MCP 문제와 훅 승인 경고', async ({ tauriPage: p }) => {
+  await checkStateSizes(p, async (shot) => {
+    await p.waitForSelector('#settings[data-alert] #settings-alert', 30000);
+    await expect(p.locator('#settings-alert')).toHaveAttribute('aria-label', /Check MCP servers/);
+    await shot('settings-alert');
+    await p.click('#settings');
+    await p.click('#settings-tab-control');
+    await p.waitForSelector('#settings-hooks-codex-note');
+    await expect(p.locator('#settings-hooks-codex')).toHaveAttribute('aria-label', /Approval required/);
+    await shot('hooks-approval');
+    for (const [ai, marker, action] of [
+      ['claude', 'office-test-claude', '[data-mcp-open="claude.ai Office Test"]'],
+      ['codex', 'office-test-codex', '[data-mcp-login="office-test-codex"]'],
+    ]) {
+      const row = `#settings-mcp-${ai} .settings-item[data-alert]:has([data-mcp-name="${marker}"])`;
+      await expect(p.locator(`${row} .settings-item-state`)).toHaveText(
+        ai === 'claude' ? '(Connection failed)' : '(Login required)',
+      );
+      if (ai === 'claude') await p.waitForSelector(`${row} .settings-desc`);
+      await p.waitForSelector(action);
+      await reveal(p, row, 'start');
+      await reveal(p, action);
+      await shot(`mcp-${ai}`);
+    }
+    await p.click('#settings-close');
+  });
+});
+
+test('영어 확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p }) => {
+  const restoreNotify = await keep(p, 'office.notify');
+  const restoreRail = await keep(p, 'office.info.rail');
+  const wasRailed = !!await p.count('#info[data-rail]');
+  try {
+    await p.evaluate("(document.hasFocus = () => false, localStorage.setItem('office.notify', '1'), true)");
+    expect(await inv(p, 'e2e_notices')).toEqual({ ok: [] });
+    await checkStateSizes(p, async (shot, percent) => {
+      const topic = `English states ${percent}`;
+      await createRoom(p, topic, ['claude']);
+      if (await p.count('#info[data-rail]')) await p.click('#info-side');
+      const room = await makeFast(p, topic);
+      for (const [kind, summary, detail] of [
+        ['delete', 'Delete the old draft?', 'old/지난 초안.txt'],
+        ['browse', 'Open the reference site?', 'https://example.com/reference'],
+        ['install', 'Install the packages?', 'npm install'],
+        ['run', 'Run the checks?', 'npm test'],
+      ]) {
+        expect(await inv(p, 'confirm_add', { confirm: {
+          id: crypto.randomUUID(), roomId: room.id, kind, summary, detail, createdAt: new Date().toISOString(),
+        } })).toEqual({ ok: null });
+      }
+      await openTour(p);
+      await shortcut(p, 'Escape', 'Escape', false);
+      await openRoom(p, topic);
+      await expect.poll(() => p.count('#cards .card')).toBe(4);
+      await expect(p.locator('#cards [data-kind="delete"] .files li')).toHaveText('지난 초안.txt');
+      await p.waitForSelector('#cards [data-kind="run"] [data-remember]');
+      expect.soft(await p.evaluate(`(() => {
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector('#cards [data-kind="run"] [data-remember]'));
+        return range.getClientRects().length;
+      })()`), 'Always allow npm fits on one line').toBe(1);
+      await p.evaluate("(document.querySelector('#cards [data-kind=browse] details').open = true, true)");
+      await reveal(p, '#cards [data-kind="delete"]', 'start');
+      await shot('cards-delete-browse');
+      await reveal(p, '#cards [data-kind="run"]', 'end');
+      await shot('cards-install-remember');
+
+      await setText(p, '#msg', '끊겨');
+      await p.click('#send');
+      await p.waitForSelector('#problem[data-problem="server"]', 30000);
+      await shot('chat-error');
+      const notices = [];
+      await expect.poll(async () => {
+        notices.push(...(await inv(p, 'e2e_notices')).ok);
+        return notices.length;
+      }).toBe(1);
+      expect(notices[0]).toMatchObject({ title: topic, roomId: room.id });
+      expect(notices[0].body).toBeTruthy();
+      expect(hasHangul(notices[0].title) || hasHangul(notices[0].body), JSON.stringify(notices[0])).toBe(false);
+    });
+  } finally {
+    if (await p.count('.tour')) await shortcut(p, 'Escape', 'Escape', false);
+    if (!!await p.count('#info[data-rail]') !== wasRailed && await p.count('#info-side')) await p.click('#info-side');
+    await restoreRail();
+    await p.evaluate('(delete document.hasFocus, true)');
+    await restoreNotify();
+  }
+});

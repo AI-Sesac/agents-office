@@ -28,7 +28,7 @@
 - 공개 릴리스는 **`v0.1.26`**(영어 지원, 빌드 `9da17a6`, 태그 `81ddb6b`)이다: `https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.26`. 소스는 `origin`(`AI-Sesac/agents-office`) main에 모두 올렸다(`c951f79`까지). 다음에 앱을 올리면 `v0.1.27`이다.
 - 맥 미니(`/Applications/Agent Office.app`)와 오멘(NSIS)에 0.1.26을 직접 깔아 확인했다. 맥북에어는 앱 안 업데이트로 올린다.
 - 워크트리는 main 하나다. 지휘는 2026-12-11 오후부터 클로드 Opus가 대신 한다(제미나이 주간 한도 29%. 회복되면 기본 지휘로 돌아간다).
-- 시험: 단위 **681건**(42파일), Rust **89건**, 배포 스크립트 6건, 실제 앱 **234건**(46파일, `all.sh`).
+- 시험: 단위 **681건**(42파일), Rust **89건**, 배포 스크립트 6건, 실제 앱 **241건**(49파일, `all.sh`).
 
 **`v0.1.26` 영어 지원과 배포 (2026-12-11, `2b8a946`~`c951f79`)**
 
@@ -42,6 +42,14 @@
 - 빌드와 설치: 맥 universal 공증 Accepted(`ea031f2b-95e2-457e-b387-e0b7e373444d`), DMG `10,707,712 B`, 맥 미니에 깔아 띄우고 끔(잔여 0, DB 6방/90메시지 `ok`). 오멘은 git bundle로 받아 NSIS 빌드(`4,178,689 B`, SHA-256 일치), 맥 미니에서 `sign windows`, 오멘에 `/S` 설치(0.1.25에서 0.1.26), 데스크톱 세션에서 창 확인 후 끔(앱과 웹뷰 잔여 0, DB `ok`). 오멘의 SSH 세션(세션 0)에서는 데스크톱 창이 안 보이므로 창을 보고 닫는 일도 예약 작업(`-LogonType Interactive`)으로 한다.
 - 올림(대표님 지시): `npm run publish`(자산 넷, `update.mjs check` 통과), 소스와 태그 push.
 - 배포 저장소 안내문: `docs/배포저장소/`를 영어 `README.md`(GitHub 기본)와 한국어 `README.ko.md`로 나누고 영어 지원을 적었다. 주요 화면 그림 열 장(`assets/en/`, `assets/ko/`의 `main`, `roles`, `card`, `office`, `ai`, 라이트 테마, 사용량은 가짜 숫자)을 넣었다. 그림은 `e2e/run.sh readme-shot.spec.mjs`로 찍는다(코덱스 Sol 구현, 클로드 검토). `cheng80/agent-office-releases`에 올렸다(`7063a6d`, `6452439`). 안내문은 `docs/배포저장소/`를 고친 뒤 그 저장소에 복사해 올린다.
+
+**영어 화면 검사 넓히기 (2026-12-11, 판 올리기 전)**
+
+- 대표님 지시: 영어 화면의 잘림을 글자 크기 115%, 125%와 드문 상태까지 보고, 다음에 오멘(윈도우)에서도 본다.
+- 분담: 코덱스 Sol(Orca 일꾼, 두 번) 구현, 클로드 Opus 검토.
+- 들어간 것: `e2e/en-check.mjs`(검사 공용, 창과 시트의 가로 스크롤 포함), `en.spec`(1440x900, 1100x640 × 100%, 115%, 125%), `en-states*.spec` 셋(`all.sh`에 넣음), `update-feed.mjs`(`update.spec`과 공용). 영어 문구: 도움말 탭 `FAQ`, 계정 상태 `Verification required`(버튼 `Verify account`와 겹치지 않게). 영어 CSS(`:lang(en)`): 실행 카드의 `Always allow npm` 한 줄, 낮은 창의 내 AI 간격, 빈 화면 버튼 가운데.
+- 새 방 역할 표(두 언어 공통): 세 AI를 다 켜면 검토 추천이 제미나이라 모델 칸(`Gemini 4 Hydrogen (High)`)이 115% 이상에서 잘리고 시트가 가로로 밀렸다(전부터 있던 문제). 편집 상태는 1320px 이하에서 위아래로 쌓고, 칸 여백을 줄이고, 모델 칸 상한을 356px로 올렸다. `newroom.spec`에 한국어 6조합 검사를 더했다.
+- 남은 것: 오멘(WebView2) 영어 화면 확인.
 
 **다음 할 것**
 

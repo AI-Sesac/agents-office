@@ -63,7 +63,7 @@ it("언어를 바꾸면 상태, 시간, 알림과 이미 읽은 사용량·모�
   expect(window.label).toBe("5시간");
   expect(model.note).toBe("복잡한 작업과 일상 업무");
   setLang("en");
-  expect(STATUS_NAME).toEqual({ ok: "Connected", login: "Login required", verify: "Verify account", missing: "Not installed" });
+  expect(STATUS_NAME).toEqual({ ok: "Connected", login: "Login required", verify: "Verification required", missing: "Not installed" });
   expect(span(8)).toBe("8s");
   expect(span(72)).toBe("1 min 12s");
   expect(noticeText("Demo", { problem: null, who: null, cards: 1 })).toEqual({ title: "Demo", body: "Confirmation required." });

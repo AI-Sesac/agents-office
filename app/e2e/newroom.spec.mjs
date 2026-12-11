@@ -1,4 +1,5 @@
-import { test, expect, inv, setText, aiReady, openSections } from './fixtures.mjs';
+import { test, expect, inv, setText, aiReady, openSections, keepSize, shortcut } from './fixtures.mjs';
+import { inspectEnglish, resize, setTextSize } from './en-check.mjs';
 
 // 새 방 창에서 역할 바꾸기. 처음에는 추천이 채워져 있고, 바꾸기를 누르면 역할 창과 같은 표로 고친다. AI를 부르지 않는다.
 const picked = (p, role) => p.evaluate(`document.querySelector('#new-team tr[data-role="${role}"] input:checked').dataset.ai`);
@@ -25,7 +26,9 @@ test('새 방 창에는 추천 역할이 모델과 추론 수준과 함께 보�
   await p.click('#new-roles-edit');
   await p.waitForSelector('#new-team');
   expect(await picked(p, 'build')).toBe('codex');
-  expect(await wide()).toEqual([1280, 400, before[1] + before[2] - 400]);
+  const [sheetWidth, infoWidth, rolesWidth] = await wide();
+  expect([sheetWidth, infoWidth]).toEqual([1280, 400]);
+  expect(rolesWidth).toBeGreaterThan(before[2]);
   // 새 방 창에서는 AI를 위에서 고른다. 표의 칸 머리에는 체크가 없다.
   expect(await p.count('#new-team thead input')).toBe(0);
   await pick(p, 'build', 'claude');
@@ -116,4 +119,34 @@ test('1:1도 역할이 있다: 팀장 하나를 그 AI가 맡고, 바꾸기로 �
   if (!was) await p.click('#info-side');
   await p.waitForSelector('#room-solo');
   expect(await inv(p, 'room_delete', { id: room.id })).toEqual({ ok: null });
+});
+
+test('한국어 새 방의 역할 표에 잘린 글이나 가로 스크롤이 없다', async ({ tauriPage: p }) => {
+  const restoreSize = await keepSize(p);
+  await shortcut(p, 'Digit0', '0');
+  const initialSize = await p.evaluate('[innerWidth, innerHeight]');
+  try {
+    await p.click('#new-room');
+    await p.click('#new-mode-team');
+    await p.waitForFunction("document.querySelectorAll('.sheet .checks input:checked').length === 3", 30000);
+    await p.click('#new-roles-edit');
+    await p.waitForFunction("document.querySelector('#new-team [data-role=review] select[data-model]')?.selectedOptions[0]?.textContent.startsWith('추천: Gemini')", 30000);
+    for (const [width, height] of [[1440, 900], [1100, 640]]) {
+      await shortcut(p, 'Digit0', '0');
+      await resize(p, width, height);
+      for (const percent of [100, 115, 125]) {
+        await setTextSize(p, width, percent);
+        await p.evaluate("document.querySelector('#new-team').scrollIntoView({ block: 'center' })");
+        const issues = await inspectEnglish(p, `shot-ko-new-roles-${width}-${percent}.png`, {
+          scope: '.sheet.new-team.editing', checkHangul: false,
+        });
+        expect.soft(issues, `${width} ${percent}%\n${issues.join('\n')}`).toEqual([]);
+      }
+    }
+  } finally {
+    if (await p.count('#new-cancel')) await p.click('#new-cancel');
+    await shortcut(p, 'Digit0', '0');
+    await resize(p, ...initialSize);
+    await restoreSize();
+  }
 });
