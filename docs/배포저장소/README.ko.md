@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-mac.dmg"><b>맥용 받기</b></a>
-  &nbsp;&nbsp;|&nbsp;&nbsp;
-  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-windows-setup.exe"><b>윈도우용 받기</b></a>
+  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-mac.dmg"><img src="assets/ko/download-mac.svg" height="48" alt="맥용 받기"></a>
+  &nbsp;
+  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-windows-setup.exe"><img src="assets/ko/download-windows.svg" height="48" alt="윈도우용 받기"></a>
 </p>
 
 <p align="center"><img src="assets/ko/main.png" alt="팀 방: 클로드가 만들고 코덱스가 검토하며, 오피스에 역할마다 일하는 모습이 보인다"></p>

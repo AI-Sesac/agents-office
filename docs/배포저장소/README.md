@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-mac.dmg"><b>Download for Mac</b></a>
-  &nbsp;&nbsp;|&nbsp;&nbsp;
-  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-windows-setup.exe"><b>Download for Windows</b></a>
+  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-mac.dmg"><img src="assets/en/download-mac.svg" height="48" alt="Download for Mac"></a>
+  &nbsp;
+  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-windows-setup.exe"><img src="assets/en/download-windows.svg" height="48" alt="Download for Windows"></a>
 </p>
 
 <p align="center"><img src="assets/en/main.png" alt="A team room: Claude builds, Codex reviews, and the office shows each role at work"></p>
