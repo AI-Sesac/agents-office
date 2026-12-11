@@ -88,7 +88,7 @@ npm test                              # 단위 시험 774건(시험 파일 45개
 (cd src-tauri && cargo test)          # Rust 시험 89건
 npm run test:scripts                  # 배포 스크립트 시험 6건(가짜 키로 업데이트 서명과 latest.json)
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
-npm run e2e                           # 실제 앱 창을 띄워 249건(시험 파일 49개), 8~9분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
+npm run e2e                           # 실제 앱 창을 띄워 250건(시험 파일 50개), 8~9분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
 cd ..
 
 tools/op-openpencil/install.sh        # 화면 시안용 OpenPencil 래퍼 설치 (맥 전용, 한 번만)
