@@ -2472,7 +2472,7 @@ describe("잠복 동작 H1~H3", () => {
     expect(await backend.listConfirms(room.id)).toEqual([]);
   });
 
-  it.fails("H2 실패 뒤 팀장과 말하면 흐름이 끝나고 대기 작업은 다시를 누를 때까지 남는다", async () => {
+  it("H2 실패 뒤 팀장과 말하면 흐름이 끝나고 대기 작업은 다시를 누를 때까지 남는다", async () => {
     const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
     const beforeFailure = gate();
     const lead = scripted([

@@ -189,7 +189,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   const idle = (roomId: string) => {
     const s = states.get(roomId) ?? IDLE;
     if (s.live || s.work || pumping.has(roomId)) return false;
-    return s.problem !== null || (!(jobs.get(roomId) ?? []).length && !(inbox.get(roomId) ?? []).length);
+    return s.problem !== null || ((failedJob.has(roomId) || !(jobs.get(roomId) ?? []).length) && !(inbox.get(roomId) ?? []).length);
   };
   const active = new Set<string>();
   const tails = new Map<string, number>();
