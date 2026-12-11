@@ -2401,3 +2401,151 @@ describe("빈틈 G2~G13", () => {
     expect(await bodies()).toEqual(["user:첫 질문", "ai:파랑\n1 2 3 4 5", "user:둘째 질문"]);
   });
 });
+
+describe("잠복 동작 H1~H3", () => {
+  const waitOptions = { interval: 1, timeout: 300 };
+
+  function gate() {
+    let open!: () => void;
+    const promise = new Promise<void>((resolve) => { open = resolve; });
+    return { open, promise };
+  }
+
+  it.fails("H1 승인 직후 멈추면 셸 명령을 실행하지 않고 카드를 나중에로 돌린다", async () => {
+    const reply = scripted(["결과를 받았습니다."]);
+    const { backend, talk } = await setup(async (run, out, cancelled) => {
+      if (run.cmd === "sh") out("실행했습니다.");
+      else await reply(run, out, cancelled);
+    });
+    await backend.addConfirm({
+      id: "c1", roomId: room.id, kind: "run", summary: "시험할까요?",
+      detail: "flutter test", createdAt: "2026-12-09T00:00:00Z",
+    });
+    const [card] = await backend.listConfirms(room.id);
+    const beforeRun = gate();
+    const listRooms = backend.listRooms;
+    const readRoom = vi.spyOn(backend, "listRooms").mockImplementationOnce(async () => {
+      await beforeRun.promise;
+      return listRooms();
+    });
+    const decision = talk.decide(room, card, true);
+    try {
+      await vi.waitFor(() => expect(readRoom).toHaveBeenCalledTimes(1), waitOptions);
+      expect(await backend.listConfirms(room.id)).toEqual([expect.objectContaining({ status: "approved" })]);
+      expect(backend.runs).toEqual([]);
+      await talk.stop(room.id);
+    } finally {
+      beforeRun.open();
+      await decision;
+    }
+    expect({
+      shellRuns: backend.runs.filter((run) => run.cmd === "sh").length,
+      status: (await backend.listConfirms(room.id)).find((item) => item.id === card.id)?.status,
+    }).toEqual({ shellRuns: 0, status: "later" });
+  });
+
+  it.fails("H2 실패 뒤 팀장과 말하면 흐름이 끝나고 대기 작업은 다시를 누를 때까지 남는다", async () => {
+    const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
+    const beforeFailure = gate();
+    const lead = scripted([
+      '맡기겠습니다.\n<handoff to="build">a.txt를 만들어 주세요.</handoff>',
+      '이것도 맡기겠습니다.\n<handoff to="build">b.txt를 만들어 주세요.</handoff>',
+      "지금까지 진행 상황입니다.",
+    ]);
+    const review = scripted(Array(2).fill("확인했습니다.\n<verdict>pass</verdict>"));
+    const report = scripted(["a.txt를 만들었습니다.", "b.txt를 만들었습니다."]);
+    const build = scripted(["a를 만들었습니다.", "b를 만들었습니다."]);
+    let builds = 0;
+    const backend = memoryBackend(async (run, out, cancelled) => {
+      if (run.cmd === "codex") {
+        if (++builds !== 1) return build(run, out, cancelled);
+        await beforeFailure.promise;
+        throw "exit:1:";
+      }
+      if (run.prompt.includes("이 폴더의 파일을 직접 읽고 검토")) return review(run, out, cancelled);
+      if (run.prompt.includes("[검토 결과:")) return report(run, out, cancelled);
+      await lead(run, out, cancelled);
+    });
+    await backend.createRoom(duo);
+    const settled = vi.fn();
+    const talk = createTalk(backend, (id, what) => {
+      if (what === "settled") settled(talk.ended(id)?.problem);
+    });
+    const first = talk.say(duo, "a를 만들어 주세요.");
+    let second: Promise<void> | undefined;
+    try {
+      await vi.waitFor(() => {
+        expect(builds).toBe(1);
+        expect(talk.state(duo.id).live).toBeNull();
+      }, waitOptions);
+      second = talk.say(duo, "b도 만들어 주세요.");
+      await vi.waitFor(() => {
+        expect(talk.jobs(duo.id)).toEqual([expect.objectContaining({ task: expect.stringContaining("b.txt") })]);
+        expect(talk.state(duo.id).live).toBeNull();
+      }, waitOptions);
+    } finally {
+      beforeFailure.open();
+      await Promise.all([first, second]);
+    }
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledWith("failed"), waitOptions);
+    const waiting = talk.jobs(duo.id);
+    const buildOrder = () => backend.runs.filter((run) => run.cmd === "codex").map((run) => run.prompt.match(/[ab]\.txt/)?.[0]);
+    settled.mockClear();
+
+    let returned = false;
+    void talk.say(duo, "진행 상황을 알려 주세요.").then(() => { returned = true; });
+    await vi.waitFor(async () => {
+      const messages = await backend.listMessages(duo.id);
+      expect({
+        answered: messages.some((message) => message.body === "지금까지 진행 상황입니다."),
+        returned,
+        settled: settled.mock.calls,
+        pending: talk.jobs(duo.id),
+        builds: buildOrder(),
+      }).toEqual({ answered: true, returned: true, settled: [[null]], pending: waiting, builds: ["a.txt"] });
+    }, waitOptions);
+
+    let retried = false;
+    void talk.retry(duo).then(() => { retried = true; });
+    await vi.waitFor(() => {
+      // 다시의 순서는 G11과 같다(실패한 작업이 기다리던 작업 뒤에 붙는다).
+      expect(buildOrder()).toEqual(["a.txt", "b.txt", "a.txt"]);
+      expect(talk.jobs(duo.id)).toEqual([]);
+      expect(retried).toBe(true);
+    }, waitOptions);
+  });
+
+  it.fails("H3 새 대화 중 먼저 보내기로 고른 말과 그다음 말에 모두 답한다", async () => {
+    const queued = "새 대화 도중 보낸 말";
+    const next = "그다음 말";
+    const beforeNote = gate();
+    const reply = scripted(["첫 답", "인계 노트", "쌓인 말의 답", "그다음 답"]);
+    const { backend, talk, bodies } = await setup(async (run, out, cancelled) => {
+      if (run.prompt.includes("이 대화가 길어져 새 대화로 옮긴다")) await beforeNote.promise;
+      await reply(run, out, cancelled);
+    });
+    await talk.say(room, "처음");
+    const renewing = talk.renew(room);
+    try {
+      await vi.waitFor(() => expect(backend.runs[1]?.prompt).toContain("이 대화가 길어져 새 대화로 옮긴다"), waitOptions);
+      await talk.say(room, queued);
+      expect(talk.queue(room.id).map((item) => item.body)).toEqual([queued]);
+      await talk.sendNow(room, talk.queue(room.id)[0].id);
+    } finally {
+      beforeNote.open();
+      await renewing;
+    }
+    const sentAfterRenew = await vi.waitFor(() => expect(backend.runs[2]?.prompt).toContain(queued), waitOptions)
+      .then(() => true, () => false);
+    await talk.say(room, next);
+    expect({
+      sentAfterRenew,
+      requests: backend.runs.slice(2).map((run) => run.prompt.split("\n").at(-1)),
+      messages: (await bodies()).slice(2),
+    }).toEqual({
+      sentAfterRenew: true,
+      requests: [queued, next],
+      messages: [`user:${queued}`, "ai:쌓인 말의 답", `user:${next}`, "ai:그다음 답"],
+    });
+  });
+});
