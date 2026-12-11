@@ -1,6 +1,6 @@
 import type { Backend } from "./backend";
 import { AI_NAME, type Ai } from "./roles";
-import type { AiStatus } from "./status";
+import { STATUS_NAME, type AiStatus } from "./status";
 
 /**
  * 구독 사용량. AI를 부르지 않고 읽으므로 사용량이 나가지 않는다. (docs/CLI_FLAGS.md "사용량 읽기")
@@ -133,7 +133,7 @@ export function aiBrief(ai: Ai, status: AiStatus | undefined, usage: Usage | nul
     return { ...empty, kind: "checking", label: status ? `${name} 사용량` : title, title };
   }
   if (status !== "ok") {
-    const title = `${name}: ${status === "login" ? "로그인 필요" : "설치 필요"}`;
+    const title = `${name}: ${STATUS_NAME[status]}`;
     return { ...empty, kind: "off", label: title, title };
   }
   const label = `${name} 사용량`;

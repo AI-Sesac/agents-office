@@ -1,5 +1,46 @@
 import { describe, expect, it } from "vitest";
-import { loginUrl } from "./status";
+import { memoryBackend } from "./backend";
+import { checkAi, geminiStatus, geminiVerifyUrl, loginUrl, usable } from "./status";
+
+const verifyUrl = "https://accounts.google.com/v3/signin/continue?plt=...&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini&sarp=1&scc=1&flowName=GlifWebSignIn&authuser";
+const ineligible = `Error: Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.
+
+Alternatively, try signing in with another personal Google account.
+
+Please verify your account in your browser to continue:
+${verifyUrl}`;
+
+describe("제미나이 계정 확인", () => {
+  it.each([
+    [ineligible, false, "verify"],
+    ["not eligible for Antigravity", false, "verify"],
+    [ineligible + "\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)", true, "ok"],
+    ["gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)", false, "login"],
+    ["Please sign in", false, "login"],
+    ["", true, "login"],
+  ])("모델 목록과 오류로 상태를 판정한다 (%#)", (text, ok, status) => {
+    expect(geminiStatus(text, ok)).toBe(status);
+  });
+
+  it("종료 코드가 1이어도 stderr에서 상태와 허용된 주소를 읽는다", async () => {
+    const backend = memoryBackend(async (run, onLine) => {
+      expect(run).toMatchObject({ cmd: "agy", args: ["models"], streamStderr: true });
+      for (const line of ineligible.split("\n")) onLine(line);
+      throw new Error("exit 1");
+    });
+    await expect(checkAi(backend, "gemini")).resolves.toBe("verify");
+    await expect(geminiVerifyUrl(backend)).resolves.toBe(verifyUrl);
+  });
+
+  it("공식 호스트 주소가 없으면 열 주소도 없다", async () => {
+    const backend = memoryBackend(async (_run, onLine) => onLine(ineligible.replace("accounts.google.com/", "accounts.google.com.example.test/")));
+    await expect(geminiVerifyUrl(backend)).resolves.toBeNull();
+  });
+
+  it("계정 확인이 필요한 AI는 방에서 선택할 수 없다", () => {
+    expect(usable({ claude: "ok", gemini: "verify" })).toEqual(["claude"]);
+  });
+});
 
 describe("loginUrl", () => {
   it.each([

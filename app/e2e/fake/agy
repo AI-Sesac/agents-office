@@ -4,12 +4,21 @@
 # 로그인하는 계정의 플랜은 fake-agy-plan에 적는다(없으면 pro). 표시에 그 플랜을 적고, 모델 목록이 플랜을 따른다.
 MARK="$OFFICE_DATA_DIR/fake-agy-login"
 PLAN="$OFFICE_DATA_DIR/fake-agy-plan"
+INELIGIBLE="$OFFICE_DATA_DIR/fake-agy-ineligible"
 case "$1 $2" in
   "-p /usage")
     [ -f "$MARK" ] || { echo "not logged in" >&2; exit 1; }
     printf 'Gemini Models\tWeekly Limit Remaining\t100%%\t2026-12-05T00:00:00Z\n'
     ;;
   "models ")
+    if [ -f "$INELIGIBLE" ]; then
+      printf '%s\n' \
+        'Error: Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.' '' \
+        'Alternatively, try signing in with another personal Google account.' '' \
+        'Please verify your account in your browser to continue:' \
+        'https://accounts.google.com/v3/signin/continue?plt=fake&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini&sarp=1&scc=1&flowName=GlifWebSignIn&authuser' >&2
+      exit 1
+    fi
     [ -f "$MARK" ] || { echo "Fetching available models..."; echo "Error: Please sign in to view available models. Launch the CLI without arguments to sign in." >&2; exit 1; }
     echo "Fetching available models..."
     if [ "$(cat "$MARK")" = "free" ]; then

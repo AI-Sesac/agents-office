@@ -16,7 +16,7 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
   // 대화가 로그인 실패로 끝난 AI. 상태 확인은 저장된 로그인이 있는지만 봐서 "연결됨"으로 나올 수 있다.
   // 다시 로그인할 때까지 "로그인 필요"로 보여, AI 연결 창에 로그인 버튼이 나오게 한다.
   const [authBad, setAuthBad] = useState<Ai[]>([]);
-  const statuses = useMemo<Partial<Statuses>>(() => ({ ...checked, ...Object.fromEntries(authBad.filter((ai) => checked[ai]).map((ai) => [ai, "login" as AiStatus])) }), [checked, authBad]);
+  const statuses = useMemo<Partial<Statuses>>(() => ({ ...checked, ...Object.fromEntries(authBad.filter((ai) => checked[ai] && checked[ai] !== "verify").map((ai) => [ai, "login" as AiStatus])) }), [checked, authBad]);
   const findRun = useRef(0);
   // 각 AI에서 고를 수 있는 모델. 한 번만 묻는다. 대화를 띄울 때의 추천과 역할 화면이 같은 목록을 쓴다.
   // 목록은 앱을 켤 때, 역할을 고르는 창을 열 때, 고른 모델이 거절됐을 때 다시 읽는다. 로그인하거나 다시 찾을 때, 다른 곳에 다녀와 앱으로 돌아왔을 때도

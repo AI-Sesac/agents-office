@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Backend } from "../../backend";
 import { Glyph } from "../../icons";
 import { AIS, AI_CMD, AI_NAME, type Ai } from "../../roles";
-import { installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, type AiStatus, type Statuses } from "../../status";
+import { geminiVerifyUrl, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, STATUS_NAME, type AiStatus, type Statuses } from "../../status";
 import { ON_WINDOWS } from "../../platform";
 import { level, pct, topWindow, untilReset, type UsageMap } from "../../usage";
 import { clock } from "../../chatview";
@@ -11,8 +11,6 @@ import { CloseButton } from "../../components/CloseButton";
 import { RefreshButton } from "../../components/RefreshButton";
 import { Veil } from "../../components/Veil";
 import { Who } from "../../components/Who";
-
-const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", missing: "설치 필요" };
 
 function AiList({ statuses, action, busy }: { statuses: Partial<Statuses>; action?: (ai: Ai, status: AiStatus) => React.ReactNode; busy?: Partial<Record<Ai, string>> }) {
   return (
@@ -102,6 +100,7 @@ export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onL
             {status !== "ok" ? <div className="row">
                 <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : "확인 중"}</span>
                 {status === "login" && LOGIN[ai] && <button type="button" className="small" onClick={() => onLogin(ai)}>로그인</button>}
+                {status === "verify" && <button type="button" className="small" onClick={() => onLogin(ai)}>계정 확인</button>}
               </div>
               : u === undefined ? <span className="status">확인 중</span>
               : u === null ? <span className="status">사용량을 읽지 못했습니다.</span>
@@ -175,10 +174,19 @@ export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusL
     setVerifying(true);
     try {
       const found = await onFind();
-      if (found[ai] === "ok") onLoggedIn(ai);
+      if (found[ai] === "ok" || found[ai] === "verify") onLoggedIn(ai);
       else setLoginFailed(true);
     } catch {
       setLoginFailed(true);
+    } finally {
+      setVerifying(false);
+    }
+  }
+  async function verifyAccount() {
+    setVerifying(true);
+    try {
+      const url = await geminiVerifyUrl(backend);
+      if (url) await backend.openLoginUrl(url).catch(() => {});
     } finally {
       setVerifying(false);
     }
@@ -196,7 +204,10 @@ export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusL
     </>;
     if (status === "login" && LOGIN[ai]) return <button type="button" className="small" data-login={ai} autoFocus={focusLogin === ai} disabled={!!login || verifying} onClick={() => start(ai)}>로그인</button>;
     // 연결됨이어도 저장된 로그인이 실제로는 쓸 수 없는 경우가 있다(상태 확인은 로그인 정보가 있는지만 본다). 다시 로그인할 길을 둔다.
-    if (status === "ok" && LOGIN[ai]) return <button type="button" className="small" data-relogin={ai} disabled={!!login || verifying} onClick={() => start(ai)}>다시 로그인</button>;
+    if ((status === "ok" || status === "verify") && LOGIN[ai]) return <>
+      {status === "verify" && <button type="button" className="small" data-verify={ai} autoFocus={focusLogin === ai} disabled={!!login || verifying} onClick={verifyAccount}>계정 확인</button>}
+      <button type="button" className="small" data-relogin={ai} disabled={!!login || verifying} onClick={() => start(ai)}>다시 로그인</button>
+    </>;
     if (installing?.ai === ai) return <button type="button" className="small" data-install-cancel={ai} onClick={() => backend.cancel(installing.runId)}>취소</button>;
     if (status === "missing") return <button type="button" className="small" data-install={ai} disabled={!!installing || !!login} onClick={() => install(ai)}>설치</button>;
     return null;

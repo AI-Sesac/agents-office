@@ -464,6 +464,21 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 
 앱은 `agy models`로 본다(`status.ts`의 `checkAi`). 로그인돼 있으면 `gemini-`로 시작하는 모델 줄을 낸다. 사용량(`agy -p "/usage"`)은 연결됨인 AI만 읽는다.
 
+**로그인은 됐지만 계정 확인에 걸린 경우** (2026-12-11, agy 1.5.28, Gemini 앱만 깔린 다른 맥). `agy models`가 종료 코드 1로 이렇게 낸다(주소의 값은 줄였다).
+
+```
+Error: Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.
+
+Alternatively, try signing in with another personal Google account.
+
+Please verify your account in your browser to continue:
+https://accounts.google.com/v3/signin/continue?plt=…&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini&sarp=1&scc=1&flowName=GlifWebSignIn&authuser
+```
+
+- 계정 자격이 아니라 Google의 본인 확인이었다. 그 주소를 열어 계정을 고르면 QR로 휴대폰(그 계정으로 로그인된 유튜브 앱)의 확인을 요구했고, 마치자 풀렸다. 다시 로그인해도 풀리지 않는다.
+- 전에는 앱이 이것을 "로그인 필요"로 보여, 로그인 버튼을 되풀이해도 그대로였다. 앱은 이제 stdout과 stderr를 함께 읽어 이 문구를 "계정 확인 필요"(`verify`)로 보이고, **계정 확인** 버튼이 `agy models`를 다시 돌려 이 주소(`accounts.google.com`만)를 연다. 확인을 마치고 앱 창으로 돌아오면 상태를 다시 본다.
+- 대화 중에 같은 문구로 실패하는 경우의 분류는 아직 따로 두지 않았다(지금은 "응답을 받지 못했습니다").
+
 ## 21. 읽기 역할의 웹 읽기 (2026-12-10, 맥 미니, claude 2.1.340, codex 0.175.0, agy 1.5.27)
 
 앱과 같은 읽기 전용 옵션으로 가벼운 모델을 띄워 `https://example.com` 읽기와 웹 검색 한 번을 시켰다(클로드 5회, 코덱스 1회, 제미나이 3회). 윈도우는 재지 않았다.

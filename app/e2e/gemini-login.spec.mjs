@@ -1,11 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, setText, openRoom, DATA } from './fixtures.mjs';
+import { test, expect, setText, openRoom, createRoom, inv, keepMyAisExpanded, makeFast, DATA } from './fixtures.mjs';
 
 // 제미나이 로그인: 로그인 주소를 내고 인증 코드를 입력으로 받는 가짜 agy(e2e/fake/agy)로 띄운다(e2e/all.sh).
 // 실제 앱에서는 주소를 브라우저로 열지만, 시험용 빌드는 열지 않는다. AI를 부르지 않는다.
 const MARK = path.join(DATA, 'fake-agy-login');
 const PLAN = path.join(DATA, 'fake-agy-plan');
+const INELIGIBLE = path.join(DATA, 'fake-agy-ineligible');
+let restoreAis;
+test.beforeEach(async ({ tauriPage: p }) => {
+  restoreAis = await keepMyAisExpanded(p);
+});
+test.afterEach(async () => {
+  await restoreAis?.();
+});
 const gemini = (where, status) => `${where} [data-ai="gemini"][data-status="${status}"]`;
 async function openCode(p) {
   await p.click('#ai-setup [data-login="gemini"]');
@@ -73,6 +81,10 @@ test('다시 로그인을 누르면 같은 인증 코드 창이 뜨고, 취소�
 // flow.spec이 만든 "제미나이 방"의 팀장은 Hydrogen(낮음)을 골라 두었다. 무료 계정의 목록(가짜 agy)에는 Flash만 있다.
 const leadModel = `(document.querySelector('#room-roles [data-role="lead"] .detail')?.textContent ?? '')`;
 test('앱에서 다른 플랜으로 다시 로그인하면 모델 목록이 바로 바뀐다', async ({ tauriPage: p }) => {
+  if (!(await inv(p, 'room_list')).ok.some((room) => room.topic === '제미나이 방')) {
+    await createRoom(p, '제미나이 방', ['gemini']);
+    await makeFast(p, '제미나이 방');
+  }
   await openRoom(p, '제미나이 방');
   await p.waitForFunction(`${leadModel}.includes('Hydrogen')`, 30000);
   fs.writeFileSync(PLAN, 'free');
@@ -98,4 +110,26 @@ test('다른 곳에서 로그인하고 앱으로 돌아오면 모델 목록이 �
   await p.evaluate(`(window.dispatchEvent(new Event('focus')), true)`);
   await p.waitForFunction(`${leadModel}.includes('Hydrogen')`, 30000);
   fs.rmSync(PLAN, { force: true });
+});
+
+test('로그인 후 계정 확인이 필요하면 확인과 다시 로그인 버튼을 보인다', async ({ tauriPage: p }) => {
+  fs.rmSync(MARK, { force: true });
+  await p.click('#ai-manage');
+  await p.click('#ai-find');
+  await p.waitForSelector(gemini('#ai-setup', 'login'), 30000);
+  await openCode(p);
+  fs.writeFileSync(INELIGIBLE, '');
+  try {
+    await setText(p, '#login-code-input', 'good-code');
+    await p.click('#login-code-ok');
+    await closed(p);
+    const row = gemini('#ai-setup', 'verify');
+    await expect(p.locator(`${row} .status`)).toHaveText('계정 확인 필요');
+    expect(await p.count('.login-fail')).toBe(0);
+    await expect(p.locator(`${row} [data-verify="gemini"]`)).toHaveText('계정 확인');
+    await expect(p.locator(`${row} [data-relogin="gemini"]`)).toHaveText('다시 로그인');
+    await expect(p.locator(`${gemini('#my-ais', 'verify')} .status`)).toHaveText('계정 확인 필요');
+  } finally {
+    fs.rmSync(INELIGIBLE, { force: true });
+  }
 });

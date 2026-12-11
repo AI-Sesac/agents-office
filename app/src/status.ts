@@ -2,21 +2,30 @@ import { claudeLoggedIn } from "./ai/claude";
 import type { Backend } from "./backend";
 import { AIS, AI_CMD, READY, type Ai } from "./roles";
 
-/** 연결됨 / 로그인 필요 / 설치 필요. */
-export type AiStatus = "ok" | "login" | "missing";
+/** 연결됨 / 로그인 필요 / 계정 확인 필요 / 설치 필요. */
+export type AiStatus = "ok" | "login" | "verify" | "missing";
 export type Statuses = Record<Ai, AiStatus>;
+export const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", verify: "계정 확인 필요", missing: "설치 필요" };
 
 /** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
 export const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
 
-async function output(backend: Backend, cmd: string, args: string[]): Promise<{ ok: boolean; text: string }> {
+async function output(backend: Backend, cmd: string, args: string[], streamStderr?: boolean): Promise<{ ok: boolean; text: string }> {
   const lines: string[] = [];
   try {
-    await backend.runCli({ runId: `status-${cmd}-${crypto.randomUUID()}`, cmd, args, prompt: "" }, (l) => lines.push(l));
+    await backend.runCli({ runId: `status-${cmd}-${crypto.randomUUID()}`, cmd, args, prompt: "", streamStderr }, (l) => lines.push(l));
     return { ok: true, text: lines.join("\n") };
   } catch {
     return { ok: false, text: lines.join("\n") };
   }
+}
+
+const geminiModels = (backend: Backend) => output(backend, "agy", ["models"], true);
+
+/** `agy models`의 출력(stdout과 stderr)과 성공 여부로 제미나이 상태를 고른다. 자격 확인에 걸리면 로그인은 됐지만 계정 확인이 필요하다. */
+export function geminiStatus(text: string, ok: boolean): "ok" | "verify" | "login" {
+  if (ok && /^gemini-/m.test(text)) return "ok";
+  return /eligibility check failed|not eligible for antigravity/i.test(text) ? "verify" : "login";
 }
 
 /** AI 하나의 상태. 로그인은 각 CLI의 상태 명령으로 본다. AI를 부르지 않으므로 사용량이 나가지 않는다. */
@@ -26,8 +35,8 @@ export async function checkAi(backend: Backend, ai: Ai): Promise<AiStatus> {
   if (ai === "codex") return (await output(backend, "codex", ["login", "status"])).ok ? "ok" : "login";
   // 모델 목록으로 본다. 로그인 안 된 agy는 `-p "/usage"`를 받으면 스스로 로그인을 시작해(데스크톱에서는 브라우저를 열고)
   // 60초를 기다린다. `models`는 "Please sign in to view available models."를 내고 1초 만에 끝난다(오멘 1.5.21, 2026-12-01).
-  const models = await output(backend, "agy", ["models"]);
-  return models.ok && /^gemini-/m.test(models.text) ? "ok" : "login";
+  const models = await geminiModels(backend);
+  return geminiStatus(models.text, models.ok);
 }
 
 /**
@@ -54,6 +63,15 @@ export function loginUrl(line: string, ai: Ai): string | null {
   for (const [, candidate, host] of line.matchAll(/(?:^|[\s("'<=])((?:https:\/\/)([^/\s"'<>]+)\/[^\s"'<>]+)/g)) {
     const url = candidate.replace(/[).,;\]}]+$/, "");
     if (LOGIN_HOSTS[ai].includes(host) && url.length <= 4096 && !/[\\\x00-\x1f\x7f-\x9f]/.test(url)) return url;
+  }
+  return null;
+}
+
+export async function geminiVerifyUrl(backend: Backend): Promise<string | null> {
+  const { text } = await geminiModels(backend);
+  for (const line of text.split("\n")) {
+    const url = loginUrl(line, "gemini");
+    if (url) return url;
   }
   return null;
 }

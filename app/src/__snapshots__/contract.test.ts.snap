@@ -402,6 +402,7 @@ exports[`뷰와 저장소, 백엔드의 계약을 유지한다 1`] = `
     "data-unqueue",
     "data-usage",
     "data-used",
+    "data-verify",
     "data-waiting",
     "data-web",
     "data-when",

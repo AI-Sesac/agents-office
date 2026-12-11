@@ -78,6 +78,7 @@ describe("상태 줄의 사용량", () => {
     ["ok", null, "ok", "클로드 사용량", "클로드: 연결됨"],
     ["ok", { plan: null, windows: [] }, "ok", "클로드 사용량", "클로드: 연결됨"],
     ["login", null, "off", "클로드: 로그인 필요", "클로드: 로그인 필요"],
+    ["verify", null, "off", "클로드: 계정 확인 필요", "클로드: 계정 확인 필요"],
     ["missing", null, "off", "클로드: 설치 필요", "클로드: 설치 필요"],
   ])("상태 %s, 사용량 %j", (status, usage, kind, label, title) => {
     const brief = aiBrief("claude", status, usage);
