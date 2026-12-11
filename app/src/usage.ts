@@ -1,3 +1,4 @@
+import { locale } from "./i18n/lang";
 import type { Backend } from "./backend";
 import { AI_NAME, type Ai } from "./roles";
 import { STATUS_NAME, type AiStatus } from "./status";
@@ -66,7 +67,7 @@ export function parseCodexLimits(result: any): Usage {
     .map((w): Window => ({ label: windowName(Number(w.windowDurationMins)), used: w.usedPercent, resetsAt: typeof w.resetsAt === "number" ? w.resetsAt * 1000 : null }))
     .sort((a, b) => (a.label === "5시간" ? -1 : b.label === "5시간" ? 1 : 0));
   const plan = typeof r.planType === "string" && r.planType ? r.planType[0].toUpperCase() + r.planType.slice(1) : null;
-  const balance = r.credits && !r.credits.unlimited && r.credits.balance != null ? Math.floor(Number(r.credits.balance)).toLocaleString("ko-KR") : null;
+  const balance = r.credits && !r.credits.unlimited && r.credits.balance != null ? Math.floor(Number(r.credits.balance)).toLocaleString(locale()) : null;
   return { plan, windows, credits: balance };
 }
 

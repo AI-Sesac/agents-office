@@ -84,7 +84,7 @@ for c in claude codex agy; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 653건(시험 파일 39개)
+npm test                              # 단위 시험 669건(시험 파일 40개)
 (cd src-tauri && cargo test)          # Rust 시험 87건
 npm run test:scripts                  # 배포 스크립트 시험 6건(가짜 키로 업데이트 서명과 latest.json)
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
@@ -120,7 +120,7 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 - 실제 앱 시험은 클로드, 코덱스, 제미나이(`agy`)가 모두 깔려 있고 로그인돼 있어야 통과한다. `bundled.spec.mjs`는 세 공식 데스크톱 앱(Claude, ChatGPT, Gemini)도 깔려 있어야 한다.
 - `solo.spec`의 "팀으로 키우면 역할이 생기고, 팀장이 앞의 대화를 이어받는다"는 AI가 쓴 인계 노트에 첫 말("초록")이 적혀야 통과한다. 노트가 그것을 빠뜨리면 실패한다(2026-12-07에 한 번 그랬고, 다시 돌리니 통과했다). 앱의 문제가 아니다.
 - 샘플 방(`kind = 'sample'`, 주제 "시작 가이드")은 디스크 폴더가 없다(`folder = ''`). 방의 폴더를 쓰는 명령은 `sample_room`이나 `no_folder`로 거절한다. 방 하나에 폴더 하나라고 여기는 코드를 새로 쓸 때 이 방을 빼고 생각한다(`docs/기술명세.md` 4.19).
-- 실제 앱 시험은 화면의 접힘 상태(왼쪽 칸, 오른쪽 칸, 내 AI, 오른쪽 칸 안의 오피스와 역할), 글자 크기, 테마, 업데이트 자동 확인 방식, 새 방 기본 방식, 거절된 모델의 기록, 시작 가이드 기록(`office.tour`), 작업 알림(`office.notify`)(모두 `localStorage`)을 쓰고 끝에 처음 값으로 돌려놓는다. 중간에 끊으면 바뀐 채로 남을 수 있다(개발 모드의 앱과 같은 저장소를 쓴다).
+- 실제 앱 시험은 화면의 접힘 상태(왼쪽 칸, 오른쪽 칸, 내 AI, 오른쪽 칸 안의 오피스와 역할), 글자 크기, 테마, 업데이트 자동 확인 방식, 새 방 기본 방식, 거절된 모델의 기록, 시작 가이드 기록(`office.tour`), 작업 알림(`office.notify`), 언어(`office.lang`. 전역 `beforeEach`가 시험마다 한국어로 고정한다)(모두 `localStorage`)을 쓰고 끝에 처음 값으로 돌려놓는다. 중간에 끊으면 바뀐 채로 남을 수 있다(개발 모드의 앱과 같은 저장소를 쓴다).
 - 오른쪽 칸의 역할은 기본으로 접혀 있다(`office.roles.folded`). 역할 줄, `#to-team`, `.meter`, `[data-renew]`, `#office-mini`를 읽는 시험은 `e2e/fixtures.mjs`의 `openSections`로 펴 둔다. `openRoom`, `createRoom`과 전역 `beforeEach`는 이미 부르고, `#new-create`를 직접 누른 뒤에는 시험이 부른다(`docs/기술명세.md` 4.15).
 - 앱 안의 업데이트(`docs/배포.md` "앱 안의 업데이트"): 시험용 빌드와 개발 모드는 업데이트를 확인하지 않는다. 시험용 빌드에 `OFFICE_UPDATE_URL`을 주면 그 주소만 보고, 받고 서명을 검증하는 데까지만 하고 설치하지 않는다(실행 파일이 바뀌지 않는다). `OFFICE_UPDATE_URL`은 `--features e2e` 빌드에서만 듣는다. 배포 빌드에 이 이름이 들어가면 `release-macos.sh`가 실패한다.
 - 시험용 빌드는 시스템 알림을 보내지 않는다. 알림 플러그인을 등록하지 않고, `notify_send`는 `e2e_notices`로 읽는 기록에 적기만 한다(Dock이나 작업 표시줄의 주의 끌기도 하지 않는다). 누름은 `e2e_notice_tap`으로 흉내 내고, 창의 포커스는 시험이 `document.hasFocus`를 바꿔 정한다(`docs/기술명세.md` 4.20).

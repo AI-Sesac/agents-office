@@ -1,3 +1,6 @@
+import { useT } from "../../hooks/useT";
+import type { ComponentProps } from "react";
+import type { Dict } from "../../i18n/ko";
 import type { Backend } from "../../backend";
 import { Glyph, type GlyphName } from "../../icons";
 import { ON_WINDOWS } from "../../platform";
@@ -15,10 +18,10 @@ const UPDATE_GLYPH: Partial<Record<UpdateState["kind"], { name: GlyphName; tone:
 };
 const BUTTON_GLYPH = { "update-run": "download", "update-retry": "refresh", "update-manual": "external" } as const;
 
-export function UpdateLine({ state, working, updater, backend, isWorking, prefix = "" }: {
-  prefix?: string; state: UpdateState; working: boolean; updater: ReturnType<typeof createUpdater>; backend: Backend; isWorking: () => boolean;
+export function UpdateLine({ state, working, updater, backend, isWorking, prefix = "", copy }: {
+  prefix?: string; copy?: Dict["settings"]["updateLine"]; state: UpdateState; working: boolean; updater: ReturnType<typeof createUpdater>; backend: Backend; isWorking: () => boolean;
 }) {
-  const view = line(state, working);
+  const view = line(state, working, copy);
   if (!view) return null;
   const { text, buttons, percent } = view;
   const kind = state.kind === "ask" ? state.ready.kind : state.kind;
@@ -41,12 +44,17 @@ export function UpdateLine({ state, working, updater, backend, isWorking, prefix
         ))}
       </div>}
       {percent != null && (
-        <span id={prefix + "update-progress"} className="track" role="progressbar" aria-label="받는 중" aria-valuenow={percent}>
+        <span id={prefix + "update-progress"} className="track" role="progressbar" aria-label={copy?.downloading ?? "받는 중"} aria-valuenow={percent}>
           <span className="fill" style={{ width: `${percent}%` }} />
         </span>
       )}
     </div>
   );
+}
+
+export function SettingsUpdateLine(props: Omit<ComponentProps<typeof UpdateLine>, "prefix" | "copy">) {
+  const t = useT().settings;
+  return <UpdateLine {...props} prefix="settings-" copy={t.updateLine} />;
 }
 
 export function UpdateAsk({ state, working, onConfirm, onClose }: {

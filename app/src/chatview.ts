@@ -1,17 +1,22 @@
+import { locale } from "./i18n/lang";
 import { down, up, type Win } from "./chatwindow";
 import type { Live } from "./talk";
 import type { Message } from "./rooms";
 
-const TIME = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit" });
-const DAY = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric" });
+const formatters = (language: ReturnType<typeof locale>) => ({
+  time: new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit" }),
+  day: new Intl.DateTimeFormat(language, { month: "long", day: "numeric" }),
+});
+const FORMATS = { "ko-KR": formatters("ko-KR"), "en-US": formatters("en-US") };
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 /** 말을 남긴 시각. 오늘이면 "오후 2:38", 다른 날이면 "11월 30일"(full이면 "11월 30일 오후 2:38"). 읽을 수 없으면 빈 글. */
 export function clock(iso: string, now = new Date(), full = false): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  if (sameDay(d, now)) return TIME.format(d);
-  return full ? `${DAY.format(d)} ${TIME.format(d)}` : DAY.format(d);
+  const { time, day } = FORMATS[locale()];
+  if (sameDay(d, now)) return time.format(d);
+  return full ? `${day.format(d)} ${time.format(d)}` : day.format(d);
 }
 
 /** 걸린 시간. "8초", "1분 12초", "1시간 3분". */

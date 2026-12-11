@@ -574,6 +574,8 @@ exports[`뷰와 저장소, 백엔드의 계약을 유지한다 1`] = `
     "settings-hooks-codex-note",
     "settings-hooks-refresh",
     "settings-hooks-title",
+    "settings-lang",
+    "settings-lang-title",
     "settings-mcp-claude",
     "settings-mcp-codex",
     "settings-mcp-title",
@@ -647,6 +649,7 @@ exports[`뷰와 저장소, 백엔드의 계약을 유지한다 1`] = `
   "storageKeys": [
     "office.ais.folded",
     "office.info.rail",
+    "office.lang",
     "office.mini.folded",
     "office.models.refused",
     "office.newroom.mode",

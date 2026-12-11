@@ -1,3 +1,4 @@
+import { ko, type Dict } from "./i18n/ko";
 import type { Backend, UpdateOffer, UpdateProgress } from "./backend";
 
 export type AutoCheck = "always" | "start" | "off";
@@ -106,27 +107,27 @@ export function next(state: UpdateState, event: UpdateEvent): UpdateState {
 type LineButton = { id: "update-run" | "update-retry" | "update-manual"; label: string; disabled?: boolean; title?: string };
 type UpdateLine = { text: string; buttons?: LineButton[]; percent?: number };
 const UPDATE = "업데이트";
-const manual: LineButton = { id: "update-manual", label: "직접 받기" };
 
-export function line(state: UpdateState, working: boolean): UpdateLine | null {
+export function line(state: UpdateState, working: boolean, t: Dict["settings"]["updateLine"] = ko.settings.updateLine): UpdateLine | null {
+  const manual: LineButton = { id: "update-manual", label: t.manual };
   switch (state.kind) {
     case "idle": return null;
-    case "checking": return state.manual ? { text: "확인 중" } : null;
-    case "latest": return { text: "최신 버전입니다." };
-    case "ask": return line(state.ready, working);
+    case "checking": return state.manual ? { text: t.checking } : null;
+    case "latest": return { text: t.latest };
+    case "ask": return line(state.ready, working, t);
     case "available":
       return {
-        text: `새 버전 v${state.offer.version}`,
-        buttons: state.offer.manualOnly ? [manual] : [{ id: "update-run", label: UPDATE, disabled: working, title: working ? "AI 작업 중" : undefined }],
+        text: t.available(state.offer.version),
+        buttons: state.offer.manualOnly ? [manual] : [{ id: "update-run", label: t.update, disabled: working, title: working ? t.working : undefined }],
       };
     case "downloading":
-      return state.percent == null ? { text: "받는 중" } : { text: `받는 중 ${state.percent}%`, percent: state.percent };
-    case "installing": return { text: "설치 중" };
-    case "check-failed": return { text: "확인하지 못했습니다.", buttons: [{ id: "update-retry", label: "다시" }] };
+      return state.percent == null ? { text: t.downloading } : { text: t.progress(state.percent), percent: state.percent };
+    case "installing": return { text: t.installing };
+    case "check-failed": return { text: t.checkFailed, buttons: [{ id: "update-retry", label: t.retry }] };
     case "install-failed":
       return {
-        text: "업데이트하지 못했습니다.",
-        buttons: [{ id: "update-retry", label: "다시", disabled: working, title: working ? "AI 작업 중" : undefined }, manual],
+        text: t.installFailed,
+        buttons: [{ id: "update-retry", label: t.retry, disabled: working, title: working ? t.working : undefined }, manual],
       };
   }
 }

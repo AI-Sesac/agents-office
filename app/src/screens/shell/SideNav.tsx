@@ -1,3 +1,4 @@
+import { ko } from "../../i18n/ko";
 import type { ComponentProps, MouseEvent } from "react";
 import type { Backend } from "../../backend";
 import type { MenuItem } from "../../components/Menu";
@@ -56,7 +57,7 @@ export function SideNav({
                 data-alert={settingsAlert || undefined} aria-describedby={settingsAlert ? "settings-alert" : undefined}
                 aria-haspopup="dialog" aria-expanded={sheet === "settings"} onClick={() => setSheet("settings")}>
                 <Glyph name="settings" size={22} />
-                {settingsAlert && <span id="settings-alert" className="alert-dot" role="img" aria-label={alertLabel(hooksAlert, mcpAlert)} />}
+                {settingsAlert && <span id="settings-alert" className="alert-dot" role="img" aria-label={alertLabel(hooksAlert, mcpAlert, ko.settings)} />}
               </button>
               <button type="button" id="help" className="icon" aria-label="도움말" title="도움말" onClick={() => setSheet("help")}><Glyph name="help" size={22} /></button>
             </span>

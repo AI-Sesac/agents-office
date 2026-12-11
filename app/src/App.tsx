@@ -27,7 +27,7 @@ import { UsagePop, AiSetup } from "./screens/ai/Ai";
 import { NewRoom } from "./screens/newroom/NewRoom";
 import { TalkMeter, DeleteRoom, type Pane } from "./screens/room/Room";
 import { RoleSheet, SoloSheet } from "./screens/team/Team";
-import { UpdateLine, UpdateAsk } from "./screens/update/Update";
+import { SettingsUpdateLine, UpdateAsk } from "./screens/update/Update";
 import { type Draft, type RowHands } from "./screens/chat/Chat";
 import { Help } from "./screens/help/Help";
 import { Settings } from "./screens/settings/Settings";
@@ -332,7 +332,7 @@ export default function App({ backend }: { backend: Backend }) {
       {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={closeSheet}
         codexPending={codexPending} onControlTab={onControlTab} mcpAlert={mcpAlert} mcpAis={mcpAis} onHooks={onHooks} onMcp={onMcp} onHooksRefresh={onHooksRefresh}
         onAuto={setAutoMode} check={checkUpdate} checkDisabled={checkDisabled} backend={backend}
-        updateLine={<UpdateLine {...updateLineProps} prefix="settings-" />} />}
+        updateLine={<SettingsUpdateLine {...updateLineProps} />} />}
       {update.kind === "ask" && <UpdateAsk state={update} working={working} onConfirm={() => void updater.confirm(isWorking())} onClose={updater.cancel} />}
       {guided && <Tour first={tour === "first"} onExit={(done) => {
         if (done || tour === "first") writeTour(done ? "done" : "skipped");

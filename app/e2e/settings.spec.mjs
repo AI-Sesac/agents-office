@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, inv, keep, keepSize, shortcut, DATA, setText, createRoom, openRoom } from './fixtures.mjs';
 
-const tabs = [['theme', '테마'], ['size', '글자 크기'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림'], ['control', '제어'], ['privacy', '개인정보']];
+const tabs = [['theme', '테마'], ['size', '글자 크기'], ['lang', '언어'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림'], ['control', '제어'], ['privacy', '개인정보']];
 
 const codexHook = '#settings-hooks-codex';
 const codexNote = '#settings-hooks-codex-note';
@@ -180,7 +180,7 @@ test('설정은 단추와 단축키로 열리고 닫기, Esc, 바깥 누르기�
   await p.click('#help-close');
 });
 
-test('설정의 여덟 탭이 같은 크기로 열리고 100%에서 제어와 개인정보 본문에 스크롤을 허용한다', async ({ tauriPage: p }) => {
+test('설정의 아홉 탭이 같은 크기로 열리고 100%에서 제어와 개인정보 본문에 스크롤을 허용한다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
   const bounds = () => p.evaluate("document.querySelector('#settings-sheet').getBoundingClientRect().toJSON()");
@@ -232,7 +232,7 @@ test('설정의 여덟 탭이 같은 크기로 열리고 100%에서 제어와 �
   }
 });
 
-test('높이 640px의 다섯 배율에서 여덟 탭 목록과 제어 및 개인정보 외 본문은 스크롤되지 않는다', async ({ tauriPage: p }) => {
+test('높이 640px의 다섯 배율에서 아홉 탭 목록과 제어 및 개인정보 외 본문은 스크롤되지 않는다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
   const initialHooks = (await inv(p, 'hooks_get', { ai: 'codex' })).ok;
@@ -259,6 +259,53 @@ test('높이 640px의 다섯 배율에서 여덟 탭 목록과 제어 및 개인
     await inv(p, 'hooks_set', { ai: 'codex', on: initialHooks });
     await resize(p, 1440, 900);
     await restore();
+  }
+});
+
+test('언어를 바꾸면 열린 설정에 적용되고 다시 열어도 선택이 남는다', async ({ tauriPage: p }) => {
+  const restoreLang = await keep(p, 'office.lang');
+  const restoreSize = await keepSize(p);
+  const system = '#settings-lang [data-item="system"]';
+  const english = '#settings-lang [data-item="en"]';
+  try {
+    // 시스템을 고르는 동작도 기기의 언어와 무관하게 한국어로 검증한다.
+    await p.evaluate("Object.defineProperty(navigator, 'languages', { configurable: true, value: ['ko-KR'] })");
+    await shortcut(p, 'Digit0', '0');
+    await resizeContent(p, 640);
+    await open(p);
+    await p.click('#settings-tab-lang');
+    await expect(p.locator(system)).toHaveText('시스템');
+    await p.click(english);
+    await expect(p.locator('#settings-sheet')).toHaveAttribute('data-tab', 'lang');
+    await expect(p.locator('#settings-title')).toHaveText('Settings');
+    await expect(p.locator('html')).toHaveAttribute('lang', 'en');
+    expect(await p.allTextContents('#settings-sheet .settings-tabs button')).toEqual([
+      'Theme', 'Text size', 'Language', 'Updates', 'New room', 'Permissions', 'Notifications', 'Control', 'Privacy',
+    ]);
+    await noScroll(p, '640px 100% Language', 'lang');
+    expect(await p.evaluate(`[...document.querySelectorAll('#settings-sheet .settings-tabs button')]
+      .every(button => button.scrollWidth <= button.clientWidth)`)).toBe(true);
+    await expect(p.locator(system)).toHaveText('System');
+    await expect(p.locator('#settings-lang [data-item="ko"]')).toHaveText('한국어');
+    await expect(p.locator(english)).toHaveText('English');
+
+    await p.click('#settings-close');
+    await closed(p);
+    await open(p);
+    await expect(p.locator('#settings-title')).toHaveText('Settings');
+    await p.click('#settings-tab-lang');
+    await expect(p.locator(english)).toHaveAttribute('aria-checked', 'true');
+    expect(await p.evaluate("localStorage.getItem('office.lang')")).toBe('en');
+    await p.click(system);
+    await expect(p.locator('#settings-tab-lang')).toHaveText('언어');
+    await expect(p.locator('html')).toHaveAttribute('lang', 'ko');
+    expect(await p.evaluate("localStorage.getItem('office.lang')")).toBeNull();
+  } finally {
+    await restoreLang();
+    await p.evaluate("(delete navigator.languages, window.dispatchEvent(new Event('languagechange')))");
+    await esc(p);
+    await resize(p, 1440, 900);
+    await restoreSize();
   }
 });
 

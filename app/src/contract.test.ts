@@ -56,7 +56,7 @@ it("뷰와 저장소, 백엔드의 계약을 유지한다", () => {
   expect(dataAttributes.size).toBeGreaterThanOrEqual(59);
   expect(classNames.size).toBeGreaterThanOrEqual(80);
   expect(classNameExpressions.size).toBeGreaterThanOrEqual(20);
-  expect(storageKeys.size).toBe(12);
+  expect(storageKeys.size).toBe(13);
   expect(commands.size).toBeGreaterThanOrEqual(76);
   expect(events.size).toBeGreaterThanOrEqual(3);
   expect({

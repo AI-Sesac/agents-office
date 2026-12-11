@@ -177,15 +177,19 @@ export async function deleteSample(p) {
 // 개발 모드와 공유하는 왼쪽 접힘 값은 시험마다 원래 화면과 함께 복구한다.
 const leftRail = 'nav.side[data-rail]';
 const sideState = new WeakMap();
+const langKey = 'office.lang';
+const langChanged = `window.dispatchEvent(new StorageEvent('storage', { key: '${langKey}' }))`;
 test.beforeEach(async ({ tauriPage: p }) => {
   await p.waitForSelector('#side-rail');
   const folded = !!await p.count(leftRail);
   sideState.set(p, {
     folded,
+    restoreLang: await keep(p, langKey),
     restore: await keep(p, 'office.side.rail'),
     restoreOffice: await keep(p, 'office.mini.folded'),
     restoreRoles: await keep(p, 'office.roles.folded'),
   });
+  await p.evaluate(`(localStorage.setItem('${langKey}', 'ko'), ${langChanged})`);
   if (folded) await p.evaluate("(document.getElementById('side-rail').click(), true)");
   await openSections(p);
 });
@@ -199,6 +203,8 @@ export async function restorePaneState(p) {
       await p.evaluate("(document.getElementById('side-rail').click(), true)");
     }
   } finally {
+    await saved.restoreLang();
+    await p.evaluate(langChanged);
     await saved.restore();
     await saved.restoreOffice();
     await saved.restoreRoles();

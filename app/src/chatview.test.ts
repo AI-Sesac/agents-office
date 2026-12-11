@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clock, doing, entryScroll, filterMap, firstNew, keep, mapFrom, mapLayout, oneLine, span, spotOf, windowSlide } from "./chatview";
 import type { Message } from "./rooms";
+
+beforeEach(() => vi.stubGlobal("navigator", { languages: ["ko-KR"] }));
+afterEach(() => vi.unstubAllGlobals());
 
 const msg = (seq: number, author: "user" | "ai", body = `${seq}`): Message => ({ id: `m${seq}`, roomId: "r", seq, author, ai: author === "ai" ? "claude" : null, role: null, body, createdAt: "2026-12-01T05:38:00Z", attachments: [] });
 
@@ -164,4 +167,13 @@ describe("다시 읽은 말", () => {
     const next = { ...a, ...patch };
     expect(keep([a], [next])[0]).toBe(next);
   });
+});
+
+it("영어를 고르면 날짜와 시각을 en-US로 표시한다", () => {
+  vi.stubGlobal("localStorage", { getItem: () => "en" });
+  const now = new Date(2026, 11, 1, 15);
+  const today = new Date(2026, 11, 1, 14, 38);
+  const yesterday = new Date(2026, 10, 30, 9, 5);
+  expect(clock(today.toISOString(), now)).toBe("2:38 PM");
+  expect(clock(yesterday.toISOString(), now, true)).toBe("November 30 9:05 AM");
 });

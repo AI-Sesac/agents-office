@@ -429,16 +429,16 @@ button.bare.act { width: 32px; height: 32px; border-radius: 6px; }
 
 /* 오른쪽 버튼 메뉴 */
 .menu { position: fixed; z-index: 20; width: 220px; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); display: flex; flex-direction: column; gap: 2px; }
-.menu button, .settings-tabs button, #settings-theme button { width: 100%; height: 42px; padding: 0 12px; border: 0; border-radius: 6px; background: none; text-align: left; font-weight: 400; }
-.menu button:hover, .menu button:focus-visible, .settings-tabs button:hover, #settings-theme button:hover,
-.settings-tabs button[aria-pressed="true"], #settings-theme button[aria-checked="true"] { background: var(--sel); }
+.menu button, .settings-tabs button, :is(#settings-theme, #settings-lang) button { width: 100%; height: 42px; padding: 0 12px; border: 0; border-radius: 6px; background: none; text-align: left; font-weight: 400; }
+.menu button:hover, .menu button:focus-visible, .settings-tabs button:hover, :is(#settings-theme, #settings-lang) button:hover,
+.settings-tabs button[aria-pressed="true"], :is(#settings-theme, #settings-lang) button[aria-checked="true"] { background: var(--sel); }
 .menu button:disabled { background: none; color: var(--muted); }
-.room:focus-visible, .settings-tabs button:focus-visible, #settings-theme button:focus-visible,
+.room:focus-visible, .settings-tabs button:focus-visible, :is(#settings-theme, #settings-lang) button:focus-visible,
 .help-body summary:focus-visible, .help-results button:focus-visible, .menu button:focus-visible { outline-offset: -2px; }
 .menu { max-height: calc(100vh - 16px); overflow-y: auto; }
-.menu li[role="separator"], #settings-theme li[role="separator"] { height: 1px; margin: 4px 6px; background: var(--line); flex: none; }
+.menu li[role="separator"], :is(#settings-theme, #settings-lang) li[role="separator"] { height: 1px; margin: 4px 6px; background: var(--line); flex: none; }
 
-#settings-theme li[role="separator"] { margin: 4px 0; }
+:is(#settings-theme, #settings-lang) li[role="separator"] { margin: 4px 0; }
 
 .sheet.settings, .sheet.help { width: 860px; height: min(640px, 100vh - 48px); overflow: hidden; padding: 24px; gap: 12px; }
 .sheet.help { height: min(740px, 100vh - 48px); gap: 12px; }
@@ -453,7 +453,7 @@ button.sheet-close > svg { pointer-events: none; }
   .settings-tabs { gap: 2px; }
   .settings-tabs button { min-height: 36px; }
 }
-.settings-tabs button[aria-pressed="true"], #settings-theme .theme-head { font-weight: 600; }
+.settings-tabs button[aria-pressed="true"], :is(#settings-theme, #settings-lang) .theme-head { font-weight: 600; }
 /* 스위치의 클릭 영역까지 본문 여백 안에 둔다. */
 #settings-body { overflow-y: scroll; padding: 2px 12px 2px 4px; }
 /* 창의 왼쪽 위에서 스테퍼 가운데까지의 거리와 창 크기 변화를 함께 보정한다. */
@@ -519,18 +519,18 @@ button.sheet-close > svg { pointer-events: none; }
 .settings-allow-row { padding: 4px 0; }
 .settings-allow-row span { font-family: ui-monospace, Menlo, Consolas, monospace; }
 .settings-allow-row button { flex: none; }
-#settings-theme { display: flex; flex-direction: column; gap: 1px; }
-#settings-theme button { height: 36px; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-#settings-theme svg { flex: none; }
-#settings-theme .theme-icon { color: var(--muted); }
-#settings-theme [aria-checked="true"] .theme-icon { color: var(--ink); }
-#settings-theme .theme-sub { padding-left: 44px; }
-#settings-theme .theme-check { margin-left: auto; }
-#settings-theme [aria-checked="false"] .theme-check { visibility: hidden; }
+:is(#settings-theme, #settings-lang) { display: flex; flex-direction: column; gap: 1px; }
+:is(#settings-theme, #settings-lang) button { height: 36px; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+:is(#settings-theme, #settings-lang) svg { flex: none; }
+:is(#settings-theme, #settings-lang) .theme-icon { color: var(--muted); }
+:is(#settings-theme, #settings-lang) [aria-checked="true"] .theme-icon { color: var(--ink); }
+:is(#settings-theme, #settings-lang) .theme-sub { padding-left: 44px; }
+:is(#settings-theme, #settings-lang) .theme-check { margin-left: auto; }
+:is(#settings-theme, #settings-lang) [aria-checked="false"] .theme-check { visibility: hidden; }
 @media (max-height: 640px) {
   #settings-theme { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #settings-theme li[role="separator"] { grid-column: 1 / -1; }
-  #settings-theme .theme-sub { padding-left: 12px; }
+  :is(#settings-theme, #settings-lang) li[role="separator"] { grid-column: 1 / -1; }
+  :is(#settings-theme, #settings-lang) .theme-sub { padding-left: 12px; }
 }
 .size-stepper { display: flex; align-items: center; gap: 4px; }
 .size-stepper button { width: 56px; height: 46px; padding: 0; display: grid; place-items: center; }

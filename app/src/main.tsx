@@ -1,3 +1,4 @@
+import { startLang } from "./i18n/lang";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
@@ -7,6 +8,7 @@ import { savedSize, sizeScale, startTheme } from "./theme";
 
 // 그리기 전에 테마를 정한다. 밝은 화면이 잠깐 보였다가 바뀌지 않게.
 startTheme();
+startLang();
 
 /** 화면을 그리다 멈췄거나 뒤쪽에 붙지 못했을 때. 빈 창으로 두지 않고 다시 열 단추를 둔다. */
 function Crash() {

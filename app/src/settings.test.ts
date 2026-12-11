@@ -1,6 +1,9 @@
 import { memoryBackend } from "./backend";
-import { describe, expect, it } from "vitest";
-import { alertLabel, mcpAlert, mcpFix, mcpProblem, claudeToolPrefix, hookDetail, hookLabel, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { allowLabel, alertLabel, mcpAlert, mcpFix, mcpProblem, claudeToolPrefix, hookDetail, hookLabel, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
+
+beforeEach(() => vi.stubGlobal("navigator", { languages: ["ko-KR"] }));
+afterEach(() => vi.unstubAllGlobals());
 
 describe("설정 단축키", () => {
   const comma = { code: "Comma", key: ",", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
@@ -172,4 +175,11 @@ it.each([
   [true, true, "코덱스 훅 승인 필요, MCP 서버 확인 필요"],
 ])("훅(%s)과 MCP(%s) 경고의 이름표를 합친다", (hooks, mcp, label) => {
   expect(alertLabel(hooks, mcp)).toBe(label);
+});
+
+it("설정 도우미는 부르는 때의 영어 사전을 쓴다", () => {
+  vi.stubGlobal("localStorage", { getItem: () => "en" });
+  expect(alertLabel(true, true)).toBe("Codex hooks need approval, Check MCP servers");
+  expect(hookLabel("codex", { pending: 1, names: [] })).toBe("Codex (Approval required)");
+  expect(allowLabel("site:example.com")).toBe("Site: example.com");
 });
