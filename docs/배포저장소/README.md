@@ -15,6 +15,8 @@
   <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-windows-setup.exe"><b>Download for Windows</b></a>
 </p>
 
+<p align="center"><img src="assets/en/main.png" alt="A team room: Claude builds, Codex reviews, and the office shows each role at work"></p>
+
 ## Who it is for
 
 - **People with more than one AI subscription**: If you paste one AI's answer into another AI's window to check it, the app does that for you.
@@ -64,6 +66,17 @@ Review does not always make the result better. What the requirements stated was 
 | You worry the AI will delete or publish things on its own | Hard-to-undo actions go ahead only after you approve them |
 
 ## Features
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/en/roles.png" alt="Role editor"><br><b>Roles</b>: Choose the AI, reasoning level, and model for each role.</td>
+    <td width="50%"><img src="assets/en/card.png" alt="Confirmation card"><br><b>Confirmation cards</b>: Hard-to-undo actions wait for your approval.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/en/office.png" alt="Office"><br><b>Office</b>: See which role is working, waiting, or resting.</td>
+    <td width="50%"><img src="assets/en/ai.png" alt="My AI"><br><b>My AI</b>: Connect each AI in the app and see how much of its limit you have used.</td>
+  </tr>
+</table>
 
 - **Team**: A team room has Lead, Design, Build, and Review roles. The app recommends an AI for each role, and you can change it anytime.
 - **Review by a different AI**: With two or more AIs, building and reviewing go to different AIs. What the review caught shows up in the conversation.

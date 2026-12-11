@@ -1,0 +1,12 @@
+#!/bin/bash
+case "$*" in
+  models)
+    printf 'gemini-4-hydrogen-low\tHydrogen (Low)\ngemini-4-hydrogen-high\tHydrogen\n'
+    ;;
+  '-p /usage')
+    printf 'Gemini Models\tFive Hour Limit Remaining\t91%%\t%s\n' "$(date -u -v+3H -v+20M '+%Y-%m-%dT%H:%M:%SZ')"
+    ;;
+  *) exit 1 ;;
+esac
+# WebKit이 출력 이벤트를 받은 뒤 CLI 종료 응답을 처리하도록 간격을 둔다.
+sleep 0.2

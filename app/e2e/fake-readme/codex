@@ -1,0 +1,20 @@
+#!/bin/bash
+case "$*" in
+  'login status') echo 'Logged in using ChatGPT' ;;
+  'debug models'|'debug models --bundled')
+    echo '{"models":[{"slug":"gpt-6-sol","display_name":"GPT-6 Sol","visibility":"list"},{"slug":"gpt-6-luna","display_name":"GPT-6 Luna","visibility":"list"}]}'
+    ;;
+  'app-server')
+    while IFS= read -r request; do
+      case "$request" in
+        *'"method":"initialize"'*) echo '{"id":1,"result":{}}' ;;
+        *'"method":"account/rateLimits/read"'*)
+          printf '{"id":2,"result":{"rateLimits":{"planType":"plus","primary":{"usedPercent":18,"windowDurationMins":10080,"resetsAt":%d}}}}\n' "$(date -v+2d -v+6H +%s)"
+          ;;
+      esac
+    done
+    ;;
+  *) exit 1 ;;
+esac
+# WebKit이 출력 이벤트를 받은 뒤 CLI 종료 응답을 처리하도록 간격을 둔다.
+sleep 0.2

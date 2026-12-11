@@ -144,6 +144,7 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 - 영어 화면 시험은 둘이 짝이다. `en.spec`은 끝에 언어를 영어로 남기고 원래 값을 자료 폴더의 `en-restart-lang.json`에 둔다. 바로 다음 `en-restart.spec`이 다시 띄운 앱이 처음부터 영어인지 보고 원래 값으로 되돌린다. `en.spec`만 따로 돌리거나 중간에 끊으면 개발 모드의 앱도 영어로 남는다. 그때는 `e2e/run.sh en-restart.spec.mjs`를 돌린다. `en.spec`의 한글 검사는 방 주제, 대화, 경로, CLI 원문 같은 사용자 자료와 언어 선택지의 `한국어`(언어 이름은 그 언어로 쓴다)를 뺀다. 한글이나 잘린 글이 나오면 영어 문구를 먼저 줄이고, CSS는 `:lang(en)`으로 영어에만 건다.
 - 화면을 바꾼 뒤에는 `npm run e2e:build`를 다시 돌려야 시험에 반영된다.
 - 화면 모양을 직접 보려면 `e2e/run.sh shot.spec.mjs`. `app/e2e/shot-*.png`가 생긴다.
+- 배포 저장소 안내문(`docs/배포저장소/README.md` 영어, `README.ko.md` 한국어)의 그림 열 장(`assets/en/`, `assets/ko/`의 `main`, `roles`, `card`, `office`, `ai`)은 `e2e/run.sh readme-shot.spec.mjs`로 다시 찍는다(`all.sh`에 없다). 임시 자료 폴더(`/private/tmp/office-readme-shot.*`)와 가짜 CLI(`e2e/fake-readme`, 사용량은 가짜 숫자)를 써서 실제 AI를 부르지 않고, 다른 앱 시험이 떠 있으면 돌지 않는다. 라이트 테마, 1440x900, 너비 1600px로 줄인다. 화면이 바뀌면 다시 찍고, 고친 안내문과 그림은 `cheng80/agent-office-releases`에 복사해 올린다.
 - 프로세스를 이름으로 끝낼 때 느슨한 식(`pkill -f vite`, `pkill -f "node server.js"`)을 쓰지 않는다. 대표님의 다른 작업이 함께 꺼진다.
 
 ## 화면 시안 고치기

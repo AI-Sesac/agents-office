@@ -1,0 +1,14 @@
+#!/bin/bash
+case "$*" in
+  'auth status') echo '{"loggedIn":true,"subscriptionType":"max"}' ;;
+  '-p /model --strict-mcp-config --permission-mode manual')
+    echo 'Available: sonnet, opus, haiku, fable'
+    ;;
+  '-p /usage')
+    printf 'Current session: 12%% used, resets %s\n' "$(LC_ALL=C date -v+2H '+%I:%M%p')"
+    printf 'Current week (all models): 32%% used, resets %s\n' "$(LC_ALL=C date -v+3d '+%b %e at %I:%M%p')"
+    ;;
+  *) exit 1 ;;
+esac
+# WebKit이 출력 이벤트를 받은 뒤 CLI 종료 응답을 처리하도록 간격을 둔다.
+sleep 0.2

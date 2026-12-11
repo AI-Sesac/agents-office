@@ -15,6 +15,8 @@
   <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-windows-setup.exe"><b>윈도우용 받기</b></a>
 </p>
 
+<p align="center"><img src="assets/ko/main.png" alt="팀 방: 클로드가 만들고 코덱스가 검토하며, 오피스에 역할마다 일하는 모습이 보인다"></p>
+
 ## 이런 분께 맞습니다
 
 - **AI 구독을 둘 이상 쓰는 분**: 한 AI의 답을 다른 AI 창에 붙여 넣어 확인하고 있다면, 그 일을 앱이 대신합니다.
@@ -64,6 +66,17 @@ AI마다 잘 보는 것이 다릅니다. 만든 AI에게 다시 검토를 시키
 | AI가 알아서 지우고 올릴까 걱정됩니다 | 되돌리기 어려운 일은 승인한 뒤에만 진행합니다 |
 
 ## 기능
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/ko/roles.png" alt="역할 편집"><br><b>역할</b>: 역할마다 AI, 추론 수준, 모델을 고릅니다.</td>
+    <td width="50%"><img src="assets/ko/card.png" alt="확인 카드"><br><b>확인 카드</b>: 되돌리기 어려운 일은 승인을 기다립니다.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/ko/office.png" alt="오피스"><br><b>오피스</b>: 어느 역할이 일하는지, 기다리는지, 쉬는지 보입니다.</td>
+    <td width="50%"><img src="assets/ko/ai.png" alt="내 AI"><br><b>내 AI</b>: AI 연결을 앱 안에서 하고, 한도를 얼마나 썼는지 봅니다.</td>
+  </tr>
+</table>
 
 - **팀**: 팀 방에는 팀장, 설계, 만들기, 검토 역할이 있습니다. 역할마다 맡을 AI는 앱이 추천하고, 언제든 바꿀 수 있습니다.
 - **다른 AI의 검토**: AI가 둘 이상이면 만드는 쪽과 검토하는 쪽을 서로 다른 AI로 나눕니다. 검토가 무엇을 잡았는지 대화에 그대로 보입니다.
