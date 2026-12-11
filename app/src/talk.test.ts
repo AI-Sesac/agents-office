@@ -2411,7 +2411,7 @@ describe("잠복 동작 H1~H3", () => {
     return { open, promise };
   }
 
-  it.fails("H1 승인 직후 멈추면 셸 명령을 실행하지 않고 카드를 나중에로 돌린다", async () => {
+  it("H1 승인 직후 멈추면 셸 명령을 실행하지 않고 카드를 나중에로 돌린다", async () => {
     const reply = scripted(["결과를 받았습니다."]);
     const { backend, talk } = await setup(async (run, out, cancelled) => {
       if (run.cmd === "sh") out("실행했습니다.");
@@ -2442,6 +2442,34 @@ describe("잠복 동작 H1~H3", () => {
       shellRuns: backend.runs.filter((run) => run.cmd === "sh").length,
       status: (await backend.listConfirms(room.id)).find((item) => item.id === card.id)?.status,
     }).toEqual({ shellRuns: 0, status: "later" });
+  });
+
+  it("H1 카드 실행 응답을 기다리다 멈추면 셸 명령 없이 카드가 실패로 끝난다", async () => {
+    const { backend, talk } = await setup(scripted(['<confirm kind="run" summary="시험할까요?">flutter test</confirm>']));
+    await talk.say(room, "시험해 주세요.");
+    const [card] = await backend.listConfirms(room.id);
+    const response = gate();
+    const begin = backend.runConfirm;
+    vi.spyOn(backend, "runConfirm").mockImplementation(async (...args) => {
+      const command = await begin(...args);
+      await response.promise;
+      return command;
+    });
+    const finish = vi.spyOn(backend, "finishConfirm");
+    const decision = talk.decide(room, card, true);
+    try {
+      await vi.waitFor(async () => {
+        expect(await backend.listConfirms(room.id)).toEqual([expect.objectContaining({ id: card.id, status: "running" })]);
+      }, waitOptions);
+      await talk.stop(room.id);
+    } finally {
+      response.open();
+      await decision;
+    }
+    expect(backend.runs.map((run) => run.cmd)).toEqual(["claude"]);
+    expect(finish).toHaveBeenCalledExactlyOnceWith(card.id, false, "");
+    await expect(finish.mock.results[0].value).resolves.toBeUndefined();
+    expect(await backend.listConfirms(room.id)).toEqual([]);
   });
 
   it.fails("H2 실패 뒤 팀장과 말하면 흐름이 끝나고 대기 작업은 다시를 누를 때까지 남는다", async () => {

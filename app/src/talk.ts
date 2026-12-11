@@ -913,14 +913,16 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   async function runCard(room: Room, card: Confirm, dest?: string): Promise<string> {
     let ok = true;
     let result = "";
+    const stop = halt(room.id, "build");
     if (card.kind === "browse") {
-      const stop = halt(room.id, "build");
       while (leadBrowser.has(room.id) && !stopped.has(stop)) await leadBrowser.get(room.id);
-      if (stopped.has(stop)) {
-        await backend.decideConfirm(card.id, false);
-        onChange(room.id, "log");
-        return "";
-      }
+    }
+    if (stopped.has(stop)) {
+      await backend.decideConfirm(card.id, false);
+      onChange(room.id, "log");
+      return "";
+    }
+    if (card.kind === "browse") {
       workBrowser.set(room.id, "build");
       const step = await backend.browserDo(room.id, `open ${card.detail}`, card.id)
         .catch((error) => ({ ok: false, note: String(error) }));
@@ -936,6 +938,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     }
     try {
       const out = await backend.runConfirm(card.id, dest);
+      if (!takesFiles(card.kind) && stopped.has(stop)) {
+        await backend.finishConfirm(card.id, false, "");
+        onChange(room.id, "log");
+        return "";
+      }
       if (card.kind === "start") {
         // 끝나지 않는 명령은 방의 터미널에서 띄워 둔다. 시간 제한이 없다. 출력은 팀장에게 터미널 상황으로 붙는다.
         try {
@@ -997,11 +1004,18 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
 
   /** 도는 작업을 멈추고 기다리는 작업을 버린다. 팀장은 멈추지 않는다. */
   async function stopWork(roomId: string): Promise<void> {
-    await later(roomId, jobs.get(roomId) ?? []);
-    jobs.delete(roomId);
-    // 실행 카드는 AI가 아니어서 작업 자리를 잡지 않는다. 그 명령을 바로 끊는다.
+    const gone = jobs.get(roomId) ?? [];
+    // 실행 카드는 실행 ID가 생기기 전에도 멈춤을 알아야 한다.
     const run = current.get(roomId)?.job.run;
-    if (run) await backend.cancel(`confirm-${run.card.id}`);
+    if (run) {
+      stopped.add(halt(roomId, "build"));
+      jobs.delete(roomId);
+      await later(roomId, gone);
+      await backend.cancel(`confirm-${run.card.id}`);
+      return;
+    }
+    await later(roomId, gone);
+    jobs.delete(roomId);
     if ((states.get(roomId) ?? IDLE).work || pumping.has(roomId)) await stopLane(roomId, "work");
   }
 
