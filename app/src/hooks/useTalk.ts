@@ -1,0 +1,134 @@
+import { useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import type { Backend, SessionUsage } from "../backend";
+import { keep } from "../chatview";
+import type { Confirm } from "../confirm";
+import { EMPTY, type Catalog } from "../models";
+import { noticeText, savedNotify, shouldNotify } from "../notify";
+import type { Message, Room } from "../rooms";
+import { createTalk, type Problem } from "../talk";
+
+export function useTalk(backend: Backend, {
+  redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow,
+  sink: { setMessages, setCards, setTalkUsage, loadTermsFor },
+}: {
+  redraw: Dispatch<SetStateAction<number>>;
+  rooms: Room[] | null;
+  setRooms: Dispatch<SetStateAction<Room[] | null>>;
+  currentId: string | null;
+  setCurrentId: Dispatch<SetStateAction<string | null>>;
+  current: RefObject<string | null>;
+  reloadCatalog: () => Promise<Catalog>;
+  catalogNow: RefObject<Promise<Catalog> | null>;
+  sink: {
+    setMessages: Dispatch<SetStateAction<Message[]>>;
+    setCards: Dispatch<SetStateAction<Confirm[]>>;
+    setTalkUsage: Dispatch<SetStateAction<SessionUsage[]>>;
+    loadTermsFor: (roomId: string) => Promise<false | void>;
+  };
+}) {
+  const noticeRooms = useRef(rooms);
+  noticeRooms.current = rooms;
+  useEffect(() => backend.onNoticeOpen((id) => {
+    if (id && noticeRooms.current?.some((r) => r.id === id)) setCurrentId(id);
+  }), [backend]);
+
+  const { engine: talk, watchLive, forgetLive } = useMemo(
+    () => {
+      let frame = 0, timer = 0;
+      let mounted = false;
+      const shown = new Map<string, string>();
+      const cancelLive = () => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+        frame = timer = 0;
+      };
+      const flush = () => {
+        cancelLive();
+        redraw((n) => n + 1);
+      };
+      const engine = createTalk(backend, (roomId, what) => {
+        if (what === "settled") {
+          if (!shouldNotify(savedNotify(), document.hasFocus())) return;
+          const room = noticeRooms.current?.find((r) => r.id === roomId);
+          const ended = engine.ended(roomId);
+          if (room && ended) {
+            const { title, body } = noticeText(room.topic, ended);
+            void backend.notify(title, body, roomId).catch(() => {});
+          }
+          return;
+        }
+        if (what === "live") {
+          if (!mounted) return;
+          const { live, work, problem, who, code } = engine.state(roomId);
+          const flag = JSON.stringify([live?.runId, live?.role, work?.runId, work?.role, problem, who, code]);
+          if (shown.get(roomId) !== flag) {
+            shown.set(roomId, flag);
+            return flush();
+          }
+          if (roomId === current.current && !frame) {
+            frame = requestAnimationFrame(flush);
+            timer = window.setTimeout(flush, 50);
+          }
+          return;
+        }
+        if (what === "terms") return void (roomId === current.current && loadTermsFor(roomId));
+        if (what === "models") return void reloadCatalog();
+        if (what === "usage") {
+          if (roomId === current.current) backend.listUsage(roomId).then((list) => roomId === current.current && setTalkUsage(list));
+          return;
+        }
+        backend.listRooms().then(setRooms);
+        if (roomId !== current.current) return;
+        backend.listMessages(roomId).then((list) => roomId === current.current && setMessages((prev) => keep(prev, list)));
+        backend.listConfirms(roomId).then((list) => roomId === current.current && setCards(list));
+      }, () => catalogNow.current ?? Promise.resolve(EMPTY));
+      return { engine, forgetLive: (id: string) => shown.delete(id), watchLive: () => {
+        mounted = true;
+        return () => {
+          mounted = false;
+          cancelLive();
+        };
+      } };
+    },
+    [backend, reloadCatalog],
+  );
+  useEffect(watchLive, [watchLive]);
+
+  const busyOf = (id: string) => talk.state(id).live ?? talk.state(id).work;
+  // 다른 방에서 돌고 있는 일과, 방금 끝난 다른 방의 일(6초 동안 보인다).
+  const running = (rooms ?? []).filter((r) => r.id !== currentId && busyOf(r.id)).map((r) => ({ room: r, live: busyOf(r.id)! }));
+  const [done, setDone] = useState<{ room: Room; problem: Problem | null } | null>(null);
+  const liveRooms = useRef(new Set<string>());
+  useEffect(() => {
+    const now = new Set((rooms ?? []).filter((r) => busyOf(r.id)).map((r) => r.id));
+    for (const id of liveRooms.current) {
+      const r = rooms?.find((x) => x.id === id);
+      if (now.has(id) || id === currentId || !r) continue;
+      const problem = talk.state(id).problem;
+      setDone({ room: r, problem });
+    }
+    liveRooms.current = now;
+  });
+  useEffect(() => {
+    if (!done) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pause = () => clearTimeout(timer);
+    const start = () => {
+      pause();
+      if (document.hasFocus()) timer = setTimeout(() => {
+        if (document.hasFocus()) setDone(null);
+      }, 6000);
+    };
+    window.addEventListener("focus", start);
+    window.addEventListener("blur", pause);
+    start();
+    return () => {
+      pause();
+      window.removeEventListener("focus", start);
+      window.removeEventListener("blur", pause);
+    };
+  }, [done]);
+  // 그 방으로 가면 끝났다는 표시는 필요 없다.
+  useEffect(() => { if (done && done.room.id === currentId) setDone(null); }, [currentId, done]);
+  return { talk, forgetLive, busyOf, running, done, setDone };
+}

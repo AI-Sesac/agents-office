@@ -3,28 +3,29 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useM
 import { useAccounts } from "./hooks/useAccounts";
 import { useFold } from "./hooks/useFold";
 import { useGlobalKeys } from "./hooks/useGlobalKeys";
+import { useRoomData } from "./hooks/useRoomData";
 import { useRooms } from "./hooks/useRooms";
 import { useSettingsAlerts } from "./hooks/useSettingsAlerts";
+import { useTalk } from "./hooks/useTalk";
 import { useUpdater } from "./hooks/useUpdater";
 import { useWidth } from "./hooks/useWidth";
-import { EMPTY, roleDetail } from "./models";
-import type { Backend, SessionUsage, TermInfo } from "./backend";
-import { type Confirm } from "./confirm";
+import { roleDetail } from "./models";
+import type { Backend } from "./backend";
 import { Glyph } from "./icons";
 import { AIS, AI_NAME, ROLES, recommendLevels, type Ai, type Role } from "./roles";
-import { type Message, type Room } from "./rooms";
+import type { Message } from "./rooms";
 import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
 import { lookOf, seatsOf, spokeAfterUser, statesOf } from "./office/layout";
 import { usable } from "./status";
 import { roomBrief } from "./statusbar";
 import { MOD_KEY } from "./platform";
-import { noticeText, PROBLEM_NAME, savedNotify, shouldNotify } from "./notify";
-import { createTalk, type Live, type Problem } from "./talk";
+import { PROBLEM_NAME } from "./notify";
+import type { Live } from "./talk";
 import { aiBrief, level } from "./usage";
 import { SIZE_EVENT, THEMES, saveSize, savedMode, setMode, sizeScale, type SizeId, type ThemeMode } from "./theme";
 import { alertLabel } from "./settings";
-import { doing, firstNew, keep, spotOf } from "./chatview";
+import { doing, firstNew, spotOf } from "./chatview";
 import { EDGE, WIN, WIN_MIN, all, around, down, follow, retainVisible, tail, up, type Win } from "./chatwindow";
 import { writeTour } from "./tour";
 import { Tour } from "./screens/tour/Tour.tsx";
@@ -63,13 +64,6 @@ export default function App({ backend }: { backend: Backend }) {
     usage, usageAt, reading, refreshUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
   } = useAccounts(backend, { sheet, setDayTick, redraw });
   const { rooms, setRooms, currentId, setCurrentId, current, loadRooms, loadFailed, welcome, setWelcome, tour, setTour, replayTour } = useRooms(backend, { setView, setSheet });
-  // 읽어 온 말과 카드. 방을 바꾼 직후에는 앞 방의 것이 잠깐 남아 있을 수 있어, 화면에는 지금 방의 것만 보인다.
-  const [loaded, setMessages] = useState<Message[]>([]);
-  // 이 방에서 이어가는 대화들의 크기. 팀장의 원그래프에 쓴다.
-  const [talkUsage, setTalkUsage] = useState<SessionUsage[]>([]);
-  const messages = useMemo(() => loaded.filter((m) => m.roomId === currentId), [loaded, currentId]);
-  // 답글로 가리킨 말. 보내거나 방을 바꾸면 비운다.
-  const [reply, setReply] = useState<Message | null>(null);
   // 쌓인 말을 고치려고 입력칸으로 돌려놓은 것. n이 바뀔 때마다 입력칸이 받는다.
   const [pull, setPull] = useState<{ n: number; body: string; files: string[] }>({ n: 0, body: "", files: [] });
   const [connectionChecked, setConnectionChecked] = useState(false);
@@ -78,13 +72,8 @@ export default function App({ backend }: { backend: Backend }) {
   const sample = room?.kind === "sample";
   const [chosenPane, setPane] = useState<Pane>("talk");
   const pane = sample ? "talk" : chosenPane;
-  const [terms, setTerms] = useState<TermInfo[]>([]);
-  const loadTermsFor = (roomId: string) => backend.listTerms(roomId).then((list) => roomId === current.current && setTerms(list)).catch(() => {});
   // 창 위로 파일을 끌고 들어온 동안에는 대화 영역 전체가 놓는 곳이 된다.
   const [dragging, setDragging] = useState(false);
-  const [allCards, setCards] = useState<Confirm[]>([]);
-  const lastWaiting = useRef<{ room: string | null; n: number }>({ room: null, n: 0 });
-  const cards = useMemo(() => allCards.filter((c) => c.roomId === currentId), [allCards, currentId]);
   const log = useRef<HTMLDivElement | null>(null);
   /** 대화 칸의 크기(마지막으로 자리를 맞춘 때의 것)와 그 크기를 지켜보는 것. */
   const box = useRef("");
@@ -129,78 +118,14 @@ export default function App({ backend }: { backend: Backend }) {
   const doomed = rooms?.find((r) => r.id === doomedId) ?? null;
   const askDelete = (id: string) => { setDoomedId(id); setSheet("delete"); };
   const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }); };
-  // 글에서 가리킨 다른 방의 말. 아이디(앞 여덟 글자)로 찾아 둔다. 없으면 null.
-  const [found, setFound] = useState<Record<string, Message | null>>({});
   // 다른 방의 말로 가려고 방을 바꾼 경우, 그 방의 말이 뜬 뒤에 갈 말.
   const pending = useRef<{ roomId: string; id: string } | null>(null);
 
-  const noticeRooms = useRef(rooms);
-  noticeRooms.current = rooms;
-  useEffect(() => backend.onNoticeOpen((id) => {
-    if (id && noticeRooms.current?.some((r) => r.id === id)) setCurrentId(id);
-  }), [backend]);
-
-  const { engine: talk, watchLive, forgetLive } = useMemo(
-    () => {
-      let frame = 0, timer = 0;
-      let mounted = false;
-      const shown = new Map<string, string>();
-      const cancelLive = () => {
-        cancelAnimationFrame(frame);
-        clearTimeout(timer);
-        frame = timer = 0;
-      };
-      const flush = () => {
-        cancelLive();
-        redraw((n) => n + 1);
-      };
-      const engine = createTalk(backend, (roomId, what) => {
-        if (what === "settled") {
-          if (!shouldNotify(savedNotify(), document.hasFocus())) return;
-          const room = noticeRooms.current?.find((r) => r.id === roomId);
-          const ended = engine.ended(roomId);
-          if (room && ended) {
-            const { title, body } = noticeText(room.topic, ended);
-            void backend.notify(title, body, roomId).catch(() => {});
-          }
-          return;
-        }
-        if (what === "live") {
-          if (!mounted) return;
-          const { live, work, problem, who, code } = engine.state(roomId);
-          const flag = JSON.stringify([live?.runId, live?.role, work?.runId, work?.role, problem, who, code]);
-          if (shown.get(roomId) !== flag) {
-            shown.set(roomId, flag);
-            return flush();
-          }
-          if (roomId === current.current && !frame) {
-            frame = requestAnimationFrame(flush);
-            timer = window.setTimeout(flush, 50);
-          }
-          return;
-        }
-        if (what === "terms") return void (roomId === current.current && loadTermsFor(roomId));
-        if (what === "models") return void reloadCatalog();
-        if (what === "usage") {
-          if (roomId === current.current) backend.listUsage(roomId).then((list) => roomId === current.current && setTalkUsage(list));
-          return;
-        }
-        backend.listRooms().then(setRooms);
-        if (roomId !== current.current) return;
-        backend.listMessages(roomId).then((list) => roomId === current.current && setMessages((prev) => keep(prev, list)));
-        backend.listConfirms(roomId).then((list) => roomId === current.current && setCards(list));
-      }, () => catalogNow.current ?? Promise.resolve(EMPTY));
-      return { engine, forgetLive: (id: string) => shown.delete(id), watchLive: () => {
-        mounted = true;
-        return () => {
-          mounted = false;
-          cancelLive();
-        };
-      } };
-    },
-    [backend, reloadCatalog],
-  );
-  useEffect(watchLive, [watchLive]);
+  const { messages, setMessages, talkUsage, setTalkUsage, reply, setReply, cards, setCards, terms, loadTermsFor, loadTerms, found, refMsg, lastWaiting } = useRoomData(backend, { currentId, current });
+  const { talk, forgetLive, busyOf, running, done } = useTalk(backend, {
+    redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow,
+    sink: { setMessages, setCards, setTalkUsage, loadTermsFor },
+  });
 
   const openAiSetup = (ai: Ai | null = null) => {
     closeUsage();
@@ -221,36 +146,9 @@ export default function App({ backend }: { backend: Backend }) {
 
   useEffect(() => backend.onDrag((e) => setDragging(e.type === "enter")), [backend]);
 
-  useEffect(() => {
-    setMessages([]);
-    setCards([]);
-    setReply(null);
-    setTalkUsage([]);
-    if (!currentId) return;
-    let stale = false;
-    backend.listMessages(currentId).then((list) => { if (!stale) setMessages((prev) => keep(prev, list)); });
-    backend.listConfirms(currentId).then((list) => {
-      if (stale) return;
-      // 방을 열며 읽어 온 카드는 새 카드 도착의 기준으로 삼는다.
-      lastWaiting.current = { room: currentId, n: list.filter((card) => card.status === "pending").length };
-      setCards(list);
-    });
-    backend.listUsage(currentId).then((list) => { if (!stale) setTalkUsage(list); });
-    return () => { stale = true; };
-  }, [backend, currentId]);
-
-  // 지금 방의 터미널. 방을 바꾸면 다시 읽고, 터미널이 끝나면 다시 읽는다(끝남 표시).
-  useEffect(() => {
-    setTerms([]);
-    if (currentId) void loadTermsFor(currentId);
-  }, [backend, currentId]);
-  useEffect(() => backend.onTerm((e) => { if ("exit" in e && current.current) void loadTermsFor(current.current); }), [backend]);
-  const loadTerms = () => { if (current.current) void loadTermsFor(current.current); };
-
   const { live, work, problem, who, code } = talk.state(currentId ?? "");
   // 팀장이 답하는 중이거나 작업이 도는 중. 멈추기와 일하는 중 표시는 둘을 함께 본다.
   const busy = live ?? work;
-  const busyOf = (id: string) => talk.state(id).live ?? talk.state(id).work;
   const applySize = useCallback((next: SizeId) => {
     saveSize(next);
     window.dispatchEvent(new CustomEvent(SIZE_EVENT, { detail: next }));
@@ -277,41 +175,6 @@ export default function App({ backend }: { backend: Backend }) {
   const { codexPending, mcpAis, onControlTab, onHooks, onMcp, onHooksRefresh, hooksAlert, mcpAlert, settingsAlert } = useSettingsAlerts(backend, okAis);
 
   const updateLineProps = { state: update, working, updater, backend, isWorking };
-  // 다른 방에서 돌고 있는 일과, 방금 끝난 다른 방의 일(6초 동안 보인다).
-  const running = (rooms ?? []).filter((r) => r.id !== currentId && busyOf(r.id)).map((r) => ({ room: r, live: busyOf(r.id)! }));
-  const [done, setDone] = useState<{ room: Room; problem: Problem | null } | null>(null);
-  const liveRooms = useRef(new Set<string>());
-  useEffect(() => {
-    const now = new Set((rooms ?? []).filter((r) => busyOf(r.id)).map((r) => r.id));
-    for (const id of liveRooms.current) {
-      const r = rooms?.find((x) => x.id === id);
-      if (now.has(id) || id === currentId || !r) continue;
-      const problem = talk.state(id).problem;
-      setDone({ room: r, problem });
-    }
-    liveRooms.current = now;
-  });
-  useEffect(() => {
-    if (!done) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const pause = () => clearTimeout(timer);
-    const start = () => {
-      pause();
-      if (document.hasFocus()) timer = setTimeout(() => {
-        if (document.hasFocus()) setDone(null);
-      }, 6000);
-    };
-    window.addEventListener("focus", start);
-    window.addEventListener("blur", pause);
-    start();
-    return () => {
-      pause();
-      window.removeEventListener("focus", start);
-      window.removeEventListener("blur", pause);
-    };
-  }, [done]);
-  // 그 방으로 가면 끝났다는 표시는 필요 없다.
-  useEffect(() => { if (done && done.room.id === currentId) setDone(null); }, [currentId, done]);
   const wasWorking = useRef(false);
   useEffect(() => {
     if (wasWorking.current && !working) refreshUsage(okAis);
@@ -322,11 +185,6 @@ export default function App({ backend }: { backend: Backend }) {
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   // 지금 방의 역할마다의 상태: 진행 중, 완료, 대기, 슬립, 꺼짐.
   const states = room ? statesOf(room, usable(statuses), [work, live], sample ? [] : spokeAfterUser(messages)) : null;
-  const refMsg = (key: string) => messages.find((m) => m.id.startsWith(key)) ?? found[key] ?? null;
-  useEffect(() => {
-    const keys = messages.flatMap((m) => (m.author === "user" ? parseRefs(m.body) : [])).filter((r) => r.kind === "msg" && !(r.key in found) && !messages.some((m) => m.id.startsWith(r.key))).map((r) => r.key);
-    for (const key of new Set(keys)) backend.findMessage(key).then((m) => setFound((f) => ({ ...f, [key]: m })));
-  }, [backend, messages, found]);
   const goTo = (id: string) => {
     if (jump(id)) return;
     const idx = messageIndex.get(id);
