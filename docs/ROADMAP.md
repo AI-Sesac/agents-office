@@ -25,7 +25,7 @@
 
 **지금 위치**
 
-- 공개 릴리스는 **`v0.1.26`**(영어 지원, 빌드 `9da17a6`, 태그 `81ddb6b`)이다: `https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.26`. 소스는 `origin`(`AI-Sesac/agents-office`) main에 모두 올렸다(`c951f79`까지). 다음에 앱을 올리면 `v0.1.27`이다.
+- 공개 릴리스는 **`v0.1.26`**(영어 지원, 빌드 `9da17a6`, 태그 `81ddb6b`)이다: `https://github.com/cheng80/agent-office-releases/releases/tag/v0.1.26`. 소스는 `origin`(`AI-Sesac/agents-office`) main에 모두 올렸다(영어 화면 검사와 윈도우 확인까지). 다음에 앱을 올리면 `v0.1.27`이다.
 - 맥 미니(`/Applications/Agent Office.app`)와 오멘(NSIS)에 0.1.26을 직접 깔아 확인했다. 맥북에어는 앱 안 업데이트로 올린다.
 - 워크트리는 main 하나다. 지휘는 2026-12-11 오후부터 클로드 Opus가 대신 한다(제미나이 주간 한도 29%. 회복되면 기본 지휘로 돌아간다).
 - 시험: 단위 **681건**(42파일), Rust **89건**, 배포 스크립트 6건, 실제 앱 **241건**(49파일, `all.sh`).
@@ -49,7 +49,8 @@
 - 분담: 코덱스 Sol(Orca 일꾼, 두 번) 구현, 클로드 Opus 검토.
 - 들어간 것: `e2e/en-check.mjs`(검사 공용, 창과 시트의 가로 스크롤 포함), `en.spec`(1440x900, 1100x640 × 100%, 115%, 125%), `en-states*.spec` 셋(`all.sh`에 넣음), `update-feed.mjs`(`update.spec`과 공용). 영어 문구: 도움말 탭 `FAQ`, 계정 상태 `Verification required`(버튼 `Verify account`와 겹치지 않게). 영어 CSS(`:lang(en)`): 실행 카드의 `Always allow npm` 한 줄, 낮은 창의 내 AI 간격, 빈 화면 버튼 가운데.
 - 새 방 역할 표(두 언어 공통): 세 AI를 다 켜면 검토 추천이 제미나이라 모델 칸(`Gemini 4 Hydrogen (High)`)이 115% 이상에서 잘리고 시트가 가로로 밀렸다(전부터 있던 문제). 편집 상태는 1320px 이하에서 위아래로 쌓고, 칸 여백을 줄이고, 모델 칸 상한을 356px로 올렸다. `newroom.spec`에 한국어 6조합 검사를 더했다.
-- 남은 것: 오멘(WebView2) 영어 화면 확인.
+- 오멘(WebView2) 확인: `app/e2e/win/`(시험용 빌드, 예약 작업, CDP)로 영어 화면 29개 × 창 둘 × 글자 크기 셋 = 174건, 문제 0건. 고친 것: 낮은 창(높이 560px 이하)에서 방 목록 높이가 0이 되던 것(한국어도 같아 두 언어에 건다), 윈도우 영어의 역할 표 모델 칸 끝 여백(`.windows`, 괄호까지 보이게). 모델 칸 앞말 `Recommended`는 버튼과 도움말에 맞춰 그대로 둔다.
+- 남은 것: 대화와 확인 카드처럼 실제 AI 응답이 있어야 하는 화면은 윈도우에서 보지 않았다.
 
 **다음 할 것**
 
