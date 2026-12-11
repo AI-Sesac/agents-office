@@ -101,6 +101,7 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
   }, [backend, accountsChanged]);
 
   const okAis = useMemo(() => AIS.filter((ai) => statuses[ai] === "ok"), [statuses]);
+  const refreshAllUsage = useCallback(() => refreshUsage(okAis), [okAis, refreshUsage]);
   // 연결이 확인된 AI는 한 번 읽고, 어느 방이든 일이 끝나면 다시 읽고, 10분마다 다시 읽는다. 초기화까지 남은 시간은 1분마다 다시 그린다.
   const askedUsage = useRef(new Set<Ai>());
   useEffect(() => {
@@ -109,15 +110,15 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
     refreshUsage(fresh);
   }, [okAis, refreshUsage]);
   useEffect(() => {
-    const t = setInterval(() => refreshUsage(okAis), 600000);
+    const t = setInterval(refreshAllUsage, 600000);
     const m = setInterval(() => {
       setDayTick(new Date().toDateString());
       redraw((n) => n + 1);
     }, 60000);
     return () => { clearInterval(t); clearInterval(m); };
-  }, [okAis, refreshUsage]);
+  }, [refreshAllUsage]);
   return {
     statuses, checked, authBad, setAuthBad, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
-    usage, usageAt, reading, refreshUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
+    usage, usageAt, reading, refreshUsage, refreshAllUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
   };
 }

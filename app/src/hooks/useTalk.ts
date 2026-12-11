@@ -80,7 +80,7 @@ export function useTalk(backend: Backend, {
           return;
         }
         backend.listRooms().then(setRooms);
-        if (roomId !== current.current) return;
+        if (!isCurrent(roomId)) return;
         backend.listMessages(roomId).then((list) => isCurrent(roomId) && setMessages((prev) => keep(prev, list)));
         backend.listConfirms(roomId).then((list) => isCurrent(roomId) && setCards(list));
       }, () => catalogNow.current ?? Promise.resolve(EMPTY));

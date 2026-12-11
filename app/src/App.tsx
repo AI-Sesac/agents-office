@@ -42,13 +42,14 @@ import { Office } from "./screens/shell/lazy";
 
 export default function App({ backend }: { backend: Backend }) {
   const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | "help" | "settings" | null>(null);
+  const closeSheet = () => setSheet(null);
   const [, redraw] = useState(0);
   const [dayTick, setDayTick] = useState(() => new Date().toDateString());
   // 대화 화면과 오피스 화면.
   const [view, setView] = useState<"chat" | "office">("chat");
   const {
     statuses, setAuthBad, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
-    usage, usageAt, reading, refreshUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
+    usage, usageAt, reading, refreshAllUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
   } = useAccounts(backend, { sheet, setDayTick, redraw });
   const { rooms, setRooms, currentId, setCurrentId, current, loadRooms, loadFailed, welcome, setWelcome, tour, setTour, replayTour } = useRooms(backend, { setView, setSheet });
   // 쌓인 말을 고치려고 입력칸으로 돌려놓은 것. n이 바뀔 때마다 입력칸이 받는다.
@@ -139,9 +140,9 @@ export default function App({ backend }: { backend: Backend }) {
   const updateLineProps = { state: update, working, updater, backend, isWorking };
   const wasWorking = useRef(false);
   useEffect(() => {
-    if (wasWorking.current && !working) refreshUsage(okAis);
+    if (wasWorking.current && !working) refreshAllUsage();
     wasWorking.current = working;
-  }, [working, okAis, refreshUsage]);
+  }, [working, refreshAllUsage]);
   // 로그인 실패로 끝났으면 그 AI를 로그인 필요로 둔다.
   useEffect(() => { if (problem === "auth" && who) setAuthBad((list) => (list.includes(who) ? list : [...list, who])); }, [problem, who]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
@@ -216,7 +217,7 @@ export default function App({ backend }: { backend: Backend }) {
   const headWidth = minChatWidth(width, infoRailed);
   const firstConnected = AIS.find((ai) => statuses[ai] === "ok");
   const onOpenUsage = () => {
-    if (!usageOpen) refreshUsage(okAis);
+    if (!usageOpen) refreshAllUsage();
     setUsageOpen(!usageOpen);
   };
 
@@ -261,11 +262,11 @@ export default function App({ backend }: { backend: Backend }) {
           rooms={rooms}
           statuses={statuses}
           catalog={catalog}
-          onClose={() => setSheet(null)}
+          onClose={closeSheet}
           onCreated={(created) => {
             setRooms([created, ...rooms]);
             setCurrentId(created.id);
-            setSheet(null);
+            closeSheet();
           }}
         />
       )}
@@ -274,11 +275,11 @@ export default function App({ backend }: { backend: Backend }) {
           room={room}
           statuses={statuses}
           catalog={catalog}
-          onClose={() => setSheet(null)}
+          onClose={closeSheet}
           onSave={async (team) => {
             await backend.setTeam(room.id, team);
             setRooms((list) => list!.map((r) => (r.id === room.id ? { ...r, ...team } : r)));
-            setSheet(null);
+            closeSheet();
           }}
         />
       )}
@@ -287,11 +288,11 @@ export default function App({ backend }: { backend: Backend }) {
           room={room}
           statuses={statuses}
           catalog={catalog}
-          onClose={() => setSheet(null)}
+          onClose={closeSheet}
           onSave={async (team) => {
             await backend.setTeam(room.id, team);
             setRooms((list) => list!.map((r) => (r.id === room.id ? { ...r, ...team } : r)));
-            setSheet(null);
+            closeSheet();
           }}
         />
       )}
@@ -301,19 +302,19 @@ export default function App({ backend }: { backend: Backend }) {
           room={{ ...room, levels: recommendLevels(), models: {} }}
           statuses={statuses}
           catalog={catalog}
-          onClose={() => setSheet(null)}
+          onClose={closeSheet}
           onSave={async (team) => {
             await backend.toTeam(room.id);
             await backend.setTeam(room.id, team);
             setRooms((list) => list!.map((r) => (r.id === room.id ? { ...r, ...team, mode: "team" } : r)));
-            setSheet(null);
+            closeSheet();
           }}
         />
       )}
       {sheet === "delete" && doomed && (
         <DeleteRoom
           room={doomed}
-          onClose={() => setSheet(null)}
+          onClose={closeSheet}
           onDelete={async () => {
             await backend.deleteRoom(doomed.id);
             forgetLive(doomed.id);
@@ -321,14 +322,14 @@ export default function App({ backend }: { backend: Backend }) {
             setRooms(left);
             // 보던 방을 지웠으면 남은 방 가운데 맨 위의 것을 연다. 다른 방을 지웠으면 보던 방에 그대로 있는다.
             if (doomed.id === currentId) setCurrentId(left[0]?.id ?? null);
-            setSheet(null);
+            closeSheet();
           }}
         />
       )}
-      {sheet === "help" && <Help onClose={() => setSheet(null)} onTour={replayTour} />}
-      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} focusLogin={focusLogin} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => { setFocusLogin(null); setSheet(null); }} />}
+      {sheet === "help" && <Help onClose={closeSheet} onTour={replayTour} />}
+      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} focusLogin={focusLogin} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => { setFocusLogin(null); closeSheet(); }} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
-      {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={() => setSheet(null)}
+      {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={closeSheet}
         codexPending={codexPending} onControlTab={onControlTab} mcpAlert={mcpAlert} mcpAis={mcpAis} onHooks={onHooks} onMcp={onMcp} onHooksRefresh={onHooksRefresh}
         onAuto={setAutoMode} check={checkUpdate} checkDisabled={checkDisabled} backend={backend}
         updateLine={<UpdateLine {...updateLineProps} prefix="settings-" />} />}
@@ -349,7 +350,7 @@ export default function App({ backend }: { backend: Backend }) {
         firstConnected={firstConnected} usageOpen={usageOpen} brief={brief} running={running} done={done}
         setCurrentId={setCurrentId}
       />
-      {usageOpen && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} at={usageAt} onRefresh={() => refreshUsage(okAis)} onClose={closeUsage} onLogin={openAiSetup} />}
+      {usageOpen && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} at={usageAt} onRefresh={refreshAllUsage} onClose={closeUsage} onLogin={openAiSetup} />}
     </div>
   );
 }
