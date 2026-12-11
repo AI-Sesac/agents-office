@@ -1,8 +1,57 @@
 import { describe, expect, it } from "vitest";
-import { clock, doing, filterMap, firstNew, keep, mapFrom, mapLayout, oneLine, span, spotOf } from "./chatview";
+import { clock, doing, entryScroll, filterMap, firstNew, keep, mapFrom, mapLayout, oneLine, span, spotOf, windowSlide } from "./chatview";
 import type { Message } from "./rooms";
 
 const msg = (seq: number, author: "user" | "ai", body = `${seq}`): Message => ({ id: `m${seq}`, roomId: "r", seq, author, ai: author === "ai" ? "claude" : null, role: null, body, createdAt: "2026-12-01T05:38:00Z", attachments: [] });
+
+describe("방에 들어설 때의 스크롤", () => {
+  it("말이 아직 없으면 이동 요청과 보던 자리가 있어도 기다린다", () => {
+    expect(entryScroll(false, "target", { end: false }, "new")).toEqual({ kind: "wait" });
+  });
+
+  it("가리킨 말이 먼저고, 못 가면 보던 자리로 돌아간다", () => {
+    expect(entryScroll(true, "target", { end: false }, "new")).toEqual({
+      kind: "goMessage", id: "target", fallback: { kind: "restore" },
+    });
+  });
+
+  it("올려 읽던 자리가 새 말보다 먼저다", () => {
+    expect(entryScroll(true, undefined, { end: false }, "new")).toEqual({ kind: "restore" });
+  });
+
+  it("맨 아래에 있었으면 새 말부터 보인다", () => {
+    expect(entryScroll(true, undefined, { end: true }, "new")).toEqual({ kind: "firstNew", id: "new" });
+  });
+
+  it("복원할 자리와 새 말이 없으면 맨 아래로 간다", () => {
+    expect(entryScroll(true, undefined, undefined, null)).toEqual({ kind: "bottom" });
+  });
+});
+
+describe("스크롤 중 대화 창 옮기기", () => {
+  const win = { from: 40, to: 100 };
+
+  it("위로 움직이고 위쪽 경계보다 가까우면 창을 올린다", () => {
+    expect(windowSlide(win, 140, 9, 10, 9, 10, 0)).toEqual({ kind: "up", next: { from: 20, to: 80 } });
+    expect(windowSlide(win, 140, 10, 11, 9, 10, 0)).toEqual({ kind: "stay" });
+  });
+
+  it("아래로 움직이고 아래쪽 경계보다 가까우면 창을 내린다", () => {
+    expect(windowSlide(win, 140, 9, 8, 9, 10, 0)).toEqual({ kind: "down", next: { from: 60, to: 120 } });
+    expect(windowSlide(win, 140, 9, 8, 10, 10, 0)).toEqual({ kind: "stay" });
+  });
+
+  it("창이 이동 방향의 끝에 닿았으면 그대로 둔다", () => {
+    expect(windowSlide({ from: 80, to: 140 }, 140, 9, 8, 0, 10, 0)).toEqual({ kind: "stay" });
+    expect(windowSlide({ from: 0, to: 60 }, 140, 0, 1, 9, 10, 0)).toEqual({ kind: "stay" });
+  });
+
+  it("휠 값만 있어도 옮기고, 움직인 위치와 휠 방향이 다르면 휠을 따른다", () => {
+    expect(windowSlide(win, 140, 0, 0, 9, 10, -1)).toEqual({ kind: "up", next: { from: 20, to: 80 } });
+    expect(windowSlide(win, 140, 1, 0, 9, 10, -1)).toEqual({ kind: "up", next: { from: 20, to: 80 } });
+    expect(windowSlide(win, 140, 0, 0, 9, 10, 0)).toEqual({ kind: "stay" });
+  });
+});
 
 describe("시각과 걸린 시간", () => {
   const now = new Date(2026, 11, 1, 15, 0);

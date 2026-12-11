@@ -1,3 +1,4 @@
+import { down, up, type Win } from "./chatwindow";
 import type { Live } from "./talk";
 import type { Message } from "./rooms";
 
@@ -45,6 +46,25 @@ export function doing(live: Pick<Live, "text" | "tool" | "detail" | "retry" | "h
 export function firstNew(messages: Message[], seen: number | null): string | null {
   if (seen === null) return null;
   return messages.find((m) => m.seq > seen && m.author === "ai")?.id ?? null;
+}
+
+type EntryPosition = { kind: "restore" } | { kind: "firstNew"; id: string } | { kind: "bottom" };
+type EntryScroll = { kind: "wait" } | { kind: "goMessage"; id: string; fallback: EntryPosition } | EntryPosition;
+
+export function entryScroll(ready: boolean, target: string | undefined, savedSpot: { end: boolean } | undefined, firstNewId: string | null): EntryScroll {
+  if (!ready) return { kind: "wait" };
+  const fallback: EntryPosition = savedSpot && !savedSpot.end ? { kind: "restore" }
+    : firstNewId ? { kind: "firstNew", id: firstNewId } : { kind: "bottom" };
+  return target ? { kind: "goMessage", id: target, fallback } : fallback;
+}
+
+type WindowSlide = { kind: "up" | "down"; next: Win } | { kind: "stay" };
+
+export function windowSlide(win: Win, len: number, top: number, prevTop: number, gap: number, edge: number, wheel: number): WindowSlide {
+  const movement = wheel || top - prevTop;
+  if (movement < 0 && win.from > 0 && top < edge) return { kind: "up", next: up(win, len) };
+  if (movement > 0 && win.to < len && gap < edge) return { kind: "down", next: down(win, len) };
+  return { kind: "stay" };
 }
 
 /** 대화 맵의 한 줄: 내 말을 한 줄로 줄인 것. */

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { anchorOf, boxOf, firstNew, jump, spotOf } from "../chatview";
-import { EDGE, WIN, WIN_MIN, all, around, down, follow, retainVisible, tail, up, type Win } from "../chatwindow";
+import { anchorOf, boxOf, entryScroll, firstNew, jump, spotOf, windowSlide } from "../chatview";
+import { EDGE, WIN, WIN_MIN, all, around, follow, retainVisible, tail, type Win } from "../chatwindow";
 import type { Message } from "../rooms";
 import type { Live, Problem } from "../talk";
 
@@ -93,7 +93,7 @@ export function useChatScroll({ currentId, setCurrentId, view, pane, messages, l
     // 칸의 크기가 바뀌는 사이에 난 스크롤은 사용자가 움직인 것이 아니다.
     if (boxOf(el) !== box.current) return;
     const y = el.scrollTop;
-    const movement = wheel || y - lastTop.current;
+    const prevTop = lastTop.current;
     lastTop.current = y;
     const gap = el.scrollHeight - y - el.clientHeight;
     const bottom = win.to === len && gap < 80;
@@ -109,9 +109,9 @@ export function useChatScroll({ currentId, setCurrentId, view, pane, messages, l
 
     const edge = el.clientHeight * EDGE;
     if (slide && windowed && !keepAt.current) {
-      const next = movement < 0 && win.from > 0 && y < edge ? up(win, len)
-        : movement > 0 && win.to < len && gap < edge ? down(win, len) : null;
-      if (next) {
+      const change = windowSlide(win, len, y, prevTop, gap, edge, wheel);
+      if (change.kind !== "stay") {
+        const next = change.next;
         const first = (id ? messageIndex.get(id) : undefined) ?? win.from;
         const lower = next.to < win.to ? anchorOf(el, bottomEdge)?.el : null;
         const last = (lower?.id.startsWith("m-") ? messageIndex.get(lower.id.slice(2)) : undefined) ?? win.to - 1;
@@ -208,14 +208,16 @@ export function useChatScroll({ currentId, setCurrentId, view, pane, messages, l
     };
     if (entering.current) {
       // 방의 말이 아직 뜨지 않았다.
-      if (messages.length === 0 && !live && !problem) return;
+      const plan = entryScroll(messages.length > 0 || !!live || !!problem, target, savedSpot, firstNewId);
+      if (plan.kind === "wait") return;
       entering.current = false;
+      const position = plan.kind === "goMessage" ? plan.fallback : plan;
       // 다른 방의 말을 찾아온 것이면 그 말로 간다.
-      if (target && jump(target, windowed ? "instant" : "smooth")) pending.current = null;
+      if (plan.kind === "goMessage" && jump(plan.id, windowed ? "instant" : "smooth")) pending.current = null;
       // 위로 올려 읽던 방이면 그 자리로.
-      else if (savedSpot && !savedSpot.end) restore();
+      else if (position.kind === "restore") restore();
       // 맨 아래에 있었는데(또는 처음 여는데) 그 뒤에 새 말이 왔으면 새 말의 처음으로.
-      else if (firstNewId) document.getElementById(`m-${firstNewId}`)?.scrollIntoView({ block: "start" });
+      else if (position.kind === "firstNew") document.getElementById(`m-${position.id}`)?.scrollIntoView({ block: "start" });
       else el.scrollTop = el.scrollHeight;
       onScroll(false);
       return;
