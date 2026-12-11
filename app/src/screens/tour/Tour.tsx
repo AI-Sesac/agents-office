@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { SIZE_EVENT } from "../../theme";
 import { holePolygon, placeCard, type Rect } from "../../tour";
@@ -157,21 +157,30 @@ export function Tour({ first, onExit }: { first: boolean; onExit: (done: boolean
       {hole && <div className="tour-hole" data-direct={!!layout.clip} style={{
         left: hole.left, top: hole.top, width: hole.right - hole.left, height: hole.bottom - hole.top, borderRadius: layout.radius,
       }} />}
-      <div className="tour-card" data-step={index} data-waiting={!layout} role="dialog" aria-modal="true"
-        aria-labelledby="tour-title" aria-describedby="tour-description" tabIndex={-1} ref={card} style={{ left: layout?.left, top: layout?.top }}>
-        {index > 0 && <div className="tour-count">{index}/{last}</div>}
-        <h2 id="tour-title">{step.title}</h2>
-        <p id="tour-description">{step.body}</p>
-        {layout?.clip && <p className="tour-direct">{step.direct}</p>}
-        <div className="tour-actions">
-          <button type="button" onClick={() => onExit(false)}>{index === 0 ? "나중에" : "건너뛰기"}</button>
-          {index > 1 && <button type="button" onClick={() => move(-1)}>뒤로</button>}
-          <button type="button" className="primary" onClick={() => index === last ? onExit(true) : move(1)}>
-            {index === 0 ? "시작" : index === last ? "완료" : "다음"}
-          </button>
-        </div>
-      </div>
+      <TourCard index={index} layout={layout} card={card} last={last} step={step} onExit={onExit} move={move} />
     </div>,
     document.body,
+  );
+}
+
+function TourCard({ index, layout, card, last, step, onExit, move }: {
+  index: number; layout: Layout | null; card: RefObject<HTMLDivElement | null>; last: number;
+  step: (typeof TOUR_STEPS)[number]; onExit: (done: boolean) => void; move: (by: number) => void;
+}) {
+  return (
+    <div className="tour-card" data-step={index} data-waiting={!layout} role="dialog" aria-modal="true"
+      aria-labelledby="tour-title" aria-describedby="tour-description" tabIndex={-1} ref={card} style={{ left: layout?.left, top: layout?.top }}>
+      {index > 0 && <div className="tour-count">{index}/{last}</div>}
+      <h2 id="tour-title">{step.title}</h2>
+      <p id="tour-description">{step.body}</p>
+      {layout?.clip && <p className="tour-direct">{step.direct}</p>}
+      <div className="tour-actions">
+        <button type="button" onClick={() => onExit(false)}>{index === 0 ? "나중에" : "건너뛰기"}</button>
+        {index > 1 && <button type="button" onClick={() => move(-1)}>뒤로</button>}
+        <button type="button" className="primary" onClick={() => index === last ? onExit(true) : move(1)}>
+          {index === 0 ? "시작" : index === last ? "완료" : "다음"}
+        </button>
+      </div>
+    </div>
   );
 }
