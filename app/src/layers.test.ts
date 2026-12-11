@@ -40,11 +40,13 @@ function moduleReferences(source: ts.SourceFile) {
 
 const violations = { tauri: [] as string[], logic: [] as string[], officeOutbound: [] as string[], officeInbound: [] as string[], components: [] as string[] };
 const screenViolations: string[] = [];
+const hookViolations: string[] = [];
 let edges = 0;
 
 beforeAll(() => {
   const root = fileURLToPath(new URL(".", import.meta.url));
-  const files = globSync("**/*.{ts,tsx}", { cwd: root, exclude: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"] });
+  const files = globSync("**/*.{ts,tsx}", { cwd: root, exclude: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"] })
+    .map((file) => file.replaceAll("\\", "/"));
   const sources = new Set(files);
   for (const file of files) {
     const source = ts.createSourceFile(file, readFileSync(new URL(file, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
@@ -55,12 +57,18 @@ beforeAll(() => {
       const target = relative ? normalize(join(dirname(file), specifier)).replaceAll("\\", "/") : specifier;
       const module = target.replace(/\.[cm]?[jt]sx?$/, "");
       const inOffice = file.startsWith("office/");
+      const inHooks = file.startsWith("hooks/");
       const targetsOffice = relative && (module === "office" || module.startsWith("office/"));
       if (specifier.startsWith("@tauri-apps/") && file !== "backend.ts") violations.tauri.push(edge);
       const targetsView = relative && (target.endsWith(".tsx")
         || (!sources.has(`${module}.ts`) && sources.has(`${module}.tsx`))
         || (!sources.has(target) && sources.has(`${module}/index.tsx`) && !sources.has(`${module}/index.ts`)));
-      if (file.endsWith(".ts") && (/^react(?:\/|$)/.test(specifier) || targetsView)) violations.logic.push(edge);
+      if (file.endsWith(".ts") && ((/^react(?:\/|$)/.test(specifier) && !inHooks) || targetsView)) violations.logic.push(edge);
+      if (inHooks && relative && (
+        ["App", "Tour", "Terminals"].includes(module) || /^(screens|components)(\/|$)/.test(module)
+      )) {
+        hookViolations.push(edge);
+      }
       if (inOffice && relative && !targetsOffice && !["icons", "roles", "rooms"].includes(module)) {
         violations.officeOutbound.push(edge);
       }
@@ -92,4 +100,8 @@ it("앱 소스의 계층 의존 방향을 지킨다", () => {
 
 it("화면은 App이나 다른 화면을 가져오지 않는다 (새 방의 팀 구성 제외)", () => {
   expect(screenViolations).toEqual([]);
+});
+
+it("훅은 App이나 화면, 공통 UI를 가져오지 않는다", () => {
+  expect(hookViolations).toEqual([]);
 });

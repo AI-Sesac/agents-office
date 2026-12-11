@@ -7,8 +7,9 @@ import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { Glyph } from "./icons";
+import { WEB } from "./links";
 
-export const WEB = /^https?:\/\/\S+$/i;
+export { WEB } from "./links";
 
 const BASE: Components = {
   // 각주에서 본문으로 돌아가는 링크(↩)는 글자로 남기면 뜻이 없어 뺀다.

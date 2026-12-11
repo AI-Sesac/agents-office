@@ -1,8 +1,12 @@
-import { HEAD, minChatWidth, savedFold, widthQueries, cardArrived } from "./columns";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { WEB } from "./markdown";
+import { HEAD, minChatWidth, cardArrived } from "./columns";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useFold } from "./hooks/useFold";
+import { useGlobalKeys } from "./hooks/useGlobalKeys";
+import { useSettingsAlerts } from "./hooks/useSettingsAlerts";
+import { useUpdater } from "./hooks/useUpdater";
+import { useWidth } from "./hooks/useWidth";
 import { EMPTY, changedAis, loadCatalog, roleDetail, type Catalog } from "./models";
-import type { Backend, McpAi, SessionUsage, TermInfo } from "./backend";
+import type { Backend, SessionUsage, TermInfo } from "./backend";
 import { type Confirm } from "./confirm";
 import { Glyph } from "./icons";
 import { AIS, AI_NAME, ROLES, recommendLevels, type Ai, type Role } from "./roles";
@@ -12,15 +16,12 @@ import { snippet, speaker } from "./reply";
 import { lookOf, seatsOf, spokeAfterUser, statesOf } from "./office/layout";
 import { checkAll, usable, type AiStatus, type Statuses } from "./status";
 import { roomBrief } from "./statusbar";
-import { MOD_KEY, ON_WINDOWS } from "./platform";
+import { MOD_KEY } from "./platform";
 import { noticeText, PROBLEM_NAME, savedNotify, shouldNotify } from "./notify";
 import { createTalk, type Live, type Problem } from "./talk";
 import { aiBrief, level, readUsage } from "./usage";
-import { createUpdater, savedAuto, scheduleAuto } from "./update";
-import { SIZE_EVENT, THEMES, saveSize, savedMode, savedSize, setMode, sizeKey, sizeScale, stepSize, type SizeId, type ThemeMode } from "./theme";
-import { alertLabel, settingsKey, type HookAi, type HooksPending } from "./settings";
-import { watchMcp } from "./mcpWatch";
-import { watchCodexHooks } from "./hooksWatch";
+import { SIZE_EVENT, THEMES, saveSize, savedMode, setMode, sizeScale, type SizeId, type ThemeMode } from "./theme";
+import { alertLabel } from "./settings";
 import { doing, firstNew, keep, spotOf } from "./chatview";
 import { EDGE, WIN, WIN_MIN, all, around, down, follow, retainVisible, tail, up, type Win } from "./chatwindow";
 import { seedSample } from "./sample";
@@ -49,33 +50,6 @@ const SOLO: readonly Role[] = ["lead"];
 // 오피스는 3D 그리기 도구가 커서, 처음 열 때 따로 불러온다.
 const Office = lazy(() => import("./office/Office"));
 const Terminals = lazy(() => import("./screens/terminal/Terminals"));
-
-/** 접힘 상태 하나. 누를 때만 바뀌고, 이 기기에 남는다. */
-function useFold(key: string, initial = false): [boolean, () => void, (f: boolean) => void] {
-  const [folded, setFolded] = useState(() => savedFold(key, initial));
-  const set = (f: boolean) => { try { localStorage.setItem(key, f ? "1" : "0"); } catch { /* 남기지 못해도 이번 실행에서는 바뀐다. */ } setFolded(f); };
-  const toggle = () => set(!folded);
-  return [folded, toggle, set];
-}
-
-function useWidth(): number {
-  const [width, setWidth] = useState(() => window.innerWidth);
-  useEffect(() => {
-    const read = () => setWidth(window.innerWidth);
-    // 웹뷰 배율 변경은 resize가 오지 않을 수 있어 기준 너비의 미디어 질의도 듣는다.
-    const queries = widthQueries().map((n) => window.matchMedia(`(min-width: ${n}px)`));
-    const viewport = new ResizeObserver(read);
-    viewport.observe(document.documentElement);
-    window.addEventListener("resize", read);
-    queries.forEach((q) => q.addEventListener("change", read));
-    return () => {
-      viewport.disconnect();
-      window.removeEventListener("resize", read);
-      queries.forEach((q) => q.removeEventListener("change", read));
-    };
-  }, []);
-  return width;
-}
 
 export default function App({ backend }: { backend: Backend }) {
   const [rooms, setRooms] = useState<Room[] | null>(null);
@@ -428,46 +402,7 @@ export default function App({ backend }: { backend: Backend }) {
     window.dispatchEvent(new CustomEvent(SIZE_EVENT, { detail: next }));
     void backend.setWindowZoom(sizeScale(next)).catch(() => {});
   }, [backend]);
-  // 터미널이 키를 가져가기 전에 듣는다. 윈도우의 크기 조합은 터미널에도 뜻이 있어 그쪽에 맡긴다.
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (settingsKey(e, ON_WINDOWS)) {
-        if (document.querySelector("#update-ask, #settings-browser-confirm[open]")) return;
-        if (sheet !== "settings" && (sheet || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]'))) return;
-        e.preventDefault();
-        if (!e.repeat) setSheet(sheet === "settings" ? null : "settings");
-        return;
-      }
-      if (sheet === "settings" && !document.querySelector("#update-ask, #settings-browser-confirm[open]") && e.key === "Escape" && !e.isComposing && e.keyCode !== 229) {
-        e.preventDefault();
-        setSheet(null);
-        return;
-      }
-      const how = sizeKey(e, ON_WINDOWS);
-      if (!how) return;
-      if (ON_WINDOWS && (e.target as Element | null)?.closest?.(".xterm")) return;
-      e.preventDefault();
-      const now = savedSize();
-      const next = stepSize(now, how);
-      if (how === "reset" || next !== now) applySize(next);
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [applySize, sheet]);
-  // Esc로 멈춘다. 멈추기 단추가 보이는 동안에만 듣는다. Esc를 먼저 받을 것이 있으면 그쪽에 맡긴다:
-  // 열려 있는 창과 메뉴와 목록, 답글 취소, 메시지 칸이 아닌 입력칸, 터미널, 대화 맵. 한글을 조합하는 중의 Esc는 조합을 지우는 것이다.
-  // 창과 메뉴는 Esc를 받으면 바로 닫히므로, 닫히기 전에 보도록 잡는 단계(capture)에서 듣는다.
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.repeat || e.isComposing || e.keyCode === 229 || !document.getElementById("stop")) return;
-      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], #others-list, #replying')) return;
-      const at = document.activeElement;
-      if (at instanceof HTMLElement && at.id !== "msg" && (at.closest("#part-term, #map") || at.matches("input, textarea, select, [contenteditable]"))) return;
-      if (current.current) void talk.stop(current.current);
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [talk]);
+  const { picked } = useGlobalKeys({ backend, sheet, setSheet, applySize, talk, current });
   const meter = room && !sample && (
     <TalkMeter usage={talkUsage.find((u) => u.role === "lead" && u.ai === room.roles.lead) ?? null} busy={!!live} onRenew={() => talk.renew(room)} />
   );
@@ -481,8 +416,7 @@ export default function App({ backend }: { backend: Backend }) {
   }, [okAis, refreshUsage]);
   const isWorking = () => !!rooms?.some((r) => busyOf(r.id));
   const working = isWorking();
-  const updater = useMemo(() => createUpdater(backend), [backend]);
-  const update = useSyncExternalStore(updater.subscribe, updater.state);
+  const { updater, update, checkUpdate, checkDisabled, setAutoMode } = useUpdater(backend);
   const modalOpen = !!sheet || update.kind === "ask";
   const guided = !!tour && sample && !modalOpen;
   const rolesShut = rolesFolded && !guided;
@@ -494,62 +428,9 @@ export default function App({ backend }: { backend: Backend }) {
       setTour("first");
     }
   }, [welcome, connectionChecked, modalOpen, sample, tour]);
-  const [codexPending, setCodexPending] = useState<HooksPending | null>(null);
-  const hooksWatch = useRef<ReturnType<typeof watchCodexHooks> | null>(null);
-  useEffect(() => {
-    const watch = watchCodexHooks(backend, setCodexPending);
-    hooksWatch.current = watch;
-    watch.check();
-    window.addEventListener("focus", watch.check);
-    return () => {
-      window.removeEventListener("focus", watch.check);
-      watch.stop();
-      hooksWatch.current = null;
-    };
-  }, [backend]);
-  const [mcpAlerts, setMcpAlerts] = useState<Record<McpAi, boolean>>({ claude: false, codex: false });
-  const mcpWatch = useRef<ReturnType<typeof watchMcp> | null>(null);
-  useLayoutEffect(() => {
-    const watch = watchMcp(backend, (ai, alert) => setMcpAlerts((prev) => prev[ai] === alert ? prev : { ...prev, [ai]: alert }));
-    mcpWatch.current = watch;
-    window.addEventListener("focus", watch.check);
-    return () => {
-      window.removeEventListener("focus", watch.check);
-      watch.stop();
-      mcpWatch.current = null;
-    };
-  }, [backend]);
-  const mcpAis = useMemo(() => okAis.filter((ai): ai is McpAi => ai === "claude" || ai === "codex"), [okAis]);
-  useLayoutEffect(() => mcpWatch.current?.ready(mcpAis), [backend, mcpAis]);
+  const { codexPending, mcpAis, onControlTab, onHooks, onMcp, onHooksRefresh, hooksAlert, mcpAlert, settingsAlert } = useSettingsAlerts(backend, okAis);
 
-  const onControlTab = useCallback((open: boolean) => {
-    hooksWatch.current?.setFast(open);
-    mcpWatch.current?.pause(open);
-  }, []);
-  const onHooks = useCallback((ai: HookAi, on: boolean) => {
-    if (ai === "codex") hooksWatch.current?.hooksChanged(on);
-    mcpWatch.current?.hooksChanged(ai, on);
-  }, []);
-  const onMcp = useCallback((ai: McpAi, alert: boolean) => mcpWatch.current?.report(ai, alert), []);
-  const onHooksRefresh = useCallback(() => hooksWatch.current?.refresh() ?? Promise.resolve(), []);
-  const hooksAlert = (codexPending?.pending ?? 0) > 0;
-  const mcpAlert = mcpAlerts.claude || mcpAlerts.codex;
-  const settingsAlert = hooksAlert || mcpAlert;
-
-  const autoTimer = useRef<ReturnType<typeof scheduleAuto> | null>(null);
-  useEffect(() => {
-    const timer = scheduleAuto(() => void updater.check(false), savedAuto());
-    autoTimer.current = timer;
-    return () => { timer.stop(); autoTimer.current = null; };
-  }, [updater]);
-  const checkUpdate = () => void updater.check(true);
-  const checkDisabled = (update.kind === "checking" && update.manual) || update.kind === "ask" || update.kind === "downloading" || update.kind === "installing";
   const updateLineProps = { state: update, working, updater, backend, isWorking };
-  useEffect(() => {
-    if (update.kind !== "latest") return;
-    const timer = setTimeout(() => updater.expire(update), 4000);
-    return () => clearTimeout(timer);
-  }, [update, updater]);
   // 다른 방에서 돌고 있는 일과, 방금 끝난 다른 방의 일(6초 동안 보인다).
   const running = (rooms ?? []).filter((r) => r.id !== currentId && busyOf(r.id)).map((r) => ({ room: r, live: busyOf(r.id)! }));
   const [done, setDone] = useState<{ room: Room; problem: Problem | null } | null>(null);
@@ -746,29 +627,6 @@ export default function App({ backend }: { backend: Backend }) {
     if (win.to < len) followEnd();
     else log.current?.scrollTo({ top: log.current.scrollHeight, behavior: typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
-  // 답의 웹 링크는 브라우저로 연다. 앱 창은 어떤 링크로도 다른 페이지로 넘어가지 않는다.
-  useEffect(() => {
-    const openLink = (e: MouseEvent) => {
-      const a = (e.target as Element | null)?.closest?.("a[href]");
-      if (!a) return;
-      e.preventDefault();
-      const href = a.getAttribute("href") ?? "";
-      if (WEB.test(href)) void backend.openWebUrl(href).catch(() => {});
-    };
-    document.addEventListener("click", openLink);
-    return () => document.removeEventListener("click", openLink);
-  }, [backend]);
-  // 오른쪽 버튼을 누르는 순간의 선택. 맥은 선택 없이 오른쪽 버튼을 누르면 그 자리의 단어를 골라 버리므로 메뉴가 뜬 뒤에는 읽지 않는다.
-  const picked = useRef<{ text: string; node: Node } | null>(null);
-  useEffect(() => {
-    const keep = (e: MouseEvent) => {
-      if (e.button !== 2 && !e.ctrlKey) return;
-      const s = window.getSelection();
-      picked.current = s && !s.isCollapsed && s.rangeCount ? { text: s.toString(), node: s.getRangeAt(0).commonAncestorContainer } : null;
-    };
-    document.addEventListener("mousedown", keep, true);
-    return () => document.removeEventListener("mousedown", keep, true);
-  }, []);
   // 복사: 그 말 안에서 끌어 고른 글이 있으면 그것만, 없으면 말 전체.
   const deleteItem = (id: string): MenuItem => ({ label: "삭제", icon: "trash", disabled: !!busyOf(id), run: () => askDelete(id) });
   const msgMenu = (m: Message, e: React.MouseEvent) => {
@@ -1192,7 +1050,7 @@ export default function App({ backend }: { backend: Backend }) {
       {menu && <Menu menu={menu} onClose={closeMenu} />}
       {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={() => setSheet(null)}
         codexPending={codexPending} onControlTab={onControlTab} mcpAlert={mcpAlert} mcpAis={mcpAis} onHooks={onHooks} onMcp={onMcp} onHooksRefresh={onHooksRefresh}
-        onAuto={(next) => autoTimer.current?.setMode(next)} check={checkUpdate} checkDisabled={checkDisabled} backend={backend}
+        onAuto={setAutoMode} check={checkUpdate} checkDisabled={checkDisabled} backend={backend}
         updateLine={<UpdateLine {...updateLineProps} prefix="settings-" />} />}
       {update.kind === "ask" && <UpdateAsk state={update} working={working} onConfirm={() => void updater.confirm(isWorking())} onClose={updater.cancel} />}
       {guided && <Tour first={tour === "first"} onExit={(done) => {
