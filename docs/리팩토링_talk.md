@@ -6,6 +6,8 @@
 - 돌린 것: `npx vitest run src/talk.test.ts` 144건 통과, `npm test` 683건 통과(4초).
 - 잠복 동작 셋은 저장소 밖의 임시 시험으로 확인했다: `/tmp/office-talk-probe/probe.test.ts` (`cd /tmp/office-talk-probe && npx vitest run --disable-console-intercept`, 3건 통과 = 아래 2.9의 동작이 지금 코드에 있다).
 
+> 진행(2026-12-11): 0단계, H1~H3 고치기, 1-1~3-4를 했다(`5e4c7f4`~`4f6c2a5`). 2-3과 4단계는 하지 않았다. 결과는 `docs/ROADMAP.md`의 "리팩토링 5d".
+
 ## 한눈에
 
 | 물음 | 답 |
