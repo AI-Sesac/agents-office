@@ -2543,37 +2543,72 @@ describe("잠복 동작 H1~H3", () => {
     }, waitOptions);
   });
 
-  it.fails("H3 새 대화 중 먼저 보내기로 고른 말과 그다음 말에 모두 답한다", async () => {
+  it("H3 새 대화 중 먼저 보내기로 고른 말과 그다음 말에 모두 답한다", async () => {
+    const waiting = "먼저 쌓인 말";
     const queued = "새 대화 도중 보낸 말";
     const next = "그다음 말";
     const beforeNote = gate();
-    const reply = scripted(["첫 답", "인계 노트", "쌓인 말의 답", "그다음 답"]);
-    const { backend, talk, bodies } = await setup(async (run, out, cancelled) => {
+    const beforeReply = gate();
+    const reply = scripted(["첫 답", "인계 노트", "먼저 보내기의 답", "쌓인 말의 답", "그다음 답"]);
+    const backend = memoryBackend(async (run, out, cancelled) => {
       if (run.prompt.includes("이 대화가 길어져 새 대화로 옮긴다")) await beforeNote.promise;
+      if (run.prompt.endsWith(queued)) await beforeReply.promise;
       await reply(run, out, cancelled);
+    });
+    await backend.createRoom(room);
+    const settled = vi.fn();
+    const talk = createTalk(backend, (_id, what) => {
+      if (what === "settled") settled(backend.runs.length);
+    });
+    await talk.say(room, "처음");
+    await vi.waitFor(() => expect(settled.mock.calls).toEqual([[1]]), waitOptions);
+    const renewing = talk.renew(room);
+    try {
+      await vi.waitFor(() => expect(backend.runs[1]?.prompt).toContain("이 대화가 길어져 새 대화로 옮긴다"), waitOptions);
+      await talk.say(room, waiting);
+      await talk.say(room, queued);
+      expect(talk.queue(room.id).map((item) => item.body)).toEqual([waiting, queued]);
+      await talk.sendNow(room, talk.queue(room.id)[1].id);
+    } finally {
+      beforeNote.open();
+      await renewing;
+    }
+    try {
+      await vi.waitFor(() => expect(backend.runs[2]?.prompt).toContain(queued), waitOptions);
+      expect(settled.mock.calls).toEqual([[1]]);
+      await talk.say(room, next);
+    } finally {
+      beforeReply.open();
+    }
+    await vi.waitFor(() => expect(settled.mock.calls).toEqual([[1], [5]]), waitOptions);
+    expect(backend.runs.slice(2).map((run) => run.prompt.split("\n").at(-1))).toEqual([queued, waiting, next]);
+    expect((await backend.listMessages(room.id)).slice(2).map(({ author, body }) => `${author}:${body}`)).toEqual([
+      `user:${queued}`, "ai:먼저 보내기의 답", `user:${waiting}`, "ai:쌓인 말의 답", `user:${next}`, "ai:그다음 답",
+    ]);
+  });
+
+  it("H3 새 대화를 멈추면 먼저 보내기로 고른 말도 대기열에 남는다", async () => {
+    const queued = "새 대화 도중 보낸 말";
+    const { backend, talk, bodies } = await setup(async (run, out, cancelled) => {
+      if (run.prompt.includes("이 대화가 길어져 새 대화로 옮긴다")) {
+        await cancelled;
+        return;
+      }
+      await good(run, out, cancelled);
     });
     await talk.say(room, "처음");
     const renewing = talk.renew(room);
     try {
       await vi.waitFor(() => expect(backend.runs[1]?.prompt).toContain("이 대화가 길어져 새 대화로 옮긴다"), waitOptions);
       await talk.say(room, queued);
-      expect(talk.queue(room.id).map((item) => item.body)).toEqual([queued]);
       await talk.sendNow(room, talk.queue(room.id)[0].id);
     } finally {
-      beforeNote.open();
+      await talk.stop(room.id);
       await renewing;
     }
-    const sentAfterRenew = await vi.waitFor(() => expect(backend.runs[2]?.prompt).toContain(queued), waitOptions)
-      .then(() => true, () => false);
-    await talk.say(room, next);
-    expect({
-      sentAfterRenew,
-      requests: backend.runs.slice(2).map((run) => run.prompt.split("\n").at(-1)),
-      messages: (await bodies()).slice(2),
-    }).toEqual({
-      sentAfterRenew: true,
-      requests: [queued, next],
-      messages: [`user:${queued}`, "ai:쌓인 말의 답", `user:${next}`, "ai:그다음 답"],
-    });
+    expect(talk.queue(room.id)).toEqual([expect.objectContaining({ body: queued, next: true })]);
+    expect(backend.runs).toHaveLength(2);
+    expect(await backend.getSession(room.id, "claude", "lead")).toBe(SID);
+    expect(await bodies()).toEqual(["user:처음", "ai:파랑\n1 2 3 4 5"]);
   });
 });

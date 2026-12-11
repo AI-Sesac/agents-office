@@ -1083,12 +1083,21 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       if (states.get(stale.id)?.live) return;
       const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
       const live: Live = { runId: crypto.randomUUID(), ai: room.roles.lead, role: "lead", text: "", tool: null, detail: null, began: Date.now() };
+      hold(room.id);
       set(room.id, { live, problem: null });
+      let renewed = false;
       try {
         await handover(room, live);
+        renewed = true;
       } finally {
-        stopped.delete(room.id);
-        set(room.id, { live: null, problem: null });
+        try {
+          const halted = stopped.delete(room.id);
+          steering.delete(room.id);
+          set(room.id, { live: null, problem: null });
+          if (renewed && !halted) follow(room.id, leadNext(room));
+        } finally {
+          release(room.id);
+        }
       }
     },
     /** 답하는 중이면 멈춘다. 팀장도 작업도 멈추고, 쌓인 작업과 결과도 버린다. */
