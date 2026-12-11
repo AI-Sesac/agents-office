@@ -1,15 +1,11 @@
 import { tr } from "./i18n/lang";
 import { ko } from "./i18n/ko";
-import { ADAPTERS } from "./ai/adapter";
-import type { AiEvent } from "./ai/events";
-import { sdkRoot, type Reach } from "./ai/reach";
-import { denialLines } from "./ai/events";
 import type { Backend } from "./backend";
 import { BROWSER_STEP_MS, browserOpenAddress, classifyBrowserAddress, formatBrowserResult, MAX_BROWSER_BATCH_MS, MAX_BROWSER_ROUNDS, parseBrowser, stripBrowser, type BrowserLook } from "./browser";
 import { fileName, isImage, withFiles } from "./attach";
 import { EMPTY, modelName, nextModel, refuseModel, resolveModel, type Catalog } from "./models";
 import { ACTION, allowKey, parseConfirms, promptAction, resultPrompt, shownKind, takesFiles, type Confirm } from "./confirm";
-import { ROLE_NAME, WRITES, type Ai, type Role } from "./roles";
+import { ROLE_NAME, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
@@ -17,7 +13,8 @@ import { extractUrls, formatPages } from "./web";
 import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, instructionLanguageLine, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp } from "./team";
 import { Steer, Stop, type Blocked, type Ended, type Inbox, type Job, type Lane, type Live, type Problem, type Queued, type Said, type TalkState, type Waiting } from "./talk/types";
-import { mcpProblemOf, nextFail, problemOf, turnOk } from "./talk/outcome";
+import { problemOf } from "./talk/outcome";
+import { createTurn } from "./talk/turn";
 
 export type { Ended, Live, Problem, Queued, TalkState, Waiting } from "./talk/types";
 
@@ -108,18 +105,6 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   const nexts = new Map<string, string>();
   // 사용자의 말 하나에 키 결과를 돌려준 횟수.
   const keyRounds = new Map<string, number>();
-  // 셸로 닿는 범위의 재료(홈, 사용자 캐시, SDK 폴더). 한 번만 묻는다. 맥이 아니면(사용자 캐시가 없으면) 범위를 넓히지 않는다.
-  let paths: Promise<Omit<Reach, "folder"> | null> | null = null;
-  async function reach(folder: string): Promise<Reach | null> {
-    paths ??= (async () => {
-      const { home, userCache } = await backend.reachPaths().catch(() => ({ home: null, userCache: null }));
-      if (!home || !userCache) return null;
-      const flutter = sdkRoot(await backend.which("flutter").catch(() => null), home);
-      return { home, userCache, sdks: flutter ? [flutter] : [] };
-    })();
-    const p = await paths;
-    return p && { ...p, folder };
-  }
   /**
    * 프로젝트의 지침 파일을 방의 AI들이 모두 읽게 맞춘다. AI마다 읽는 이름이 달라(CLAUDE.md, AGENTS.md), 하나만 있으면 나머지는 모른다.
    * 없는 이름을 원본의 바로가기로 만들고(안 되면 같은 파일, 그것도 안 되면 사본), 만든 것을 대화에 한 줄로 남긴다.
@@ -231,114 +216,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   const endLane = (roomId: string, lane: Lane, problem: Problem | null, who: Ai | null, code: number | null) =>
     set(roomId, problem ? { [lane]: null, problem, who: who ?? undefined, code: code ?? undefined } : { [lane]: null });
 
-  /** AI를 한 번 띄워 끝까지 읽는다. */
-  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], model: string | null, silent = false) {
-    const blocks: string[] = [];
-    // 지금 대화의 크기와 대화창 크기. 마지막에 온 값이 그 대화의 지금 크기다.
-    let used: number | null = null;
-    let window: number | null = null;
-    // 막힌 것. 도구 호출의 id(ref)로 앞의 도구 이름과 대상을 짝짓는다.
-    const blocked: Blocked[] = [];
-    const calls = new Map<string, { tool: string; detail?: string }>();
-    const startedIso = new Date().toISOString();
-    let partial = "";
-    let session: string | null = null;
-    let fail: Extract<AiEvent, { kind: "fail" }>["reason"] | null = null;
-    let code: number | null = null;
-    let limit = false;
-    let done: Extract<AiEvent, { kind: "done" }> | null = null;
-    let error: string | null = null;
-    let lost = false;
-    const show = (change: Partial<Live>) => set(room.id, { [laneOf(role)]: Object.assign(live, change), problem: null });
-    const adapter = ADAPTERS[live.ai];
-    // 1:1 방의 AI는 혼자 일하므로 파일을 만들고 고칠 수 있다. 팀에서는 만들기만 고친다.
-    const write = room.mode === "solo" || WRITES.includes(role);
-    const started = Date.now();
-    // 코덱스는 코드로 도구를 부르는 방식에서 돌리는 명령을 출력에 알리지 않는다. 일하는 동안 기록 파일을 읽어 작업 중 표시에 띄운다.
-    let running = true;
-    let seen = 0;
-    const poll = live.ai === "codex" ? setInterval(async () => {
-      if (!session) return;
-      const list = await backend.codexCalls(session, startedIso).catch(() => []);
-      if (!running || list.length <= seen) return;
-      seen = list.length;
-      show({ tool: "Bash", detail: list[list.length - 1].command.split("\n")[0].slice(0, 120) });
-    }, CODEX_POLL_MS) : null;
-    try {
-      // 띄우기도 전에 멈췄으면 띄우지 않는다.
-      if (stopped.has(stopKey(room.id, role))) throw "cancelled";
-      const hooks = live.ai !== "gemini" ? await backend.hooksGet(live.ai) : undefined;
-      const mcp = live.ai === "claude" && hooks !== false
-        ? await Promise.all([backend.mcpList("claude"), backend.mcpDisabled("claude")])
-          .then(([servers, deny]) => ({ allow: servers.filter((s) => !deny.includes(s.name)).map((s) => s.name), deny }))
-          .catch(() => undefined)
-        : undefined;
-      const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder), folder: room.folder, hooks, mcp });
-      if (stopped.has(stopKey(room.id, role))) throw "cancelled";
-      // 해석기가 넘긴 사건 하나를 받는다.
-      const take = (e: AiEvent) => {
-          if (e.kind === "session") {
-            session = e.id;
-            if (live.hook) show({ hook: false });
-            // 없는 대화 id를 줘도 말없이 새 대화로 답하는 AI가 있다. 받은 id가 다르면 바로 끊는다.
-            if (resume && e.id !== resume && !lost) { lost = true; void backend.cancel(live.runId); }
-          }
-          else if (e.kind === "hook" && (!e.ended || session)) show({ hook: !e.ended });
-          else if (e.kind === "text") {
-            partial += e.delta;
-            if (!silent) show({ text: visible(join([...blocks, partial])), tool: null, detail: null, retry: null, hook: false });
-            else if (live.hook) show({ hook: false });
-          }
-          else if (e.kind === "message") {
-            blocks.push(e.text);
-            partial = "";
-            if (!silent) show({ text: visible(join(blocks)), tool: null, detail: null, retry: null, hook: false });
-            else if (live.hook) show({ hook: false });
-          }
-          else if (e.kind === "retry") show({ retry: { attempt: e.attempt, max: e.max, network: e.network, code: e.code } });
-          else if (e.kind === "alive") { if (live.retry) show({ retry: null }); }
-          else if (e.kind === "usage") { if (e.used !== undefined) used = e.used; if (e.window !== undefined) window = e.window; }
-          else if (e.kind === "tool") {
-            if (e.ref) calls.set(e.ref, { tool: e.name, detail: e.detail });
-            if (!e.denied) show({ tool: e.name, detail: e.detail ?? null, retry: null, hook: false });
-            else if (live.hook) show({ hook: false });
-          }
-          else if (e.kind === "blocked") {
-            const call = e.ref ? calls.get(e.ref) : undefined;
-            blocked.push({ tool: e.tool ?? call?.tool, detail: e.detail ?? call?.detail, reason: e.reason });
-          }
-          else if (e.kind === "limit") limit = true;
-          else if (e.kind === "fail") ({ fail, code } = nextFail({ fail, code }, e));
-          else if (e.kind === "done") done = e;
-      };
-      await backend.runCli({ runId: live.runId, cmd: adapter.cmd, args, prompt, cwd: room.folder, streamStderr: live.ai === "gemini" || undefined }, (line) => {
-        for (const e of adapter.parse(line)) take(e);
-      });
-    } catch (e) {
-      error = String(e);
-    } finally {
-      running = false;
-      if (poll) clearInterval(poll);
-    }
-    // 파일을 쓸 수 있는 턴이 끝나면, 그 턴에 바뀐 글 파일을 BOM 없는 UTF-8로 맞춘다. 윈도우의 셸은 지시를 어기면 CP949나 UTF-16으로 쓴다(뒤쪽 text.rs).
-    if (write) await backend.fixText(room.folder, started);
-    if (error && adapter.lost(error)) lost = true;
-    const result = done as Extract<AiEvent, { kind: "done" }> | null;
-    const ok = turnOk(lost, result, error, fail, () => join(blocks));
-    // 코덱스는 출력에 대화의 크기를 주지 않고, 코드로 도구를 부르는 방식에서는 돌린 명령도 알려 주지 않는다. 남기는 기록 파일에서 읽는다.
-    if (session && live.ai === "codex") {
-      if (ok) {
-        const c = await backend.codexContext(session).catch(() => null);
-        if (c) { used = c.used; window = c.window; }
-      }
-      for (const call of await backend.codexCalls(session, startedIso).catch(() => [])) {
-        const reason = denialLines(call.output);
-        if (reason) blocked.push({ tool: "Bash", detail: call.command, reason });
-      }
-    }
-    const mcpProblem = mcpProblemOf(error);
-    return { ok, lost, session, fail, code, limit, mcpProblem, used, window, blocked: formatBlocked(blocked), raw: join(ok ? blocks : [...blocks, partial]) || (ok ? (result?.text ?? "") : "") };
-  }
+  const turn = createTurn(backend, {
+    show: (room, role, live, change) => set(room.id, { [laneOf(role)]: Object.assign(live, change), problem: null }),
+    stopped, stopKey, CODEX_POLL_MS, join, formatBlocked,
+  });
 
   /** 팀장(1:1이면 그 AI)의 대화가 정해진 만큼(ROTATE_AT) 찼는지. 대화창 크기를 모르면(제미나이) 차지 않은 것으로 본다. */
   async function full(room: Room, ai: Ai): Promise<boolean> {
