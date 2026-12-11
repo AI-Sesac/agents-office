@@ -1,3 +1,4 @@
+import { doing } from "./chatview";
 import { describe, expect, it, vi } from "vitest";
 import L from "./ai/claude.lines.json";
 import { memoryBackend, type FakeCli } from "./backend";
@@ -8,7 +9,7 @@ import type { Room } from "./rooms";
 import { checkAll, installCommand, installSteps, loginUrl } from "./status";
 import { CODEX_POLL_MS, MAX_AUTO_RUNS, busyOf, busyRooms, createTalk, formatBlocked, type Live, type TalkState } from "./talk";
 import { TERMINAL_REMINDER } from "./terminal";
-import { INSTRUCTIONS } from "./team";
+import { INSTRUCTIONS, SOLO_INSTRUCTION } from "./team";
 
 /** 이어 가는 팀장 대화에 붙는 터미널 안내를 뺀 글. */
 const bare = (prompt: string) => (prompt.startsWith(TERMINAL_REMINDER) ? prompt.slice(TERMINAL_REMINDER.length) : prompt);
@@ -1392,6 +1393,39 @@ describe("쌓인 말과 먼저 보내기", () => {
 });
 
 describe("지시문의 판", () => {
+  const englishLine = '이 사용자의 언어는 영어다. 사용자에게 보이는 글(답, 보고, 확인 카드의 물음과 요약, 인계 노트)은 모두 영어로 쓴다. 위 규칙의 "우리말"과 "한국어, 존댓말"은 "영어, 정중하게"로 읽는다.';
+
+  it.each([false, true])("역할 넷과 1:1 지시문 끝에 영어일 때만 언어 줄이 붙는다 (브라우저 %s)", (browser) => {
+    const read = () => [
+      ...(["lead", "design", "build", "review"] as const).map((role) => INSTRUCTIONS(role, browser)),
+      SOLO_INSTRUCTION(browser),
+    ];
+    const korean = read();
+    expect(korean.every((text) => !text.includes(englishLine))).toBe(true);
+    vi.stubGlobal("navigator", { languages: ["en-US"] });
+    expect(read()).toEqual(korean.map((text) => `${text}\n\n${englishLine}`));
+  });
+
+  it("언어를 바꾸면 같은 세션의 다음 턴에서 규칙을 한 번 갱신한다", async () => {
+    const { backend, talk } = await setup(scripted(["네.", "Yes.", "Yes.", "네."]));
+    const changed = "[앱의 알림: 지시문이 바뀌었다.";
+    await talk.say(room, "안녕");
+    expect(backend.runs[0].prompt).not.toContain(englishLine);
+    vi.stubGlobal("navigator", { languages: ["en-US"] });
+    await talk.say(room, "Hello");
+    expect(backend.runs[1].args.slice(-2)).toEqual(["--resume", "claude-1"]);
+    expect(backend.runs[1].prompt).toContain(changed);
+    expect(backend.runs[1].prompt).toContain(INSTRUCTIONS("lead", true));
+    await talk.say(room, "Hello again");
+    expect(backend.runs[2].prompt).not.toContain(changed);
+    expect(backend.runs[2].prompt).toContain(englishLine);
+    vi.stubGlobal("navigator", { languages: ["ko-KR"] });
+    await talk.say(room, "또 안녕");
+    expect(backend.runs[3].args.slice(-2)).toEqual(["--resume", "claude-1"]);
+    expect(backend.runs[3].prompt).toContain(changed);
+    expect(backend.runs[3].prompt).not.toContain(englishLine);
+  });
+
   it("앱이 바뀌어 이어 가는 대화가 옛 지시문을 받았으면 다음 턴에 새 지시문을 한 번 다시 붙인다", async () => {
     const backend = memoryBackend(scripted(["네.", "네."]));
     await backend.createRoom(room);
@@ -1937,7 +1971,9 @@ describe("브라우저 왕복", () => {
     expect(await backend.getSession("r", "claude", "lead")).toBe("claude-2");
   });
 
-  it("만들기가 탭을 사용하면 팀장에게 거절을 돌려주고 그 명령은 실행하지 않는다", async () => {
+  it.each([["ko-KR", "브라우저 조작 중: 열기"], ["en-US", "Using browser: Open"]])(
+    "만들기가 탭을 사용하면 팀장에게 거절을 돌려주고 그 명령은 실행하지 않는다 (%s)", async (language, progress) => {
+    vi.stubGlobal("navigator", { languages: [language] });
     let entered!: () => void;
     let unblock!: () => void;
     const buildTurn = new Promise<void>((resolve) => { entered = resolve; });
@@ -1957,8 +1993,10 @@ describe("브라우저 왕복", () => {
     const building = talk.say(room, "만들어 주세요");
     try {
       await buildTurn;
+      expect(doing(talk.state(room.id).work!)).toBe(progress);
       const checking = talk.say(room, "팀장도 확인해 주세요");
       await vi.waitFor(() => expect(backend.runs[3]?.prompt).toContain("지금 만들기 작업에서 브라우저를 쓰고 있습니다."));
+      expect(backend.runs[2].prompt).toContain("마지막 작업: 브라우저 열기");
       expect(run).toHaveBeenCalledTimes(1);
       unblock();
       await checking;

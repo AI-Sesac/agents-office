@@ -1,4 +1,4 @@
-import { tr } from "./i18n/lang";
+import { lang, tr } from "./i18n/lang";
 import start from "./help/start.md?raw";
 import rooms from "./help/rooms.md?raw";
 import chat from "./help/chat.md?raw";
@@ -6,6 +6,13 @@ import confirm from "./help/confirm.md?raw";
 import office from "./help/office.md?raw";
 import settings from "./help/settings.md?raw";
 import faq from "./help/faq.md?raw";
+import startEn from "./help/start.en.md?raw";
+import roomsEn from "./help/rooms.en.md?raw";
+import chatEn from "./help/chat.en.md?raw";
+import confirmEn from "./help/confirm.en.md?raw";
+import officeEn from "./help/office.en.md?raw";
+import settingsEn from "./help/settings.en.md?raw";
+import faqEn from "./help/faq.en.md?raw";
 import { shortcuts } from "./shortcuts";
 
 export const HELP_TABS = {
@@ -30,8 +37,8 @@ function sections(text: string, heading: RegExp) {
   });
 }
 
-export const HELP_MANUAL = Object.fromEntries(
-  Object.entries({ start, rooms, chat, confirm, office, settings }).map(([tab, md]) => [
+const parseManual = (manual: Record<string, string>) => Object.fromEntries(
+  Object.entries(manual).map(([tab, md]) => [
     tab, sections(md, /(?=^#{1,2} )/m).map((entry, index) => ({
       ...entry, id: `help-${tab}-${index}`,
     })),
@@ -47,7 +54,15 @@ export function parseFaq(md: string) {
   }));
 }
 
+export const HELP_MANUAL = parseManual({ start, rooms, chat, confirm, office, settings });
 export const HELP_FAQ = parseFaq(faq);
+
+const MANUAL_EN = parseManual({ start: startEn, rooms: roomsEn, chat: chatEn, confirm: confirmEn, office: officeEn, settings: settingsEn });
+const FAQ_EN = parseFaq(faqEn);
+
+export function helpContent() {
+  return lang() === "en" ? { manual: MANUAL_EN, faq: FAQ_EN } : { manual: HELP_MANUAL, faq: HELP_FAQ };
+}
 
 export function helpKeys(windows: boolean) {
   const rows = shortcuts(windows).map((row, index) => ({ ...row, id: `help-key-${index}` }));
@@ -57,12 +72,13 @@ export function helpKeys(windows: boolean) {
 }
 
 export function helpDocs(windows: boolean): HelpDoc[] {
+  const { manual, faq } = helpContent();
   return [
-    ...Object.entries(HELP_MANUAL).flatMap(([tab, entries]) => entries.map((entry) => ({ ...entry, tab: tab as HelpTab }))),
+    ...Object.entries(manual).flatMap(([tab, entries]) => entries.map((entry) => ({ ...entry, tab: tab as HelpTab }))),
     ...helpKeys(windows).flatMap(({ rows }) => rows.map(({ label, keys, id }) => ({
       title: label, text: keys.map((chord) => chord.join(" ")).join(` ${tr().help.or} `), tab: "keys" as const, id,
     }))),
-    ...HELP_FAQ.flatMap(({ questions }) => questions.map((question) => ({ ...question, tab: "faq" as const }))),
+    ...faq.flatMap(({ questions }) => questions.map((question) => ({ ...question, tab: "faq" as const }))),
   ];
 }
 

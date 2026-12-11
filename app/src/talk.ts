@@ -15,7 +15,7 @@ import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
 import { extractUrls, formatPages } from "./web";
 import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
-import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp, type Handoff } from "./team";
+import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, instructionLanguageLine, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp, type Handoff } from "./team";
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구, detail은 그 대상. began은 이 역할이 일을 받은 때(밀리초). */
 /** retry: CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이면 몇 번째인지. 글이나 도구가 다시 오면 지운다. */
@@ -429,6 +429,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         break;
       }
       const verb = step.split(/\s/, 1)[0];
+      // workNote reads the original tool text; doing translates it for the screen.
       set(room.id, { [slot(role)]: Object.assign(live, { tool: ko.settings.browserTitle, detail: ko.browserSteps[verb as keyof typeof ko.browserSteps] }), problem: null });
       const address = browserOpenAddress(step);
       const target = address === null ? null : classifyBrowserAddress(address);
@@ -487,6 +488,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
     const instruction = solo ? SOLO_INSTRUCTION(browser) : INSTRUCTIONS(role, browser);
     const rules = stamp(instruction);
+    const languageLine = instructionLanguageLine();
     const first = (text: string) => `${instruction}\n\n---\n\n${past}${text}`;
     const resume = await backend.getSession(room.id, ai, role);
     // 이어 가는 대화가 다른 판의 지시문을 받았으면(앱이 바뀐 뒤) 이번 턴에 새 지시문을 한 번 다시 붙인다.
@@ -495,7 +497,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const model = resolveModel(ai, room.levels[role], room.models?.[role], await catalog());
     // 이어 가는 팀장 대화에는 터미널 규칙을 짧게 다시 붙인다(지시문은 첫 턴에만 붙는다).
     const again = (text: string) =>
-      (renew ? `[앱의 알림: 지시문이 바뀌었다. 앞의 지시문 대신 아래를 따른다.]\n${instruction}\n\n---\n\n` : "") + (role === "lead" ? TERMINAL_REMINDER + text : text);
+      (renew ? `[앱의 알림: 지시문이 바뀌었다. 앞의 지시문 대신 아래를 따른다.]\n${instruction}\n\n---\n\n` : languageLine ? `${languageLine}\n\n` : "") + (role === "lead" ? TERMINAL_REMINDER + text : text);
     let r = await turn(room, role, resume ? again(prompt) : first(prompt), resume, live, images, model);
     // 이어가려던 대화가 사라졌으면(기록이 지워진 경우) 새 대화로 한 번 더 한다.
     if (resume && r.lost && !stopped.has(stop)) {

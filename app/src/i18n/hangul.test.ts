@@ -12,7 +12,7 @@ const prompts: Record<string, readonly string[]> = {
   "ref.ts": ["said", "who", "refNotes"], // 모델 프롬프트에 인용하는 대화
   "reply.ts": ["withReply"], // 모델에 인용하는 답글
   "talk.ts": ["workNote", "pastFor"], // 모델에 넘기는 진행 상태와 앞선 대화
-  "team.ts": ["PERMISSION_RULE", "BLOCKED_RULE", "REPORT_RULE", "NEXT_RULE", "SOLO", "TEAM", "INSTRUCTIONS", "blockedNote", "changeNote", "PROMPTS"], // 역할 지시와 역할 간 전달
+  "team.ts": ["PERMISSION_RULE", "BLOCKED_RULE", "REPORT_RULE", "NEXT_RULE", "SOLO", "TEAM", "INSTRUCTIONS", "instructionLanguageLine", "blockedNote", "changeNote", "PROMPTS"], // 역할 지시와 역할 간 전달
   "terminal.ts": ["label", "termNote", "TERMINAL_RULE", "TERMINAL_REMINDER", "keysResult"], // 모델이 읽는 터미널 규칙과 보고
   "web.ts": ["formatPages"], // 모델에 참고 웹페이지를 붙일 때 쓰는 머리말
 };

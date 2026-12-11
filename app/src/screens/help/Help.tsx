@@ -1,7 +1,7 @@
 import { useT } from "../../hooks/useT";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Doc } from "../../markdown";
-import { HELP_FAQ, HELP_MANUAL, HELP_TABS, helpDocs, helpKeys, searchHelp, type HelpTab } from "../../help";
+import { HELP_TABS, helpContent, helpDocs, helpKeys, searchHelp, type HelpTab } from "../../help";
 import { Glyph } from "../../icons";
 import { ON_WINDOWS } from "../../platform";
 import { Veil } from "../../components/Veil";
@@ -9,6 +9,7 @@ import { CloseButton } from "../../components/CloseButton";
 
 export function Help({ onClose, onTour }: { onClose: () => void; onTour: () => void }) {
   const t = useT();
+  const { manual, faq } = helpContent();
   const [tab, setTab] = useState<HelpTab>("start");
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState<string | null>(null);
@@ -97,7 +98,7 @@ export function Help({ onClose, onTour }: { onClose: () => void; onTour: () => v
                 </section>
               ))
             ) : tab === "faq" ? (
-              HELP_FAQ.map(({ title, questions }) => (
+              faq.map(({ title, questions }) => (
                 <section key={title}>
                   <h3>{title}</h3>
                   {questions.map(({ id, title, text }) => (
@@ -108,7 +109,7 @@ export function Help({ onClose, onTour }: { onClose: () => void; onTour: () => v
                   ))}
                 </section>
               ))
-            ) : HELP_MANUAL[tab].map(({ id, level, title, text }) => {
+            ) : manual[tab].map(({ id, level, title, text }) => {
               const Heading = level === 1 ? "h3" : "h4";
               return (
                 <section className="help-doc" key={id}>

@@ -1,3 +1,4 @@
+import type { Lang } from "./i18n/lang";
 import { tr } from "./i18n/lang";
 import type { HookAi, HooksPending } from "./settings";
 import { browserOpenAddress, classifyBrowserAddress, type BrowserLook, type BrowserStatus, type BrowserStepResult } from "./browser";
@@ -59,6 +60,7 @@ export type Backend = {
   /** 창의 제목줄을 테마에 맞춘다. null이면 시스템을 따른다. */
   setWindowTheme(theme: "light" | "dark" | null): Promise<void>;
   /** 화면 전체의 배율을 바꾼다(글자 크기). 1이 원래 크기다. */
+  setLang(lang: Lang): Promise<void>;
   setWindowZoom(scale: number): Promise<void>;
   setRole(roomId: string, role: Role, ai: Ai, level: Level): Promise<void>;
   /** 방의 켠 AI, 역할, 추론 수준를 한꺼번에 바꾼다. AI가 바뀐 역할은 새 대화로 시작한다. */
@@ -209,6 +211,7 @@ export async function tauriBackend(): Promise<Backend> {
       return () => noticeTaps.delete(cb);
     },
     setWindowTheme: (theme) => invoke("window_theme", { theme }),
+    setLang: (lang) => invoke("set_lang", { lang }),
     setWindowZoom: (scale) => invoke("window_zoom", { scale }),
     setRole: (roomId, role, ai, level) => invoke("room_role_set", { roomId, role, ai, level }),
     setTeam: (roomId, team) => invoke("room_team_set", { roomId, ...team }),
@@ -411,6 +414,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     openNotifySettings: async () => {},
     onNoticeOpen: () => () => {},
     setWindowTheme: async () => {},
+    setLang: async () => {},
     setWindowZoom: async () => {},
     seedSample: async ({ lines, ...seed }) => {
       const existing = rooms.find((r) => r.kind === "sample");

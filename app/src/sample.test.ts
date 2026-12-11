@@ -32,3 +32,20 @@ it("샘플 구성과 추천 수준을 넘기고 이미 있는 방을 다시 연�
   expect(await seedSample(backend)).toBe(id);
   expect(await backend.listRooms()).toEqual([expect.objectContaining({ id, kind: "sample", folder: "" })]);
 });
+
+it("샘플의 첫 언어를 저장하고 언어 변경 뒤에도 같은 방을 연다", async () => {
+  vi.stubGlobal("navigator", { languages: ["en-US"] });
+  const backend = memoryBackend();
+  const id = await seedSample(backend);
+  expect(await backend.listRooms()).toEqual([expect.objectContaining({ id, kind: "sample", topic: "Getting started" })]);
+  expect((await backend.listMessages(id)).map(({ body }) => body)).toEqual([
+    "Please make an introduction page for my shop. Include opening hours and directions.",
+    "Claude will build and Codex will review. A different AI checks the work.",
+    "I made the page with an introduction, opening hours, and directions.",
+    "Two things need fixing. The closing days are missing, and the map overflows the screen on phones.",
+    "Build fixed both, and Codex checked again. It is done.",
+  ]);
+  vi.stubGlobal("navigator", { languages: ["ko-KR"] });
+  expect(await seedSample(backend)).toBe(id);
+  expect(await backend.listRooms()).toEqual([expect.objectContaining({ id, kind: "sample", topic: "Getting started" })]);
+});

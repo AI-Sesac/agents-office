@@ -1,9 +1,10 @@
-import { savedLang, setLang, type LangChoice } from "../../i18n/lang";
+import { lang, savedLang, setLang, type LangChoice } from "../../i18n/lang";
 import { useT } from "../../hooks/useT";
 import type { McpAi, McpServer } from "../../backend";
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import Markdown from "react-markdown";
 import privacy from "../../privacy.md?raw";
+import privacyEn from "../../privacy.en.md?raw";
 import type { Backend } from "../../backend";
 import type { BrowserStatus } from "../../browser";
 import { Glyph, type GlyphName } from "../../icons";
@@ -654,7 +655,7 @@ function PrivacySettings() {
     <section>
       <h3 id="settings-privacy-title">{t.privacyTitle}</h3>
       <div id="settings-privacy" className="md">
-        <Markdown skipHtml components={{ h2: "h4", h3: "h5" }}>{privacy}</Markdown>
+        <Markdown skipHtml components={{ h2: "h4", h3: "h5" }}>{lang() === "en" ? privacyEn : privacy}</Markdown>
       </div>
     </section>
   );

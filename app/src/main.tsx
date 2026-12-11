@@ -1,5 +1,5 @@
 import { useT } from "./hooks/useT";
-import { startLang } from "./i18n/lang";
+import { lang, startLang, subscribe } from "./i18n/lang";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
@@ -40,6 +40,10 @@ try {
   root.render(<Crash />);
 }
 if (backend) {
+  const readyBackend = backend;
+  const syncNativeLanguage = () => readyBackend.setLang(lang()).catch(() => {});
+  subscribe(() => void syncNativeLanguage());
+  await syncNativeLanguage();
   // 남겨 둔 글자 크기를 건다. 걸지 못해도 원래 크기로 뜬다.
   await backend.setWindowZoom(sizeScale(savedSize())).catch(() => {});
   root.render(

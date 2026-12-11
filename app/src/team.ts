@@ -1,3 +1,4 @@
+import { lang } from "./i18n/lang";
 import { BROWSER_RULE, stripBrowser } from "./browser";
 import { CONFIRM_RULE } from "./confirm";
 import { TERMINAL_RULE } from "./terminal";
@@ -203,14 +204,23 @@ ${REPORT_RULE}
 말투: 한국어, 존댓말, 짧게.`,
 };
 
-export const SOLO_INSTRUCTION = (browser = false) => browser ? `${SOLO}\n\n${BROWSER_RULE}` : SOLO;
+export const instructionLanguageLine = () => lang() === "en"
+  ? '이 사용자의 언어는 영어다. 사용자에게 보이는 글(답, 보고, 확인 카드의 물음과 요약, 인계 노트)은 모두 영어로 쓴다. 위 규칙의 "우리말"과 "한국어, 존댓말"은 "영어, 정중하게"로 읽는다.'
+  : "";
+
+function withInstructionLanguage(text: string): string {
+  const line = instructionLanguageLine();
+  return line ? `${text}\n\n${line}` : text;
+}
+
+export const SOLO_INSTRUCTION = (browser = false) => withInstructionLanguage(browser ? `${SOLO}\n\n${BROWSER_RULE}` : SOLO);
 
 export function INSTRUCTIONS(role: Role, browser = false): string {
-  if (!browser || role === "design") return TEAM[role];
+  if (!browser || role === "design") return withInstructionLanguage(TEAM[role]);
   const text = role === "review"
     ? TEAM.review.replace("실행해 보는 일은 하지 않는다.", "실행해 보는 일은 하지 않는다. 브라우저로 화면을 여는 것은 된다.")
     : TEAM[role];
-  return `${text}\n\n${BROWSER_RULE}`;
+  return withInstructionLanguage(`${text}\n\n${BROWSER_RULE}`);
 }
 
 /** 한 번 말했을 때 팀장이 넘길 수 있는 횟수. 한도를 지키려고 둔다. (docs/기획서.md 6.6) */

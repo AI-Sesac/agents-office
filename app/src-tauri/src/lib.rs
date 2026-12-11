@@ -13,6 +13,7 @@ mod web;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
@@ -1179,12 +1180,64 @@ pub(crate) fn stop_children(app: &AppHandle) {
     }
 }
 
+#[derive(Default)]
+struct UiLanguage(AtomicBool);
+
+impl UiLanguage {
+    fn set(&self, lang: &str) -> Result<(), &'static str> {
+        let english = match lang {
+            "ko" => false,
+            "en" => true,
+            _ => return Err("bad_lang"),
+        };
+        self.0.store(english, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn set_lang(lang: String, ui_language: State<'_, UiLanguage>) -> Result<(), &'static str> {
+    ui_language.set(&lang)
+}
+
+fn quit_words(english: bool) -> (&'static str, &'static str, &'static str, &'static str) {
+    if english {
+        ("AI is working", "Quitting will stop running tasks.", "Quit", "Cancel")
+    } else {
+        ("AI가 작업 중입니다.", "종료하면 작업이 멈춥니다.", "종료", "취소")
+    }
+}
+
+#[cfg(test)]
+mod ui_language_tests {
+    use super::{quit_words, UiLanguage};
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn validates_language_and_preserves_the_current_value_on_error() {
+        let language = UiLanguage::default();
+        assert!(!language.0.load(Ordering::Relaxed));
+        assert_eq!(language.set("en"), Ok(()));
+        assert_eq!(language.set("fr"), Err("bad_lang"));
+        assert!(language.0.load(Ordering::Relaxed));
+        assert_eq!(language.set("ko"), Ok(()));
+        assert!(!language.0.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn quit_dialog_uses_the_selected_language() {
+        assert_eq!(quit_words(false), ("AI가 작업 중입니다.", "종료하면 작업이 멈춥니다.", "종료", "취소"));
+        assert_eq!(quit_words(true), ("AI is working", "Quitting will stop running tasks.", "Quit", "Cancel"));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     plat::fix_path();
     plat::add_bundled_path();
     scrub_env();
     let builder = tauri::Builder::default()
+        .manage(UiLanguage::default())
         .manage(Runs::default())
         .manage(codex_mcp::Cache::default())
         .manage(claude_mcp::Known::default())
@@ -1246,6 +1299,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            set_lang,
             run_cli,
             cli_input,
             open_login_url,
@@ -1347,10 +1401,12 @@ pub fn run() {
                     api.prevent_exit();
                     show_main(app);
                     let h = app.clone();
+                    let (title, message, quit, cancel) =
+                        quit_words(app.state::<UiLanguage>().0.load(Ordering::Relaxed));
                     app.dialog()
-                        .message("종료하면 작업이 멈춥니다.")
-                        .title("AI가 작업 중입니다.")
-                        .buttons(MessageDialogButtons::OkCancelCustom("종료".into(), "취소".into()))
+                        .message(message)
+                        .title(title)
+                        .buttons(MessageDialogButtons::OkCancelCustom(quit.into(), cancel.into()))
                         .show(move |ok| {
                             if ok {
                                 h.exit(0);
