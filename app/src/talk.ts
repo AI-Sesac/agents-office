@@ -4,7 +4,7 @@ import type { Backend } from "./backend";
 import { formatBrowserResult, MAX_BROWSER_ROUNDS, parseBrowser, stripBrowser, type BrowserLook } from "./browser";
 import { fileName, isImage, withFiles } from "./attach";
 import { EMPTY, modelName, nextModel, refuseModel, resolveModel, type Catalog } from "./models";
-import { ACTION, allowKey, parseConfirms, promptAction, resultPrompt, shownKind, takesFiles, type Confirm } from "./confirm";
+import { ACTION, allowKey, parseConfirms, promptAction, resultPrompt, shownKind, type Confirm } from "./confirm";
 import { ROLE_NAME, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
@@ -17,6 +17,7 @@ import { problemOf } from "./talk/outcome";
 import { createTurn } from "./talk/turn";
 import { createFlow, IDLE } from "./talk/flow";
 import { createTab } from "./talk/tab";
+import { createCards } from "./talk/cards";
 
 export type { Ended, Live, Problem, Queued, TalkState, Waiting } from "./talk/types";
 
@@ -241,6 +242,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     addCard,
   });
 
+  const { runCard, openPlan, closePlans } = createCards(backend, {
+    stopped, stopKey, tab, onChange, runLimitMs, termWaitMs,
+  });
+
   /** 역할 하나에게 말을 건네고 답을 받아 남긴다. 받지 못하면 Stop을 던진다. */
   async function ask(room: Room, role: Role, prompt: string, images: string[] = []): Promise<Said> {
     // 바로 보낼 말이 있으면 팀장을 더 띄우지 않는다. 지금까지 남은 말은 그대로 둔다.
@@ -402,20 +407,6 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
    */
   async function resetSessions(room: Room, ...roles: Role[]): Promise<void> {
     for (const role of roles) await backend.setSession(room.id, room.roles[role], role, null);
-  }
-
-  /** 아직 누르지 않은 합의안 카드가 있는지. */
-  async function openPlan(room: Room): Promise<boolean> {
-    return (await backend.listConfirms(room.id)).some((c) => c.kind === "plan" && c.status === "pending");
-  }
-
-  /** 열려 있는 합의안 카드를 닫는다. 새 합의안이 오거나 일이 이미 넘어갔으면 옛 카드를 누를 까닭이 없다. */
-  async function closePlans(room: Room): Promise<void> {
-    for (const c of await backend.listConfirms(room.id)) {
-      if (c.kind !== "plan" || (c.status !== "pending" && c.status !== "later")) continue;
-      if (c.status === "pending") await backend.decideConfirm(c.id, false);
-      await backend.dismissConfirm(c.id);
-    }
   }
 
   /**
@@ -681,77 +672,6 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     } finally {
       if (approve) flow.release(room.id);
     }
-  }
-
-  /** 승인한 실행 카드를 돌리고 팀장에게 건넬 결과를 만든다. 지우기와 내보내기는 뒤쪽이, 명령은 방의 폴더에서 셸이 한다. */
-  async function runCard(room: Room, card: Confirm, dest?: string): Promise<string> {
-    let ok = true;
-    let result = "";
-    const stop = stopKey(room.id, "build");
-    if (card.kind === "browse") {
-      for (const waiting of tab.waitForLead(room.id, stop)) await waiting;
-    }
-    if (stopped.has(stop)) {
-      await backend.decideConfirm(card.id, false);
-      onChange(room.id, "log");
-      return "";
-    }
-    if (card.kind === "browse") {
-      tab.workBrowser.set(room.id, "build");
-      const step = await backend.browserDo(room.id, `open ${card.detail}`, card.id)
-        .catch((error) => ({ ok: false, note: String(error) }));
-      try {
-        await backend.finishConfirm(card.id, step.ok, step.note);
-      } catch (error) {
-        if (String(error) !== "not_running") throw error;
-        // 꺼짐처럼 시작 전에 거절됐으면 같은 카드로 다시 시도할 수 있다.
-        await backend.decideConfirm(card.id, false);
-      }
-      onChange(room.id, "log");
-      return resultPrompt(card, step.ok, step.note);
-    }
-    try {
-      const out = await backend.runConfirm(card.id, dest);
-      if (!takesFiles(card.kind) && stopped.has(stop)) {
-        await backend.finishConfirm(card.id, false, "");
-        onChange(room.id, "log");
-        return "";
-      }
-      if (card.kind === "start") {
-        // 끝나지 않는 명령은 방의 터미널에서 띄워 둔다. 시간 제한이 없다. 출력은 팀장에게 터미널 상황으로 붙는다.
-        try {
-          const t = await backend.openTerm(room.id, room.folder, out);
-          onChange(room.id, "terms");
-          await new Promise((ok) => setTimeout(ok, termWaitMs));
-          result = tr().record.startedTerminal(t.n);
-        } catch (e) {
-          ok = false;
-          result = String(e);
-        }
-        await backend.finishConfirm(card.id, ok, result);
-      } else if (!takesFiles(card.kind)) {
-        const lines: string[] = [];
-        const runId = `confirm-${card.id}`;
-        // 실행 카드의 명령은 끝나지 않을 수 있다(개발 서버 같은 것). 정해진 시간이 지나면 멈춘다.
-        let late = false;
-        const timer = setTimeout(() => { late = true; void backend.cancel(runId); }, runLimitMs);
-        try {
-          await backend.runCli({ runId, cmd: "sh", args: ["-lc", out], prompt: "", cwd: room.folder }, (l) => lines.push(l));
-        } catch (e) {
-          ok = false;
-          lines.push(late ? tr().record.commandTimeout(Math.round(runLimitMs / 60000)) : String(e));
-        } finally {
-          clearTimeout(timer);
-        }
-        result = lines.join("\n").slice(-2000);
-        await backend.finishConfirm(card.id, ok, result);
-      }
-    } catch (e) {
-      ok = false;
-      result = String(e);
-    }
-    onChange(room.id, "log");
-    return resultPrompt(card, ok, result);
   }
 
   /** 나중에로 둔 카드를 삭제한다. 실행하지 않고, AI도 부르지 않는다. */
