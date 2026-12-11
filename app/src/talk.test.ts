@@ -2080,3 +2080,324 @@ it("클로드 턴은 사용자 끄기 목록을 인자에 반영한다", async (
   expect(args[args.indexOf("--allowedTools") + 1]).not.toContain("mcp__pencil");
   expect(JSON.parse(args[args.indexOf("--settings") + 1]).deniedMcpServers).toEqual([{ serverName: "pencil" }]);
 });
+
+describe("빈틈 G2~G13", () => {
+  const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
+  const solo: Room = { ...room, mode: "solo" };
+  const codex: Room = { ...solo, ais: ["codex"], roles: recommendRoles(["codex"]) };
+  const gemini: Room = { ...solo, ais: ["gemini"], roles: recommendRoles(["gemini"]) };
+  const limit = '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}';
+  const server = '{"type":"assistant","error":"server_error","message":{"content":[{"type":"text","text":"529 Overloaded"}]}}';
+  const hook = '{"type":"system","subtype":"hook_response","outcome":"error"}';
+  const rejectedModel = '{"type":"assistant","error":"model_not_found"}';
+  const handoff = (file: string) => `맡기겠습니다.\n<handoff to="build">${file}을 만들어 주세요.</handoff>`;
+  const url = "https://example.test/page";
+  const browse = `<browser>open ${url}</browser>`;
+  const wait = (check: () => void | Promise<void>) => vi.waitFor(check, { interval: 1 });
+
+  function gate() {
+    let open!: () => void;
+    const promise = new Promise<void>((resolve) => { open = resolve; });
+    return { open, promise };
+  }
+
+  it.each([
+    ["G2 한도 줄을 한도 문제로 분류한다", [limit], "limit"],
+    ["G4 한도보다 로그인 실패를 먼저 알린다", [limit, L.authAssistant, L.authResult], "auth"],
+    ["G4 서버 오류보다 한도를 먼저 알린다", [server, limit], "limit"],
+    ["G4 뒤이은 훅 실패가 서버 오류를 덮지 않는다", [server, hook], "server"],
+  ] as const)("%s", async (_name, lines, problem) => {
+    const { talk } = await setup(async (_run, out) => {
+      for (const line of lines) out(line);
+      throw "exit:1:";
+    });
+    await talk.say(room, "질문");
+    expect(talk.state(room.id)).toMatchObject({ problem, who: "claude" });
+  });
+
+  it.each([
+    ["G3 MCP 시간 초과를 따로 알린다", "codex_mcp_timeout", undefined, "mcpTimeout"],
+    ["G3 MCP 종료 오류를 알린다", "codex_mcp_exit", undefined, "mcp"],
+    ["G4 MCP 종료 오류보다 연결 오류를 먼저 알린다", "codex_mcp_exit", "connection refused", "network"],
+    ["G4 분류할 수 없는 오류를 일반 실패로 알린다", "exit:1:", "unknown error", "failed"],
+  ] as const)("%s", async (_name, error, message, problem) => {
+    const { talk } = await setup(async (_run, out) => {
+      if (message) out(JSON.stringify({ type: "error", message }));
+      throw error;
+    }, codex);
+    await talk.say(codex, "질문");
+    expect(talk.state(codex.id)).toMatchObject({ problem, who: "codex" });
+  });
+
+  it("G4 뒤이은 서버 오류가 계정 확인 실패를 덮지 않는다", async () => {
+    const { talk } = await setup(async (_run, out) => {
+      out("Eligibility check failed");
+      out('{"event":"result","result":{"status":"ERROR","error":"529 Overloaded"}}');
+      throw "exit:1:";
+    }, gemini);
+    await talk.say(gemini, "질문");
+    expect(talk.state(gemini.id)).toMatchObject({ problem: "verify", who: "gemini" });
+  });
+
+  it("G5 클로드 훅을 끄면 MCP 목록과 끄기 목록을 읽지 않는다", async () => {
+    const { backend, talk } = await setup(good);
+    await backend.hooksSet("claude", false);
+    const list = vi.spyOn(backend, "mcpList");
+    const disabled = vi.spyOn(backend, "mcpDisabled");
+    await talk.say(room, "질문");
+    expect(list).not.toHaveBeenCalled();
+    expect(disabled).not.toHaveBeenCalled();
+    expect(backend.runs).toHaveLength(1);
+    expect(talk.state(room.id).problem).toBeNull();
+  });
+
+  it("G5 제미나이 턴은 훅 설정을 읽지 않는다", async () => {
+    const { backend, talk } = await setup(async (_run, out) => {
+      out('{"event":"result","result":{"conversation_id":"g-1","status":"SUCCESS","response":"네"}}');
+    }, gemini);
+    const hooks = vi.spyOn(backend, "hooksGet");
+    await talk.say(gemini, "질문");
+    expect(hooks).not.toHaveBeenCalled();
+    expect(backend.runs.map((run) => run.cmd)).toEqual(["agy"]);
+    expect(talk.state(gemini.id).problem).toBeNull();
+  });
+
+  it("G5 MCP 목록을 읽지 못해도 클로드를 띄운다", async () => {
+    const { backend, talk } = await setup(good);
+    const list = vi.spyOn(backend, "mcpList").mockRejectedValue("목록 읽기 실패");
+    const run = vi.spyOn(backend, "runCli");
+    await talk.say(room, "질문");
+    expect(list).toHaveBeenCalledWith("claude");
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(talk.state(room.id).problem).toBeNull();
+  });
+
+  it.each([
+    ["G6 팀장만 답하면 글 파일을 맞추지 않는다", room, ["답했습니다."], []],
+    ["G6 팀 작업에서는 만들기 뒤에만 글 파일을 맞춘다", duo, [handoff("a.txt"), "만들었습니다.", "<verdict>pass</verdict>", "완료했습니다."], ["codex"]],
+    ["G6 1:1 턴 뒤에 글 파일을 맞춘다", solo, ["답했습니다."], ["claude"]],
+  ] as const)("%s", async (_name, target, replies, writers) => {
+    const { backend, talk } = await setup(scripted([...replies]), target);
+    const fixedAfter: (string | undefined)[] = [];
+    const fix = backend.fixText;
+    vi.spyOn(backend, "fixText").mockImplementation((...args) => {
+      fixedAfter.push(backend.runs.at(-1)?.cmd);
+      return fix(...args);
+    });
+    await talk.say(target, "질문");
+    expect(talk.state(target.id).problem).toBeNull();
+    expect(backend.runs).toHaveLength(replies.length);
+    expect(fixedAfter).toEqual(writers);
+    expect(backend.fixed.map((entry) => entry.folder)).toEqual(writers.map(() => target.folder));
+  });
+
+  it("G6 쓰기 턴을 띄우기 전에 멈춰도 글 파일을 맞춘다", async () => {
+    const { backend, talk } = await setup(good, solo);
+    const beforeRun = gate();
+    const hooks = vi.spyOn(backend, "hooksGet").mockImplementation(() => beforeRun.promise.then(() => true));
+    const flow = talk.say(solo, "질문");
+    let stopping: Promise<void> | undefined;
+    try {
+      await wait(() => expect(hooks).toHaveBeenCalledWith("claude"));
+      stopping = talk.stop(solo.id);
+    } finally {
+      beforeRun.open();
+      await Promise.all([flow, stopping]);
+    }
+    expect(backend.runs).toEqual([]);
+    expect(backend.fixed.map((entry) => entry.folder)).toEqual([solo.folder]);
+  });
+
+  it("G7 사이트 열기 승인 때 카드 id를 전달하고 실행을 완료한다", async () => {
+    const { backend, talk } = await setup(scripted([browse, "승인을 기다립니다.", "열었습니다."]));
+    const open = vi.spyOn(backend, "browserDo");
+    const finish = vi.spyOn(backend, "finishConfirm");
+    await talk.say(room, "사이트를 열어 주세요.");
+    const [card] = await backend.listConfirms(room.id);
+    expect(card).toMatchObject({ kind: "browse", detail: url });
+    await talk.decide(room, card, true);
+    expect(open).toHaveBeenLastCalledWith(room.id, `open ${url}`, card.id);
+    expect(finish).toHaveBeenCalledWith(card.id, true, expect.any(String));
+    expect(await backend.listConfirms(room.id)).toEqual([]);
+    expect(backend.runs.at(-1)?.prompt).toContain("사용자가 승인했고 실행됐다");
+  });
+
+  it("G7 사이트 열기가 시작 전에 거절되면 카드가 나중에로 돌아간다", async () => {
+    const { backend, talk } = await setup(scripted([browse, "승인을 기다립니다.", "열지 못했습니다."]));
+    const finish = vi.spyOn(backend, "finishConfirm");
+    await talk.say(room, "사이트를 열어 주세요.");
+    const [card] = await backend.listConfirms(room.id);
+    await backend.browserSet(false);
+    await talk.decide(room, card, true);
+    expect(finish).toHaveBeenCalledWith(card.id, false, "off");
+    await expect(finish.mock.results[0].value).rejects.toBe("not_running");
+    expect(await backend.listConfirms(room.id)).toEqual([expect.objectContaining({ id: card.id, status: "later" })]);
+  });
+
+  it("G7 팀장의 탭을 기다리는 동안 멈추면 사이트 카드가 나중에로 돌아간다", async () => {
+    const local = "open http://localhost:5173";
+    const { backend, talk } = await setup(scripted([browse, "승인을 기다립니다.", `<browser>${local}</browser>`]));
+    await talk.say(room, "외부 사이트를 열어 주세요.");
+    const [card] = await backend.listConfirms(room.id);
+    const releaseTab = gate();
+    const browserDo = backend.browserDo;
+    const open = vi.spyOn(backend, "browserDo").mockImplementation(async (...args) => {
+      if (args[1] === local) await releaseTab.promise;
+      return browserDo(...args);
+    });
+    const cancel = vi.spyOn(backend, "cancel");
+    const flow = talk.say(room, "로컬 사이트도 열어 주세요.");
+    let decision: Promise<void> | undefined;
+    let stopping: Promise<void> | undefined;
+    try {
+      await wait(() => expect(open).toHaveBeenCalledWith(room.id, local));
+      decision = talk.decide(room, card, true);
+      await wait(async () => {
+        expect(await backend.listConfirms(room.id)).toEqual([expect.objectContaining({ id: card.id, status: "approved" })]);
+        expect(talk.jobs(room.id)).toEqual([]);
+      });
+      expect(open).toHaveBeenCalledTimes(1);
+      stopping = talk.stop(room.id);
+      await wait(() => expect(cancel).toHaveBeenCalled());
+    } finally {
+      releaseTab.open();
+      await Promise.all([flow, decision, stopping]);
+    }
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(await backend.listConfirms(room.id)).toEqual([expect.objectContaining({ id: card.id, status: "later" })]);
+  });
+
+  it("G8 계속 허용 저장 실패를 내보내고 카드 승인을 되돌린다", async () => {
+    const { backend, talk } = await setup(scripted(['<confirm kind="run" summary="시험할까요?">flutter test</confirm>']));
+    const save = vi.spyOn(backend, "addAllow").mockRejectedValue("저장 실패");
+    await talk.say(room, "시험해 주세요.");
+    const [card] = await backend.listConfirms(room.id);
+    await expect(talk.decide(room, card, true, undefined, true)).rejects.toBe("저장 실패");
+    expect(save).toHaveBeenCalledWith(room.id, "flutter");
+    expect(await backend.listAllows(room.id)).toEqual([]);
+    expect(await backend.listConfirms(room.id)).toEqual([expect.objectContaining({ id: card.id, status: "later" })]);
+    expect(backend.runs.map((run) => run.cmd)).toEqual(["claude"]);
+  });
+
+  it("G9 키를 계속 보내도 터미널 결과는 세 번만 돌려준다", async () => {
+    const backend = memoryBackend(scripted(Array(5).fill('키를 보냅니다.\n<keys to="1">r</keys>')));
+    await backend.createRoom(room);
+    await backend.openTerm(room.id, room.folder, "flutter run");
+    backend.terms[0].out = "출력을 받았습니다.";
+    const settled = vi.fn();
+    const talk = createTalk(backend, (_id, what) => { if (what === "settled") settled(); }, undefined, undefined, 0);
+    await talk.say(room, "다시 읽어 주세요.");
+    await wait(() => expect(settled).toHaveBeenCalledTimes(1));
+    expect(backend.terms[0].written).toEqual(["r", "r", "r", "r"]);
+    expect(backend.runs).toHaveLength(4);
+    for (const run of backend.runs.slice(1)) {
+      expect(run.prompt).toContain("[터미널에 키를 보낸 결과]");
+      expect(run.prompt).toContain("출력을 받았습니다.");
+    }
+  });
+
+  it("G10 터미널 열기 실패를 카드와 팀장에게 알린다", async () => {
+    const { backend, talk } = await setup(scripted([
+      '<confirm kind="start" summary="띄울까요?">flutter run</confirm>', "터미널을 열지 못했습니다.",
+    ]));
+    const open = vi.spyOn(backend, "openTerm").mockRejectedValue("터미널 열기 실패");
+    const finish = vi.spyOn(backend, "finishConfirm");
+    await talk.say(room, "띄워 주세요.");
+    const [card] = await backend.listConfirms(room.id);
+    await talk.decide(room, card, true);
+    expect(open).toHaveBeenCalledWith(room.id, room.folder, "flutter run");
+    expect(finish).toHaveBeenCalledWith(card.id, false, "터미널 열기 실패");
+    expect(await backend.listConfirms(room.id)).toEqual([]);
+    expect(backend.runs.at(-1)?.prompt).toContain("사용자가 승인했지만 실행에 실패했다");
+    expect(backend.runs.at(-1)?.prompt).toContain("터미널 열기 실패");
+  });
+
+  it("G11 실패한 작업을 다시 하면 기다리던 작업 뒤에 돈다", async () => {
+    const releaseBuild = gate();
+    const lead = scripted([handoff("a.txt"), handoff("b.txt")]);
+    const review = scripted(Array(4).fill("확인했습니다.\n<verdict>pass</verdict>"));
+    const build = scripted(["b를 만들었습니다.", "a를 다시 만들었습니다."]);
+    let firstBuild = true;
+    const { backend, talk } = await setup(async (run, out, cancelled) => {
+      if (run.cmd === "codex") {
+        if (!firstBuild) return build(run, out, cancelled);
+        firstBuild = false;
+        await releaseBuild.promise;
+        throw "exit:1:";
+      }
+      if (/\[검토 결과:|이 폴더의 파일을 직접 읽고 검토/.test(run.prompt)) return review(run, out, cancelled);
+      await lead(run, out, cancelled);
+    }, duo);
+    const first = talk.say(duo, "a를 만들어 주세요.");
+    let second: Promise<void> | undefined;
+    try {
+      await wait(() => {
+        expect(firstBuild).toBe(false);
+        expect(talk.state(duo.id).live).toBeNull();
+      });
+      second = talk.say(duo, "b도 만들어 주세요.");
+      await wait(() => {
+        expect(talk.jobs(duo.id)).toEqual([expect.objectContaining({ task: expect.stringContaining("b.txt") })]);
+        expect(talk.state(duo.id).live).toBeNull();
+      });
+    } finally {
+      releaseBuild.open();
+      await Promise.all([first, second]);
+    }
+    expect(talk.state(duo.id).problem).toBe("failed");
+    expect(talk.jobs(duo.id)).toHaveLength(1);
+    await talk.retry(duo);
+    const builds = backend.runs.filter((run) => run.cmd === "codex");
+    expect(builds.map((run) => run.prompt.match(/[ab]\.txt/)?.[0])).toEqual(["a.txt", "b.txt", "a.txt"]);
+    expect(talk.jobs(duo.id)).toEqual([]);
+    expect(talk.state(duo.id).problem).toBeNull();
+  });
+
+  it.each([
+    ["G12 모델이 거절되면 대체 모델로 같은 세션을 이어간다", false, null],
+    ["G12 대체 모델에서 세션을 잃으면 그 턴은 실패로 끝난다", true, "failed"],
+  ] as const)("%s", async (_name, lost, problem) => {
+    let calls = 0;
+    const { backend, talk, bodies } = await setup(async (run, out, cancelled) => {
+      if (++calls === 2) {
+        out(rejectedModel);
+        throw "exit:1:";
+      }
+      if (calls === 3 && lost) throw `exit:1:No conversation found with session ID: ${SID}`;
+      await good(run, out, cancelled);
+    });
+    await talk.say(room, "첫 질문");
+    await talk.say(room, "둘째 질문");
+    const resumed = backend.runs.slice(1);
+    expect(resumed.map((run) => run.args.slice(-2))).toEqual([["--resume", SID], ["--resume", SID]]);
+    expect(resumed.map((run) => run.args[run.args.indexOf("--model") + 1])).toEqual(["claude-opus-5-5", "claude-opus-5"]);
+    expect(talk.state(room.id).problem).toBe(problem);
+    expect(await backend.getSession(room.id, "claude", "lead")).toBe(SID);
+    if (lost) expect((await bodies()).at(-1)).toBe("user:둘째 질문");
+  });
+
+  it("G13 자동 인계 중 멈추면 세션을 유지하고 새 턴을 띄우지 않는다", async () => {
+    const { backend, talk, bodies } = await setup(async (run, out, cancelled) => {
+      if (run.prompt.includes("이 대화가 길어져 새 대화로 옮긴다")) {
+        out(L.init);
+        await cancelled;
+        return;
+      }
+      await good(run, out, cancelled);
+    });
+    await talk.say(room, "첫 질문");
+    await backend.setUsage(room.id, "claude", "lead", 700, 1000);
+    const cancel = vi.spyOn(backend, "cancel");
+    const flow = talk.say(room, "둘째 질문");
+    await wait(() => expect(backend.runs[1]?.prompt).toContain("이 대화가 길어져 새 대화로 옮긴다"));
+    await talk.stop(room.id);
+    await flow;
+    expect(backend.runs).toHaveLength(2);
+    expect(backend.runs[1].args.slice(-2)).toEqual(["--resume", SID]);
+    expect(cancel).toHaveBeenCalledWith(backend.runs[1].runId);
+    expect(await backend.getHandover(room.id, "lead")).toBeNull();
+    expect(await backend.getSession(room.id, "claude", "lead")).toBe(SID);
+    expect(talk.state(room.id).problem).toBeNull();
+    expect(await bodies()).toEqual(["user:첫 질문", "ai:파랑\n1 2 3 4 5", "user:둘째 질문"]);
+  });
+});
