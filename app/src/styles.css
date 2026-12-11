@@ -325,6 +325,8 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 .team { width: 100%; border-collapse: collapse; }
 .team th, .team td { height: 64px; padding: 0 3px; text-align: center; border-bottom: 1px solid var(--line); font-weight: 400; }
 .team thead th, .team thead td { height: 52px; }
+.team thead th:not(.plain) { padding-inline: 6px; }
+.team thead .who { gap: 2px; }
 .team th[scope="row"] { text-align: left; padding-left: 0; }
 .team th.plain { font-size: 15px; color: var(--muted); }
 .role.strong { color: var(--ink); font-weight: 600; }
@@ -420,7 +422,7 @@ button.grow { flex: 1; }
 
 .guide { margin: 0; padding: 16px 18px 16px 40px; background: var(--side); border-radius: 8px; list-style: decimal; display: flex; flex-direction: column; gap: 6px; }
 
-.team select[data-model] { max-width: 356px; }
+.team select[data-model] { width: 100%; max-width: 356px; }
 /* WebView2의 모델명과 화살표가 좁은 역할 표 안에 함께 들어가도록 한다. */
 .windows .team:lang(en) select[data-model] { padding-inline-end: 4px; }
 select:disabled { background: var(--side); color: var(--muted); border-color: var(--line); }
