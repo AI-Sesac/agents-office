@@ -12,9 +12,10 @@ import { withReply } from "./reply";
 import { extractUrls, formatPages } from "./web";
 import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, instructionLanguageLine, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp } from "./team";
-import { Steer, Stop, type Blocked, type Ended, type Inbox, type Job, type Lane, type Live, type Problem, type Queued, type Said, type TalkState, type Waiting } from "./talk/types";
+import { Steer, Stop, type Blocked, type Inbox, type Job, type Lane, type Live, type Problem, type Queued, type Said, type TalkState, type Waiting } from "./talk/types";
 import { problemOf } from "./talk/outcome";
 import { createTurn } from "./talk/turn";
+import { createFlow, IDLE } from "./talk/flow";
 
 export type { Ended, Live, Problem, Queued, TalkState, Waiting } from "./talk/types";
 
@@ -26,7 +27,6 @@ export function busyRooms(rooms: Room[] | null, state: (id: string) => TalkState
   return (rooms ?? []).filter((room) => busyOf(state(room.id)));
 }
 
-const IDLE: TalkState = { live: null, work: null, problem: null };
 /** 그 역할이 도는 자리. 팀장은 live, 나머지는 작업(work)이다. */
 const laneOf = (role: Role): Lane => (role === "lead" ? "live" : "work");
 const newLive = (room: Room, role: Role): Live => ({ runId: crypto.randomUUID(), ai: room.roles[role], role, text: "", tool: null, detail: null, began: Date.now() });
@@ -153,52 +153,12 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (s.live || s.work || pumping.has(roomId)) return false;
     return s.problem !== null || ((failedJob.has(roomId) || !(jobs.get(roomId) ?? []).length) && !(inbox.get(roomId) ?? []).length);
   };
-  const active = new Set<string>();
-  const tails = new Map<string, number>();
-  const byUser = new Set<string>();
-  const fresh = new Map<string, Set<string>>();
-  const endings = new Map<string, Ended>();
-
-  const hold = (roomId: string) => { tails.set(roomId, (tails.get(roomId) ?? 0) + 1); };
-  function release(roomId: string): void {
-    const count = (tails.get(roomId) ?? 1) - 1;
-    if (count) tails.set(roomId, count);
-    else tails.delete(roomId);
-    void quiet(roomId);
-  }
-  function follow(roomId: string, work: Promise<unknown>): void {
-    hold(roomId);
-    void work.catch(() => {}).finally(() => release(roomId));
-  }
-
-  /** 흐름에 딸린 일과 이번에 생긴 확인 카드의 상태를 모두 확인한 뒤 한 번 알린다. */
-  async function quiet(roomId: string): Promise<void> {
-    if (!active.has(roomId) || tails.has(roomId) || !idle(roomId)) return;
-    if (byUser.delete(roomId)) {
-      active.delete(roomId);
-      fresh.delete(roomId);
-      endings.delete(roomId);
-      return;
-    }
-
-    const state = states.get(roomId) ?? IDLE;
-    const ids = fresh.get(roomId);
-    let cards = 0;
-    if (ids?.size) {
-      hold(roomId);
-      const pending = await backend.listConfirms(roomId).catch(() => []);
-      cards = pending.filter((card) => card.status === "pending" && ids.has(card.id)).length;
-      if (tails.get(roomId) !== 1 || states.get(roomId) !== state || byUser.has(roomId) || !idle(roomId)) {
-        release(roomId);
-        return;
-      }
-      tails.delete(roomId);
-    }
-    active.delete(roomId);
-    fresh.delete(roomId);
-    endings.set(roomId, { problem: state.problem, who: state.problem ? state.who ?? null : null, cards });
-    onChange(roomId, "settled");
-  }
+  const flow = createFlow({
+    idle,
+    stored: (roomId) => states.get(roomId),
+    pendingCards: (roomId) => backend.listConfirms(roomId),
+    onSettled: (roomId) => onChange(roomId, "settled"),
+  });
 
   const waiters = new Map<string, (() => void)[]>();
   /** 그 방의 일이 모두 끝날 때까지 기다린다. */
@@ -211,7 +171,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       waiters.delete(roomId);
       w.forEach((ok) => ok());
     }
-    void quiet(roomId);
+    void flow.quiet(roomId);
   };
   const endLane = (roomId: string, lane: Lane, problem: Problem | null, who: Ai | null, code: number | null) =>
     set(roomId, problem ? { [lane]: null, problem, who: who ?? undefined, code: code ?? undefined } : { [lane]: null });
@@ -270,9 +230,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   async function addCard(room: Room, card: Pick<Confirm, "kind" | "summary" | "detail">): Promise<void> {
     const id = crypto.randomUUID();
     await backend.addConfirm({ ...card, id, roomId: room.id, createdAt: new Date().toISOString() });
-    const cards = fresh.get(room.id) ?? new Set<string>();
+    const cards = flow.fresh.get(room.id) ?? new Set<string>();
     cards.add(id);
-    fresh.set(room.id, cards);
+    flow.fresh.set(room.id, cards);
     onChange(room.id, "log");
   }
 
@@ -527,8 +487,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
    */
   async function chain(stale: Room, body: string, attachments: string[], first?: string, replyTo?: string | null, from?: Omit<Inbox, "first">): Promise<void> {
     if (states.get(stale.id)?.live) return;
-    active.add(stale.id);
-    hold(stale.id);
+    flow.active.add(stale.id);
+    flow.hold(stale.id);
     // 기다리지 않고 바로 자리를 잡는다. 앞의 작업이 끝나고 팀장이 받기까지 쉬는 것으로 보이는 틈이 없게 하고, 둘이 함께 시작하지 않게 한다.
     set(stale.id, { live: newLive(stale, "lead") });
     let problem: Problem | null = null;
@@ -587,29 +547,29 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         const missed = keysSent.get(room.id);
         keysSent.delete(room.id);
         const rounds = keyRounds.get(room.id) ?? 0;
-        if (auto) follow(room.id, decide(room, auto, true));
+        if (auto) flow.follow(room.id, decide(room, auto, true));
         // 팀장이 키를 보냈으면 잠시 뒤 출력을 읽어 돌려준다. 결과는 팀장이 사용자에게 알린다.
         else if (!halted && missed && rounds < MAX_KEY_ROUNDS) {
           keyRounds.set(room.id, rounds + 1);
-          follow(room.id, (async () => {
+          flow.follow(room.id, (async () => {
             await new Promise((ok) => setTimeout(ok, termWaitMs));
             if (states.get(room.id)?.live) return;
             await chain(room, "터미널", [], keysResult(missed));
           })());
-        } else if (!halted) follow(room.id, leadNext(room));
+        } else if (!halted) flow.follow(room.id, leadNext(room));
       } finally {
-        release(room.id);
+        flow.release(room.id);
       }
     }
   }
 
   /** 작업을 쌓고 돌린다. */
   function enqueue(room: Room, job: Omit<Job, "id">): void {
-    active.add(room.id);
+    flow.active.add(room.id);
     append(jobs, room.id, [{ ...job, id: crypto.randomUUID() }]);
     failedJob.delete(room.id);
     onChange(room.id, "live");
-    follow(room.id, pump(room));
+    flow.follow(room.id, pump(room));
   }
 
   /**
@@ -620,7 +580,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (pumping.has(stale.id)) return;
     const job = (jobs.get(stale.id) ?? []).shift();
     if (!job) return;
-    hold(stale.id);
+    flow.hold(stale.id);
     pumping.add(stale.id);
     const now = { job, began: Date.now(), before: null as FileStamp[] | null };
     current.set(stale.id, now);
@@ -658,11 +618,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       workBrowser.delete(room.id);
       if (toLead && !halted) append(inbox, room.id, [{ first: toLead, request: job.request, images: job.images, depth: job.depth }]);
       // 팀장이 먼저 자리를 잡고 나서 작업의 자리를 비운다. 그 사이에 쉬는 것으로 보이지 않게 한다.
-      if (!halted) follow(room.id, leadNext(room));
+      if (!halted) flow.follow(room.id, leadNext(room));
       endLane(room.id, "work", problem, who, code);
       // 멈추면 그때 기다리던 작업은 버렸으므로, 남은 것은 멈춘 뒤에 넘긴 것이다. 문제로 끝났으면 기다리게 둔다(다시를 누르면 돈다).
-      if (!problem) follow(room.id, pump(room));
-      release(room.id);
+      if (!problem) flow.follow(room.id, pump(room));
+      flow.release(room.id);
     }
   }
 
@@ -700,7 +660,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   /** 사용자의 말과 붙인 파일을 남기고 AI들의 답을 받는다. 일하는 중이면 쌓아 두고, 앞의 일이 끝나면 보낸다. */
   async function say(room: Room, body: string, attachments: string[] = [], replyTo: string | null = null): Promise<void> {
     if (room.kind === "sample") return;
-    byUser.delete(room.id);
+    flow.byUser.delete(room.id);
     nexts.delete(room.id);
     if (states.get(room.id)?.live) {
       append(queues, room.id, [{ id: crypto.randomUUID(), body, attachments, replyTo }]);
@@ -722,7 +682,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
    * remember면 실행 카드의 프로그램을 그 방에서 계속 허용한다(`allowKey`). 다음부터 그 프로그램의 실행 카드는 묻지 않고 돈다.
    */
   async function decide(room: Room, card: Confirm, approve: boolean, dest?: string, remember = false): Promise<void> {
-    if (approve) hold(room.id);
+    if (approve) flow.hold(room.id);
     try {
       const key = remember && approve ? allowKey(card) : null;
       await backend.decideConfirm(card.id, approve);
@@ -762,7 +722,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       enqueue(room, { handoff: null, run: { card, dest }, request: card.summary, images: [], depth: 0, approved: false });
       await settled(room.id);
     } finally {
-      if (approve) release(room.id);
+      if (approve) flow.release(room.id);
     }
   }
 
@@ -877,7 +837,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   }
 
   return {
-    ended: (roomId: string): Ended | null => endings.get(roomId) ?? null,
+    ended: flow.ended,
     state: (roomId: string): TalkState => states.get(roomId) ?? IDLE,
     /** 사용자의 말을 보낸다. 일하는 중이면 쌓인다. 곧바로 보낸 경우는 그 일이(실패, 멈춤 포함) 끝나면 돌아온다. replyTo는 답글이 가리키는 말의 id다. */
     say,
@@ -890,7 +850,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       jobs.set(roomId, (jobs.get(roomId) ?? []).filter((j) => j.id !== id));
       onChange(roomId, "live");
       await later(roomId, gone);
-      void quiet(roomId);
+      void flow.quiet(roomId);
     },
     /** 팀장(1:1이면 그 AI)이 추천한 다음 말. */
     next: (roomId: string): string | null => nexts.get(roomId) ?? null,
@@ -940,7 +900,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       if (states.get(stale.id)?.live) return;
       const room = currentRoom(await backend.listRooms(), stale);
       const live = newLive(room, "lead");
-      hold(room.id);
+      flow.hold(room.id);
       set(room.id, { live, problem: null });
       let renewed = false;
       try {
@@ -951,9 +911,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
           const halted = stopped.delete(room.id);
           steering.delete(room.id);
           set(room.id, { live: null, problem: null });
-          if (renewed && !halted) follow(room.id, leadNext(room));
+          if (renewed && !halted) flow.follow(room.id, leadNext(room));
         } finally {
-          release(room.id);
+          flow.release(room.id);
         }
       }
     },
@@ -961,7 +921,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     async stop(roomId: string): Promise<void> {
       const s = states.get(roomId) ?? IDLE;
       if (!s.live && !s.work && !pumping.has(roomId)) return;
-      if (active.has(roomId)) byUser.add(roomId);
+      if (flow.active.has(roomId)) flow.byUser.add(roomId);
       inbox.delete(roomId);
       await Promise.all([s.live ? stopLane(roomId, "live") : null, stopWork(roomId)]);
     },
