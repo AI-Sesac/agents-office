@@ -1,5 +1,5 @@
 import type { McpAi, McpServer } from "../../backend";
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import Markdown from "react-markdown";
 import privacy from "../../privacy.md?raw";
 import type { Backend } from "../../backend";
@@ -314,51 +314,7 @@ function ControlSettings({ backend, codexPending, onHooks, onMcp, mcpAis, onHook
 
   return (
     <>
-      <section aria-labelledby="settings-browser-title">
-        <div className="settings-items">
-          <div className="settings-item">
-            <div className="settings-item-text">
-              <h3 id="settings-browser-title">브라우저</h3>
-              <p className="settings-desc">AI가 웹 화면을 직접 열어 확인합니다.</p>
-            </div>
-            <Switch id="settings-browser-switch" labelledBy="settings-browser-title" on={status?.on === true}
-              disabled={!status || busy} onToggle={() => { if (status) void pick(!status.on); }} />
-          </div>
-          {status && (
-            <div className="settings-item">
-              {status.apps.length === 0 ? <>
-                <span className="settings-item-text" id="settings-browser-none">Chrome 또는 Edge가 필요합니다.</span>
-                <button className="small" type="button" id="settings-browser-get" disabled={busy} onClick={() => void change(() => backend.browserDownloadOpen(), "Chrome 다운로드 페이지를 열지 못했습니다.")}>Chrome 받기</button>
-              </> : <>
-                <div className="settings-item-text">
-                  {status.apps.length > 1 ? (
-                    <select aria-label="브라우저 선택" id="settings-browser-app" value={status.app ?? ""} disabled={busy} onChange={(e) => void pick(undefined, e.target.value)}>
-                      {status.apps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-                    </select>
-                  ) : <span className="settings-item-name">{status.apps[0].name}</span>}
-                </div>
-                <button className="small" type="button" id="settings-browser-open" disabled={!status.on || busy} onClick={() => void change(() => backend.browserOpen(), "브라우저를 열지 못했습니다.", "열었습니다.")}>창 열기</button>
-              </>}
-            </div>
-          )}
-          <div className="settings-item">
-            <div className="settings-item-text">
-              <span className="settings-item-name" id="settings-browser-login">로그인 정보</span>
-              <p className="settings-desc">AI용 창의 로그인 정보는 따로 저장됩니다.</p>
-            </div>
-            <button className="small" type="button" id="settings-browser-clear" disabled={busy} onClick={() => confirmClear.current?.showModal()}>삭제</button>
-          </div>
-        </div>
-        <dialog ref={confirmClear} id="settings-browser-confirm" className="sheet narrow" role="alertdialog" aria-labelledby="settings-browser-confirm-title" aria-describedby="settings-browser-confirm-effect" onKeyDown={(e) => e.stopPropagation()}>
-          <h2 id="settings-browser-confirm-title">로그인 정보 삭제</h2>
-          <p id="settings-browser-confirm-effect">삭제하면 다시 로그인해야 합니다.</p>
-          <div className="actions">
-            <button type="button" onClick={() => confirmClear.current?.close()}>취소</button>
-            <button type="button" className="primary" onClick={clear}>삭제</button>
-          </div>
-        </dialog>
-        <p id="settings-browser-line" className={line.failed ? "fail" : undefined} role={line.failed ? "alert" : "status"}>{line.text}</p>
-      </section>
+      <BrowserSettings status={status} busy={busy} pick={pick} change={change} backend={backend} confirmClear={confirmClear} clear={clear} line={line} />
       <section aria-labelledby="settings-hooks-title">
         <div className="settings-item settings-hooks-head">
           <h3 id="settings-hooks-title" className="settings-item-text">사용자 훅</h3>
@@ -446,117 +402,206 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
           <CloseButton id="settings-close" onClose={onClose} />
         </div>
         <div className="settings-content">
-          <div className="settings-tabs" role="group" aria-labelledby="settings-title">
-            {(Object.keys(SETTINGS_TABS) as (keyof typeof SETTINGS_TABS)[]).map((id) => (
-              <button type="button" key={id} data-tab={id} id={`settings-tab-${id}`} aria-pressed={tab === id}
-                data-alert={id === "control" && alert ? true : undefined} onClick={() => {
-                if (id === "size" && tab !== id) setSizeAtOpen(size);
-                setTab(id);
-              }}>
-                {SETTINGS_TABS[id]}
-                {id === "control" && alert && <span className="alert-dot" role="img" aria-label={alertLabel(hooksAlert, mcpWarning)} />}
-              </button>
-            ))}
-          </div>
+          <SettingsTabs tab={tab} alert={alert} size={size} setSizeAtOpen={setSizeAtOpen} setTab={setTab} hooksAlert={hooksAlert} mcpWarning={mcpWarning} />
           <div id="settings-body" key={tab} role="region" aria-labelledby={`settings-tab-${tab}`} tabIndex={tab === "privacy" || tab === "control" ? 0 : undefined}>
-            {tab === "theme" && (
-              <section>
-                <h3 id="settings-theme-title">테마</h3>
-                <p className="settings-desc">화면 전체의 색 구성을 바꿉니다.</p>
-                <ul id="settings-theme" role="radiogroup" aria-labelledby="settings-theme-title">
-                  {SETTINGS_THEME_MODES.map((m) => {
-                    const icon = SETTINGS_THEME_ICONS[m];
-                    return (
-                      <Fragment key={m}>
-                        {(m === "light" || m === "dark") && <li role="separator" />}
-                        <li role="none">
-                          <button type="button" role="radio" aria-checked={m === mode} data-item={m} className={icon ? "theme-head" : "theme-sub"} onClick={() => onPick(m)}>
-                            {icon && <Glyph name={icon} size={16} className="theme-icon" />}
-                            {m === "system" ? SYSTEM_NAME : THEMES[m].name}
-                            <Glyph name="check" size={18} className="theme-check" />
-                          </button>
-                        </li>
-                      </Fragment>
-                    );
-                  })}
-                </ul>
-              </section>
-            )}
-            {tab === "size" && (
-              <section>
-                <h3 id="settings-size-title">글자 크기</h3>
-                <p className="settings-desc">화면 전체의 글자 크기를 조절합니다.</p>
-                <div className="size-stepper" role="group" aria-labelledby="settings-size-title">
-                  <button type="button" id="size-down" aria-label="작게" title={`작게 (${MOD_KEY} -)`} disabled={size === SIZE_STEPS[0]} onClick={() => onSize(stepSize(size, "down"))}><Glyph name="minus" /></button>
-                  <output id="size-now">{size}%</output>
-                  <button type="button" id="size-up" aria-label="크게" title={`크게 (${MOD_KEY} +)`} disabled={size === SIZE_STEPS.at(-1)} onClick={() => onSize(stepSize(size, "up"))}><Glyph name="plus" /></button>
-                  <button type="button" id="size-reset" title={`기본값 (${MOD_KEY} 0)`} disabled={size === 100} onClick={() => onSize(100)}>기본값</button>
-                </div>
-                <p id="size-preview">Agent Office 가나다 123</p>
-              </section>
-            )}
-            {tab === "update" && (
-              <>
-                <section>
-                  <h3>버전</h3>
-                  <div className="row settings-row">
-                    <span id="settings-version">v{__APP_VERSION__}</span>
-                    <button type="button" id="settings-update-check" disabled={checkDisabled} onClick={check}>지금 확인</button>
-                    {updateLine}
-                  </div>
-                </section>
-                <section>
-                  <h3><label htmlFor="settings-update-auto">자동 확인</label></h3>
-                  <p className="settings-desc">새 버전이 있는지 자동으로 확인하는 주기를 정합니다.</p>
-                  <select id="settings-update-auto" value={auto} onChange={(e) => {
-                    const next = e.target.value as AutoCheck;
-                    saveAuto(next);
-                    setAuto(next);
-                    onAuto(next);
-                  }}>
-                    {Object.entries(AUTO_CHECK_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
-                </section>
-              </>
-            )}
+            {tab === "theme" && <ThemeSettings mode={mode} onPick={onPick} />}
+            {tab === "size" && <SizeSettings size={size} onSize={onSize} />}
+            {tab === "update" && <UpdateSettings checkDisabled={checkDisabled} check={check} updateLine={updateLine} auto={auto} setAuto={setAuto} onAuto={onAuto} />}
             {tab === "newroom" && <RoomSettings backend={backend} />}
             {tab === "allow" && <AllowSettings backend={backend} />}
             {tab === "control" && <ControlSettings backend={backend} codexPending={codexPending} onHooks={onHooks} onMcp={onMcp} mcpAis={mcpAis} onHooksRefresh={onHooksRefresh} />}
-            {tab === "privacy" && (
-              <section>
-                <h3 id="settings-privacy-title">개인정보 처리 방침 및 보안 안내</h3>
-                <div id="settings-privacy" className="md">
-                  <Markdown skipHtml components={{ h2: "h4", h3: "h5" }}>{privacy}</Markdown>
-                </div>
-              </section>
-            )}
-            {tab === "notify" && (
-              <>
-                <section>
-                  <div className="settings-item">
-                    <div className="settings-item-text">
-                      <h3 id="settings-notify-label">작업 알림</h3>
-                      <p className="settings-desc">창이 뒤에 있을 때 작업이 끝나거나 확인이 필요하면 알립니다.</p>
-                    </div>
-                    <Switch id="settings-notify-switch" labelledBy="settings-notify-label" on={notify} onToggle={() => pickNotify(!notify)} />
-                  </div>
-                </section>
-                <section>
-                  <h3>알림 확인</h3>
-                  <p className="settings-desc">알림이 보이지 않으면 시스템 설정에서 Agent Office의 알림을 허용합니다.</p>
-                  <div className="row settings-row">
-                    <button type="button" id="settings-notify-test" disabled={notifyLine === "waiting" || notifyLine === "sending"} onClick={testNotify}>테스트 알림 보내기</button>
-                    <button type="button" id="settings-notify-system" onClick={() => void backend.openNotifySettings().catch(() => {})}>시스템 설정 열기</button>
-                  </div>
-                  <p id="settings-notify-line" className={notifyLine === "failed" ? "fail" : undefined} role={notifyLine === "failed" ? "alert" : "status"}>
-                    {notifyLine === "waiting" ? "5초 뒤에 보냅니다." : notifyLine === "sent" ? "보냈습니다." : notifyLine === "failed" ? "알림을 보내지 못했습니다." : ""}
-                  </p>
-                </section>
-              </>
-            )}
+            {tab === "privacy" && <PrivacySettings />}
+            {tab === "notify" && <NotifySettings notify={notify} pickNotify={pickNotify} notifyLine={notifyLine} testNotify={testNotify} backend={backend} />}
           </div>
         </div>
       </div>
     </Veil>
+  );
+}
+
+function BrowserSettings({ status, busy, pick, change, backend, confirmClear, clear, line }: {
+  status: BrowserStatus | null; busy: boolean; pick: (on?: boolean, app?: string) => Promise<void>;
+  change: (action: () => Promise<void>, failure: string, success?: string) => Promise<void>;
+  backend: Backend; confirmClear: RefObject<HTMLDialogElement | null>; clear: () => void; line: { text: string; failed: boolean };
+}) {
+  return (
+    <section aria-labelledby="settings-browser-title">
+      <div className="settings-items">
+        <div className="settings-item">
+          <div className="settings-item-text">
+            <h3 id="settings-browser-title">브라우저</h3>
+            <p className="settings-desc">AI가 웹 화면을 직접 열어 확인합니다.</p>
+          </div>
+          <Switch id="settings-browser-switch" labelledBy="settings-browser-title" on={status?.on === true}
+            disabled={!status || busy} onToggle={() => { if (status) void pick(!status.on); }} />
+        </div>
+        {status && (
+          <div className="settings-item">
+            {status.apps.length === 0 ? <>
+              <span className="settings-item-text" id="settings-browser-none">Chrome 또는 Edge가 필요합니다.</span>
+              <button className="small" type="button" id="settings-browser-get" disabled={busy} onClick={() => void change(() => backend.browserDownloadOpen(), "Chrome 다운로드 페이지를 열지 못했습니다.")}>Chrome 받기</button>
+            </> : <>
+              <div className="settings-item-text">
+                {status.apps.length > 1 ? (
+                  <select aria-label="브라우저 선택" id="settings-browser-app" value={status.app ?? ""} disabled={busy} onChange={(e) => void pick(undefined, e.target.value)}>
+                    {status.apps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                  </select>
+                ) : <span className="settings-item-name">{status.apps[0].name}</span>}
+              </div>
+              <button className="small" type="button" id="settings-browser-open" disabled={!status.on || busy} onClick={() => void change(() => backend.browserOpen(), "브라우저를 열지 못했습니다.", "열었습니다.")}>창 열기</button>
+            </>}
+          </div>
+        )}
+        <div className="settings-item">
+          <div className="settings-item-text">
+            <span className="settings-item-name" id="settings-browser-login">로그인 정보</span>
+            <p className="settings-desc">AI용 창의 로그인 정보는 따로 저장됩니다.</p>
+          </div>
+          <button className="small" type="button" id="settings-browser-clear" disabled={busy} onClick={() => confirmClear.current?.showModal()}>삭제</button>
+        </div>
+      </div>
+      <dialog ref={confirmClear} id="settings-browser-confirm" className="sheet narrow" role="alertdialog" aria-labelledby="settings-browser-confirm-title" aria-describedby="settings-browser-confirm-effect" onKeyDown={(e) => e.stopPropagation()}>
+        <h2 id="settings-browser-confirm-title">로그인 정보 삭제</h2>
+        <p id="settings-browser-confirm-effect">삭제하면 다시 로그인해야 합니다.</p>
+        <div className="actions">
+          <button type="button" onClick={() => confirmClear.current?.close()}>취소</button>
+          <button type="button" className="primary" onClick={clear}>삭제</button>
+        </div>
+      </dialog>
+      <p id="settings-browser-line" className={line.failed ? "fail" : undefined} role={line.failed ? "alert" : "status"}>{line.text}</p>
+    </section>
+  );
+}
+
+function SettingsTabs({ tab, alert, size, setSizeAtOpen, setTab, hooksAlert, mcpWarning }: {
+  tab: keyof typeof SETTINGS_TABS; alert: boolean; size: SizeId; setSizeAtOpen: (size: SizeId) => void;
+  setTab: (tab: keyof typeof SETTINGS_TABS) => void; hooksAlert: boolean; mcpWarning: boolean;
+}) {
+  return (
+    <div className="settings-tabs" role="group" aria-labelledby="settings-title">
+      {(Object.keys(SETTINGS_TABS) as (keyof typeof SETTINGS_TABS)[]).map((id) => (
+        <button type="button" key={id} data-tab={id} id={`settings-tab-${id}`} aria-pressed={tab === id}
+          data-alert={id === "control" && alert ? true : undefined} onClick={() => {
+          if (id === "size" && tab !== id) setSizeAtOpen(size);
+          setTab(id);
+        }}>
+          {SETTINGS_TABS[id]}
+          {id === "control" && alert && <span className="alert-dot" role="img" aria-label={alertLabel(hooksAlert, mcpWarning)} />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ThemeSettings({ mode, onPick }: { mode: ThemeMode; onPick: (mode: ThemeMode) => void; }) {
+  return (
+    <section>
+      <h3 id="settings-theme-title">테마</h3>
+      <p className="settings-desc">화면 전체의 색 구성을 바꿉니다.</p>
+      <ul id="settings-theme" role="radiogroup" aria-labelledby="settings-theme-title">
+        {SETTINGS_THEME_MODES.map((m) => {
+          const icon = SETTINGS_THEME_ICONS[m];
+          return (
+            <Fragment key={m}>
+              {(m === "light" || m === "dark") && <li role="separator" />}
+              <li role="none">
+                <button type="button" role="radio" aria-checked={m === mode} data-item={m} className={icon ? "theme-head" : "theme-sub"} onClick={() => onPick(m)}>
+                  {icon && <Glyph name={icon} size={16} className="theme-icon" />}
+                  {m === "system" ? SYSTEM_NAME : THEMES[m].name}
+                  <Glyph name="check" size={18} className="theme-check" />
+                </button>
+              </li>
+            </Fragment>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function SizeSettings({ size, onSize }: { size: SizeId; onSize: (size: SizeId) => void; }) {
+  return (
+    <section>
+      <h3 id="settings-size-title">글자 크기</h3>
+      <p className="settings-desc">화면 전체의 글자 크기를 조절합니다.</p>
+      <div className="size-stepper" role="group" aria-labelledby="settings-size-title">
+        <button type="button" id="size-down" aria-label="작게" title={`작게 (${MOD_KEY} -)`} disabled={size === SIZE_STEPS[0]} onClick={() => onSize(stepSize(size, "down"))}><Glyph name="minus" /></button>
+        <output id="size-now">{size}%</output>
+        <button type="button" id="size-up" aria-label="크게" title={`크게 (${MOD_KEY} +)`} disabled={size === SIZE_STEPS.at(-1)} onClick={() => onSize(stepSize(size, "up"))}><Glyph name="plus" /></button>
+        <button type="button" id="size-reset" title={`기본값 (${MOD_KEY} 0)`} disabled={size === 100} onClick={() => onSize(100)}>기본값</button>
+      </div>
+      <p id="size-preview">Agent Office 가나다 123</p>
+    </section>
+  );
+}
+
+function UpdateSettings({ checkDisabled, check, updateLine, auto, setAuto, onAuto }: {
+  checkDisabled: boolean; check: () => void; updateLine: ReactNode; auto: AutoCheck;
+  setAuto: (auto: AutoCheck) => void; onAuto: (auto: AutoCheck) => void;
+}) {
+  return (
+    <>
+      <section>
+        <h3>버전</h3>
+        <div className="row settings-row">
+          <span id="settings-version">v{__APP_VERSION__}</span>
+          <button type="button" id="settings-update-check" disabled={checkDisabled} onClick={check}>지금 확인</button>
+          {updateLine}
+        </div>
+      </section>
+      <section>
+        <h3><label htmlFor="settings-update-auto">자동 확인</label></h3>
+        <p className="settings-desc">새 버전이 있는지 자동으로 확인하는 주기를 정합니다.</p>
+        <select id="settings-update-auto" value={auto} onChange={(e) => {
+          const next = e.target.value as AutoCheck;
+          saveAuto(next);
+          setAuto(next);
+          onAuto(next);
+        }}>
+          {Object.entries(AUTO_CHECK_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </section>
+    </>
+  );
+}
+
+function PrivacySettings() {
+  return (
+    <section>
+      <h3 id="settings-privacy-title">개인정보 처리 방침 및 보안 안내</h3>
+      <div id="settings-privacy" className="md">
+        <Markdown skipHtml components={{ h2: "h4", h3: "h5" }}>{privacy}</Markdown>
+      </div>
+    </section>
+  );
+}
+
+function NotifySettings({ notify, pickNotify, notifyLine, testNotify, backend }: {
+  notify: boolean; pickNotify: (enabled: boolean) => void;
+  notifyLine: "idle" | "waiting" | "sending" | "sent" | "failed"; testNotify: () => void; backend: Backend;
+}) {
+  return (
+    <>
+      <section>
+        <div className="settings-item">
+          <div className="settings-item-text">
+            <h3 id="settings-notify-label">작업 알림</h3>
+            <p className="settings-desc">창이 뒤에 있을 때 작업이 끝나거나 확인이 필요하면 알립니다.</p>
+          </div>
+          <Switch id="settings-notify-switch" labelledBy="settings-notify-label" on={notify} onToggle={() => pickNotify(!notify)} />
+        </div>
+      </section>
+      <section>
+        <h3>알림 확인</h3>
+        <p className="settings-desc">알림이 보이지 않으면 시스템 설정에서 Agent Office의 알림을 허용합니다.</p>
+        <div className="row settings-row">
+          <button type="button" id="settings-notify-test" disabled={notifyLine === "waiting" || notifyLine === "sending"} onClick={testNotify}>테스트 알림 보내기</button>
+          <button type="button" id="settings-notify-system" onClick={() => void backend.openNotifySettings().catch(() => {})}>시스템 설정 열기</button>
+        </div>
+        <p id="settings-notify-line" className={notifyLine === "failed" ? "fail" : undefined} role={notifyLine === "failed" ? "alert" : "status"}>
+          {notifyLine === "waiting" ? "5초 뒤에 보냅니다." : notifyLine === "sent" ? "보냈습니다." : notifyLine === "failed" ? "알림을 보내지 못했습니다." : ""}
+        </p>
+      </section>
+    </>
   );
 }
