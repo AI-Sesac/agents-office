@@ -4,7 +4,7 @@ import { Glyph } from "../../icons";
 import { AIS, AI_CMD, AI_NAME, type Ai } from "../../roles";
 import { installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, type AiStatus, type Statuses } from "../../status";
 import { ON_WINDOWS } from "../../platform";
-import { level, pct, topWindow, untilReset, type Usage } from "../../usage";
+import { level, pct, topWindow, untilReset, type UsageMap } from "../../usage";
 import { clock } from "../../chatview";
 import { Bar } from "../../components/Bar";
 import { CloseButton } from "../../components/CloseButton";
@@ -33,7 +33,7 @@ function AiList({ statuses, action, busy }: { statuses: Partial<Statuses>; actio
   );
 }
 
-export type UsageMap = Partial<Record<Ai, Usage | null>>;
+export type { UsageMap } from "../../usage";
 /**
  * "내 AI" 칸: AI마다 이름과, 연결됐으면 가장 많이 쓴 한도의 막대(%와 초기화까지). 연결되지 않았으면 상태.
  * 연결된 AI는 사용량을 열고, 연결이 필요한 AI는 AI 연결을 연다.

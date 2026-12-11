@@ -8,6 +8,7 @@ import type { AiStatus } from "./status";
  */
 export type Window = { label: string; used: number; resetsAt: number | null };
 export type Usage = { plan: string | null; windows: Window[]; credits?: string | null };
+export type UsageMap = Partial<Record<Ai, Usage | null>>;
 
 const MONTH: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 

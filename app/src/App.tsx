@@ -1,11 +1,13 @@
 import { HEAD, minChatWidth, cardArrived } from "./columns";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useAccounts } from "./hooks/useAccounts";
 import { useFold } from "./hooks/useFold";
 import { useGlobalKeys } from "./hooks/useGlobalKeys";
+import { useRooms } from "./hooks/useRooms";
 import { useSettingsAlerts } from "./hooks/useSettingsAlerts";
 import { useUpdater } from "./hooks/useUpdater";
 import { useWidth } from "./hooks/useWidth";
-import { EMPTY, changedAis, loadCatalog, roleDetail, type Catalog } from "./models";
+import { EMPTY, roleDetail } from "./models";
 import type { Backend, SessionUsage, TermInfo } from "./backend";
 import { type Confirm } from "./confirm";
 import { Glyph } from "./icons";
@@ -14,18 +16,17 @@ import { type Message, type Room } from "./rooms";
 import { msgRef, parseRefs, roomRef, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
 import { lookOf, seatsOf, spokeAfterUser, statesOf } from "./office/layout";
-import { checkAll, usable, type AiStatus, type Statuses } from "./status";
+import { usable } from "./status";
 import { roomBrief } from "./statusbar";
 import { MOD_KEY } from "./platform";
 import { noticeText, PROBLEM_NAME, savedNotify, shouldNotify } from "./notify";
 import { createTalk, type Live, type Problem } from "./talk";
-import { aiBrief, level, readUsage } from "./usage";
+import { aiBrief, level } from "./usage";
 import { SIZE_EVENT, THEMES, saveSize, savedMode, setMode, sizeScale, type SizeId, type ThemeMode } from "./theme";
 import { alertLabel } from "./settings";
 import { doing, firstNew, keep, spotOf } from "./chatview";
 import { EDGE, WIN, WIN_MIN, all, around, down, follow, retainVisible, tail, up, type Win } from "./chatwindow";
-import { seedSample } from "./sample";
-import { readTour, shouldSeed, writeTour } from "./tour";
+import { writeTour } from "./tour";
 import { Tour } from "./screens/tour/Tour.tsx";
 import { Bar } from "./components/Bar";
 import { Elapsed } from "./components/Elapsed";
@@ -33,7 +34,7 @@ import { Menu, type MenuAt, type MenuItem } from "./components/Menu";
 import { RoleList } from "./components/RoleList";
 import { RoleRow } from "./components/RoleRow";
 import { RoleStates } from "./components/RoleStates";
-import { type UsageMap, MyAis, UsagePop, AiSetup } from "./screens/ai/Ai";
+import { MyAis, UsagePop, AiSetup } from "./screens/ai/Ai";
 import { NewRoom } from "./screens/newroom/NewRoom";
 import { TalkMeter, DeleteRoom, type Pane, Panes, Topic } from "./screens/room/Room";
 import { RoleSheet, SoloSheet } from "./screens/team/Team";
@@ -52,8 +53,16 @@ const Office = lazy(() => import("./office/Office"));
 const Terminals = lazy(() => import("./screens/terminal/Terminals"));
 
 export default function App({ backend }: { backend: Backend }) {
-  const [rooms, setRooms] = useState<Room[] | null>(null);
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | "help" | "settings" | null>(null);
+  const [, redraw] = useState(0);
+  const [dayTick, setDayTick] = useState(() => new Date().toDateString());
+  // 대화 화면과 오피스 화면.
+  const [view, setView] = useState<"chat" | "office">("chat");
+  const {
+    statuses, setAuthBad, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
+    usage, usageAt, reading, refreshUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
+  } = useAccounts(backend, { sheet, setDayTick, redraw });
+  const { rooms, setRooms, currentId, setCurrentId, current, loadRooms, loadFailed, welcome, setWelcome, tour, setTour, replayTour } = useRooms(backend, { setView, setSheet });
   // 읽어 온 말과 카드. 방을 바꾼 직후에는 앞 방의 것이 잠깐 남아 있을 수 있어, 화면에는 지금 방의 것만 보인다.
   const [loaded, setMessages] = useState<Message[]>([]);
   // 이 방에서 이어가는 대화들의 크기. 팀장의 원그래프에 쓴다.
@@ -63,29 +72,7 @@ export default function App({ backend }: { backend: Backend }) {
   const [reply, setReply] = useState<Message | null>(null);
   // 쌓인 말을 고치려고 입력칸으로 돌려놓은 것. n이 바뀔 때마다 입력칸이 받는다.
   const [pull, setPull] = useState<{ n: number; body: string; files: string[] }>({ n: 0, body: "", files: [] });
-  // AI마다 확인이 끝나는 대로 채운다. 제미나이는 5초 남짓 걸려 다른 AI를 기다리게 하지 않는다.
-  const [checked, setStatuses] = useState<Partial<Statuses>>({});
-  // 대화가 로그인 실패로 끝난 AI. 상태 확인은 저장된 로그인이 있는지만 봐서 "연결됨"으로 나올 수 있다.
-  // 다시 로그인할 때까지 "로그인 필요"로 보여, AI 연결 창에 로그인 버튼이 나오게 한다.
-  const [authBad, setAuthBad] = useState<Ai[]>([]);
-  const statuses = useMemo<Partial<Statuses>>(() => ({ ...checked, ...Object.fromEntries(authBad.filter((ai) => checked[ai]).map((ai) => [ai, "login" as AiStatus])) }), [checked, authBad]);
-  const findRun = useRef(0);
-  const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | "help" | "settings" | null>(null);
-  const [initialTour] = useState(() => {
-    try {
-      return { saved: readTour(), keys: Object.keys(localStorage) };
-    } catch {
-      return null;
-    }
-  });
-  const [welcome, setWelcome] = useState(false);
   const [connectionChecked, setConnectionChecked] = useState(false);
-  const [tour, setTour] = useState<"first" | "replay" | null>(null);
-  const seedingTour = useRef(false);
-  const [, redraw] = useState(0);
-  const [dayTick, setDayTick] = useState(() => new Date().toDateString());
-  // 대화 화면과 오피스 화면.
-  const [view, setView] = useState<"chat" | "office">("chat");
   // 방의 가운데에 보이는 것(대화, 터미널)과 지금 방의 터미널.
   const room = rooms?.find((r) => r.id === currentId) ?? null;
   const sample = room?.kind === "sample";
@@ -98,23 +85,6 @@ export default function App({ backend }: { backend: Backend }) {
   const [allCards, setCards] = useState<Confirm[]>([]);
   const lastWaiting = useRef<{ room: string | null; n: number }>({ room: null, n: 0 });
   const cards = useMemo(() => allCards.filter((c) => c.roomId === currentId), [allCards, currentId]);
-  // 각 AI에서 고를 수 있는 모델. 한 번만 묻는다. 대화를 띄울 때의 추천과 역할 화면이 같은 목록을 쓴다.
-  // 목록은 앱을 켤 때, 역할을 고르는 창을 열 때, 고른 모델이 거절됐을 때 다시 읽는다. 로그인하거나 다시 찾을 때, 다른 곳에 다녀와 앱으로 돌아왔을 때도
-  // 다시 읽는다(아래 accountsChanged). 플랜이 바뀌어도 앱을 다시 켜지 않고 맞춰진다. AI를 부르지 않는다.
-  const [catalog, setCatalog] = useState<Catalog>(EMPTY);
-  const catalogNow = useRef<Promise<Catalog> | null>(null);
-  /** 마지막으로 화면에 반영한 목록. 다시 읽은 목록과 견주어 계정이 바뀐 AI를 안다. */
-  const catalogShown = useRef<Catalog>(EMPTY);
-  const reloadCatalog = useCallback(() => {
-    const p = loadCatalog(backend).catch(() => EMPTY);
-    catalogNow.current = p;
-    // 늦게 온 앞의 답이 새 답을 덮지 않게 한다.
-    void p.then((c) => { if (catalogNow.current === p) { catalogShown.current = c; setCatalog(c); } });
-    return p;
-  }, [backend]);
-  // 대화가 첫 말부터 같은 목록을 쓰도록, 그리기 전에 읽기 시작한다.
-  if (!catalogNow.current) reloadCatalog();
-  useEffect(() => { if (sheet === "room" || sheet === "roles" || sheet === "solo" || sheet === "toteam") void reloadCatalog(); }, [sheet, reloadCatalog]);
   const log = useRef<HTMLDivElement | null>(null);
   /** 대화 칸의 크기(마지막으로 자리를 맞춘 때의 것)와 그 크기를 지켜보는 것. */
   const box = useRef("");
@@ -163,8 +133,6 @@ export default function App({ backend }: { backend: Backend }) {
   const [found, setFound] = useState<Record<string, Message | null>>({});
   // 다른 방의 말로 가려고 방을 바꾼 경우, 그 방의 말이 뜬 뒤에 갈 말.
   const pending = useRef<{ roomId: string; id: string } | null>(null);
-  const current = useRef<string | null>(null);
-  current.current = currentId;
 
   const noticeRooms = useRef(rooms);
   noticeRooms.current = rooms;
@@ -234,107 +202,11 @@ export default function App({ backend }: { backend: Backend }) {
   );
   useEffect(watchLive, [watchLive]);
 
-  // 사용량. 아직 읽지 않은 AI는 없고(undefined), 읽지 못하면 null이다. 다시 읽는 동안에는 앞의 값을 그대로 보인다.
-  const [usage, setUsage] = useState<UsageMap>({});
-  // 마지막으로 다 읽은 때. 사용량 창 머리에 "오후 4:12 기준"으로 보인다.
-  const [usageAt, setUsageAt] = useState<number | null>(null);
-  const [reading, setReading] = useState<Ai[]>([]);
-  const readingNow = useRef(new Set<Ai>());
-  const [usageOpen, setUsageOpen] = useState(false);
-  const [focusLogin, setFocusLogin] = useState<Ai | null>(null);
-  const closeUsage = useCallback(() => setUsageOpen(false), []);
   const openAiSetup = (ai: Ai | null = null) => {
     closeUsage();
     setFocusLogin(ai);
     setSheet("ai");
   };
-  const refreshUsage = useCallback((ais: Ai[]) => {
-    for (const ai of ais) {
-      if (readingNow.current.has(ai)) continue;
-      readingNow.current.add(ai);
-      setReading([...readingNow.current]);
-      readUsage(backend, ai)
-        .catch(() => null)
-        .then((u) => setUsage((prev) => ({ ...prev, [ai]: u })))
-        .finally(() => {
-          readingNow.current.delete(ai);
-          setReading([...readingNow.current]);
-          if (readingNow.current.size === 0) setUsageAt(Date.now());
-        });
-    }
-  }, [backend]);
-
-  /** 마지막으로 로그인 상태를 확인한 때. 앱으로 돌아올 때마다 확인하지 않도록 간격을 둔다. */
-  const checkedAt = useRef(0);
-  const find = useCallback(() => {
-    const run = ++findRun.current;
-    checkedAt.current = Date.now();
-    setStatuses({});
-    return checkAll(backend, (ai, status) => run === findRun.current && setStatuses((prev) => ({ ...prev, [ai]: status })));
-  }, [backend]);
-  // 계정이 바뀌었을 수 있을 때(로그인, 다시 찾기, 앱으로 돌아옴) 모델 목록을 다시 읽는다. 유료에서 무료로 바꿔 로그인하면 고를 수 있는 모델과 한도가 달라진다.
-  // 사용량은 all이면 연결된 AI 모두, 아니면 목록이나 연결 상태가 달라진 AI만 다시 읽는다. AI를 부르지 않는다.
-  const accountsChanged = useCallback(async (found: Partial<Statuses>, before: Partial<Statuses>, all: boolean) => {
-    const was = catalogShown.current;
-    const now = await reloadCatalog();
-    const moved = changedAis(was, now);
-    refreshUsage(AIS.filter((ai) => found[ai] === "ok" && (all || moved.includes(ai) || before[ai] !== "ok")));
-  }, [reloadCatalog, refreshUsage]);
-  /** 다시 찾기와 로그인 뒤. 상태를 처음부터 다시 확인하고 계정에 딸린 것을 다시 읽는다. */
-  const findAgain = useCallback(async () => {
-    const found = await find();
-    void accountsChanged(found, found, true);
-    return found;
-  }, [find, accountsChanged]);
-  // 다른 곳(터미널, 공식 앱, 브라우저)에서 로그인하거나 계정을 바꾸고 돌아오면 맞춘다. 화면을 비우지 않고 조용히 확인한다. 15초 안에 다시 확인하지 않는다.
-  const checkedNow = useRef(checked);
-  checkedNow.current = checked;
-  useEffect(() => {
-    const back = () => {
-      if (Date.now() - checkedAt.current < 15000) return;
-      checkedAt.current = Date.now();
-      const run = ++findRun.current;
-      const before = checkedNow.current;
-      void checkAll(backend).then((found) => {
-        if (run !== findRun.current) return;
-        setStatuses(found);
-        void accountsChanged(found, before, false);
-      });
-    };
-    window.addEventListener("focus", back);
-    return () => window.removeEventListener("focus", back);
-  }, [backend, accountsChanged]);
-
-  // 방 목록을 읽지 못하면 가운데에 알리고 다시 읽을 단추를 둔다.
-  const [loadFailed, setLoadFailed] = useState(false);
-  const firstRooms = useRef<Promise<{ list: Room[]; id: string | null; welcome: boolean }> | null>(null);
-  const loadRooms = useCallback(() => {
-    setLoadFailed(false);
-    firstRooms.current ??= backend.listRooms().then(async (list) => {
-      const auto = initialTour && await backend.tourAuto().catch(() => false);
-      const seed = auto && shouldSeed(list, initialTour.saved, true, initialTour.keys);
-      if (seed === "old") writeTour("old");
-      if (seed === true) {
-        if (list[0]?.kind === "sample") return { list, id: list[0].id, welcome: true };
-        try {
-          const id = await seedSample(backend);
-          const seeded = await backend.listRooms();
-          return { list: seeded, id, welcome: true };
-        } catch {
-          // 다음 실행에 다시 시도한다.
-        }
-      }
-      return { list, id: list[0]?.id ?? null, welcome: false };
-    });
-    firstRooms.current.then(({ list, id, welcome }) => {
-      setRooms(list);
-      setCurrentId(id);
-      setWelcome(welcome);
-    }).catch(() => {
-      firstRooms.current = null;
-      setLoadFailed(true);
-    });
-  }, [backend, initialTour]);
   useEffect(() => {
     loadRooms();
     // 쓸 수 있는 AI가 하나도 없으면 연결 화면부터 보여 준다.
@@ -346,24 +218,6 @@ export default function App({ backend }: { backend: Backend }) {
     });
     return () => { stale = true; };
   }, [backend, find, loadRooms]);
-
-  const replayTour = async () => {
-    if (!rooms || seedingTour.current) return;
-    seedingTour.current = true;
-    try {
-      const id = await seedSample(backend);
-      setRooms(await backend.listRooms());
-      setCurrentId(id);
-      setView("chat");
-      setSheet((open) => open === "help" ? null : open);
-      setWelcome(false);
-      setTour("replay");
-    } catch {
-      // 다시 보기 버튼으로 시드를 다시 시도할 수 있다.
-    } finally {
-      seedingTour.current = false;
-    }
-  };
 
   useEffect(() => backend.onDrag((e) => setDragging(e.type === "enter")), [backend]);
 
@@ -406,14 +260,6 @@ export default function App({ backend }: { backend: Backend }) {
   const meter = room && !sample && (
     <TalkMeter usage={talkUsage.find((u) => u.role === "lead" && u.ai === room.roles.lead) ?? null} busy={!!live} onRenew={() => talk.renew(room)} />
   );
-  const okAis = useMemo(() => AIS.filter((ai) => statuses[ai] === "ok"), [statuses]);
-  // 연결이 확인된 AI는 한 번 읽고, 어느 방이든 일이 끝나면 다시 읽고, 10분마다 다시 읽는다. 초기화까지 남은 시간은 1분마다 다시 그린다.
-  const askedUsage = useRef(new Set<Ai>());
-  useEffect(() => {
-    const fresh = okAis.filter((ai) => !askedUsage.current.has(ai));
-    fresh.forEach((ai) => askedUsage.current.add(ai));
-    refreshUsage(fresh);
-  }, [okAis, refreshUsage]);
   const isWorking = () => !!rooms?.some((r) => busyOf(r.id));
   const working = isWorking();
   const { updater, update, checkUpdate, checkDisabled, setAutoMode } = useUpdater(backend);
@@ -471,14 +317,6 @@ export default function App({ backend }: { backend: Backend }) {
     if (wasWorking.current && !working) refreshUsage(okAis);
     wasWorking.current = working;
   }, [working, okAis, refreshUsage]);
-  useEffect(() => {
-    const t = setInterval(() => refreshUsage(okAis), 600000);
-    const m = setInterval(() => {
-      setDayTick(new Date().toDateString());
-      redraw((n) => n + 1);
-    }, 60000);
-    return () => { clearInterval(t); clearInterval(m); };
-  }, [okAis, refreshUsage]);
   // 로그인 실패로 끝났으면 그 AI를 로그인 필요로 둔다.
   useEffect(() => { if (problem === "auth" && who) setAuthBad((list) => (list.includes(who) ? list : [...list, who])); }, [problem, who]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
