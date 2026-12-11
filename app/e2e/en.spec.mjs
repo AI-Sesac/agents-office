@@ -50,8 +50,12 @@ test('영어 화면에 한글이나 잘린 글이 없다', async ({ tauriPage: p
   const problems = [];
   const inspect = async (name, width) => {
     await p.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+    // 방 주제는 권한 목록의 제목이나 버튼 이름(`<주제>: Revoke ...`)에도 섞여 나온다. 글에서 지우고 본다.
+    const topics = (await inv(p, 'room_list')).ok.map(room => room.topic).filter(Boolean).sort((a, b) => b.length - a.length);
     const issues = await p.evaluate(`(() => {
       const excluded = ${JSON.stringify(userText)};
+      const topics = ${JSON.stringify(topics)};
+      const withoutTopics = value => topics.reduce((text, topic) => text.split(topic).join(''), value ?? '');
       const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
         && !el.closest('dialog:not([open])');
       const selector = el => el.id ? '#' + CSS.escape(el.id)
@@ -65,7 +69,7 @@ test('영어 화면에 한글이나 잘린 글이 없다', async ({ tauriPage: p
         const fields = [label, el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('placeholder')];
         if (!el.closest(${JSON.stringify(nativeLanguageLabel)})) {
           for (const value of new Set(fields)) {
-            if (/[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(value)) results.push(selector(el) + ' Hangul: ' + value);
+            if (/[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(withoutTopics(value))) results.push(selector(el) + ' Hangul: ' + value);
           }
         }
         const text = el.matches('button, label, summary, select') ? el.selectedOptions?.[0]?.textContent ?? el.innerText?.trim() : label;
