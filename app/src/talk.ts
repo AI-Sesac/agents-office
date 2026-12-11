@@ -17,6 +17,7 @@ import { extractUrls, formatPages } from "./web";
 import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
 import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, instructionLanguageLine, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp } from "./team";
 import { Steer, Stop, type Blocked, type Ended, type Inbox, type Job, type Lane, type Live, type Problem, type Queued, type Said, type TalkState, type Waiting } from "./talk/types";
+import { mcpProblemOf, nextFail, problemOf, turnOk } from "./talk/outcome";
 
 export type { Ended, Live, Problem, Queued, TalkState, Waiting } from "./talk/types";
 
@@ -307,7 +308,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
             blocked.push({ tool: e.tool ?? call?.tool, detail: e.detail ?? call?.detail, reason: e.reason });
           }
           else if (e.kind === "limit") limit = true;
-          else if (e.kind === "fail" && fail !== "verify" && ((e.reason !== "other" && e.reason !== "hook") || !fail || (e.reason === "hook" && fail === "other"))) { fail = e.reason; code = e.code ?? null; }
+          else if (e.kind === "fail") ({ fail, code } = nextFail({ fail, code }, e));
           else if (e.kind === "done") done = e;
       };
       await backend.runCli({ runId: live.runId, cmd: adapter.cmd, args, prompt, cwd: room.folder, streamStderr: live.ai === "gemini" || undefined }, (line) => {
@@ -323,8 +324,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (write) await backend.fixText(room.folder, started);
     if (error && adapter.lost(error)) lost = true;
     const result = done as Extract<AiEvent, { kind: "done" }> | null;
-    const answeredDespiteHook = fail === "hook" && !!(join(blocks) || result?.text) && (!error || error.startsWith("exit:"));
-    const ok = !lost && result?.ok === true && ((!error && !fail) || answeredDespiteHook);
+    const ok = turnOk(lost, result, error, fail, () => join(blocks));
     // 코덱스는 출력에 대화의 크기를 주지 않고, 코드로 도구를 부르는 방식에서는 돌린 명령도 알려 주지 않는다. 남기는 기록 파일에서 읽는다.
     if (session && live.ai === "codex") {
       if (ok) {
@@ -336,7 +336,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         if (reason) blocked.push({ tool: "Bash", detail: call.command, reason });
       }
     }
-    const mcpProblem = error === "codex_mcp_timeout" ? "mcpTimeout" as const : error?.startsWith("codex_mcp_") ? "mcp" as const : null;
+    const mcpProblem = mcpProblemOf(error);
     return { ok, lost, session, fail, code, limit, mcpProblem, used, window, blocked: formatBlocked(blocked), raw: join(ok ? blocks : [...blocks, partial]) || (ok ? (result?.text ?? "") : "") };
   }
 
@@ -573,7 +573,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       onChange(room.id, "log");
     }
     if (cancelled) throw new Stop(null);
-    if (!r.ok) throw new Stop(r.fail === "auth" || r.fail === "verify" ? r.fail : r.limit ? "limit" : r.fail === "server" || r.fail === "network" || r.fail === "model" || r.fail === "hook" ? r.fail : r.mcpProblem ?? "failed", ai, r.fail === "server" ? r.code : null);
+    if (!r.ok) throw new Stop(problemOf(r), ai, r.fail === "server" ? r.code : null);
     if (r.session) {
       await backend.setSession(room.id, ai, role, r.session, rules);
       if (r.used !== null) await backend.setUsage(room.id, ai, role, r.used, r.window);
