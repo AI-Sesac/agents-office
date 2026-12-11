@@ -25,7 +25,7 @@ for (const name of ['waitForFunction', 'waitForSelector']) {
 }
 
 /** 시험용 자료 폴더. run.sh가 앱에 OFFICE_DATA_DIR로 넘긴다. */
-export const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '.data');
+export const DATA = process.env.OFFICE_E2E_DATA_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '.data');
 
 // 시험용 빌드는 window.__TAURI__를 연다. 앱 코드에 시험용 통로를 두지 않고 이것으로 뒤쪽을 직접 부른다.
 // cli-line 이벤트는 window.__lines에 모은다.
@@ -178,13 +178,37 @@ export async function deleteSample(p) {
 const leftRail = 'nav.side[data-rail]';
 const sideState = new WeakMap();
 const langKey = 'office.lang';
+export const restartLangFile = path.join(DATA, 'en-restart-lang.json');
+const startupLanguage = new WeakMap();
+export const languageAtStartup = (p) => startupLanguage.get(p);
+export const languageBeforeTest = (p) => sideState.get(p).language;
 const langChanged = `window.dispatchEvent(new StorageEvent('storage', { key: '${langKey}' }))`;
+export const storedLanguage = (p) => p.evaluate(`localStorage.getItem('${langKey}')`);
+export const restoreLanguage = (p, value) => p.evaluate(`(
+  ${value === null ? `localStorage.removeItem('${langKey}')` : `localStorage.setItem('${langKey}', ${JSON.stringify(value)})`},
+  ${langChanged}
+)`);
+export async function chooseLanguage(p, language) {
+  if (!await p.count('#settings-sheet')) await p.click('#settings');
+  await p.click('#settings-tab-lang');
+  await p.click(`#settings-lang [data-item="${language}"]`);
+  await p.waitForFunction(`document.documentElement.lang === ${JSON.stringify(language)}`);
+  await p.click('#settings-close');
+}
 test.beforeEach(async ({ tauriPage: p }) => {
   await p.waitForSelector('#side-rail');
+  if (process.env.OFFICE_SPEC === 'en-restart.spec.mjs') {
+    startupLanguage.set(p, await p.evaluate(`({
+      lang: document.documentElement.lang,
+      saved: localStorage.getItem('${langKey}'),
+      newRoom: document.querySelector('#new-room')?.textContent.trim(),
+      settings: document.querySelector('#settings')?.getAttribute('aria-label')
+    })`));
+  }
   const folded = !!await p.count(leftRail);
   sideState.set(p, {
     folded,
-    restoreLang: await keep(p, langKey),
+    language: await storedLanguage(p),
     restore: await keep(p, 'office.side.rail'),
     restoreOffice: await keep(p, 'office.mini.folded'),
     restoreRoles: await keep(p, 'office.roles.folded'),
@@ -195,7 +219,7 @@ test.beforeEach(async ({ tauriPage: p }) => {
 });
 
 /** 앱을 직접 종료하는 시험에서는 종료 전에 복구한다. */
-export async function restorePaneState(p) {
+export async function restorePaneState(p, { restoreLang = true } = {}) {
   const saved = sideState.get(p);
   if (!saved) return;
   try {
@@ -203,8 +227,7 @@ export async function restorePaneState(p) {
       await p.evaluate("(document.getElementById('side-rail').click(), true)");
     }
   } finally {
-    await saved.restoreLang();
-    await p.evaluate(langChanged);
+    if (restoreLang) await restoreLanguage(p, saved.language);
     await saved.restore();
     await saved.restoreOffice();
     await saved.restoreRoles();

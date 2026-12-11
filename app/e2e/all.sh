@@ -1,9 +1,9 @@
 #!/bin/zsh
 # 실제 앱 시험 전체. 빈 자료에서 시작해 뒤쪽 창구, 방, 대화, 재시작 후 유지, 로그인 안 된 상태를 차례로 본다.
-# chat, flow, persist는 실제 AI를 부른다(모두 가벼운 모델과 낮은 추론 수준, 열댓 번). 구독 사용량이 조금 나간다.
+# chat, flow, persist, en-ai는 실제 AI를 부른다(모두 가벼운 모델과 낮은 추론 수준, 열댓 번). 구독 사용량이 조금 나간다.
 cd "${0:A:h}/.."
 rm -rf e2e/.data
-for spec in backend.spec.mjs tour-empty.spec.mjs rooms.spec.mjs tour.spec.mjs help.spec.mjs fail.spec.mjs theme.spec.mjs settings.spec.mjs panes.spec.mjs usage.spec.mjs skills.spec.mjs chat.spec.mjs solo.spec.mjs blocked.spec.mjs background.spec.mjs flow.spec.mjs plan.spec.mjs build.spec.mjs roles.spec.mjs newroom.spec.mjs attach.spec.mjs confirm.spec.mjs terminal.spec.mjs manage.spec.mjs reply.spec.mjs chatview.spec.mjs office.spec.mjs persist.spec.mjs; do
+for spec in backend.spec.mjs tour-empty.spec.mjs rooms.spec.mjs tour.spec.mjs help.spec.mjs fail.spec.mjs theme.spec.mjs settings.spec.mjs panes.spec.mjs usage.spec.mjs skills.spec.mjs chat.spec.mjs solo.spec.mjs blocked.spec.mjs background.spec.mjs flow.spec.mjs plan.spec.mjs build.spec.mjs roles.spec.mjs newroom.spec.mjs attach.spec.mjs confirm.spec.mjs terminal.spec.mjs manage.spec.mjs reply.spec.mjs chatview.spec.mjs office.spec.mjs persist.spec.mjs en.spec.mjs en-restart.spec.mjs en-ai.spec.mjs; do
   e2e/run.sh $spec || exit 1
 done
 # 가짜 클로드와 코덱스로 로그인 필요 상태, 브라우저 대체 주소와 실패 안내를 확인한다.

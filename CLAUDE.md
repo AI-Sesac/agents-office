@@ -88,7 +88,7 @@ npm test                              # 단위 시험 681건(시험 파일 42개
 (cd src-tauri && cargo test)          # Rust 시험 89건
 npm run test:scripts                  # 배포 스크립트 시험 6건(가짜 키로 업데이트 서명과 latest.json)
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
-npm run e2e                           # 실제 앱 창을 띄워 213건(시험 파일 43개), 8~9분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
+npm run e2e                           # 실제 앱 창을 띄워 234건(시험 파일 46개), 8~9분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
 cd ..
 
 tools/op-openpencil/install.sh        # 화면 시안용 OpenPencil 래퍼 설치 (맥 전용, 한 번만)
@@ -141,6 +141,7 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 - 같은 빨간 점은 켜 둔 MCP 서버가 로그인을 기다리거나 연결에 실패해도 뜬다(2026-12-11, `app/src/mcpWatch.ts`). 문제 서버의 줄도 경고 색이 된다. 앱 수준의 감시가 연결된 클로드와 코덱스를 사용자 훅이 켬일 때만 본다. 코덱스는 앱을 띄운 직후와 창으로 돌아올 때(30초, 경고 중이면 2초) `codex mcp list --json`을 돈다. 클로드는 파일만 읽되, 연결 직후 한 번과 경고 중 창 복귀(직전 실측에서 60초가 지났을 때) `claude -p /model`로 실측한다. 그래서 앱을 띄우면 사용자 MCP 서버가 한 번 실제로 뜬다. 실측이 실패하면 다음 실측이 성공할 때까지 점이 남는다. 제어 탭이 열려 있는 동안은 감시가 쉬고 제어 탭의 목록을 따른다. 시험용 빌드는 그 AI의 `OFFICE_E2E_CLAUDE_HOME`이나 `OFFICE_E2E_CODEX_HOME`이 있을 때만(`settings.spec`) 목록을 읽고(`lib.rs`의 `skip_mcp_watch`), 다른 시험에서는 빈 목록이라 점이 뜨지 않는다. `settings.spec`의 가짜 코덱스(`e2e/fake-mcp/codex`)는 `login status`에 늘 0으로 끝나므로, 그 시험 동안 코덱스는 실제 로그인과 상관없이 연결됨으로 보인다.
 - 앱은 사용자 훅을 살린다(설정의 **제어** 탭, 기본 켬). 앱이 시작할 때 `CLAUDE_*`(`CLAUDE_CONFIG_DIR` 빼고), `CLAUDECODE`와 함께 `ORCA_*` 환경변수도 지운다. Orca의 터미널에서 띄운 개발 모드에서 Orca가 깔아 둔 훅이 앱 안의 턴을 Orca에 알리지 않게 하려는 것이다. 앱 안의 AI가 Orca 세션처럼 보이면 이것부터 본다.
 - 실제 포인터로 끌어다 놓기: `app/e2e/drag.sh`. `npm run e2e` 다음에, 돌리기 전에 알리고 돌린다. 앱은 `CLAUDE_CONFIG_DIR`의 로그인을 쓰고, 아이콘으로 띄우면 `~/.claude`의 로그인을 쓴다. 원래 기기의 `~/.claude` 로그인은 살아 있다(2026-12-02 확인. 전에는 만료돼 있어 "로그인 필요"가 떴다).
+- 영어 화면 시험은 둘이 짝이다. `en.spec`은 끝에 언어를 영어로 남기고 원래 값을 자료 폴더의 `en-restart-lang.json`에 둔다. 바로 다음 `en-restart.spec`이 다시 띄운 앱이 처음부터 영어인지 보고 원래 값으로 되돌린다. `en.spec`만 따로 돌리거나 중간에 끊으면 개발 모드의 앱도 영어로 남는다. 그때는 `e2e/run.sh en-restart.spec.mjs`를 돌린다. `en.spec`의 한글 검사는 방 주제, 대화, 경로, CLI 원문 같은 사용자 자료와 언어 선택지의 `한국어`(언어 이름은 그 언어로 쓴다)를 뺀다. 한글이나 잘린 글이 나오면 영어 문구를 먼저 줄이고, CSS는 `:lang(en)`으로 영어에만 건다.
 - 화면을 바꾼 뒤에는 `npm run e2e:build`를 다시 돌려야 시험에 반영된다.
 - 화면 모양을 직접 보려면 `e2e/run.sh shot.spec.mjs`. `app/e2e/shot-*.png`가 생긴다.
 - 프로세스를 이름으로 끝낼 때 느슨한 식(`pkill -f vite`, `pkill -f "node server.js"`)을 쓰지 않는다. 대표님의 다른 작업이 함께 꺼진다.
