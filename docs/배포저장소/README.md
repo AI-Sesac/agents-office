@@ -2,116 +2,118 @@
 
 <h1 align="center">Agent Office</h1>
 
+<p align="center"><b>English</b> | <a href="README.ko.md">한국어</a></p>
+
 <p align="center">
-  <b>한 번 말하면, 한 AI가 만들고 다른 AI가 검토합니다.</b><br>
-  구독 중인 클로드, ChatGPT(코덱스), 제미나이를 한 팀으로 묶는 PC용 앱입니다.
+  <b>Say it once. One AI builds, another AI reviews.</b><br>
+  A desktop app that turns your Claude, ChatGPT (Codex), and Gemini subscriptions into one team.
 </p>
 
 <p align="center">
-  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-mac.dmg"><b>맥용 받기</b></a>
+  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-mac.dmg"><b>Download for Mac</b></a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
-  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-windows-setup.exe"><b>윈도우용 받기</b></a>
+  <a href="https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-windows-setup.exe"><b>Download for Windows</b></a>
 </p>
 
-## 이런 분께 맞습니다
+## Who it is for
 
-- **AI 구독을 둘 이상 쓰는 분**: 한 AI의 답을 다른 AI 창에 붙여 넣어 확인하고 있다면, 그 일을 앱이 대신합니다.
-- **혼자 일하는 분**: 결과를 봐 줄 동료가 없어도, 만든 AI가 아닌 다른 AI가 검토합니다.
-- **터미널을 쓰지 않는 분**: 메신저를 쓸 줄 알면 충분합니다. 명령어, 설정 파일, API 키를 다루지 않습니다.
-- **코드가 아닌 일도 맡기려는 분**: 글, 기획, 가게 홈페이지도 같은 방식으로 맡깁니다.
+- **People with more than one AI subscription**: If you paste one AI's answer into another AI's window to check it, the app does that for you.
+- **People who work alone**: With no colleague to look over your work, a different AI from the one that built it does the review.
+- **People who don't use a terminal**: If you can use a messenger, you can use this. No commands, config files, or API keys.
+- **People with work beyond code**: Writing, planning, and a shop website are handled the same way.
 
-구독이 하나여도 처음부터 끝까지 쓸 수 있습니다. 다른 AI의 검토를 받으려면 AI가 둘 이상 있어야 합니다.
+You can use it from start to finish with a single subscription. To get a review from a different AI, you need two or more.
 
-## 방 하나에서 일어나는 일
+## What happens in a room
 
-앱을 처음 켜면 나오는 예시 방의 대화입니다.
+This is the conversation in the sample room you see when you first open the app.
 
-> **나**: 가게 소개 페이지를 만들어 주세요. 영업시간과 오시는 길도 넣어 주세요.
+> **You**: Please make an introduction page for my shop. Include opening hours and directions.
 >
-> **팀장 (클로드)**: 만들기는 클로드가, 검토는 코덱스가 맡습니다. 만든 AI와 다른 AI가 살펴봅니다.
+> **Lead (Claude)**: Claude will build and Codex will review. A different AI checks the work.
 >
-> **만들기 (클로드)**: 소개, 영업시간, 오시는 길을 넣어 페이지를 만들었습니다.
+> **Build (Claude)**: I made the page with an introduction, opening hours, and directions.
 >
-> **검토 (코덱스)**: 두 곳을 고쳐야 합니다. 휴무일이 빠졌고, 휴대폰에서 지도가 화면 밖으로 넘칩니다.
+> **Review (Codex)**: Two things need fixing. The closing days are missing, and the map overflows the screen on phones.
 >
-> **팀장 (클로드)**: 만들기가 두 곳을 고쳤고, 코덱스가 다시 확인했습니다. 완성했습니다.
+> **Lead (Claude)**: Build fixed both, and Codex checked again. It is done.
 
-사람이 말한 것은 처음 한 번뿐입니다. 만든 AI가 놓친 휴무일과 휴대폰 화면 문제를 다른 AI가 검토에서 잡았습니다.
+You spoke only once. The missing closing days and the phone layout problem, which the building AI missed, were caught by a different AI in review.
 
-## 다른 AI에게 검토를 맡기는 이유
+## Why a different AI reviews
 
-AI마다 잘 보는 것이 다릅니다. 만든 AI에게 다시 검토를 시키면 놓친 것을 또 놓치기 쉽습니다.
+Each AI is good at noticing different things. When the AI that built something reviews it again, it tends to miss what it missed the first time.
 
-직접 재 봤습니다. AI에게 가계부 앱을 만들게 하고, 요구사항에 적히지 않은 결함을 추가 시험 8개로 확인했습니다(2026년 11월, 클로드 Opus 5.5와 코덱스 GPT-6.2-Sol).
+We measured it. We had AI build a household budget app and checked for defects not written in the requirements with 8 extra tests (November 2026, Claude Opus 5.5 and Codex GPT-6.2-Sol).
 
-| 만든 AI | 검토한 AI | 추가 시험 통과 |
+| Built by | Reviewed by | Extra tests passed |
 | --- | --- | --- |
-| 클로드 | 클로드 | 다섯 번 모두 검토 전(3~7개)과 같았습니다 |
-| 클로드 | 코덱스 | 다섯 번 모두 3개에서 7개로 올랐습니다 |
+| Claude | Claude | All five runs stayed where they were before review (3 to 7) |
+| Claude | Codex | All five runs went from 3 to 7 |
 
-검토가 늘 결과를 낫게 하지는 않습니다. 요구사항에 적힌 것은 검토 없이도 지켜졌고, 처음부터 잘 만든 결과물에는 검토가 더할 것이 없었습니다. 검토하는 만큼 시간과 사용량도 더 듭니다. 그래도 어느 AI가 무엇을 잘 찾는지는 일에 따라 다를 수 있으므로, 여러 AI를 섞어 두면 혼자서는 안 잡히는 것이 잡힙니다.
+Review does not always make the result better. What the requirements stated was met without review, and when the first result was already good, review had nothing to add. Review also takes more time and usage. Still, which AI finds what can vary by task, so mixing several AIs catches things none of them catches alone.
 
-## 지금 쓰는 방식과 다른 점
+## How it differs from what you do now
 
-| 지금의 불편 | Agent Office |
+| What is inconvenient now | Agent Office |
 | --- | --- |
-| AI마다 창을 띄우고 같은 설명을 반복합니다 | 방에 한 번 말하면 팀장이 일을 나눠 맡깁니다 |
-| 다른 AI에게 보이려면 손으로 복사해 옮깁니다 | 다른 AI가 이어서 검토하고, 찾은 것은 만든 AI가 바로 고칩니다 |
-| AI를 엮는 도구는 터미널을 알아야 씁니다 | AI 설치와 로그인도 앱 안에서 버튼으로 합니다 |
-| AI를 다른 도구에 연결하면 쓴 만큼 과금이 됩니다 | 이미 내는 구독을 그대로 쓰므로 추가 요금이 없습니다 |
-| AI가 알아서 지우고 올릴까 걱정됩니다 | 되돌리기 어려운 일은 승인한 뒤에만 진행합니다 |
+| You open a window for each AI and repeat the same explanation | Say it once in a room and the lead splits up the work |
+| To show one AI's work to another, you copy it over by hand | Another AI picks up the review, and the building AI fixes what it finds |
+| Tools that connect AIs require a terminal | Installing and logging in to AIs is done with buttons in the app |
+| Connecting AI to other tools is billed per use | It uses the subscriptions you already pay for, with no extra charge |
+| You worry the AI will delete or publish things on its own | Hard-to-undo actions go ahead only after you approve them |
 
-## 기능
+## Features
 
-- **팀**: 팀 방에는 팀장, 설계, 만들기, 검토 역할이 있습니다. 역할마다 맡을 AI는 앱이 추천하고, 언제든 바꿀 수 있습니다.
-- **다른 AI의 검토**: AI가 둘 이상이면 만드는 쪽과 검토하는 쪽을 서로 다른 AI로 나눕니다. 검토가 무엇을 잡았는지 대화에 그대로 보입니다.
-- **1:1**: 팀 없이 AI 하나와 대화할 수도 있습니다. 일이 커지면 그 방을 팀으로 키웁니다.
-- **확인 카드**: 삭제, 설치, 올리기, 결제처럼 되돌리기 어려운 일은 카드로 먼저 묻고, 승인해야 진행합니다. 삭제한 파일은 휴지통으로 갑니다.
-- **사용량**: AI마다 구독 한도를 얼마나 썼는지 보입니다.
-- **오피스**: 방마다 작은 사무실이 있습니다. 역할을 맡은 로봇을 보면 일하는 중인지, 차례를 기다리는지, 쉬는지 알 수 있습니다.
-- **내 컴퓨터의 폴더**: 방마다 폴더가 하나씩 있고, AI가 만든 파일은 그 폴더에 남습니다.
-- **파일과 링크**: 파일과 이미지는 끌어다 놓아 붙입니다. 웹 주소를 넣으면 그 페이지의 본문을 읽어 옵니다.
-- **브라우저 제어**: AI가 전용 브라우저 창으로 사이트를 열어 확인합니다. 외부 사이트는 허락한 것만 열고, 설정에서 끌 수 있습니다.
-- **한국어와 영어**: 화면, 도움말, 시작 가이드를 한국어와 영어로 볼 수 있습니다. 처음에는 컴퓨터의 언어를 따르고, 설정의 **언어** 탭에서 바꿉니다. 영어로 두면 AI도 영어로 답합니다.
-- **그 밖에**: 작업 알림, 여러 색 구성의 라이트와 다크 테마, 글자 크기 조절이 있습니다. 새 버전은 앱 안에서 업데이트합니다.
+- **Team**: A team room has Lead, Design, Build, and Review roles. The app recommends an AI for each role, and you can change it anytime.
+- **Review by a different AI**: With two or more AIs, building and reviewing go to different AIs. What the review caught shows up in the conversation.
+- **1:1**: You can also talk with a single AI without a team. When the work grows, turn that room into a team.
+- **Confirmation cards**: Hard-to-undo actions such as deleting, installing, publishing, and paying are asked about on a card first and go ahead only after you approve. Deleted files go to the trash.
+- **Usage**: See how much of each AI's subscription limit you have used.
+- **Office**: Each room has a small office. The robots in each role show whether they are working, waiting their turn, or resting.
+- **Folders on your computer**: Each room has its own folder, and files the AI makes stay there.
+- **Files and links**: Drag and drop files and images to attach them. Enter a web address and the app reads the page text.
+- **Browser control**: The AI opens and checks sites in its own browser window. It opens only the outside sites you allow, and you can turn it off in Settings.
+- **Korean and English**: The screens, help, and getting started guide come in Korean and English. The app follows your computer's language at first, and you can change it on the **Language** tab in Settings. In English, the AI also replies in English.
+- **And more**: Task notifications, light and dark themes in several color sets, and adjustable text size. New versions update inside the app.
 
-## 시작하기
+## Getting started
 
-1. **받아서 설치합니다.**
-   - 맥: [Agent-Office-mac.dmg](https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-mac.dmg)를 열고 Agent Office를 응용 프로그램 폴더로 옮깁니다. Apple의 공증을 받은 파일이며, Apple Silicon 맥과 Intel 맥 모두에서 쓸 수 있습니다.
-   - 윈도우: [Agent-Office-windows-setup.exe](https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-windows-setup.exe)를 실행합니다. 서명이 없는 파일이라 "Windows의 PC 보호"가 뜰 수 있습니다. 뜨면 **추가 정보**, **실행**을 차례로 누릅니다.
-2. **AI를 연결합니다.** 왼쪽 아래 **내 AI**의 **관리**를 엽니다. 앱이 내 컴퓨터에 깔린 AI를 찾아 주고, 깔려 있지 않으면 **설치**를 눌러 깝니다. 이어서 **로그인**을 누르고, 인터넷 창이 열리면 구독 중인 계정으로 로그인합니다. 코덱스는 ChatGPT 계정으로 로그인합니다. 제미나이는 로그인한 뒤 나오는 인증 코드를 앱에 붙여 넣습니다.
-3. **새 방을 만듭니다.** 주제를 적으면 앱이 역할을 추천합니다.
-4. **메신저처럼 말합니다.** 누구에게 보낼지 정하지 않아도 팀장이 나눠 맡깁니다.
+1. **Download and install.**
+   - Mac: Open [Agent-Office-mac.dmg](https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-mac.dmg) and move Agent Office to the Applications folder. The file is notarized by Apple and runs on both Apple silicon and Intel Macs.
+   - Windows: Run [Agent-Office-windows-setup.exe](https://github.com/cheng80/agent-office-releases/releases/latest/download/Agent-Office-windows-setup.exe). The file is not signed, so "Windows protected your PC" may appear. If it does, click **More info**, then **Run anyway**.
+2. **Connect your AIs.** Open **Manage** under **My AI** at the bottom left. The app finds the AIs installed on your computer, and if one is missing, click **Install**. Then click **Log in** and sign in with your subscription account in the browser window that opens. Codex signs in with a ChatGPT account. For Gemini, paste the authorization code shown after you sign in into the app.
+3. **Create a new room.** Write a topic and the app recommends roles.
+4. **Talk like in a messenger.** You don't have to choose who gets each message. The lead splits up the work.
 
-처음 켜면 시작 가이드가 화면을 차례로 안내합니다.
+The first time you open the app, the getting started guide walks you through the screen.
 
-새 버전은 앱 안에서 업데이트합니다. 위의 받는 주소는 새 버전이 나와도 바뀌지 않습니다. 버전마다 바뀐 것은 [릴리스 목록](https://github.com/cheng80/agent-office-releases/releases)에서 봅니다.
+New versions update inside the app. The download links above stay the same for new versions. See the [releases](https://github.com/cheng80/agent-office-releases/releases) for what changed in each version.
 
-## 자주 묻는 질문
+## FAQ
 
-**요금이 더 드나요?**
-AI 사용에 추가 요금은 없습니다. 이미 내는 구독의 한도 안에서 일하고, 쓴 만큼 과금되는 API 연결은 쓰지 않습니다.
+**Does it cost more?**
+There is no extra charge for AI use. It works within the limits of the subscriptions you already pay for and does not use pay-per-use API connections.
 
-**구독이 하나뿐이면요?**
-쓸 수 있습니다. 그때는 같은 AI가 새 대화로 검토합니다. 다만 같은 AI는 놓친 것을 또 놓치기 쉬워, 다른 AI가 검토할 때보다 잡아내는 것이 적을 수 있습니다.
+**What if I have only one subscription?**
+You can still use it. In that case, the same AI reviews in a new conversation. The same AI tends to miss what it missed before, though, so it may catch less than a different AI would.
 
-**어떤 AI를 연결하나요?**
-클로드(Anthropic), 코덱스(OpenAI, ChatGPT 계정으로 씁니다), 제미나이(Google)입니다. 쓰는 것만 연결하면 됩니다. 무료 계정으로도 연결되는 AI가 있지만, 한도가 작습니다.
+**Which AIs can I connect?**
+Claude (Anthropic), Codex (OpenAI, used with a ChatGPT account), and Gemini (Google). Connect only the ones you use. Some can be connected with a free account, but their limits are small.
 
-**내 대화는 어디로 가나요?**
-개발사 서버로는 보내지 않습니다. 대화 기록과 설정은 내 컴퓨터에만 저장됩니다. 말을 보내면 입력한 글, 첨부한 파일, AI가 작업하며 읽은 방 폴더의 내용이 직접 연결한 AI 서비스로 전송되고, 그 처리에는 각 서비스의 약관이 적용됩니다. 전문은 설정의 **개인정보** 탭에 있습니다.
+**Can I use it in English?**
+Yes. If your computer's language is not Korean, the app is in English from the start. On the **Language** tab in Settings, choose **System**, **한국어**, or **English** and it changes right away without restarting. Conversations already in a room stay in the language they were written in.
 
-**AI가 내 컴퓨터에서 무엇을 하나요?**
-방의 폴더 안에서 파일을 읽고 고치며 명령을 실행합니다. 설계와 검토는 읽기만 하는 역할입니다. 되돌리기 어려운 일은 확인 카드로 묻습니다. 비밀번호, 인증 키, 개인정보가 담긴 파일은 방의 폴더에 두지 않아야 합니다.
+**Where does my conversation go?**
+It is not sent to the developer's servers. Conversation history and settings are stored only on your computer. When you send a message, what you typed, the files you attached, and the contents of the room folder the AI reads while working are sent to the AI services you connected, and each service's terms apply to that processing. The full text is on the **Privacy** tab in Settings.
 
-**영어로도 쓰나요?**
-네. 컴퓨터의 언어가 한국어가 아니면 처음부터 영어로 보입니다. 설정의 **언어** 탭에서 **시스템**, **한국어**, **English** 가운데 고르면 앱을 다시 켜지 않고 바로 바뀝니다. 이미 남은 대화는 쓴 때의 언어 그대로 둡니다.
+**What does the AI do on my computer?**
+It reads and edits files and runs commands inside the room's folder. Design and Review are read-only roles. Hard-to-undo actions are asked about on a confirmation card. Do not keep passwords, credentials, or files with personal information in a room's folder.
 
-**휴대폰에서도 쓰나요?**
-아니요. 맥과 윈도우에서 쓰는 PC용 앱입니다.
+**Does it work on phones?**
+No. It is a desktop app for Mac and Windows.
 
-## 고지
+## Notice
 
-- Agent Office는 각 회사의 공식 도구(Claude Code, Codex CLI, Antigravity CLI)를 수정하지 않고 그대로 실행합니다. AI의 로그인과 사용에는 각 서비스의 이용약관이 적용됩니다.
-- Agent Office는 Anthropic, OpenAI, Google과 제휴 관계가 없습니다.
+- Agent Office runs each company's official tools (Claude Code, Codex CLI, Antigravity CLI) as they are, without modifying them. Each service's terms of use apply to signing in to and using the AIs.
+- Agent Office is not affiliated with Anthropic, OpenAI, or Google.
