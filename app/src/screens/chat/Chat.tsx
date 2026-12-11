@@ -9,7 +9,7 @@ import { type Message, type Room } from "../../rooms";
 import { snippet, speaker } from "../../reply";
 import { matchSkills, putSkill, slashQuery, type Skill } from "../../skills";
 import { type Queued, type Waiting } from "../../talk";
-import { clock, filterMap, mapFrom, mapLayout, oneLine, span } from "../../chatview";
+import { clock, filterMap, jump, mapFrom, mapLayout, oneLine, span } from "../../chatview";
 import { Chip } from "../../components/Chip";
 import { Elapsed } from "../../components/Elapsed";
 import { Who } from "../../components/Who";
@@ -271,33 +271,9 @@ export function Acts({ id, at, onReply, onCopy }: { id: string; at: string; onRe
   );
 }
 
+export { anchorOf, boxOf, jump } from "../../chatview";
+
 /** 답글이 가리킨 말. 누르면 그 말로 간다. */
-/** 그 말로 스크롤하고 잠깐 표시한다. 화면에 그 말이 없으면 false. */
-export function jump(id: string, behavior: ScrollBehavior = "smooth"): boolean {
-  const el = document.getElementById(`m-${id}`);
-  if (!el) return false;
-  el.scrollIntoView({ block: "center", behavior });
-  // 다시 눌러도 표시되게 지웠다가 붙인다.
-  el.classList.remove("flash");
-  void el.offsetWidth;
-  el.classList.add("flash");
-  return true;
-}
-
-/** 대화 칸의 크기를 한 줄로. 크기가 바뀌었는지 볼 때 쓴다. */
-export const boxOf = (el: HTMLElement) => `${el.clientWidth}x${el.clientHeight}`;
-/** 대화 칸의 위쪽 끝(top)에 걸친 첫 말과, 그 말의 머리가 위쪽 끝에서 떨어진 거리. 말은 위에서 아래로 놓이므로 반씩 좁혀 찾는다. */
-export function anchorOf(el: HTMLElement, top: number): { el: Element; off: number } | null {
-  const kids = el.children;
-  let lo = 0, hi = kids.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (kids[mid].getBoundingClientRect().bottom > top) hi = mid;
-    else lo = mid + 1;
-  }
-  return lo < kids.length ? { el: kids[lo], off: kids[lo].getBoundingClientRect().top - top } : null;
-}
-
 export function Quote({ to, onGo = jump }: { to: Message; onGo?: (id: string) => void }) {
   return (
     <button type="button" className="quote" data-quote={to.id} onClick={() => onGo(to.id)}>
