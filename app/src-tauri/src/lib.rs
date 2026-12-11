@@ -60,6 +60,27 @@ fn e2e_window_file() -> Option<std::path::PathBuf> {
     std::env::var("OFFICE_DATA_DIR").ok().map(|d| std::path::Path::new(&d).with_file_name(".window"))
 }
 
+#[cfg(all(feature = "e2e", target_os = "macos"))]
+fn keep_e2e_webview_rendering(window: &tauri::WebviewWindow) {
+    use objc2::{msg_send, runtime::{AnyObject, Bool}, sel};
+
+    if let Err(error) = window.with_webview(|webview| {
+        let setter = sel!(_setWindowOcclusionDetectionEnabled:);
+        // with_webview supplies a live WKWebView on the main thread.
+        unsafe {
+            let view = &*webview.inner().cast::<AnyObject>();
+            let supported: Bool = msg_send![view, respondsToSelector: setter];
+            if supported.as_bool() {
+                let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: Bool::NO];
+            } else {
+                eprintln!("e2e: WKWebView does not support window occlusion configuration");
+            }
+        }
+    }) {
+        eprintln!("e2e: could not configure window occlusion: {error}");
+    }
+}
+
 /// 앱이 자료를 두는 폴더. 시험용 빌드에서는 OFFICE_DATA_DIR로 바꿔 실제 자료와 섞이지 않게 한다.
 fn data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     #[cfg(feature = "e2e")]
@@ -1158,6 +1179,18 @@ fn e2e_window(app: AppHandle, action: String, width: Option<f64>, height: Option
         "size" => w
             .set_size(tauri::LogicalSize::new(width.ok_or("no_width")?, height.unwrap_or(900.0)))
             .map_err(|e| e.to_string())?,
+        #[cfg(all(feature = "e2e", target_os = "macos"))]
+        "occluded" => {
+            use objc2::{msg_send, runtime::AnyObject, MainThreadMarker};
+
+            let _main = MainThreadMarker::new().ok_or("not_main_thread")?;
+            let native = w.ns_window().map_err(|e| e.to_string())?;
+            // This synchronous command runs on the main thread and w owns the window.
+            let window = unsafe { &*native.cast::<AnyObject>() };
+            let state: usize = unsafe { msg_send![window, occlusionState] };
+            const NS_WINDOW_OCCLUSION_STATE_VISIBLE: usize = 1 << 1;
+            return Ok(state & NS_WINDOW_OCCLUSION_STATE_VISIBLE == 0);
+        }
         _ => {}
     }
     w.is_visible().map_err(|e| e.to_string())
@@ -1290,6 +1323,8 @@ pub fn run() {
             // 시험 창은 숨긴 채 만들어(tauri.e2e.conf.json) 기억한 자리로 옮긴 뒤 보인다.
             #[cfg(feature = "e2e")]
             if let Some(w) = app.get_webview_window("main") {
+                #[cfg(all(feature = "e2e", target_os = "macos"))]
+                keep_e2e_webview_rendering(&w);
                 let at = e2e_window_file().and_then(|f| std::fs::read_to_string(f).ok());
                 if let Some((x, y)) = at.as_deref().and_then(|s| s.trim().split_once(' ')).and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?))) {
                     let _ = w.set_position(tauri::LogicalPosition::new(x, y));

@@ -35,7 +35,7 @@ if codesign -d --requirements - "$APP" 2>&1 | grep -q cdhash; then echo "실패:
 echo "OK: 인증서 기반 식별 조건이다"
 [[ $(lipo -archs "$BIN") == *x86_64*arm64* || $(lipo -archs "$BIN") == *arm64*x86_64* ]] || { echo "실패: universal이 아니다: $(lipo -archs "$BIN")"; exit 1; }
 echo "OK: universal ($(lipo -archs "$BIN"))"
-if strings "$BIN" | grep -E "tauri-playwright|OFFICE_UPDATE_URL" > /dev/null; then echo "실패: 시험용 통로가 들어 있다"; exit 1; fi
+if strings "$BIN" | grep -E "tauri-playwright|OFFICE_UPDATE_URL|_setWindowOcclusionDetectionEnabled:" > /dev/null; then echo "실패: 시험용 통로가 들어 있다"; exit 1; fi
 echo "OK: 시험용 통로가 없다"
 
 # 4. 공증. dmg를 내면 안의 앱도 함께 공증된다. 표는 dmg와 앱 양쪽에 붙인다.

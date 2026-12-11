@@ -8,6 +8,12 @@ BIN=$PWD/src-tauri/target/debug/agents-office
 [ -x $BIN ] || { echo "시험용 빌드가 없다: npm run e2e:build"; exit 2; }
 DATA_DIR=${OFFICE_E2E_DATA_DIR:-$PWD/e2e/.data}
 LOG=e2e/app.log
+if [[ $SPEC == occlusion.spec.mjs ]]; then
+  OCCLUSION_TMP=$(mktemp -d /private/tmp/office-occlusion-e2e.XXXXXX) || exit 2
+  trap 'rm -rf -- "$OCCLUSION_TMP"' EXIT
+  DATA_DIR=$OCCLUSION_TMP/data
+  set -- env PATH="$PWD/e2e/fake-readme:/usr/bin:/bin:/usr/sbin:/sbin" OFFICE_NO_PATHFIX=1
+fi
 if [[ $SPEC == en-states*.spec.mjs ]]; then
   STATES_TMP=$(mktemp -d /private/tmp/office-en-states.XXXXXX) || exit 2
   trap 'rm -rf -- "$STATES_TMP"' EXIT

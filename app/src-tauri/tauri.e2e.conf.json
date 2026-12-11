@@ -11,6 +11,8 @@
             "main"
           ],
           "permissions": [
+            "core:window:allow-set-decorations",
+            "core:window:allow-set-position",
             "playwright:default",
             "mcp-bridge:default"
           ]

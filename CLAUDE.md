@@ -108,6 +108,7 @@ git status --short design/            # PNG 6장에 변경이 없으면 한글 �
 
 - 개발 모드(`tauri dev`)를 돌리면 시험용 실행 파일이 덮인다. 실제 앱 시험 전에 `npm run e2e:build`를 다시 돌린다.
 - 시험용 통로는 `--features e2e` 빌드에만 들어간다. 배포 빌드에 섞이면 안 된다.
+- 맥 시험용 빌드는 다른 창에 가리거나 화면 밖에 있어도 웹뷰가 프레임을 그리고 타이머를 돌린다. 이 설정은 시험용 빌드에만 들어가며 `release-macos.sh`가 배포 실행 파일을 검사한다.
 - Tauri는 2.12대, `@tauri-apps/api`는 `~2.12`로 묶여 있다(`docs/기술명세.md` 8장).
 - 앱 창(맥 15의 WebKit)은 CSS의 `field-sizing`을 듣지 않는다. 입력칸의 높이는 코드로 맞춘다(`screens/chat/Chat.tsx`의 `Composer`).
 - 여러 줄 입력칸은 시험 도구의 `fill`, `type`이 실패한다. `e2e/fixtures.mjs`의 `setText`를 쓴다.

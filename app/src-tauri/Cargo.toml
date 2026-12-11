@@ -40,6 +40,9 @@ tokio = { version = "=1.54.1", default-features = false, features = ["time"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", optional = true }
+
 [target.'cfg(windows)'.dependencies]
 trash = "5"
 # 주소를 기본 브라우저로 열 때 ShellExecuteW를 직접 부른다(plat::open).
@@ -56,4 +59,4 @@ strip = true
 
 [features]
 # 시험용 통로(조작 도구)는 이 기능을 켠 디버그 빌드에만 들어간다.
-e2e = ["dep:tauri-plugin-playwright", "dep:tauri-plugin-mcp-bridge"]
+e2e = ["dep:tauri-plugin-playwright", "dep:tauri-plugin-mcp-bridge", "dep:objc2"]
