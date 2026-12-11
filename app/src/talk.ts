@@ -39,9 +39,11 @@ export function busyRooms(rooms: Room[] | null, state: (id: string) => TalkState
 
 export type Ended = { problem: Problem | null; who: Ai | null; cards: number };
 
+type Lane = "live" | "work";
+
 const IDLE: TalkState = { live: null, work: null, problem: null };
 /** 그 역할이 도는 자리. 팀장은 live, 나머지는 작업(work)이다. */
-const slot = (role: Role) => (role === "lead" ? "live" : "work");
+const laneOf = (role: Role): Lane => (role === "lead" ? "live" : "work");
 /** 팀장이 넘긴 일 하나. 방마다 차례로 돈다. depth는 사용자의 말 하나에서 지금까지 넘긴 횟수, approved는 승인된 합의안이다. */
 /** run은 승인한 실행 카드다(명령, 지우기, 내보내기 같은 것). 같은 폴더에서 만들기와 부딪치지 않게 작업 줄에서 돈다. */
 type Job = { id: string; handoff: Handoff | null; run?: { card: Confirm; dest?: string }; request: string; images: string[]; depth: number; approved: boolean };
@@ -101,7 +103,7 @@ export const TERM_WAIT_MS = 4000;
  * 고칠 것이 있으면 만들기가 고친 뒤 팀장이 마무리한다. 역할마다 대화가 따로다(팀장만 이어가고, 나머지는 넘겨받은 일마다 새로 연다).
  * 방마다 한 번에 하나만 돈다. 답하는 상태가 바뀌면 onChange(방, "live"), 남은 말이 늘면 onChange(방, "log"), 대화의 크기가 바뀌면 onChange(방, "usage")를 부른다.
  * runLimitMs는 실행 카드의 명령을 멈추기까지의 시간이다. termWaitMs는 터미널의 출력을 읽기 전에 기다리는 시간이다.
- * 터미널이 생기면 onChange(방, "terms")를 부른다.
+ * 터미널이 생기면 onChange(방, "terms"), 모델 거절 기록이 바뀌면 onChange(방, "models"), 흐름이 끝나면 onChange(방, "settled")를 부른다.
  */
 export function createTalk(backend: Backend, onChange: (roomId: string, what: "live" | "log" | "usage" | "terms" | "models" | "settled") => void, catalog: () => Promise<Catalog> = async () => EMPTY, runLimitMs = RUN_LIMIT_MS, termWaitMs = TERM_WAIT_MS) {
   const states = new Map<string, TalkState>();
@@ -184,7 +186,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     return `${lines.join("\n")}\n\n`;
   }
   /** 멈추기의 표시. 팀장과 작업이 따로 멈춘다. */
-  const halt = (roomId: string, role: Role) => (role === "lead" ? roomId : `${roomId}|work`);
+  const stopKey = (roomId: string, role: Role) => (role === "lead" ? roomId : `${roomId}|work`);
   /** 그 방에서 팀장도 작업도 돌지 않고, 남은 작업과 결과도 없다(문제가 나서 멈췄으면 남은 것은 셈하지 않는다). */
   const idle = (roomId: string) => {
     const s = states.get(roomId) ?? IDLE;
@@ -253,7 +255,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   };
 
   /** AI를 한 번 띄워 끝까지 읽는다. */
-  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], model: string | null, quiet = false) {
+  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], model: string | null, silent = false) {
     const blocks: string[] = [];
     // 지금 대화의 크기와 대화창 크기. 마지막에 온 값이 그 대화의 지금 크기다.
     let used: number | null = null;
@@ -270,7 +272,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     let done: Extract<AiEvent, { kind: "done" }> | null = null;
     let error: string | null = null;
     let lost = false;
-    const show = (change: Partial<Live>) => set(room.id, { [slot(role)]: Object.assign(live, change), problem: null });
+    const show = (change: Partial<Live>) => set(room.id, { [laneOf(role)]: Object.assign(live, change), problem: null });
     const adapter = ADAPTERS[live.ai];
     // 1:1 방의 AI는 혼자 일하므로 파일을 만들고 고칠 수 있다. 팀에서는 만들기만 고친다.
     const write = room.mode === "solo" || WRITES.includes(role);
@@ -287,7 +289,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     }, CODEX_POLL_MS) : null;
     try {
       // 띄우기도 전에 멈췄으면 띄우지 않는다.
-      if (stopped.has(halt(room.id, role))) throw "cancelled";
+      if (stopped.has(stopKey(room.id, role))) throw "cancelled";
       const hooks = live.ai !== "gemini" ? await backend.hooksGet(live.ai) : undefined;
       const mcp = live.ai === "claude" && hooks !== false
         ? await Promise.all([backend.mcpList("claude"), backend.mcpDisabled("claude")])
@@ -295,7 +297,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
           .catch(() => undefined)
         : undefined;
       const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder), folder: room.folder, hooks, mcp });
-      if (stopped.has(halt(room.id, role))) throw "cancelled";
+      if (stopped.has(stopKey(room.id, role))) throw "cancelled";
       // 해석기가 넘긴 사건 하나를 받는다.
       const take = (e: AiEvent) => {
           if (e.kind === "session") {
@@ -307,13 +309,13 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
           else if (e.kind === "hook" && (!e.ended || session)) show({ hook: !e.ended });
           else if (e.kind === "text") {
             partial += e.delta;
-            if (!quiet) show({ text: visible(join([...blocks, partial])), tool: null, detail: null, retry: null, hook: false });
+            if (!silent) show({ text: visible(join([...blocks, partial])), tool: null, detail: null, retry: null, hook: false });
             else if (live.hook) show({ hook: false });
           }
           else if (e.kind === "message") {
             blocks.push(e.text);
             partial = "";
-            if (!quiet) show({ text: visible(join(blocks)), tool: null, detail: null, retry: null, hook: false });
+            if (!silent) show({ text: visible(join(blocks)), tool: null, detail: null, retry: null, hook: false });
             else if (live.hook) show({ hook: false });
           }
           else if (e.kind === "retry") show({ retry: { attempt: e.attempt, max: e.max, network: e.network, code: e.code } });
@@ -430,7 +432,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       }
       const verb = step.split(/\s/, 1)[0];
       // workNote reads the original tool text; doing translates it for the screen.
-      set(room.id, { [slot(role)]: Object.assign(live, { tool: ko.settings.browserTitle, detail: ko.browserSteps[verb as keyof typeof ko.browserSteps] }), problem: null });
+      set(room.id, { [laneOf(role)]: Object.assign(live, { tool: ko.settings.browserTitle, detail: ko.browserSteps[verb as keyof typeof ko.browserSteps] }), problem: null });
       const address = browserOpenAddress(step);
       const target = address === null ? null : classifyBrowserAddress(address);
       if (address !== null && !target) {
@@ -471,8 +473,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (role === "lead" && steering.has(room.id)) throw new Steer();
     const ai = room.roles[role];
     const live: Live = { runId: crypto.randomUUID(), ai, role, text: "", tool: null, detail: null, began: Date.now() };
-    const stop = halt(room.id, role);
-    set(room.id, { [slot(role)]: live, problem: null });
+    const stop = stopKey(room.id, role);
+    set(room.id, { [laneOf(role)]: live, problem: null });
     const solo = room.mode === "solo";
     const browser = role !== "design" && room.kind !== "sample"
       && await backend.browserStatus().then((status) => status.on && status.apps.length > 0, () => false);
@@ -555,7 +557,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         const pictures = look?.shot ? [look.shot] : [];
         const session = r.session;
         const nextTurn = (text: string, sid: string | null) => {
-          set(room.id, { [slot(role)]: Object.assign(live, { runId: crypto.randomUUID(), text: join(earlier), tool: null, detail: null }) });
+          set(room.id, { [laneOf(role)]: Object.assign(live, { runId: crypto.randomUUID(), text: join(earlier), tool: null, detail: null }) });
           return turn(room, role, text, sid, live, pictures, used);
         };
         const blocked = r.blocked;
@@ -628,12 +630,12 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     for (const role of roles) await backend.setSession(room.id, room.roles[role], role, null);
   }
 
-  /** 열려 있는 합의안 카드를 닫는다. 새 합의안이 오거나 일이 이미 넘어갔으면 옛 카드를 누를 까닭이 없다. */
   /** 아직 누르지 않은 합의안 카드가 있는지. */
   async function openPlan(room: Room): Promise<boolean> {
     return (await backend.listConfirms(room.id)).some((c) => c.kind === "plan" && c.status === "pending");
   }
 
+  /** 열려 있는 합의안 카드를 닫는다. 새 합의안이 오거나 일이 이미 넘어갔으면 옛 카드를 누를 까닭이 없다. */
   async function closePlans(room: Room): Promise<void> {
     for (const c of await backend.listConfirms(room.id)) {
       if (c.kind !== "plan" || (c.status !== "pending" && c.status !== "later")) continue;
@@ -642,8 +644,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     }
   }
 
-  /** 만들기에게 시키고, 검토가 통과시킬 때까지(정해진 횟수 안에서) 고치게 한다. 팀장에게 돌려줄 글을 만든다. */
-  /** before는 작업을 시작할 때의 폴더다. 고친 뒤의 검토도 이것과 비교한다(고정점). */
+  /**
+   * 만들기에게 시키고, 검토가 통과시킬 때까지(정해진 횟수 안에서) 고치게 한다. 팀장에게 돌려줄 글을 만든다.
+   * before는 작업을 시작할 때의 폴더다. 고친 뒤의 검토도 이것과 비교한다(고정점).
+   */
   async function build(room: Room, request: string, task: string, images: string[], before: FileStamp[] | null): Promise<string> {
     await resetSessions(room, "build", "review");
     const changes = async () => {
@@ -768,7 +772,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     current.set(stale.id, now);
     if (job.handoff) set(stale.id, { work: placeholder(stale, job.handoff.to) });
     let room = stale;
-    const stop = halt(stale.id, "build");
+    const stop = stopKey(stale.id, "build");
     let problem: Problem | null = null;
     let who: Ai | null = null;
     let code: number | null = null;
@@ -819,7 +823,6 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   }
 
   /**
-   * 계속 허용한 프로그램의 실행 카드  /**
    * 계속 허용한 프로그램의 실행 카드 가운데 아직 묻는 중인 것 하나. 사용자의 말 하나에 정해진 번만 묻지 않고 돌린다.
    * 같은 명령이 계속 실패해 AI가 다시 구하기를 되풀이해도 끝없이 돌지 않게 한다.
    */
@@ -913,7 +916,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   async function runCard(room: Room, card: Confirm, dest?: string): Promise<string> {
     let ok = true;
     let result = "";
-    const stop = halt(room.id, "build");
+    const stop = stopKey(room.id, "build");
     if (card.kind === "browse") {
       while (leadBrowser.has(room.id) && !stopped.has(stop)) await leadBrowser.get(room.id);
     }
@@ -987,8 +990,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   }
 
   /** 그 자리에서 답하는 AI를 멈춘다. 막 띄우는 중이면 뒤쪽이 아직 이 실행을 모른다. 알 때까지, 또는 스스로 끝날 때까지 다시 보낸다. */
-  async function stopLane(roomId: string, lane: "live" | "work"): Promise<void> {
-    const key = halt(roomId, lane === "live" ? "lead" : "build");
+  async function stopLane(roomId: string, lane: Lane): Promise<void> {
+    const key = stopKey(roomId, lane === "live" ? "lead" : "build");
     stopped.add(key);
     for (let live = states.get(roomId)?.[lane]; live && stopped.has(key); live = states.get(roomId)?.[lane]) {
       if (await backend.cancel(live.runId)) break;
@@ -1008,7 +1011,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 실행 카드는 실행 ID가 생기기 전에도 멈춤을 알아야 한다.
     const run = current.get(roomId)?.job.run;
     if (run) {
-      stopped.add(halt(roomId, "build"));
+      stopped.add(stopKey(roomId, "build"));
       jobs.delete(roomId);
       await later(roomId, gone);
       await backend.cancel(`confirm-${run.card.id}`);
