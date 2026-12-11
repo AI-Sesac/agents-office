@@ -89,119 +89,11 @@ export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated 
         <h2 id="new-room-title">새 방</h2>
         {/* 팀 방은 좌우 두 칸으로 편다: 왼쪽에 방의 정보, 오른쪽에 역할. 세로로 길어 스크롤하던 것을 한 화면에 담는다. */}
         <div className="new-cols">
-        <div className="new-col">
-        <label className="field">
-          <span>주제</span>
-          <input id="new-topic" autoFocus value={topic} onChange={(e) => setTopic(e.target.value)} />
-        </label>
-        {picked === null && (
-          <label className="field">
-            <span>폴더 이름</span>
-            <input id="new-folder-name" value={dir} onChange={(e) => setDirName(e.target.value)} aria-invalid={hangul} />
-          </label>
-        )}
-        <div className="field">
-          <span id="new-folder-label">폴더</span>
-          <div className="row">
-            <output id="new-folder" className="box path" aria-labelledby="new-folder-label">{showPath(folder)}</output>
-            <button className="with-icon" type="button" id="new-folder-pick" onClick={pick}><Glyph name="folder" size={16} />바꾸기</button>
-          </div>
-          {hangul && <p id="new-folder-error" className="problem" role="alert">폴더 경로에는 한글을 쓸 수 없습니다.</p>}
-        </div>
-        <div className="field">
-          <span id="new-mode-label">방식</span>
-          <div className="views" role="group" aria-labelledby="new-mode-label">
-            <button type="button" id="new-mode-team" aria-pressed={mode === "team"} onClick={() => setMode("team")}>팀</button>
-            <button type="button" id="new-mode-solo" aria-pressed={mode === "solo"} onClick={() => setMode("solo")}>1:1</button>
-          </div>
-        </div>
-        <fieldset className="field">
-          <legend>AI</legend>
-          <div className="checks">
-            {mode === "solo" && AIS.map((ai) => (
-              <label key={ai} className="pick">
-                <input type="radio" className={"radio " + ai} name="new-solo-ai" data-solo-ai={ai} checked={solo === ai} disabled={!found.includes(ai)} onChange={() => setChosen(ai)} />
-                <Who ai={ai} off={solo !== ai} />
-              </label>
-            ))}
-            {mode === "team" && AIS.map((ai) => {
-              const checked = on.includes(ai);
-              const missing = !found.includes(ai);
-              return (
-                <label key={ai} className="pick">
-                  <input
-                    type="checkbox"
-                    data-ai={ai}
-                    checked={checked}
-                    disabled={missing || (checked && on.length === 1)}
-                    onChange={() => setOff(checked ? [...off, ai] : off.filter((a) => a !== ai))}
-                  />
-                  <span className="tick"><Glyph name="check" size={16} /></span>
-                  <Who ai={ai} off={!checked} />
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
-        </div>
-        {mode === "team" && on.length > 0 && (
-          <div className="field new-col" id="new-roles">
-            <div className="row between">
-              <span>역할</span>
-              {editing ? (
-                // 고친 것은 그대로 두고 목록으로 돌아간다.
-                <span className="row">
-                  <button type="button" className="small" id="new-team-recommend" onClick={() => resetTeam(recommended(on))}>추천으로</button>
-                  <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>완료</button>
-                </span>
-              ) : (
-                <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>바꾸기</button>
-              )}
-            </div>
-            {editing ? (
-              <TeamTable id="new-team" team={team} setTeam={setTeam} catalog={catalog} />
-            ) : (
-              <div className="panel"><RoleList roles={team.roles} detail={(role) => roleDetail(team, role, catalog)} /></div>
-            )}
-          </div>
-        )}
+        <RoomFields topic={topic} setTopic={setTopic} picked={picked} dir={dir} setDirName={setDirName} hangul={hangul} folder={folder} pick={pick} mode={mode} setMode={setMode} solo={solo} found={found} setChosen={setChosen} on={on} off={off} setOff={setOff} />
+        {mode === "team" && on.length > 0 && <NewTeamRoles editing={editing} resetTeam={resetTeam} recommended={recommended} on={on} setEditing={setEditing} team={team} setTeam={setTeam} catalog={catalog} />}
         {mode === "solo" && solo && (
           // 1:1: 역할은 팀장 하나다. 바꾸기로 그 AI의 추론 수준과 모델을 고른다.
-          <div className="field new-col" id="new-roles">
-            <div className="row between">
-              <span>역할</span>
-              {editing ? (
-                <span className="row">
-                  <button type="button" className="small" id="new-solo-recommend" onClick={() => { setSoloLevel(recommendLevels().lead); setSoloModel(null); }}>추천으로</button>
-                  <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>완료</button>
-                </span>
-              ) : (
-                <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>바꾸기</button>
-              )}
-            </div>
-            <div className="panel">
-              <ul className="roles detailed">
-                <RoleRow role="lead" ai={solo} detail={roleDetail({ roles: all(solo), levels: all(soloShown), models: all(soloModel) }, "lead", catalog)} />
-              </ul>
-            </div>
-            {editing && (
-              <>
-                <label className="field">
-                  <span>추론 수준</span>
-                  <select id="new-solo-level" disabled={solo === "gemini"} value={soloShown} onChange={(e) => setSoloLevel(e.target.value as Level)}>
-                    {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
-                  </select>
-                </label>
-                <label className="field">
-                  <span>모델</span>
-                  <select id="new-solo-model" value={soloModel ?? ""} onChange={(e) => setSoloModel(e.target.value || null)}>
-                    <option value="">{["추천", modelName(solo, resolveModel(solo, soloShown, null, catalog), catalog)].filter(Boolean).join(": ")}</option>
-                    {catalog[solo].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
-                  </select>
-                </label>
-              </>
-            )}
-          </div>
+          <NewSoloRoles editing={editing} setSoloLevel={setSoloLevel} setSoloModel={setSoloModel} setEditing={setEditing} solo={solo} all={all} soloShown={soloShown} soloModel={soloModel} catalog={catalog} />
         )}
         </div>
         {failed && <p id="new-failed" className="problem" role="alert">방을 만들지 못했습니다.</p>}
@@ -211,5 +103,141 @@ export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated 
         </div>
       </form>
     </Veil>
+  );
+}
+
+function RoomFields({ topic, setTopic, picked, dir, setDirName, hangul, folder, pick, mode, setMode, solo, found, setChosen, on, off, setOff }: {
+  topic: string; setTopic: (topic: string) => void; picked: string | null; dir: string;
+  setDirName: (dir: string) => void; hangul: boolean; folder: string; pick: () => Promise<void>;
+  mode: ReturnType<typeof parseRoomMode>; setMode: (mode: ReturnType<typeof parseRoomMode>) => void;
+  solo: Ai | null; found: Ai[]; setChosen: (ai: Ai) => void; on: Ai[]; off: Ai[]; setOff: (off: Ai[]) => void;
+}) {
+  return (
+    <div className="new-col">
+    <label className="field">
+      <span>주제</span>
+      <input id="new-topic" autoFocus value={topic} onChange={(e) => setTopic(e.target.value)} />
+    </label>
+    {picked === null && (
+      <label className="field">
+        <span>폴더 이름</span>
+        <input id="new-folder-name" value={dir} onChange={(e) => setDirName(e.target.value)} aria-invalid={hangul} />
+      </label>
+    )}
+    <div className="field">
+      <span id="new-folder-label">폴더</span>
+      <div className="row">
+        <output id="new-folder" className="box path" aria-labelledby="new-folder-label">{showPath(folder)}</output>
+        <button className="with-icon" type="button" id="new-folder-pick" onClick={pick}><Glyph name="folder" size={16} />바꾸기</button>
+      </div>
+      {hangul && <p id="new-folder-error" className="problem" role="alert">폴더 경로에는 한글을 쓸 수 없습니다.</p>}
+    </div>
+    <div className="field">
+      <span id="new-mode-label">방식</span>
+      <div className="views" role="group" aria-labelledby="new-mode-label">
+        <button type="button" id="new-mode-team" aria-pressed={mode === "team"} onClick={() => setMode("team")}>팀</button>
+        <button type="button" id="new-mode-solo" aria-pressed={mode === "solo"} onClick={() => setMode("solo")}>1:1</button>
+      </div>
+    </div>
+    <fieldset className="field">
+      <legend>AI</legend>
+      <div className="checks">
+        {mode === "solo" && AIS.map((ai) => (
+          <label key={ai} className="pick">
+            <input type="radio" className={"radio " + ai} name="new-solo-ai" data-solo-ai={ai} checked={solo === ai} disabled={!found.includes(ai)} onChange={() => setChosen(ai)} />
+            <Who ai={ai} off={solo !== ai} />
+          </label>
+        ))}
+        {mode === "team" && AIS.map((ai) => {
+          const checked = on.includes(ai);
+          const missing = !found.includes(ai);
+          return (
+            <label key={ai} className="pick">
+              <input
+                type="checkbox"
+                data-ai={ai}
+                checked={checked}
+                disabled={missing || (checked && on.length === 1)}
+                onChange={() => setOff(checked ? [...off, ai] : off.filter((a) => a !== ai))}
+              />
+              <span className="tick"><Glyph name="check" size={16} /></span>
+              <Who ai={ai} off={!checked} />
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+    </div>
+  );
+}
+
+function NewTeamRoles({ editing, resetTeam, recommended, on, setEditing, team, setTeam, catalog }: {
+  editing: boolean; resetTeam: (team: Team) => void; recommended: (ais: Ai[]) => Team; on: Ai[];
+  setEditing: (editing: boolean) => void; team: Team; setTeam: (team: Team) => void; catalog: Catalog;
+}) {
+  return (
+    <div className="field new-col" id="new-roles">
+      <div className="row between">
+        <span>역할</span>
+        {editing ? (
+          // 고친 것은 그대로 두고 목록으로 돌아간다.
+          <span className="row">
+            <button type="button" className="small" id="new-team-recommend" onClick={() => resetTeam(recommended(on))}>추천으로</button>
+            <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>완료</button>
+          </span>
+        ) : (
+          <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>바꾸기</button>
+        )}
+      </div>
+      {editing ? (
+        <TeamTable id="new-team" team={team} setTeam={setTeam} catalog={catalog} />
+      ) : (
+        <div className="panel"><RoleList roles={team.roles} detail={(role) => roleDetail(team, role, catalog)} /></div>
+      )}
+    </div>
+  );
+}
+
+function NewSoloRoles({ editing, setSoloLevel, setSoloModel, setEditing, solo, all, soloShown, soloModel, catalog }: {
+  editing: boolean; setSoloLevel: (level: Level) => void; setSoloModel: (model: string | null) => void;
+  setEditing: (editing: boolean) => void; solo: Ai; all: <T>(value: T) => Record<Role, T>;
+  soloShown: Level; soloModel: string | null; catalog: Catalog;
+}) {
+  return (
+    <div className="field new-col" id="new-roles">
+      <div className="row between">
+        <span>역할</span>
+        {editing ? (
+          <span className="row">
+            <button type="button" className="small" id="new-solo-recommend" onClick={() => { setSoloLevel(recommendLevels().lead); setSoloModel(null); }}>추천으로</button>
+            <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>완료</button>
+          </span>
+        ) : (
+          <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>바꾸기</button>
+        )}
+      </div>
+      <div className="panel">
+        <ul className="roles detailed">
+          <RoleRow role="lead" ai={solo} detail={roleDetail({ roles: all(solo), levels: all(soloShown), models: all(soloModel) }, "lead", catalog)} />
+        </ul>
+      </div>
+      {editing && (
+        <>
+          <label className="field">
+            <span>추론 수준</span>
+            <select id="new-solo-level" disabled={solo === "gemini"} value={soloShown} onChange={(e) => setSoloLevel(e.target.value as Level)}>
+              {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span>모델</span>
+            <select id="new-solo-model" value={soloModel ?? ""} onChange={(e) => setSoloModel(e.target.value || null)}>
+              <option value="">{["추천", modelName(solo, resolveModel(solo, soloShown, null, catalog), catalog)].filter(Boolean).join(": ")}</option>
+              {catalog[solo].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
+            </select>
+          </label>
+        </>
+      )}
+    </div>
   );
 }
