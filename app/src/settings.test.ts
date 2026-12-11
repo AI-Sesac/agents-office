@@ -1,6 +1,6 @@
 import { memoryBackend } from "./backend";
 import { describe, expect, it } from "vitest";
-import { alertLabel, mcpAlert, mcpProblem, claudeToolPrefix, hookDetail, hookLabel, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
+import { alertLabel, mcpAlert, mcpFix, mcpProblem, claudeToolPrefix, hookDetail, hookLabel, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
 
 describe("설정 단축키", () => {
   const comma = { code: "Comma", key: ",", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
@@ -139,6 +139,19 @@ it.each([
 ] as const)("MCP 상태 %s의 경고는 켠 서버에만 적용한다", (state, expected) => {
   expect(mcpProblem({ on: true, state })).toBe(expected);
   expect(mcpProblem({ on: false, state })).toBe(false);
+});
+
+it.each([
+  ["claude", "user", "needs_auth", { kind: "note", text: "터미널에서 claude를 열고 /mcp에서 로그인합니다." }],
+  ["claude", "plugin", "needs_auth", { kind: "note", text: "터미널에서 claude를 열고 /mcp에서 로그인합니다." }],
+  ["claude", "connector", "needs_auth", { kind: "open", url: "https://claude.ai/settings/connectors" }],
+  ["codex", "user", "needs_auth", { kind: "login" }],
+  ["claude", "connector", "failed", { kind: "note", text: "서버를 실행하지 못했습니다. 쓰지 않으면 끕니다." }],
+  ["codex", "plugin", "failed", { kind: "note", text: "서버를 실행하지 못했습니다. 쓰지 않으면 끕니다." }],
+  ["claude", "user", "connected", null],
+  ["codex", "user", "unknown", null],
+] as const)("MCP 서버 %s / %s / %s에 맞는 조치를 고른다", (ai, source, state, expected) => {
+  expect(mcpFix(ai, { source, state })).toEqual(expected);
 });
 
 it("사용자 훅을 켰을 때만 MCP 목록 실패나 문제 서버를 알린다", () => {

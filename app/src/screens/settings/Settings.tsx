@@ -10,7 +10,7 @@ import { MOD_KEY } from "../../platform";
 import { savedNotify, saveNotify, TEST_NOTICE } from "../../notify";
 import { saveAuto, savedAuto, type AutoCheck } from "../../update";
 import { SIZE_EVENT, SIZE_STEPS, SYSTEM_NAME, THEMES, THEME_IDS, savedSize, sizeScale, stepSize, type SizeId, type ThemeMode } from "../../theme";
-import { alertLabel, allowLabel, groupAllows, HOOK_AIS, hookDetail, hookLabel, type HookAi, type HooksPending, MCP_AIS, mcpAlert, mcpProblem, mcpSourceLabel, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
+import { alertLabel, allowLabel, groupAllows, HOOK_AIS, hookDetail, hookLabel, type HookAi, type HooksPending, MCP_AIS, mcpAlert, mcpFix, mcpProblem, mcpSourceLabel, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
 import { RefreshButton } from "../../components/RefreshButton";
 import { Switch } from "../../components/Switch";
 import { Veil } from "../../components/Veil";
@@ -172,13 +172,47 @@ function HookSwitch({ backend, ai, id, on, setOn, pending, note }: {
   );
 }
 
-function McpSwitch({ ai, server, locked, ready, backend, saved }: {
-  ai: McpAi; server: McpServer; locked: boolean; ready: boolean; backend: Backend; saved: (on: boolean) => void;
+function McpSwitch({ ai, server, locked, ready, backend, saved, refresh }: {
+  ai: McpAi; server: McpServer; locked: boolean; ready: boolean; backend: Backend; saved: (on: boolean) => void; refresh: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [loginFailed, setLoginFailed] = useState(false);
+  const loginRun = useRef<string | null>(null);
+  const alert = ready && !locked && mcpProblem(server);
+  const fix = alert ? mcpFix(ai, server) : null;
   const detail = mcpSourceLabel(server);
   const label = detail ? server.name + " (" + detail + ")" : server.name;
+
+  useEffect(() => () => {
+    if (loginRun.current) void backend.cancel(loginRun.current).catch(() => {});
+    loginRun.current = null;
+  }, [backend]);
+
+  async function login() {
+    const active = loginRun.current;
+    if (active) {
+      await backend.cancel(active).catch(() => {});
+      return;
+    }
+    const runId = `mcp-login-${crypto.randomUUID()}`;
+    loginRun.current = runId;
+    setLoggingIn(true);
+    setLoginFailed(false);
+    try {
+      await backend.runCli({ runId, cmd: "codex", args: ["mcp", "login", server.name], prompt: "" }, () => {});
+    } catch (error) {
+      if (loginRun.current === runId && String(error) !== "cancelled") setLoginFailed(true);
+    } finally {
+      if (loginRun.current === runId) {
+        loginRun.current = null;
+        setLoggingIn(false);
+        refresh();
+      }
+    }
+  }
+
   async function toggle() {
     setBusy(true);
     setFailed(false);
@@ -192,15 +226,21 @@ function McpSwitch({ ai, server, locked, ready, backend, saved }: {
     }
   }
   return (
-    <div className="settings-item" data-alert={ready && !locked && mcpProblem(server) ? true : undefined}>
+    <div className="settings-item" data-alert={alert ? true : undefined}>
       <div className="settings-item-text">
         <div className="settings-item-label" title={label}>
           <span className="settings-item-name">{server.name}</span>
           {detail && <span className="settings-item-state">({detail})</span>}
         </div>
+        {fix?.kind === "note" && <p className="settings-desc">{fix.text}</p>}
+        {fix && loginFailed && <p className="fail settings-fail" role="alert">로그인을 완료하지 못했습니다.</p>}
         {failed && <p className="fail settings-fail" role="alert">MCP 설정을 저장하지 못했습니다.</p>}
       </div>
-      <Switch label={label} on={server.on} disabled={busy || locked} onToggle={() => void toggle()}
+      {fix?.kind === "open" && <button type="button" className="small" data-mcp-open={server.name} disabled={busy}
+        onClick={() => void backend.openLoginUrl(fix.url).catch(() => {})}>열기</button>}
+      {fix?.kind === "login" && <button type="button" className="small" data-mcp-login={server.name} disabled={busy}
+        onClick={() => void login()}>{loggingIn ? "취소" : "로그인"}</button>}
+      <Switch label={label} on={server.on} disabled={busy || locked || loggingIn} onToggle={() => void toggle()}
         data-mcp-ai={ai} data-mcp-name={server.name} />
     </div>
   );
@@ -243,17 +283,18 @@ function McpGroup({ ai, id, hooks, ready, backend, onMcp }: { ai: McpAi; id: str
   }, [ai, hooks, ready, servers, switches, failed, onMcp]);
 
   const name = MCP_AIS[ai];
+  const refresh = () => load(ai === "claude" ? { probe: true, fresh: true } : { fresh: true });
   return (
     <div id={id} className="settings-items" role="group" aria-label={name}>
       <div className="settings-item settings-mcp-head">
         <h4 className="settings-item-text">{name}{hooks === false ? " (사용자 훅 끔)" : ""}</h4>
         <RefreshButton data-mcp-refresh={ai} label={`${name} MCP 서버 새로 고침`} busy={loading} disabled={hooks !== true}
-          onClick={() => load(ai === "claude" ? { probe: true, fresh: true } : { fresh: true })} />
+          onClick={refresh} />
       </div>
       {loading && !servers && <span className="settings-empty" role="status">확인 중</span>}
       {servers?.length === 0 && <span className="settings-empty">없음</span>}
       {servers?.map((server) => (
-        <McpSwitch key={server.name} ai={ai} backend={backend} locked={hooks !== true} ready={ready}
+        <McpSwitch key={server.name} ai={ai} backend={backend} locked={hooks !== true} ready={ready} refresh={refresh}
           server={{ ...server, on: switches.get(server.name) ?? server.on }}
           saved={(on) => setSwitches((current) => new Map(current).set(server.name, on))} />
       ))}

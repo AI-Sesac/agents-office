@@ -4,11 +4,24 @@ self=$(cd "$(dirname "$0")" && pwd)
 mode=$(cat "$CODEX_HOME/office-e2e-mcp" 2>/dev/null)
 case "$1 $2" in
   "login status") exit 0 ;;
+  "mcp login")
+    [ "$mode" = auth ] && [ "$#" = 3 ] && [ "$3" = office-test-codex ] || exit 1
+    printf '%s\n' "$@" > "$CODEX_HOME/office-e2e-mcp-login-started"
+    case "$(cat "$CODEX_HOME/office-e2e-mcp-login-mode" 2>/dev/null)" in
+      fail) exit 1 ;;
+      wait) exec sleep 10 ;;
+    esac
+    : > "$CODEX_HOME/office-e2e-mcp-logged-in"
+    exit 0 ;;
   "plugin list") : > "$CODEX_HOME/office-e2e-plugin-called"; exec sleep 30 ;;
   "mcp list")
     case "$mode" in
       fail) exit 1 ;;
-      auth) printf '[%s]\n' '{"name":"office-test-codex","enabled":true,"transport":{"type":"stdio"},"auth_status":"not_logged_in"}'; exit 0 ;;
+      auth)
+        auth=not_logged_in
+        [ -f "$CODEX_HOME/office-e2e-mcp-logged-in" ] && auth=bearer_token
+        printf '[{"name":"office-test-codex","enabled":true,"transport":{"type":"stdio"},"auth_status":"%s"}]\n' "$auth"
+        exit 0 ;;
       plugin)
         user='{"name":"office-test-codex","enabled":true,"transport":{"type":"stdio"},"auth_status":"unsupported"}'
         extra='{"name":"office-test-plugin","enabled":true,"transport":{"type":"stdio"},"auth_status":"unsupported"}'

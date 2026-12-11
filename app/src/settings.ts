@@ -1,4 +1,4 @@
-import type { McpServer } from "./backend";
+import type { McpAi, McpServer } from "./backend";
 
 export function settingsKey(e: Pick<KeyboardEvent, "code" | "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, windows: boolean): boolean {
   if (e.altKey || e.shiftKey || (windows ? !e.ctrlKey || e.metaKey : !e.metaKey || e.ctrlKey)) return false;
@@ -46,6 +46,16 @@ export const MCP_AIS = { claude: "클로드", codex: "코덱스" } as const;
 
 export function mcpProblem(server: Pick<McpServer, "on" | "state">): boolean {
   return server.on && (server.state === "needs_auth" || server.state === "failed");
+}
+
+type McpFix = { kind: "note"; text: string } | { kind: "open"; url: string } | { kind: "login" };
+
+export function mcpFix(ai: McpAi, server: Pick<McpServer, "source" | "state">): McpFix | null {
+  if (server.state === "failed") return { kind: "note", text: "서버를 실행하지 못했습니다. 쓰지 않으면 끕니다." };
+  if (server.state !== "needs_auth") return null;
+  if (ai === "codex") return { kind: "login" };
+  if (server.source === "connector") return { kind: "open", url: "https://claude.ai/settings/connectors" };
+  return { kind: "note", text: "터미널에서 claude를 열고 /mcp에서 로그인합니다." };
 }
 
 export function mcpAlert(view: { hooks: boolean | null; servers: Pick<McpServer, "on" | "state">[] | null; failed: boolean }): boolean {

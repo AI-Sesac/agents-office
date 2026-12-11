@@ -876,6 +876,9 @@ test('코덱스 MCP 목록은 플러그인 조회 없이 바로 뜨고, 새로 �
 test('MCP 서버가 로그인을 기다리거나 연결에 실패하면 톱니바퀴, 제어 탭, 그 줄이 경고를 보이고 끄거나 고치면 사라진다', async ({ tauriPage: p }) => {
   const homes = { claude: process.env.OFFICE_E2E_CLAUDE_HOME, codex: process.env.OFFICE_E2E_CODEX_HOME };
   const mode = path.join(homes.codex, 'office-e2e-mcp');
+  const loginMode = path.join(homes.codex, 'office-e2e-mcp-login-mode');
+  const loginStarted = path.join(homes.codex, 'office-e2e-mcp-login-started');
+  const loggedIn = path.join(homes.codex, 'office-e2e-mcp-logged-in');
   const status = path.join(homes.claude, 'office-e2e-mcp-status');
   const hooks = path.join(homes.codex, 'hooks.json');
   const off = hooks + '.off';
@@ -886,6 +889,9 @@ test('MCP 서버가 로그인을 기다리거나 연결에 실패하면 톱니�
   const restoreTheme = shot ? await keep(p, 'office.theme') : null;
   const initial = [];
   const server = (ai) => `[data-mcp-name="office-test-${ai}"]`;
+  const login = '[data-mcp-login="office-test-codex"]';
+  const openConnector = '[data-mcp-open="claude.ai Office Test"]';
+  const row = (ai) => `#settings-mcp-${ai} .settings-item:has(${server(ai)})`;
   const refresh = (ai) => `[data-mcp-refresh="${ai}"]`;
   const alerts = (count) => expect.poll(() => p.count('[data-alert]')).toBe(count);
   const checkRow = async (ai, state, warning = true) => {
@@ -945,24 +951,55 @@ test('MCP 서버가 로그인을 기다리거나 연결에 실패하면 톱니�
     await expect(p.locator(server('codex'))).toHaveAttribute('aria-checked', 'false');
     expect(await p.count('[data-alert]')).toBe(0);
     await checkRow('codex', '로그인 필요', false);
+    expect(await p.count(login)).toBe(0);
     await p.click(server('codex'));
     await alerts(3);
 
     await p.click(codexHook);
     await alerts(0);
+    expect(await p.count(login)).toBe(0);
     await p.click(codexHook);
     await alerts(3);
-    fs.rmSync(mode);
-    await p.click(refresh('codex'));
+
+    fs.writeFileSync(loginMode, 'wait');
+    await expect(p.locator(login)).toHaveText('로그인');
+    await p.click(login);
+    await expect(p.locator(login)).toHaveText('취소');
+    await expect.poll(() => fs.existsSync(loginStarted)).toBe(true);
+    await p.click(login);
+    await expect(p.locator(login)).toHaveText('로그인');
+    expect(await p.count(`${row('codex')} .fail[role="alert"]`)).toBe(0);
+
+    fs.writeFileSync(loginMode, 'fail');
+    await p.click(login);
+    await expect(p.locator(`${row('codex')} .fail[role="alert"]`)).toHaveText('로그인을 완료하지 못했습니다.');
+    await expect(p.locator(login)).toHaveText('로그인');
+
+    fs.rmSync(loginMode);
+    await p.click(login);
     await alerts(0);
+    expect(await p.count(login)).toBe(0);
+    expect(fs.existsSync(loggedIn)).toBe(true);
+    expect(fs.readFileSync(loginStarted, 'utf8')).toBe('mcp\nlogin\noffice-test-codex\n');
+    fs.rmSync(loggedIn);
+    fs.rmSync(mode);
 
     for (const [value, detail] of [['failed', '연결 실패'], ['needs-auth', '로그인 필요']]) {
-      fs.writeFileSync(status, JSON.stringify([{ name: 'office-test-claude', source: 'user', status: value }]));
+      const servers = [{ name: 'office-test-claude', source: 'user', status: value }];
+      if (value === 'needs-auth') servers.push({ name: 'claude.ai Office Test', source: 'claudeai', status: value });
+      fs.writeFileSync(status, JSON.stringify(servers));
       await p.waitForSelector(refresh('claude') + ':enabled');
       await p.click(refresh('claude'));
       await checkRow('claude', detail);
-      await alerts(3);
+      await expect(p.locator(`${row('claude')} .settings-desc`)).toHaveText(value === 'failed'
+        ? '서버를 실행하지 못했습니다. 쓰지 않으면 끕니다.'
+        : '터미널에서 claude를 열고 /mcp에서 로그인합니다.');
+      await alerts(value === 'failed' ? 3 : 4);
     }
+    await expect(p.locator(openConnector)).toHaveText('열기');
+    expect(await p.count(`.settings-item:has(${openConnector}) .settings-desc`)).toBe(0);
+    await p.click(openConnector);
+    expect(await inv(p, 'open_login_url', { url: 'https://claude.ai/settings/connectors' })).toEqual({ ok: null });
     fs.rmSync(status);
     await p.click(refresh('claude'));
     await alerts(0);
@@ -976,6 +1013,7 @@ test('MCP 서버가 로그인을 기다리거나 연결에 실패하면 톱니�
     fs.rmSync(mode);
     await focusUntil(false);
   } finally {
+    for (const file of [loginMode, loginStarted, loggedIn]) fs.rmSync(file, { force: true });
     fs.rmSync(mode, { force: true });
     fs.rmSync(status, { force: true });
     fs.renameSync(off, hooks);
