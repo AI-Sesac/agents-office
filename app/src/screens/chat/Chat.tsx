@@ -123,41 +123,11 @@ export function Composer({ backend, room, drafts, busy, since, suggest, pull, re
 
   return (
     <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-      {skillHits.length > 0 && (
-        <ul className="at skills" id="slash-list" role="listbox">
-          {skillHits.map((s, i) => (
-            <li key={s.name} role="option" aria-selected={i === active % skillHits.length} data-skill={s.name} onMouseDown={(e) => { e.preventDefault(); pickSkill(s.name); }}>
-              <b>/{s.name}</b>
-              {s.description && <span>{s.description}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {skillHits.length === 0 && matches.length > 0 && (
-        <ul className="at" id="at-list" role="listbox">
-          {matches.map((n, i) => (
-            <li key={n} role="option" aria-selected={i === active % matches.length} data-file={n} onMouseDown={(e) => { e.preventDefault(); pickAt(n); }}>
-              <Glyph name={isImage(n) ? "image" : "file"} />
-              {fileName(n)}
-            </li>
-          ))}
-        </ul>
-      )}
+      {skillHits.length > 0 && <SkillChoices skillHits={skillHits} active={active} pickSkill={pickSkill} />}
+      {skillHits.length === 0 && matches.length > 0 && <FileChoices matches={matches} active={active} pickAt={pickAt} />}
       <div className="inbox">
-        {reply && (
-          <div className="replying" id="replying" data-reply-to={reply.id}>
-            <Glyph name="reply" size={18} />
-            <div><b>{speaker(reply)}</b><span>{snippet(reply)}</span></div>
-            <button type="button" className="bare" id="reply-cancel" aria-label="답글 취소" onClick={() => onReply(null)}>
-              <Glyph name="x" size={16} />
-            </button>
-          </div>
-        )}
-        {files.length > 0 && (
-          <div className="chips" id="chips">
-            {files.map((f) => <Chip key={f} path={f} onRemove={() => change((d) => ({ files: d.files.filter((x) => x !== f) }))} />)}
-          </div>
-        )}
+        {reply && <Replying reply={reply} onReply={onReply} />}
+        {files.length > 0 && <AttachmentChips files={files} change={change} />}
         <textarea
           id="msg"
           ref={input}
@@ -180,33 +150,88 @@ export function Composer({ backend, room, drafts, busy, since, suggest, pull, re
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
           }}
         />
-        <div className="row between">
-          <button type="button" id="attach" className="icon" aria-label="파일 넣기" onClick={async () => attach(await backend.pickFiles())}>
-            <Glyph name="plus" />
-          </button>
-          {!text && suggest && <kbd className="tab-hint" id="next-tab">Tab</kbd>}
-          <div className="row">
-            {/* 일하는 동안: 도는 표시, "작업 중", 흐른 시간. 대화를 위로 올려 읽는 중이어도 여기서 보인다. */}
-            {busy && since !== null && (
-              <span className="working" id="working">
-                <i className="dot s-working" />작업 중
-                <Elapsed key={since} since={since} />
-              </span>
-            )}
-            {busy && (
-              <button type="button" id="stop" className={"icon" + (body || files.length > 0 ? "" : " primary")} aria-label="멈추기" title="멈추기" onClick={onStop}>
-                <Glyph name="stop" />
-              </button>
-            )}
-            {(!busy || body || files.length > 0) && (
-              <button type="submit" id="send" className="icon primary" aria-label="보내기" disabled={!body && files.length === 0}>
-                <Glyph name="up" />
-              </button>
-            )}
-          </div>
-        </div>
+        <ComposerTools attach={attach} backend={backend} text={text} suggest={suggest} busy={busy} since={since} body={body} files={files} onStop={onStop} />
       </div>
     </form>
+  );
+}
+
+function SkillChoices({ skillHits, active, pickSkill }: { skillHits: Skill[]; active: number; pickSkill: (name: string) => void; }) {
+  return (
+    <ul className="at skills" id="slash-list" role="listbox">
+      {skillHits.map((s, i) => (
+        <li key={s.name} role="option" aria-selected={i === active % skillHits.length} data-skill={s.name} onMouseDown={(e) => { e.preventDefault(); pickSkill(s.name); }}>
+          <b>/{s.name}</b>
+          {s.description && <span>{s.description}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function FileChoices({ matches, active, pickAt }: { matches: string[]; active: number; pickAt: (path: string) => void; }) {
+  return (
+    <ul className="at" id="at-list" role="listbox">
+      {matches.map((n, i) => (
+        <li key={n} role="option" aria-selected={i === active % matches.length} data-file={n} onMouseDown={(e) => { e.preventDefault(); pickAt(n); }}>
+          <Glyph name={isImage(n) ? "image" : "file"} />
+          {fileName(n)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Replying({ reply, onReply }: { reply: Message; onReply: (m: Message | null) => void; }) {
+  return (
+    <div className="replying" id="replying" data-reply-to={reply.id}>
+      <Glyph name="reply" size={18} />
+      <div><b>{speaker(reply)}</b><span>{snippet(reply)}</span></div>
+      <button type="button" className="bare" id="reply-cancel" aria-label="답글 취소" onClick={() => onReply(null)}>
+        <Glyph name="x" size={16} />
+      </button>
+    </div>
+  );
+}
+
+function AttachmentChips({ files, change }: { files: string[]; change: (f: (d: Draft) => Partial<Draft>) => void; }) {
+  return (
+    <div className="chips" id="chips">
+      {files.map((f) => <Chip key={f} path={f} onRemove={() => change((d) => ({ files: d.files.filter((x) => x !== f) }))} />)}
+    </div>
+  );
+}
+
+function ComposerTools({ attach, backend, text, suggest, busy, since, body, files, onStop }: {
+  attach: (sources: string[]) => Promise<void>; backend: Backend; text: string; suggest: string | null;
+  busy: boolean; since: number | null; body: string; files: string[]; onStop: () => void;
+}) {
+  return (
+    <div className="row between">
+      <button type="button" id="attach" className="icon" aria-label="파일 넣기" onClick={async () => attach(await backend.pickFiles())}>
+        <Glyph name="plus" />
+      </button>
+      {!text && suggest && <kbd className="tab-hint" id="next-tab">Tab</kbd>}
+      <div className="row">
+        {/* 일하는 동안: 도는 표시, "작업 중", 흐른 시간. 대화를 위로 올려 읽는 중이어도 여기서 보인다. */}
+        {busy && since !== null && (
+          <span className="working" id="working">
+            <i className="dot s-working" />작업 중
+            <Elapsed key={since} since={since} />
+          </span>
+        )}
+        {busy && (
+          <button type="button" id="stop" className={"icon" + (body || files.length > 0 ? "" : " primary")} aria-label="멈추기" title="멈추기" onClick={onStop}>
+            <Glyph name="stop" />
+          </button>
+        )}
+        {(!busy || body || files.length > 0) && (
+          <button type="submit" id="send" className="icon primary" aria-label="보내기" disabled={!body && files.length === 0}>
+            <Glyph name="up" />
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
