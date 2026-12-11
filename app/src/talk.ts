@@ -44,6 +44,13 @@ type Lane = "live" | "work";
 const IDLE: TalkState = { live: null, work: null, problem: null };
 /** 그 역할이 도는 자리. 팀장은 live, 나머지는 작업(work)이다. */
 const laneOf = (role: Role): Lane => (role === "lead" ? "live" : "work");
+const newLive = (room: Room, role: Role): Live => ({ runId: crypto.randomUUID(), ai: room.roles[role], role, text: "", tool: null, detail: null, began: Date.now() });
+const currentRoom = (rooms: Room[], stale: Room) => rooms.find((room) => room.id === stale.id) ?? stale;
+
+function append<T>(map: Map<string, T[]>, id: string, items: T[]): void {
+  map.set(id, [...(map.get(id) ?? []), ...items]);
+}
+
 /** 팀장이 넘긴 일 하나. 방마다 차례로 돈다. depth는 사용자의 말 하나에서 지금까지 넘긴 횟수, approved는 승인된 합의안이다. */
 /** run은 승인한 실행 카드다(명령, 지우기, 내보내기 같은 것). 같은 폴더에서 만들기와 부딪치지 않게 작업 줄에서 돈다. */
 type Job = { id: string; handoff: Handoff | null; run?: { card: Confirm; dest?: string }; request: string; images: string[]; depth: number; approved: boolean };
@@ -111,6 +118,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   const leadBrowser = new Map<string, Promise<void>>();
   const workBrowser = new Map<string, Role>();
   const queues = new Map<string, Queued[]>();
+  const appNote = (roomId: string, body: string) =>
+    backend.addMessage({ id: crypto.randomUUID(), roomId, author: "app", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] });
   /** 거절돼 다른 모델로 답한 것을 이미 알린 것(AI:거절된 모델들). 같은 것을 턴마다 다시 알리지 않는다. */
   const told = new Set<string>();
   /**
@@ -122,7 +131,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (told.has(key)) return;
     told.add(key);
     const body = tr().record.modelFallback(tried.map((id) => modelName(ai, id, names)).join(", "), modelName(ai, used, names));
-    await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "app", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] });
+    await appNote(room.id, body);
     onChange(room.id, "log");
   }
   // 사용자의 말 하나에 묻지 않고 돌린 실행 카드의 수.
@@ -156,7 +165,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       const t = tr().record;
       const format = m.how === "link" ? t.ruleLink : m.how === "same" ? t.ruleSame : t.ruleCopy;
       const body = format(m.made, m.from);
-      await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "app", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] });
+      await appNote(room.id, body);
     }
     if (made.length) onChange(room.id, "log");
   }
@@ -253,6 +262,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     }
     void quiet(roomId);
   };
+  const endLane = (roomId: string, lane: Lane, problem: Problem | null, who: Ai | null, code: number | null) =>
+    set(roomId, problem ? { [lane]: null, problem, who: who ?? undefined, code: code ?? undefined } : { [lane]: null });
 
   /** AI를 한 번 띄워 끝까지 읽는다. */
   async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], model: string | null, silent = false) {
@@ -471,8 +482,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   async function ask(room: Room, role: Role, prompt: string, images: string[] = []): Promise<Said> {
     // 바로 보낼 말이 있으면 팀장을 더 띄우지 않는다. 지금까지 남은 말은 그대로 둔다.
     if (role === "lead" && steering.has(room.id)) throw new Steer();
-    const ai = room.roles[role];
-    const live: Live = { runId: crypto.randomUUID(), ai, role, text: "", tool: null, detail: null, began: Date.now() };
+    const live = newLive(room, role);
+    const { ai } = live;
     const stop = stopKey(room.id, role);
     set(room.id, { [laneOf(role)]: live, problem: null });
     const solo = room.mode === "solo";
@@ -617,7 +628,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const sends = role === "lead" ? parseKeys(r.raw) : [];
     if (sends.length) {
       const { missed } = await sendKeys(backend, room.id, sends);
-      keysSent.set(room.id, [...(keysSent.get(room.id) ?? []), ...missed]);
+      append(keysSent, room.id, missed);
     }
     return { raw: r.raw, text, blocked: r.blocked };
   }
@@ -673,14 +684,14 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     active.add(stale.id);
     hold(stale.id);
     // 기다리지 않고 바로 자리를 잡는다. 앞의 작업이 끝나고 팀장이 받기까지 쉬는 것으로 보이는 틈이 없게 하고, 둘이 함께 시작하지 않게 한다.
-    set(stale.id, { live: placeholder(stale, "lead") });
+    set(stale.id, { live: newLive(stale, "lead") });
     let problem: Problem | null = null;
     let who: Ai | null = null;
     let code: number | null = null;
     let room = stale;
     try {
       // 화면이 들고 있는 방은 낡았을 수 있다. 역할과 추론 수준는 저장된 것을 따른다.
-      room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
+      room = currentRoom(await backend.listRooms(), stale);
       await syncRules(room);
       // 붙인 파일은 글 뒤에 경로로 적어 건넨다. 이미지는 옵션으로 받는 AI를 위해 절대 경로도 함께 준다.
       // 답글이면 가리킨 말을 앞에 인용으로 적는다.
@@ -724,7 +735,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         const halted = stopped.has(room.id) || problem !== null;
         stopped.delete(room.id);
         steering.delete(room.id);
-        set(room.id, problem ? { live: null, problem, who: who ?? undefined, code: code ?? undefined } : { live: null });
+        endLane(room.id, "live", problem, who, code);
         // 계속 허용한 프로그램의 실행 카드는 묻지 않고 돌린다. 결과는 팀장이 받는다(그 흐름이 끝나면 쌓인 말을 보낸다).
         const auto = halted ? null : await allowedCard(room);
         const missed = keysSent.get(room.id);
@@ -746,13 +757,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     }
   }
 
-  /** 그 역할이 곧 답할 자리. AI를 띄우기 전까지 일하는 중으로 보인다. */
-  const placeholder = (room: Room, role: Role): Live => ({ runId: crypto.randomUUID(), ai: room.roles[role], role, text: "", tool: null, detail: null, began: Date.now() });
-
   /** 작업을 쌓고 돌린다. */
   function enqueue(room: Room, job: Omit<Job, "id">): void {
     active.add(room.id);
-    jobs.set(room.id, [...(jobs.get(room.id) ?? []), { ...job, id: crypto.randomUUID() }]);
+    append(jobs, room.id, [{ ...job, id: crypto.randomUUID() }]);
     failedJob.delete(room.id);
     onChange(room.id, "live");
     follow(room.id, pump(room));
@@ -770,7 +778,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     pumping.add(stale.id);
     const now = { job, began: Date.now(), before: null as FileStamp[] | null };
     current.set(stale.id, now);
-    if (job.handoff) set(stale.id, { work: placeholder(stale, job.handoff.to) });
+    if (job.handoff) set(stale.id, { work: newLive(stale, job.handoff.to) });
     let room = stale;
     const stop = stopKey(stale.id, "build");
     let problem: Problem | null = null;
@@ -778,7 +786,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     let code: number | null = null;
     let toLead = "";
     try {
-      room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
+      room = currentRoom(await backend.listRooms(), stale);
       if (job.run) toLead = await runCard(room, job.run.card, job.run.dest);
       else if (job.handoff) {
         now.before = await backend.folderState(room.folder);
@@ -802,10 +810,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       pumping.delete(room.id);
       current.delete(room.id);
       workBrowser.delete(room.id);
-      if (toLead && !halted) inbox.set(room.id, [...(inbox.get(room.id) ?? []), { first: toLead, request: job.request, images: job.images, depth: job.depth }]);
+      if (toLead && !halted) append(inbox, room.id, [{ first: toLead, request: job.request, images: job.images, depth: job.depth }]);
       // 팀장이 먼저 자리를 잡고 나서 작업의 자리를 비운다. 그 사이에 쉬는 것으로 보이지 않게 한다.
       if (!halted) follow(room.id, leadNext(room));
-      set(room.id, problem ? { work: null, problem, who: who ?? undefined, code: code ?? undefined } : { work: null });
+      endLane(room.id, "work", problem, who, code);
       // 멈추면 그때 기다리던 작업은 버렸으므로, 남은 것은 멈춘 뒤에 넘긴 것이다. 문제로 끝났으면 기다리게 둔다(다시를 누르면 돈다).
       if (!problem) follow(room.id, pump(room));
       release(room.id);
@@ -849,7 +857,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     byUser.delete(room.id);
     nexts.delete(room.id);
     if (states.get(room.id)?.live) {
-      queues.set(room.id, [...(queues.get(room.id) ?? []), { id: crypto.randomUUID(), body, attachments, replyTo }]);
+      append(queues, room.id, [{ id: crypto.randomUUID(), body, attachments, replyTo }]);
       onChange(room.id, "live");
       return;
     }
@@ -899,7 +907,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         const changed = before && after ? `\n${changeNote(before, after, "멈추기 전까지 바뀐 파일: 앱이 작업 전후의 폴더를 비교한 것")}` : "";
         await backend.finishConfirm(card.id, true, "");
         onChange(room.id, "log");
-        inbox.set(room.id, [...(inbox.get(room.id) ?? []), { first: resultPrompt(card, true, `작업을 멈췄다. 바뀐 파일은 그대로 있다.${changed}`), request: card.summary, images: [], depth: 0 }]);
+        append(inbox, room.id, [{ first: resultPrompt(card, true, `작업을 멈췄다. 바뀐 파일은 그대로 있다.${changed}`), request: card.summary, images: [], depth: 0 }]);
         await leadNext(room);
         await settled(room.id);
         return;
@@ -1084,8 +1092,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     async renew(stale: Room): Promise<void> {
       if (stale.kind === "sample") return;
       if (states.get(stale.id)?.live) return;
-      const room = (await backend.listRooms()).find((r) => r.id === stale.id) ?? stale;
-      const live: Live = { runId: crypto.randomUUID(), ai: room.roles.lead, role: "lead", text: "", tool: null, detail: null, began: Date.now() };
+      const room = currentRoom(await backend.listRooms(), stale);
+      const live = newLive(room, "lead");
       hold(room.id);
       set(room.id, { live, problem: null });
       let renewed = false;
