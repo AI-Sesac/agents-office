@@ -1,6 +1,8 @@
+import { koLogic } from "./ko-logic";
 import { koUi } from "./ko-ui";
 export const ko = {
   ...koUi,
+  ...koLogic,
   update: {
     checking: koUi.common.checking,
     latest: "최신 버전입니다.",

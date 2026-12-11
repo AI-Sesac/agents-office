@@ -1,3 +1,4 @@
+import { tr } from "./i18n/lang";
 import { claudeLoggedIn } from "./ai/claude";
 import type { Backend } from "./backend";
 import { AIS, AI_CMD, READY, type Ai } from "./roles";
@@ -5,7 +6,12 @@ import { AIS, AI_CMD, READY, type Ai } from "./roles";
 /** 연결됨 / 로그인 필요 / 계정 확인 필요 / 설치 필요. */
 export type AiStatus = "ok" | "login" | "verify" | "missing";
 export type Statuses = Record<Ai, AiStatus>;
-export const STATUS_NAME: Record<AiStatus, string> = { ok: "연결됨", login: "로그인 필요", verify: "계정 확인 필요", missing: "설치 필요" };
+export const STATUS_NAME: Record<AiStatus, string> = {
+  get ok() { return tr().connection.ok; },
+  get login() { return tr().connection.login; },
+  get verify() { return tr().connection.verify; },
+  get missing() { return tr().connection.missing; },
+};
 
 /** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
 export const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
@@ -102,7 +108,7 @@ export function installCommand(ai: Ai, windows: boolean): { cmd: string; args: s
 export function installSteps(ai: Ai, windows: boolean): { text: string; code?: string }[] {
   const url = INSTALL_SCRIPT[ai][windows ? "windows" : "mac"];
   const code = windows ? `irm ${url} | iex` : `curl -fsSL ${url} | ${ai === "codex" ? "sh" : "bash"}`;
-  return [{ text: windows ? "PowerShell에서 아래 명령을 실행합니다." : "터미널에서 아래 명령을 실행합니다.", code }, { text: "이 화면에서 다시 찾기를 누릅니다." }, { text: "로그인을 누릅니다." }];
+  return [{ text: windows ? tr().connection.installPowerShell : tr().connection.installTerminal, code }, { text: tr().connection.installFind }, { text: tr().connection.installLogin }];
 }
 
 /** 모든 AI의 상태. `onOne`은 AI 하나의 확인이 끝날 때마다 불린다. */

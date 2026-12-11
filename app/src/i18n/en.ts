@@ -1,8 +1,10 @@
+import { enLogic } from "./en-logic";
 import { enUi } from "./en-ui";
 import type { Dict } from "./ko";
 
 const english = {
   ...enUi,
+  ...enLogic,
   update: {
     checking: enUi.common.checking,
     latest: "Up to date.",

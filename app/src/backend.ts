@@ -1,3 +1,4 @@
+import { tr } from "./i18n/lang";
 import type { HookAi, HooksPending } from "./settings";
 import { browserOpenAddress, classifyBrowserAddress, type BrowserLook, type BrowserStatus, type BrowserStepResult } from "./browser";
 import type { Confirm } from "./confirm";
@@ -608,7 +609,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
       } else if (!tabs.has(roomId)) {
         return { ok: false, note: "no_tab" };
       }
-      return { ok: true, note: "실행했습니다." };
+      return { ok: true, note: tr().record.executed };
     },
     browserLook: async (roomId) => ({ url: tabs.get(roomId) ?? "", title: "", outline: "", console: [] }),
     browserCloseRoom: async (roomId) => { tabs.delete(roomId); },

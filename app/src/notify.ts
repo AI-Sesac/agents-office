@@ -2,7 +2,17 @@ import { tr } from "./i18n/lang";
 import { AI_NAME } from "./roles";
 import type { Ended, Problem } from "./talk";
 
-export const PROBLEM_NAME: Record<Problem, string> = { auth: "로그인 필요", limit: "한도 초과", server: "서버 오류", network: "연결 끊김", model: "쓸 수 있는 모델 없음", hook: "훅 실패", mcp: "MCP 서버 확인 실패", mcpTimeout: "MCP 서버 확인 시간 초과", failed: "응답을 받지 못했습니다" };
+export const PROBLEM_NAME: Record<Problem, string> = {
+  get auth() { return tr().connection.login; },
+  get limit() { return tr().limits.limit; },
+  get server() { return tr().problems.server; },
+  get network() { return tr().problems.network; },
+  get model() { return tr().problems.model; },
+  get hook() { return tr().problems.hook; },
+  get mcp() { return tr().problems.mcp; },
+  get mcpTimeout() { return tr().problems.mcpTimeout; },
+  get failed() { return tr().problems.failed; },
+};
 
 const NOTIFY_KEY = "office.notify";
 
@@ -29,7 +39,7 @@ export function noticeText(topic: string, { problem, who, cards }: Ended) {
     const name = PROBLEM_NAME[problem];
     return { title, body: who ? `${AI_NAME[who]}: ${name}` : name };
   }
-  return { title, body: cards ? "확인이 필요합니다." : "작업을 마쳤습니다." };
+  return { title, body: cards ? tr().notice.needsReview : tr().notice.finished };
 }
 
 export const TEST_NOTICE = { title: "Agent Office", get body() { return tr().settings.notifyBody; } };

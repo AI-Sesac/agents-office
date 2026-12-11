@@ -1,3 +1,4 @@
+import { tr } from "./i18n/lang";
 /**
  * 화면의 테마. 시스템을 따르거나(기본 라이트와 다크를 오간다), 색 구성 하나로 고정한다. 고른 것은 이 기기에 남긴다.
  * 색은 모두 여기서 정하고 <html>의 변수로 넣는다. styles.css는 그 변수만 쓴다.
@@ -22,7 +23,7 @@ export type Palette = {
 
 export const THEMES = {
   light: {
-    name: "라이트", kind: "light",
+    get name() { return tr().settings.themes.light; }, kind: "light",
     bg: "#ffffff", side: "#f4f5f6", sel: "#e4e7ea", ink: "#1c1f23", muted: "#59616b", line: "#dadde1", border: "#7f8791", off: "#b4bac1",
     office: ["#fdfaf5", "#f1ece4"], note: "#fcefd2",
     ansi: ["#1c1f23", "#b42318", "#1f7a4d", "#8a5300", "#2563eb", "#7c3aed", "#0e7490", "#59616b", "#59616b", "#d92d20", "#1f9d57", "#a15c07", "#3b82f6", "#8b5cf6", "#0891b2", "#1c1f23"],
@@ -38,7 +39,7 @@ export const THEMES = {
     ansi: ["#4c4f69", "#d20f39", "#2f7d1f", "#a8650a", "#1e66f5", "#c73fa6", "#11787e", "#5c5f77", "#6c6f85", "#d20f39", "#2f7d1f", "#a8650a", "#1e66f5", "#8839ef", "#11787e", "#4c4f69"],
   },
   dark: {
-    name: "다크", kind: "dark",
+    get name() { return tr().settings.themes.dark; }, kind: "dark",
     bg: "#17191c", side: "#1f2226", sel: "#2e333a", ink: "#e9ebee", muted: "#a2aab4", line: "#31363d", border: "#666e78", off: "#555c65",
     office: ["#353941", "#1d2024"], note: "#3a3122",
     ansi: ["#31363d", "#f47067", "#4cc38a", "#e3a64c", "#6ea8fe", "#b392f0", "#39c5cf", "#a2aab4", "#6b7480", "#ff938a", "#6bdc9f", "#f2c26b", "#91bfff", "#cbb2ff", "#56d4dd", "#e9ebee"],
@@ -84,7 +85,7 @@ export type ThemeId = keyof typeof THEMES;
 /** 고른 것: 시스템을 따르거나, 색 구성 하나. */
 export type ThemeMode = "system" | ThemeId;
 export const THEME_IDS = Object.keys(THEMES) as ThemeId[];
-export const SYSTEM_NAME = "시스템";
+export const SYSTEM_NAME = () => tr().settings.system;
 /** 테마가 바뀌면 창에 이 이름의 사건을 낸다. 색을 코드로 들고 있는 곳(터미널)이 듣는다. */
 export const THEME_EVENT = "office-theme";
 const KEY = "office.theme";

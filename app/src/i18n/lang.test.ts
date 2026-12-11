@@ -1,4 +1,10 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { span } from "../chatview";
+import { EMPTY } from "../models";
+import { noticeText } from "../notify";
+import { msgRef, parseRefs, roomRef } from "../ref";
+import { STATUS_NAME } from "../status";
+import { parseClaudeUsage } from "../usage";
+import { beforeEach, expect, it, vi } from "vitest";
 import { en } from "./en";
 import { ko } from "./ko";
 import { lang, locale, savedLang, setLang, subscribe, systemLang, tr } from "./lang";
@@ -12,11 +18,8 @@ beforeEach(() => {
     setItem: (key: string, value: string) => storage.set(key, value),
     removeItem: (key: string) => storage.delete(key),
   });
-  vi.stubGlobal("navigator", { languages: ["ko-KR"] });
   vi.stubGlobal("document", { documentElement: { lang: "" } });
 });
-
-afterEach(() => vi.unstubAllGlobals());
 
 it.each([
   [["ko"], "ko"], [["ko-KR"], "ko"], [["KO-kr"], "ko"],
@@ -49,12 +52,52 @@ it("동기화한 언어를 알리고 시스템으로 돌아갈 때 저장 값을
   expect(observed).toHaveBeenCalledTimes(2);
 });
 
+it("navigator가 없는 환경은 영어를 기본으로 쓴다", () => {
+  vi.stubGlobal("navigator", undefined);
+  expect(systemLang()).toBe("en");
+});
+
+it("언어를 바꾸면 상태, 시간, 알림과 이미 읽은 사용량·모델을 영어로 표시한다", () => {
+  const [window] = parseClaudeUsage("Current session: 27% used");
+  const [model] = EMPTY.claude;
+  expect(window.label).toBe("5시간");
+  expect(model.note).toBe("복잡한 작업과 일상 업무");
+  setLang("en");
+  expect(STATUS_NAME).toEqual({ ok: "Connected", login: "Login required", verify: "Verify account", missing: "Not installed" });
+  expect(span(8)).toBe("8s");
+  expect(span(72)).toBe("1 min 12s");
+  expect(noticeText("Demo", { problem: null, who: null, cards: 1 })).toEqual({ title: "Demo", body: "Confirmation required." });
+  expect(window.label).toBe("5 hr");
+  expect(model.note).toBe("Complex tasks and everyday work");
+});
+
+it("새 참조는 고른 언어로 쓰고 저장된 두 언어 형식을 모두 읽는다", () => {
+  const id = "1234567890ab";
+  const old = msgRef(id);
+  setLang("en");
+  expect(msgRef(id)).toBe("#message:12345678");
+  expect(roomRef(id)).toBe("#room:12345678");
+  expect(parseRefs(`${old} ${msgRef(id)} ${roomRef(id)}`)).toEqual([
+    { kind: "msg", key: "12345678", token: old },
+    { kind: "room", key: "12345678", token: roomRef(id) },
+  ]);
+  setLang("ko");
+  expect(parseRefs("#message:12345678 #방:12345678").map(({ kind }) => kind)).toEqual(["msg", "room"]);
+});
+
 const samples: Record<string, unknown[]> = {
   site: ["example.com"], revokeLabel: ["Demo", "Git"], morePlugins: ["Demo", 2],
   hookApproval: ["Demo"], mcpRefresh: ["Codex"], available: ["0.1.26"], progress: [50],
   removeFile: ["notes.txt"], usageOf: ["Codex", "Usage"], usageAt: ["2:38 PM"], loginTitle: ["Codex"],
   reasoningFor: ["Lead"], modelFor: ["Lead"], changeReviewer: ["Claude"], cardCount: [3], settingsShortcut: ["Ctrl"],
   chatUsagePercent: [50], terminalCount: [2], ref: ["Demo"], allowCommand: ["git"], messageNumber: [5], fileCount: [2],
+  seconds: [8], minutes: [1], hours: [5], days: [2], resetAfter: ["1 min"],
+  retry: ["Network", "1/3"], working: ["Claude"], cards: [2], otherRooms: [2], usage: ["Claude"],
+  previous: ["Opus"], legacy: ["Luna"], default: ["High"],
+  modelFallback: ["Opus", "Sonnet"], ruleLink: ["AGENTS.md", "CLAUDE.md"],
+  ruleSame: ["AGENTS.md", "CLAUDE.md"], ruleCopy: ["AGENTS.md", "CLAUDE.md"],
+  browserQuestion: ["example.com"], startedTerminal: [1], commandTimeout: [10],
+  title: ["0.1.26"], detail: [2],
 };
 
 function shape(value: unknown, key = ""): unknown {

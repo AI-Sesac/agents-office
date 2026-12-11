@@ -1,3 +1,5 @@
+import { tr } from "./i18n/lang";
+import { ko } from "./i18n/ko";
 import { ADAPTERS } from "./ai/adapter";
 import type { AiEvent } from "./ai/events";
 import { sdkRoot, type Reach } from "./ai/reach";
@@ -6,8 +8,8 @@ import type { Backend } from "./backend";
 import { BROWSER_STEP_MS, browserOpenAddress, classifyBrowserAddress, formatBrowserResult, MAX_BROWSER_BATCH_MS, MAX_BROWSER_ROUNDS, parseBrowser, stripBrowser, type BrowserLook } from "./browser";
 import { fileName, isImage, withFiles } from "./attach";
 import { EMPTY, modelName, nextModel, refuseModel, resolveModel, type Catalog } from "./models";
-import { ACTION, allowKey, parseConfirms, resultPrompt, shownKind, takesFiles, type Confirm } from "./confirm";
-import { AI_NAME, ROLE_NAME, WRITES, type Ai, type Role } from "./roles";
+import { ACTION, allowKey, parseConfirms, promptAction, resultPrompt, shownKind, takesFiles, type Confirm } from "./confirm";
+import { ROLE_NAME, WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
@@ -36,17 +38,6 @@ export function busyRooms(rooms: Room[] | null, state: (id: string) => TalkState
 }
 
 export type Ended = { problem: Problem | null; who: Ai | null; cards: number };
-
-const BROWSER_LABELS: Readonly<Record<string, string>> = {
-  open: "열기",
-  look: "확인",
-  click: "클릭",
-  type: "입력",
-  press: "키 입력",
-  wait: "대기",
-  shot: "화면 저장",
-  close: "닫기",
-};
 
 const IDLE: TalkState = { live: null, work: null, problem: null };
 /** 그 역할이 도는 자리. 팀장은 live, 나머지는 작업(work)이다. */
@@ -128,7 +119,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const key = `${ai}:${tried.join(",")}`;
     if (told.has(key)) return;
     told.add(key);
-    const body = `${tried.map((id) => modelName(ai, id, names)).join(", ")}: 이 계정으로 쓸 수 없어 ${modelName(ai, used, names)} 모델로 답했습니다.`;
+    const body = tr().record.modelFallback(tried.map((id) => modelName(ai, id, names)).join(", "), modelName(ai, used, names));
     await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "app", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] });
     onChange(room.id, "log");
   }
@@ -157,11 +148,12 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
    * 없는 이름을 원본의 바로가기로 만들고(안 되면 같은 파일, 그것도 안 되면 사본), 만든 것을 대화에 한 줄로 남긴다.
    * 사용자의 폴더에 앱이 파일을 만드는 유일한 경우다.
    */
-  const RULE_MADE = { link: "의 바로가기로", same: "와 같은 파일로", copy: "의 사본으로" } as const;
   async function syncRules(room: Room): Promise<void> {
     const made = await backend.syncRules(room.folder, room.ais).catch(() => []);
     for (const m of made) {
-      const body = `${m.made}를 ${m.from}${RULE_MADE[m.how] ?? RULE_MADE.copy} 만들었습니다.`;
+      const t = tr().record;
+      const format = m.how === "link" ? t.ruleLink : m.how === "same" ? t.ruleSame : t.ruleCopy;
+      const body = format(m.made, m.from);
       await backend.addMessage({ id: crypto.randomUUID(), roomId: room.id, author: "app", ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] });
     }
     if (made.length) onChange(room.id, "log");
@@ -185,7 +177,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const lines = ["[뒤에서 도는 작업: 앱이 알린다]"];
     if (now) {
       const min = Math.floor((Date.now() - now.began) / 60000);
-      lines.push(`- 지금: ${now.job.run ? `사용자가 승인한 ${ACTION[shownKind(now.job.run.card)]}을 하는 중` : w ? `${ROLE_NAME[w.role]}(${AI_NAME[w.ai]})가 일하는 중` : "다음 단계로 넘어가는 중"}. 시작한 지 ${min ? `${min}분` : "1분 안"}.${w?.tool ? ` 마지막 작업: ${w.tool}${w.detail ? ` ${w.detail}` : ""}` : ""}`);
+      lines.push(`- 지금: ${now.job.run ? `사용자가 승인한 ${promptAction(shownKind(now.job.run.card))}을 하는 중` : w ? `${ko.names[w.role]}(${ko.names[w.ai]})가 일하는 중` : "다음 단계로 넘어가는 중"}. 시작한 지 ${min ? `${min}분` : "1분 안"}.${w?.tool ? ` 마지막 작업: ${w.tool}${w.detail ? ` ${w.detail}` : ""}` : ""}`);
       lines.push(`- 맡긴 일: ${brief(taskOf(now.job))}`);
     }
     if (waiting.length) lines.push(`- 차례를 기다리는 작업 ${waiting.length}개:`, ...waiting.map((j) => `  - ${brief(taskOf(j))}`));
@@ -437,7 +429,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         break;
       }
       const verb = step.split(/\s/, 1)[0];
-      set(room.id, { [slot(role)]: Object.assign(live, { tool: "브라우저", detail: BROWSER_LABELS[verb] }), problem: null });
+      set(room.id, { [slot(role)]: Object.assign(live, { tool: ko.settings.browserTitle, detail: ko.browserSteps[verb as keyof typeof ko.browserSteps] }), problem: null });
       const address = browserOpenAddress(step);
       const target = address === null ? null : classifyBrowserAddress(address);
       if (address !== null && !target) {
@@ -454,7 +446,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       if (address !== null && target?.kind === "external" && result.note === `need_allow:${target.host}`) {
         if (role === "review") notes.push("open 실패: 검토는 계속 허용된 사이트만 열 수 있습니다.");
         else {
-          await addCard(room, { kind: "browse", summary: `${target.host} 사이트를 열까요?`, detail: address });
+          await addCard(room, { kind: "browse", summary: tr().record.browserQuestion(target.host), detail: address });
           notes.push("open 대기: 사용자 확인이 필요합니다.");
         }
       } else {
@@ -540,7 +532,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         let notes: string[];
         let look: BrowserLook | undefined;
         if (role === "lead" && worker) {
-          notes = [`지금 ${ROLE_NAME[worker]} 작업에서 브라우저를 쓰고 있습니다.`];
+          notes = [`지금 ${ko.names[worker]} 작업에서 브라우저를 쓰고 있습니다.`];
         } else {
           if (role === "lead") {
             if (!releaseBrowser) {
@@ -585,8 +577,8 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const cancelled = stopped.has(stop);
     // 검토가 판정 한 줄만 쓰면 보이는 글이 비어 검토의 말이 사라진다(가벼운 모델에서 있었다). 판정을 글로 남긴다.
     const bare = visible(r.raw);
-    const finalText = bare || (role === "review" && r.ok && /<verdict>/i.test(r.raw) ? (parseVerdict(r.raw) === "fix" ? "고칠 것이 있습니다." : "고칠 것이 없습니다.") : "");
-    const text = join([...earlier, finalText]) || (lastShot ? "화면을 확인했습니다." : "");
+    const finalText = bare || (role === "review" && r.ok && /<verdict>/i.test(r.raw) ? (parseVerdict(r.raw) === "fix" ? tr().record.needsFix : tr().record.passesReview) : "");
+    const text = join([...earlier, finalText]) || (lastShot ? tr().record.checkedScreen : "");
     // 멈추면 그때까지 흘러나온 글은 남긴다. 답이 끊겼을 때도 남기고 끊겼다고 적는다(cut). 긴 답이 통째로 사라지지 않게 한다.
     // 모델이 거절된 것, 이어가려던 대화가 사라진 것은 답이 시작되기 전의 일이라 남길 글이 없다.
     const cut = !r.ok && !cancelled;
@@ -948,7 +940,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
           const t = await backend.openTerm(room.id, room.folder, out);
           onChange(room.id, "terms");
           await new Promise((ok) => setTimeout(ok, termWaitMs));
-          result = `터미널 ${t.n}에서 실행 중이다.`;
+          result = tr().record.startedTerminal(t.n);
         } catch (e) {
           ok = false;
           result = String(e);
@@ -964,7 +956,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
           await backend.runCli({ runId, cmd: "sh", args: ["-lc", out], prompt: "", cwd: room.folder }, (l) => lines.push(l));
         } catch (e) {
           ok = false;
-          lines.push(late ? `[${Math.round(runLimitMs / 60000)}분이 지나 멈췄다]` : String(e));
+          lines.push(late ? tr().record.commandTimeout(Math.round(runLimitMs / 60000)) : String(e));
         } finally {
           clearTimeout(timer);
         }

@@ -7,16 +7,15 @@ import { ON_WINDOWS } from "../../platform";
 import { Veil } from "../../components/Veil";
 import { CloseButton } from "../../components/CloseButton";
 
-const HELP_DOCS = helpDocs(ON_WINDOWS);
-const HELP_KEYS = helpKeys(ON_WINDOWS);
-
 export function Help({ onClose, onTour }: { onClose: () => void; onTour: () => void }) {
   const t = useT();
   const [tab, setTab] = useState<HelpTab>("start");
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState<string | null>(null);
   const searching = query.trim().length > 0;
-  const results = useMemo(() => searching ? searchHelp(query, HELP_DOCS) : [], [query, searching]);
+  const docs = useMemo(() => helpDocs(ON_WINDOWS), [t]);
+  const keys = useMemo(() => helpKeys(ON_WINDOWS), [t]);
+  const results = useMemo(() => searching ? searchHelp(query, docs) : [], [query, searching, docs]);
   const body = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -77,7 +76,7 @@ export function Help({ onClose, onTour }: { onClose: () => void; onTour: () => v
                 ))}
               </ul> : <p role="status">{t.help.noResults}</p>
             ) : tab === "keys" ? (
-              HELP_KEYS.map(({ group, rows }) => (
+              keys.map(({ group, rows }) => (
                 <section className="help-keys" key={group}>
                   <h3 id={`${rows[0].id}-group`}>{group}</h3>
                   <table aria-labelledby={`${rows[0].id}-group`}>

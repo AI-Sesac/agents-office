@@ -1,9 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { clock, doing, entryScroll, filterMap, firstNew, keep, mapFrom, mapLayout, oneLine, span, spotOf, windowSlide } from "./chatview";
 import type { Message } from "./rooms";
-
-beforeEach(() => vi.stubGlobal("navigator", { languages: ["ko-KR"] }));
-afterEach(() => vi.unstubAllGlobals());
 
 const msg = (seq: number, author: "user" | "ai", body = `${seq}`): Message => ({ id: `m${seq}`, roomId: "r", seq, author, ai: author === "ai" ? "claude" : null, role: null, body, createdAt: "2026-12-01T05:38:00Z", attachments: [] });
 

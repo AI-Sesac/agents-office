@@ -1,3 +1,5 @@
+import { ko } from "./i18n/ko";
+import { tr } from "./i18n/lang";
 import { classifyBrowserAddress } from "./browser";
 
 /**
@@ -22,20 +24,32 @@ export type Confirm = {
 
 export const KINDS: ConfirmKind[] = ["delete", "export", "install", "uninstall", "publish", "pay", "run", "start", "plan", "halt", "browse"];
 /** 실행 버튼의 이름. */
-export const ACTION: Record<ConfirmKind, string> = { delete: "삭제", export: "내보내기", install: "설치", uninstall: "제거", publish: "올리기", pay: "결제", run: "실행", start: "실행", plan: "진행", halt: "멈추기", browse: "열기" };
+export const ACTION: Record<ConfirmKind, string> = {
+  get delete() { return tr().common.delete; },
+  get export() { return tr().confirmAction.export; },
+  get install() { return tr().confirmAction.install; },
+  get uninstall() { return tr().confirmAction.uninstall; },
+  get publish() { return tr().confirmAction.publish; },
+  get pay() { return tr().confirmAction.pay; },
+  get run() { return tr().confirmAction.run; },
+  get start() { return tr().confirmAction.run; },
+  get plan() { return tr().confirmAction.plan; },
+  get halt() { return tr().confirmAction.halt; },
+  get browse() { return tr().confirmAction.browse; },
+};
 /** 하면 어떻게 되는지 한 줄. */
 export const EFFECT: Record<ConfirmKind, string> = {
-  delete: "휴지통으로 이동합니다.",
-  export: "선택한 위치에 복사합니다.",
-  install: "이 컴퓨터에 설치됩니다.",
-  uninstall: "이 컴퓨터에서 제거됩니다.",
-  publish: "누구나 볼 수 있게 공개됩니다.",
-  pay: "과금이 됩니다.",
-  run: "제한 없이 이 컴퓨터에서 실행됩니다.",
-  start: "제한 없이 터미널에서 계속 실행됩니다.",
-  plan: "설계, 만들기, 검토를 이어서 진행합니다.",
-  browse: "AI가 이 사이트를 엽니다.",
-  halt: "지금 하는 작업을 멈추고, 기다리는 작업도 버립니다.",
+  get delete() { return tr().confirmEffect.delete; },
+  get export() { return tr().confirmEffect.export; },
+  get install() { return tr().confirmEffect.install; },
+  get uninstall() { return tr().confirmEffect.uninstall; },
+  get publish() { return tr().confirmEffect.publish; },
+  get pay() { return tr().confirmEffect.pay; },
+  get run() { return tr().confirmEffect.run; },
+  get start() { return tr().confirmEffect.start; },
+  get plan() { return tr().confirmEffect.plan; },
+  get browse() { return tr().confirmEffect.browse; },
+  get halt() { return tr().confirmEffect.halt; },
 };
 /**
  * 카드에 보일 종류. 설치로 온 것이라도 명령이 제거이면 제거로 보인다.
@@ -105,6 +119,11 @@ old/c.jpg
 - 확인을 구했다고 해서 된 것이 아니다. 결과가 오기 전에는 했다고 말하지 않는다.`;
 
 /** 실행 결과를 팀장에게 알리는 글. */
+export function promptAction(kind: ConfirmKind): string {
+  if (kind === "delete") return ko.common.delete;
+  return ko.confirmAction[kind === "start" ? "run" : kind];
+}
+
 export function resultPrompt(card: Pick<Confirm, "kind" | "summary" | "detail">, ok: boolean, result: string): string {
-  return `[확인 카드 결과: ${ok ? "사용자가 승인했고 실행됐다" : "사용자가 승인했지만 실행에 실패했다"}]\n물음: ${card.summary}\n종류: ${ACTION[shownKind(card)]}\n내용:\n${card.detail}${result ? `\n결과:\n${result}` : ""}\n\n사용자에게 결과를 알려 줘.`;
+  return `[확인 카드 결과: ${ok ? "사용자가 승인했고 실행됐다" : "사용자가 승인했지만 실행에 실패했다"}]\n물음: ${card.summary}\n종류: ${promptAction(shownKind(card))}\n내용:\n${card.detail}${result ? `\n결과:\n${result}` : ""}\n\n사용자에게 결과를 알려 줘.`;
 }

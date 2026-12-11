@@ -1,3 +1,4 @@
+import { tr } from "./i18n/lang";
 import start from "./help/start.md?raw";
 import rooms from "./help/rooms.md?raw";
 import chat from "./help/chat.md?raw";
@@ -8,14 +9,14 @@ import faq from "./help/faq.md?raw";
 import { shortcuts } from "./shortcuts";
 
 export const HELP_TABS = {
-  start: "시작하기",
-  rooms: "방과 팀",
-  chat: "대화와 파일",
-  confirm: "확인 카드",
-  office: "오피스",
-  settings: "설정과 업데이트",
-  keys: "단축키",
-  faq: "자주 묻는 질문",
+  get start() { return tr().helpTabs.start; },
+  get rooms() { return tr().helpTabs.rooms; },
+  get chat() { return tr().helpTabs.chat; },
+  get confirm() { return tr().helpTabs.confirm; },
+  get office() { return tr().helpTabs.office; },
+  get settings() { return tr().helpTabs.settings; },
+  get keys() { return tr().helpTabs.keys; },
+  get faq() { return tr().helpTabs.faq; },
 };
 
 export type HelpTab = keyof typeof HELP_TABS;
@@ -59,7 +60,7 @@ export function helpDocs(windows: boolean): HelpDoc[] {
   return [
     ...Object.entries(HELP_MANUAL).flatMap(([tab, entries]) => entries.map((entry) => ({ ...entry, tab: tab as HelpTab }))),
     ...helpKeys(windows).flatMap(({ rows }) => rows.map(({ label, keys, id }) => ({
-      title: label, text: keys.map((chord) => chord.join(" ")).join(" 또는 "), tab: "keys" as const, id,
+      title: label, text: keys.map((chord) => chord.join(" ")).join(` ${tr().help.or} `), tab: "keys" as const, id,
     }))),
     ...HELP_FAQ.flatMap(({ questions }) => questions.map((question) => ({ ...question, tab: "faq" as const }))),
   ];

@@ -1,9 +1,6 @@
 import { memoryBackend } from "./backend";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { allowLabel, alertLabel, mcpAlert, mcpFix, mcpProblem, claudeToolPrefix, hookDetail, hookLabel, mcpSourceLabel, groupAllows, parseRoomMode, settingsKey } from "./settings";
-
-beforeEach(() => vi.stubGlobal("navigator", { languages: ["ko-KR"] }));
-afterEach(() => vi.unstubAllGlobals());
 
 describe("설정 단축키", () => {
   const comma = { code: "Comma", key: ",", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };

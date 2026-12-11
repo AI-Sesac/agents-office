@@ -7,7 +7,7 @@ export type LangChoice = Lang | "system";
 const KEY = "office.lang";
 const listeners = new Set<() => void>();
 
-export function systemLang(languages: readonly string[] = navigator.languages): Lang {
+export function systemLang(languages: readonly string[] = globalThis.navigator?.languages ?? []): Lang {
   return languages[0]?.toLowerCase().startsWith("ko") ? "ko" : "en";
 }
 

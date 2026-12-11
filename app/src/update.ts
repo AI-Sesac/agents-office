@@ -107,7 +107,6 @@ export function next(state: UpdateState, event: UpdateEvent): UpdateState {
 
 type LineButton = { id: "update-run" | "update-retry" | "update-manual"; label: string; disabled?: boolean; title?: string };
 type UpdateLine = { text: string; buttons?: LineButton[]; percent?: number };
-const UPDATE = "업데이트";
 
 export function line(state: UpdateState, working: boolean, t: Dict["update"] = tr().update): UpdateLine | null {
   const manual: LineButton = { id: "update-manual", label: t.manual };
@@ -134,7 +133,13 @@ export function line(state: UpdateState, working: boolean, t: Dict["update"] = t
 }
 
 export function askCopy(state: Extract<UpdateState, { kind: "ask" }>) {
-  return { title: `v${state.ready.offer.version} 업데이트`, detail: `실행 중인 터미널 ${state.terms}개가 종료됩니다.`, cancel: "취소", confirm: UPDATE };
+  const t = tr();
+  return {
+    title: t.updateAsk.title(state.ready.offer.version),
+    detail: t.updateAsk.detail(state.terms),
+    cancel: t.common.cancel,
+    confirm: t.update.update,
+  };
 }
 
 export function createUpdater(backend: Backend) {

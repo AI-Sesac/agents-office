@@ -1,8 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { noticeText, savedNotify, saveNotify, shouldNotify, TEST_NOTICE } from "./notify";
-
-beforeEach(() => vi.stubGlobal("navigator", { languages: ["ko-KR"] }));
-afterEach(() => vi.unstubAllGlobals());
 
 describe("작업 알림", () => {
   const done = { problem: null, who: null, cards: 0 };

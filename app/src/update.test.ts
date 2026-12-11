@@ -1,9 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { memoryBackend } from "./backend";
 import { askCopy, autoPlan, createUpdater, line, next, parseAuto, percent, scheduleAuto, type UpdateState } from "./update";
-
-beforeEach(() => vi.stubGlobal("navigator", { languages: ["ko-KR"] }));
-afterEach(() => vi.unstubAllGlobals());
 
 const idle: UpdateState = { kind: "idle" };
 const offer = { version: "99.0.0", manualOnly: false };

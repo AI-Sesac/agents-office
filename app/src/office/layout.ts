@@ -1,3 +1,4 @@
+import { tr } from "../i18n/lang";
 /**
  * 오피스의 자리. 오피스는 한 번에 방 하나를 그린다. (docs/기획서.md 7.2)
  * 역할마다 책상 하나가 있다. AI가 하나뿐이어도 역할마다 대화를 따로 이어가므로(방, AI, 역할마다 세션 하나), 로봇도 역할마다 하나씩 앉는다.
@@ -16,7 +17,13 @@ import type { Room } from "../rooms";
  */
 export type SeatState = "working" | "done" | "waiting" | "sleep" | "off";
 /** 화면에 적는 상태 이름. */
-export const STATE_NAME: Record<SeatState, string> = { working: "진행 중", done: "완료", waiting: "대기", sleep: "슬립", off: "꺼짐" };
+export const STATE_NAME: Record<SeatState, string> = {
+  get working() { return tr().seat.working; },
+  get done() { return tr().seat.done; },
+  get waiting() { return tr().seat.waiting; },
+  get sleep() { return tr().seat.sleep; },
+  get off() { return tr().seat.off; },
+};
 /** 역할 하나의 자리. ai는 그 역할을 맡은 AI, x는 방의 가운데에서 본 책상의 자리다. */
 export type Seat = { role: Role; ai: Ai; state: SeatState; x: number };
 

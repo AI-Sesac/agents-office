@@ -1,4 +1,4 @@
-import { locale } from "./i18n/lang";
+import { locale, tr } from "./i18n/lang";
 import type { Backend } from "./backend";
 import { AI_NAME, type Ai } from "./roles";
 import { STATUS_NAME, type AiStatus } from "./status";
@@ -41,8 +41,15 @@ export function parseClaudeUsage(text: string, now = new Date()): Window[] {
     const m = /^\s*Current (session|week)(?:\s*\(([^)]+)\))?:\s*(\d+(?:\.\d+)?)%\s*used(.*)$/i.exec(line);
     if (!m) continue;
     const scope = m[2] && !/all models/i.test(m[2]) ? m[2] : null;
-    const label = m[1].toLowerCase() === "session" ? "5시간" : scope ? `주간 (${scope})` : "주간";
-    out.push({ label, used: Number(m[3]), resetsAt: /resets/i.test(m[4]) ? parseReset(m[4], now) : null });
+    const session = m[1].toLowerCase() === "session";
+    out.push({
+      get label() {
+        const t = tr();
+        return session ? t.format.hours(5) : scope ? `${t.limits.weekly} (${scope})` : t.limits.weekly;
+      },
+      used: Number(m[3]),
+      resetsAt: /resets/i.test(m[4]) ? parseReset(m[4], now) : null,
+    });
   }
   return out;
 }
@@ -57,18 +64,31 @@ export function claudePlan(json: string): string | null {
   }
 }
 
-const windowName = (mins: number) => (mins === 300 ? "5시간" : mins === 10080 ? "주간" : mins % 1440 === 0 ? `${mins / 1440}일` : `${Math.round(mins / 60)}시간`);
+const windowName = (mins: number) => {
+  const t = tr();
+  if (mins === 10080) return t.limits.weekly;
+  return mins % 1440 === 0 ? t.format.days(mins / 1440) : t.format.hours(Math.round(mins / 60));
+};
+
+const fiveHourWindow = (w: { windowDurationMins: unknown }) => Math.round(Number(w.windowDurationMins) / 60) === 5;
 
 /** `account/rateLimits/read`의 결과. primary와 secondary 창, 플랜, 크레딧. */
 export function parseCodexLimits(result: any): Usage {
   const r = result?.rateLimits ?? {};
   const windows = [r.primary, r.secondary]
     .filter((w) => w && typeof w.usedPercent === "number")
-    .map((w): Window => ({ label: windowName(Number(w.windowDurationMins)), used: w.usedPercent, resetsAt: typeof w.resetsAt === "number" ? w.resetsAt * 1000 : null }))
-    .sort((a, b) => (a.label === "5시간" ? -1 : b.label === "5시간" ? 1 : 0));
+    .sort((a, b) => (fiveHourWindow(a) ? -1 : fiveHourWindow(b) ? 1 : 0))
+    .map((w): Window => {
+      const minutes = Number(w.windowDurationMins);
+      return {
+        get label() { return windowName(minutes); },
+        used: w.usedPercent,
+        resetsAt: typeof w.resetsAt === "number" ? w.resetsAt * 1000 : null,
+      };
+    });
   const plan = typeof r.planType === "string" && r.planType ? r.planType[0].toUpperCase() + r.planType.slice(1) : null;
-  const balance = r.credits && !r.credits.unlimited && r.credits.balance != null ? Math.floor(Number(r.credits.balance)).toLocaleString(locale()) : null;
-  return { plan, windows, credits: balance };
+  const balance = r.credits && !r.credits.unlimited && r.credits.balance != null ? Math.floor(Number(r.credits.balance)) : null;
+  return { plan, windows, get credits() { return balance?.toLocaleString(locale()) ?? null; } };
 }
 
 const NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, "twenty-four": 24 };
@@ -79,12 +99,13 @@ const NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, fiv
  */
 export function agyWindowName(name: string): string {
   const n = name.trim();
-  if (/weekly/i.test(n)) return "주간";
-  if (/daily/i.test(n)) return "1일";
-  if (/monthly/i.test(n)) return "한 달";
+  const t = tr();
+  if (/weekly/i.test(n)) return t.limits.weekly;
+  if (/daily/i.test(n)) return t.limits.daily;
+  if (/monthly/i.test(n)) return t.limits.monthly;
   const hours = /(\d+|[a-z]+(?:-[a-z]+)?)[ -]hours?\b/i.exec(n);
   const h = hours ? Number(hours[1]) || NUMBERS[hours[1].toLowerCase()] : NaN;
-  if (h > 0) return h % 24 === 0 ? `${h / 24}일` : `${h}시간`;
+  if (h > 0) return h % 24 === 0 ? t.format.days(h / 24) : t.format.hours(h);
   return n.replace(/\s*(limit\s*)?remaining$/i, "").trim() || n;
 }
 
@@ -93,10 +114,15 @@ export function parseAgyUsage(text: string): Window[] {
   const rows = text.split("\n").map((l) => l.split("\t")).filter((c) => c.length >= 3 && /%/.test(c[2]));
   return rows.map((c) => {
     const left = Number(c[2].replace("%", ""));
-    const kind = agyWindowName(c[1]);
     const group = c[0].trim().replace(/^Gemini Models$/i, "");
     const at = c[3] ? Date.parse(c[3].trim()) : NaN;
-    return { label: group && rows.length > 1 ? `${kind} (${group})` : kind, used: Math.max(0, Math.min(100, 100 - left)), resetsAt: Number.isNaN(at) ? null : at };
+    return {
+      get label() {
+        const kind = agyWindowName(c[1]);
+        return group && rows.length > 1 ? `${kind} (${group})` : kind;
+      },
+      used: Math.max(0, Math.min(100, 100 - left)), resetsAt: Number.isNaN(at) ? null : at,
+    };
   });
 }
 
@@ -107,15 +133,17 @@ export const topWindow = (u: Usage | null | undefined): Window | null => (u?.win
 export function untilReset(at: number | null, now = Date.now()): string {
   if (at === null) return "";
   const min = Math.max(0, Math.round((at - now) / 60000));
-  if (min < 60) return `${min}분 후 초기화`;
+  const t = tr().format;
+  if (min < 60) return t.resetAfter(t.minutes(min));
   const h = Math.floor(min / 60);
-  if (h < 24) return min % 60 ? `${h}시간 ${min % 60}분 후 초기화` : `${h}시간 후 초기화`;
-  return h % 24 ? `${Math.floor(h / 24)}일 ${h % 24}시간 후 초기화` : `${h / 24}일 후 초기화`;
+  if (h < 24) return t.resetAfter(min % 60 ? `${t.hours(h)} ${t.minutes(min % 60)}` : t.hours(h));
+  const days = t.days(Math.floor(h / 24));
+  return t.resetAfter(h % 24 ? `${days} ${t.hours(h % 24)}` : days);
 }
 
 /** 80% 이상은 경고색, 100%는 한도 초과. */
 export const level = (used: number) => (used >= 100 ? "full" : used >= 80 ? "high" : "");
-export const pct = (used: number) => (used >= 100 ? "한도 초과" : `${Math.round(used)}%`);
+export const pct = (used: number) => (used >= 100 ? tr().limits.limit : `${Math.round(used)}%`);
 
 type AiBrief = {
   kind: "ok" | "off" | "checking";
@@ -130,16 +158,16 @@ export function aiBrief(ai: Ai, status: AiStatus | undefined, usage: Usage | nul
   const name = AI_NAME[ai];
   const empty = { used: null, pct: null, window: null };
   if (!status || status === "ok" && usage === undefined) {
-    const title = `${name}: 확인 중`;
-    return { ...empty, kind: "checking", label: status ? `${name} 사용량` : title, title };
+    const title = `${name}: ${tr().common.checking}`;
+    return { ...empty, kind: "checking", label: status ? tr().bar.usage(name) : title, title };
   }
   if (status !== "ok") {
     const title = `${name}: ${STATUS_NAME[status]}`;
     return { ...empty, kind: "off", label: title, title };
   }
-  const label = `${name} 사용량`;
+  const label = tr().bar.usage(name);
   const w = topWindow(usage);
-  if (!w) return { ...empty, kind: "ok", label, title: `${name}: 연결됨` };
+  if (!w) return { ...empty, kind: "ok", label, title: `${name}: ${STATUS_NAME.ok}` };
   const percent = pct(w.used);
   const reset = untilReset(w.resetsAt, now);
   return {

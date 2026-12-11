@@ -73,7 +73,8 @@ beforeAll(() => {
         hookViolations.push(edge);
       }
       if (inOffice && relative && !targetsOffice && !["icons", "roles", "rooms"].includes(module)
-        && !(file === "office/Office.tsx" && module === "hooks/useT")) {
+        && !(file === "office/Office.tsx" && module === "hooks/useT")
+        && !(file === "office/layout.ts" && module === "i18n/lang")) {
         violations.officeOutbound.push(edge);
       }
       if (!inOffice && targetsOffice && !["office/Office", "office/layout"].includes(module)) {

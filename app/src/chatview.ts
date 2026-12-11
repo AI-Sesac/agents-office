@@ -1,4 +1,5 @@
-import { locale } from "./i18n/lang";
+import { ko } from "./i18n/ko";
+import { locale, tr } from "./i18n/lang";
 import { down, up, type Win } from "./chatwindow";
 import type { Live } from "./talk";
 import type { Message } from "./rooms";
@@ -22,10 +23,15 @@ export function clock(iso: string, now = new Date(), full = false): string {
 /** 걸린 시간. "8초", "1분 12초", "1시간 3분". */
 export function span(sec: number): string {
   const s = Math.max(0, Math.round(sec));
-  if (s < 60) return `${s}초`;
-  if (s < 3600) return s % 60 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${s / 60}분`;
+  const t = tr().format;
+  if (s < 60) return t.seconds(s);
+  if (s < 3600) {
+    const minutes = t.minutes(Math.floor(s / 60));
+    return s % 60 ? `${minutes} ${t.seconds(s % 60)}` : minutes;
+  }
+  const hours = t.hours(Math.floor(s / 3600));
   const m = Math.floor((s % 3600) / 60);
-  return m ? `${Math.floor(s / 3600)}시간 ${m}분` : `${s / 3600}시간`;
+  return m ? `${hours} ${t.minutes(m)}` : hours;
 }
 
 /**
@@ -34,17 +40,26 @@ export function span(sec: number): string {
  */
 export function doing(live: Pick<Live, "text" | "tool" | "detail" | "retry" | "hook">): string {
   // CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이다. 길면 몇 분이 걸려, 멈춘 것이 아님을 알린다.
-  if (live.retry) return `${live.retry.network ? "연결 끊김" : `서버 오류${live.retry.code ? ` (${live.retry.code})` : ""}`}: 다시 시도 중 (${live.retry.attempt}${live.retry.max ? `/${live.retry.max}` : ""})`;
-  if (live.hook) return "훅 실행 중";
-  if (!live.tool) return live.text ? "" : "생각 중";
+  const t = tr();
+  if (live.retry) {
+    const { network, code, attempt, max } = live.retry;
+    const reason = network ? t.problems.network : `${t.problems.server}${code ? ` (${code})` : ""}`;
+    return t.live.retry(reason, max ? `${attempt}/${max}` : String(attempt));
+  }
+  if (live.hook) return t.live.hook;
+  if (!live.tool) return live.text ? "" : t.live.thinking;
   const what =
-    /^(Read|Grep|Glob|LS)$/.test(live.tool) ? "읽는 중"
-    : /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(live.tool) ? "고치는 중"
-    : /^Web/.test(live.tool) ? "찾는 중"
-    : live.tool === "브라우저" ? "브라우저 조작 중"
-    : live.tool === "Bash" ? "명령 실행 중"
-    : "작업 중";
-  return live.detail ? `${what}: ${live.detail}` : what;
+    /^(Read|Grep|Glob|LS)$/.test(live.tool) ? t.live.reading
+    : /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(live.tool) ? t.live.editing
+    : /^Web/.test(live.tool) ? t.live.searching
+    : live.tool === ko.settings.browserTitle ? t.live.browser
+    : live.tool === "Bash" ? t.live.command
+    : t.chat.working;
+  const step = live.tool === ko.settings.browserTitle
+    ? (Object.keys(ko.browserSteps) as (keyof typeof ko.browserSteps)[]).find((key) => ko.browserSteps[key] === live.detail)
+    : undefined;
+  const detail = step ? t.browserSteps[step] : live.detail;
+  return detail ? `${what}: ${detail}` : what;
 }
 
 /** 마지막으로 본 순번(seen) 뒤에 온 AI의 첫 말. 그 앞에 "새 메시지" 선을 긋는다. 본 적 없는 방이면 null. */

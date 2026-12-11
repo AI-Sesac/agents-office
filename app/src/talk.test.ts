@@ -142,6 +142,18 @@ describe("대화", () => {
     expect(await bodies()).toContain("app:GEMINI.md를 AGENTS.md의 사본으로 만들었습니다.");
   });
 
+  it("새 앱 알림은 고른 언어로 저장하고 앞서 저장한 알림은 유지한다", async () => {
+    const { backend, talk, bodies } = await setup(good);
+    backend.syncRules = async () => [{ made: "AGENTS.md", from: "CLAUDE.md", how: "link" }];
+    await talk.say(room, "첫 말");
+    vi.stubGlobal("navigator", { languages: ["en-US"] });
+    await talk.say(room, "둘째 말");
+    expect((await bodies()).filter((body) => body.startsWith("app:"))).toEqual([
+      "app:AGENTS.md를 CLAUDE.md의 바로가기로 만들었습니다.",
+      "app:Created AGENTS.md as a shortcut to CLAUDE.md.",
+    ]);
+  });
+
   it("방의 폴더에서, 팀장의 권한과 추론 수준로 띄운다", async () => {
     const { backend, talk } = await setup(good);
     await talk.say(room, "첫째 줄 \"따옴표\"\n둘째 줄 $HOME");

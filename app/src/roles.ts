@@ -1,3 +1,4 @@
+import { tr } from "./i18n/lang";
 export type Ai = "claude" | "codex" | "gemini";
 export type Role = "lead" | "design" | "build" | "review";
 export type Roles = Record<Role, Ai>;
@@ -5,8 +6,17 @@ export type Roles = Record<Role, Ai>;
 export const AIS: Ai[] = ["claude", "codex", "gemini"];
 export const ROLES: Role[] = ["lead", "design", "build", "review"];
 /** 화면에 쓰는 이름 (docs/기획서.md 5장). */
-export const AI_NAME: Record<Ai, string> = { claude: "클로드", codex: "코덱스", gemini: "제미나이" };
-export const ROLE_NAME: Record<Role, string> = { lead: "팀장", design: "설계", build: "만들기", review: "검토" };
+export const AI_NAME: Record<Ai, string> = {
+  get claude() { return tr().names.claude; },
+  get codex() { return tr().names.codex; },
+  get gemini() { return tr().names.gemini; },
+};
+export const ROLE_NAME: Record<Role, string> = {
+  get lead() { return tr().names.lead; },
+  get design() { return tr().names.design; },
+  get build() { return tr().names.build; },
+  get review() { return tr().names.review; },
+};
 /** AI를 띄우는 명령. 제미나이는 Antigravity CLI다. */
 export const AI_CMD: Record<Ai, string> = { claude: "claude", codex: "codex", gemini: "agy" };
 /** 대화가 붙어 있는 AI. */
@@ -18,13 +28,19 @@ export const WRITES: Role[] = ["build"];
 export type Level = "low" | "medium" | "high" | "xhigh" | "max";
 export type Levels = Record<Role, Level>;
 export const LEVELS: Level[] = ["low", "medium", "high", "xhigh", "max"];
-export const LEVEL_NAME: Record<Level, string> = { low: "낮음", medium: "중간", high: "높음", xhigh: "매우 높음", max: "최대" };
+export const LEVEL_NAME: Record<Level, string> = {
+  get low() { return tr().names.low; },
+  get medium() { return tr().names.medium; },
+  get high() { return tr().names.high; },
+  get xhigh() { return tr().names.xhigh; },
+  get max() { return tr().names.max; },
+};
 /** 추천: 지시를 내리는 쪽과 확인하는 쪽은 높음, 지시대로 만드는 쪽은 중간. 매우 높음과 최대는 한도를 빨리 써서 추천하지 않는다. */
 export const recommendLevels = (): Levels => ({ lead: "high", design: "high", build: "medium", review: "high" });
 
 /** 방에서 켠 AI 목록으로 역할 추천을 만든다. 빈 역할이 생기지 않고, AI가 둘 이상이면 만들기와 검토가 서로 다른 AI다. (docs/기획서.md 6.3 추천 규칙) */
 export function recommendRoles(on: Ai[]): Roles {
-  if (on.length === 0) throw new Error("AI가 하나는 켜져 있어야 합니다");
+  if (on.length === 0) throw new Error(tr().names.needAi);
   const has = (a: Ai) => on.includes(a);
   if (on.length === 1) return { lead: on[0], design: on[0], build: on[0], review: on[0] };
   if (has("claude") && has("codex") && has("gemini")) return { lead: "claude", design: "claude", build: "codex", review: "gemini" };

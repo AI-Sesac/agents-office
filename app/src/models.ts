@@ -1,3 +1,4 @@
+import { tr } from "./i18n/lang";
 import type { Backend } from "./backend";
 import { LEVEL_NAME, type Ai, type Level, type Role } from "./roles";
 import type { Room } from "./rooms";
@@ -22,14 +23,14 @@ export type Catalog = Record<Ai, ModelOption[]>;
 // 새 모델이 나와도 앱의 목록을 고치기 전에는 여기 적힌 판으로 돈다(2026-12-07, 대표님 결정). 여덟 이름 모두 CLI 2.1.337에서 실제로 불러 확인했다.
 // 이 구독으로 쓸 수 없거나 없어진 모델이면 모델 없이 한 번 더 띄운다(talk.ts).
 const CLAUDE: ModelOption[] = [
-  { id: "claude-opus-5-5", name: "Opus 5.5", note: "복잡한 작업과 일상 업무" },
-  { id: "claude-fable-5-2", name: "Fable 5.2", note: "최고 난도 작업" },
-  { id: "claude-sonnet-5-5", name: "Sonnet 5.5", note: "단순 작업에 효율적" },
-  { id: "claude-haiku-5-5", name: "Haiku 5.5", note: "빠른 응답" },
-  { id: "claude-opus-5", name: "Opus 5", note: "복잡한 작업과 일상 업무 (이전 세대)" },
-  { id: "claude-fable-5-1", name: "Fable 5.1", note: "최고 난도 작업 (이전 세대)" },
-  { id: "claude-sonnet-5", name: "Sonnet 5", note: "단순 작업에 효율적 (이전 세대)" },
-  { id: "claude-haiku-4-5", name: "Haiku 4.5", note: "빠른 응답 (이전 세대)" },
+  { id: "claude-opus-5-5", name: "Opus 5.5", get note() { return tr().model.opus; } },
+  { id: "claude-fable-5-2", name: "Fable 5.2", get note() { return tr().model.fable; } },
+  { id: "claude-sonnet-5-5", name: "Sonnet 5.5", get note() { return tr().model.sonnet; } },
+  { id: "claude-haiku-5-5", name: "Haiku 5.5", get note() { return tr().model.haiku; } },
+  { id: "claude-opus-5", name: "Opus 5", get note() { const t = tr().model; return t.previous(t.opus); } },
+  { id: "claude-fable-5-1", name: "Fable 5.1", get note() { const t = tr().model; return t.previous(t.fable); } },
+  { id: "claude-sonnet-5", name: "Sonnet 5", get note() { const t = tr().model; return t.previous(t.sonnet); } },
+  { id: "claude-haiku-4-5", name: "Haiku 4.5", get note() { const t = tr().model; return t.previous(t.haiku); } },
 ];
 /** 전에는 클로드의 모델을 별칭으로 저장했다. 저장된 별칭은 판을 고정하던 때의 최신 판으로 읽는다. */
 const CLAUDE_ALIAS: Record<string, string> = { opus: "claude-opus-5-5", fable: "claude-fable-5-2", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" };
@@ -131,15 +132,17 @@ const ORDER: Level[] = ["low", "medium", "high", "xhigh", "max"];
 const LEVEL = /-(low|medium|high|xhigh|max)$/;
 
 // 코덱스의 설명은 CLI가 영어로 준다. 줄 이름으로 우리말 한 줄을 붙이고, 모르는 줄은 CLI의 설명을 그대로 보인다.
-const CODEX_NOTE: [RegExp, string][] = [
-  [/sol/, "코딩과 일상 업무의 주력"],
-  [/astra/, "복잡한 전문 작업용 최상위 모델"],
-  [/luna/, "간단한 작업용, 빠르고 저렴"],
-  [/terra/, "화면 인식과 컴퓨터 조작에 특화"],
-];
+const CODEX_NOTE = [
+  [/sol/, "sol"],
+  [/astra/, "astra"],
+  [/luna/, "luna"],
+  [/terra/, "terra"],
+] as const;
 function codexNote(slug: string, description: string): string {
-  const base = CODEX_NOTE.find(([re]) => re.test(slug))?.[1] ?? description.replace(/\.$/, "");
-  return /^previous generation/i.test(description) ? `${base} (이전 세대)` : /^legacy/i.test(description) ? `${base} (구형)` : base;
+  const t = tr().model;
+  const key = CODEX_NOTE.find(([re]) => re.test(slug))?.[1];
+  const base = key ? t[key] : description.replace(/\.$/, "");
+  return /^previous generation/i.test(description) ? t.previous(base) : /^legacy/i.test(description) ? t.legacy(base) : base;
 }
 
 /** `codex debug models --bundled`의 출력에서 고를 수 있는 모델을 추천 순서(priority)대로 뽑는다. */
@@ -150,7 +153,11 @@ export function parseCodexModels(json: string): ModelOption[] {
     return list
       .filter((m) => m && typeof m.slug === "string" && m.visibility === "list")
       .sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999))
-      .map((m) => ({ id: m.slug, name: String(m.display_name ?? m.slug), note: codexNote(m.slug, String(m.description ?? "")) }));
+      .map((m) => ({
+        id: m.slug,
+        name: String(m.display_name ?? m.slug),
+        get note() { return codexNote(m.slug, String(m.description ?? "")); },
+      }));
   } catch {
     return [];
   }
@@ -168,13 +175,13 @@ export function usableCodex(bundled: ModelOption[], live: ModelOption[]): ModelO
 }
 
 // 제미나이는 CLI가 설명을 주지 않는다. 줄 이름으로 붙인다(Gemini 4의 구분: carbon 최상위, neon 프런티어급, hydrogen 일상 효율, argon 속도·토큰 효율).
-const GEMINI_NOTE: [RegExp, string][] = [
-  [/carbon/, "최상위 추론 모델"],
-  [/neon/, "고속 최상위급 모델"],
-  [/hydrogen/, "일상 코딩과 에이전트 작업용 효율 모델"],
-  [/argon/, "속도와 토큰 효율 중시"],
-  [/flash/, "빠르고 가벼운 작업용"],
-];
+const GEMINI_NOTE = [
+  [/carbon/, "carbon"],
+  [/neon/, "neon"],
+  [/hydrogen/, "hydrogen"],
+  [/argon/, "argon"],
+  [/flash/, "flash"],
+] as const;
 /** 제미나이에서 추천하지 않는 줄: 가장 비싼 쪽(carbon, neon)과 가벼운 쪽(flash, argon). */
 const GEMINI_SKIP = /carbon|neon|flash|argon/;
 /** 그 가운데 가장 비싼 쪽. 주력 줄을 쓸 수 없는 계정에서도 앱이 고르지 않는다. */
@@ -189,7 +196,8 @@ export function parseAgyModels(text: string): ModelOption[] {
   for (const line of text.split("\n")) {
     const [id, label] = line.split("\t").map((s) => s?.trim());
     if (!id || !/^gemini-/.test(id)) continue;
-    out.push({ id, name: label || id, note: GEMINI_NOTE.find(([re]) => re.test(id))?.[1] });
+    const key = GEMINI_NOTE.find(([re]) => re.test(id))?.[1];
+    out.push({ id, name: label || id, get note() { return key ? tr().model[key] : undefined; } });
   }
   return out;
 }
@@ -248,7 +256,7 @@ export function roleDetail(room: Pick<Room, "roles" | "levels" | "models">, role
   const level = LEVEL_NAME[(ai === "gemini" && levelOf(model)) || room.levels[role]];
   // 이름 끝에 붙은 "(High)" 같은 표시는 뗀다. 추론 수준은 우리말로 따로 적는다.
   const name = modelName(ai, model, catalog).replace(/\s*\([^)]*\)$/, "");
-  return name ? `${name} (${level})` : `기본 모델 (${level})`;
+  return name ? `${name} (${level})` : tr().model.default(level);
 }
 
 /** 화면에 보일 모델 이름. */
