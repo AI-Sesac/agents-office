@@ -5,7 +5,7 @@ import type { Confirm } from "../confirm";
 import { EMPTY, type Catalog } from "../models";
 import { noticeText, savedNotify, shouldNotify } from "../notify";
 import type { Message, Room } from "../rooms";
-import { createTalk, type Problem } from "../talk";
+import { busyOf as busyState, busyRooms, createTalk, type Problem } from "../talk";
 import { listen } from "../listen";
 
 export function useTalk(backend: Backend, {
@@ -27,6 +27,7 @@ export function useTalk(backend: Backend, {
     loadTermsFor: (roomId: string) => Promise<false | void>;
   };
 }) {
+  const isCurrent = (roomId: string) => roomId === current.current;
   const noticeRooms = useRef(rooms);
   noticeRooms.current = rooms;
   useEffect(() => backend.onNoticeOpen((id) => {
@@ -66,22 +67,22 @@ export function useTalk(backend: Backend, {
             shown.set(roomId, flag);
             return flush();
           }
-          if (roomId === current.current && !frame) {
+          if (isCurrent(roomId) && !frame) {
             frame = requestAnimationFrame(flush);
             timer = window.setTimeout(flush, 50);
           }
           return;
         }
-        if (what === "terms") return void (roomId === current.current && loadTermsFor(roomId));
+        if (what === "terms") return void (isCurrent(roomId) && loadTermsFor(roomId));
         if (what === "models") return void reloadCatalog();
         if (what === "usage") {
-          if (roomId === current.current) backend.listUsage(roomId).then((list) => roomId === current.current && setTalkUsage(list));
+          if (isCurrent(roomId)) backend.listUsage(roomId).then((list) => isCurrent(roomId) && setTalkUsage(list));
           return;
         }
         backend.listRooms().then(setRooms);
         if (roomId !== current.current) return;
-        backend.listMessages(roomId).then((list) => roomId === current.current && setMessages((prev) => keep(prev, list)));
-        backend.listConfirms(roomId).then((list) => roomId === current.current && setCards(list));
+        backend.listMessages(roomId).then((list) => isCurrent(roomId) && setMessages((prev) => keep(prev, list)));
+        backend.listConfirms(roomId).then((list) => isCurrent(roomId) && setCards(list));
       }, () => catalogNow.current ?? Promise.resolve(EMPTY));
       return { engine, forgetLive: (id: string) => shown.delete(id), watchLive: () => {
         mounted = true;
@@ -95,13 +96,13 @@ export function useTalk(backend: Backend, {
   );
   useEffect(watchLive, [watchLive]);
 
-  const busyOf = (id: string) => talk.state(id).live ?? talk.state(id).work;
+  const busyOf = (id: string) => busyState(talk.state(id));
   // 다른 방에서 돌고 있는 일과, 방금 끝난 다른 방의 일(6초 동안 보인다).
-  const running = (rooms ?? []).filter((r) => r.id !== currentId && busyOf(r.id)).map((r) => ({ room: r, live: busyOf(r.id)! }));
+  const running = busyRooms(rooms, talk.state).filter((r) => r.id !== currentId).map((r) => ({ room: r, live: busyOf(r.id)! }));
   const [done, setDone] = useState<{ room: Room; problem: Problem | null } | null>(null);
   const liveRooms = useRef(new Set<string>());
   useEffect(() => {
-    const now = new Set((rooms ?? []).filter((r) => busyOf(r.id)).map((r) => r.id));
+    const now = new Set(busyRooms(rooms, talk.state).map((r) => r.id));
     for (const id of liveRooms.current) {
       const r = rooms?.find((x) => x.id === id);
       if (now.has(id) || id === currentId || !r) continue;

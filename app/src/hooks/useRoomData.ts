@@ -17,7 +17,8 @@ export function useRoomData(backend: Backend, { currentId, current }: {
   // 답글로 가리킨 말. 보내거나 방을 바꾸면 비운다.
   const [reply, setReply] = useState<Message | null>(null);
   const [terms, setTerms] = useState<TermInfo[]>([]);
-  const loadTermsFor = (roomId: string) => backend.listTerms(roomId).then((list) => roomId === current.current && setTerms(list)).catch(() => {});
+  const isCurrent = (roomId: string) => roomId === current.current;
+  const loadTermsFor = (roomId: string) => backend.listTerms(roomId).then((list) => isCurrent(roomId) && setTerms(list)).catch(() => {});
   const [allCards, setCards] = useState<Confirm[]>([]);
   const lastWaiting = useRef<{ room: string | null; n: number }>({ room: null, n: 0 });
   const cards = useMemo(() => allCards.filter((c) => c.roomId === currentId), [allCards, currentId]);

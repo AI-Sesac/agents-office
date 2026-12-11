@@ -6,7 +6,7 @@ import { transcript } from "./ref";
 import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
 import { checkAll, installCommand, installSteps, loginUrl } from "./status";
-import { CODEX_POLL_MS, MAX_AUTO_RUNS, createTalk, formatBlocked } from "./talk";
+import { CODEX_POLL_MS, MAX_AUTO_RUNS, busyOf, busyRooms, createTalk, formatBlocked, type Live, type TalkState } from "./talk";
 import { TERMINAL_REMINDER } from "./terminal";
 import { INSTRUCTIONS } from "./team";
 
@@ -14,6 +14,31 @@ import { INSTRUCTIONS } from "./team";
 const bare = (prompt: string) => (prompt.startsWith(TERMINAL_REMINDER) ? prompt.slice(TERMINAL_REMINDER.length) : prompt);
 
 const room: Room = { id: "r", topic: "방", folder: "/b/방", createdAt: "t", ais: ["claude"], roles: recommendRoles(["claude"]), levels: recommendLevels(), last: null };
+
+it.each([{ rooms: null }, { rooms: [] }])("방이 없으면 상태를 읽지 않는다 (%j)", ({ rooms }) => {
+  const state = vi.fn();
+  expect(busyRooms(rooms, state)).toEqual([]);
+  expect(state).not.toHaveBeenCalled();
+});
+
+it("답하거나 작업하는 방만 원래 순서대로 고르고 방마다 상태를 한 번 읽는다", () => {
+  const live: Live = { runId: "reply", ai: "claude", role: "lead", text: "", tool: null, detail: null, began: 0 };
+  const work: Live = { ...live, runId: "work", role: "build" };
+  const states: Record<string, TalkState> = {
+    work: { live: null, work, problem: null },
+    idle: { live: null, work: null, problem: "failed" },
+    both: { live, work, problem: null },
+    live: { live, work: null, problem: null },
+  };
+  const rooms = ["work", "idle", "both", "live"].map((id) => ({ ...room, id }));
+  const state = vi.fn((id: string) => states[id]);
+
+  expect(busyRooms(rooms, state)).toEqual([rooms[0], rooms[2], rooms[3]]);
+  expect(state.mock.calls).toEqual([["work"], ["idle"], ["both"], ["live"]]);
+  expect(busyOf(states.both)).toBe(live);
+  expect(busyOf(states.work)).toBe(work);
+  expect(busyOf(states.idle)).toBeNull();
+});
 const SID = "8fd6ea18-afc4-47d8-aed7-dc3d39aff83c";
 const good: FakeCli = async (_run, out) => { for (const l of [L.init, L.status, L.delta1, L.delta2, L.delta3, L.assistantText, L.rateAllowed, L.result]) out(l); };
 

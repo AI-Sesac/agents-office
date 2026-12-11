@@ -27,6 +27,14 @@ export type Problem = "auth" | "limit" | "server" | "network" | "model" | "hook"
  */
 export type TalkState = { live: Live | null; work: Live | null; problem: Problem | null; who?: Ai | null; code?: number | null };
 
+export function busyOf(s: TalkState): Live | null {
+  return s.live ?? s.work;
+}
+
+export function busyRooms(rooms: Room[] | null, state: (id: string) => TalkState): Room[] {
+  return (rooms ?? []).filter((room) => busyOf(state(room.id)));
+}
+
 export type Ended = { problem: Problem | null; who: Ai | null; cards: number };
 
 const BROWSER_LABELS: Readonly<Record<string, string>> = {

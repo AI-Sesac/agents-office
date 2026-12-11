@@ -18,6 +18,7 @@ import { snippet, speaker } from "./reply";
 import { lookOf, seatsOf, spokeAfterUser, statesOf } from "./office/layout";
 import { usable } from "./status";
 import { roomBrief } from "./statusbar";
+import { busyRooms } from "./talk";
 import { SIZE_EVENT, THEMES, saveSize, savedMode, setMode, sizeScale, type SizeId, type ThemeMode } from "./theme";
 import { writeTour } from "./tour";
 import { Tour } from "./screens/tour/Tour.tsx";
@@ -119,7 +120,7 @@ export default function App({ backend }: { backend: Backend }) {
   const meter = room && !sample && (
     <TalkMeter usage={talkUsage.find((u) => u.role === "lead" && u.ai === room.roles.lead) ?? null} busy={!!live} onRenew={() => talk.renew(room)} />
   );
-  const isWorking = () => !!rooms?.some((r) => busyOf(r.id));
+  const isWorking = () => busyRooms(rooms, talk.state).length > 0;
   const working = isWorking();
   const { updater, update, checkUpdate, checkDisabled, setAutoMode } = useUpdater(backend);
   const modalOpen = !!sheet || update.kind === "ask";
