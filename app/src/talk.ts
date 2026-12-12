@@ -238,10 +238,14 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   async function addCard(room: Room, card: Pick<Confirm, "kind" | "summary" | "detail">): Promise<void> {
     const id = crypto.randomUUID();
     await backend.addConfirm({ ...card, id, roomId: room.id, createdAt: new Date().toISOString() });
-    const cards = flow.fresh.get(room.id) ?? new Set<string>();
+    pendingCard(room.id, id);
+  }
+
+  function pendingCard(roomId: string, id: string) {
+    const cards = flow.fresh.get(roomId) ?? new Set<string>();
     cards.add(id);
-    flow.fresh.set(room.id, cards);
-    onChange(room.id, "log");
+    flow.fresh.set(roomId, cards);
+    onChange(roomId, "log");
   }
 
   const tab = createTab(backend, {
@@ -251,7 +255,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   });
 
   const { runCard, openPlan, closePlans } = createCards(backend, {
-    stopped, stopKey, tab, onChange, runLimitMs, termWaitMs,
+    stopped, stopKey, tab, onChange, pendingCard, runLimitMs, termWaitMs,
   });
 
   /** 역할 하나에게 말을 건네고 답을 받아 남긴다. 받지 못하면 Stop을 던진다. */
@@ -662,7 +666,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
    * remember면 실행 카드의 프로그램을 그 방에서 계속 허용한다(`allowKey`). 다음부터 그 프로그램의 실행 카드는 묻지 않고 돈다.
    */
   async function decide(room: Room, card: Confirm, approve: boolean, dest?: string, remember = false): Promise<void> {
-    if (closed.has(room.id)) return;
+    if (closed.has(room.id) || (approve && card.kind === "delete" && !card.deleteStamp)) return;
     if (approve) flow.hold(room.id);
     try {
       const key = remember && approve ? allowKey(card) : null;

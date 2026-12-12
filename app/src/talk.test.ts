@@ -867,16 +867,17 @@ describe("확인 카드", () => {
   async function setupCard(replies: string[]) {
     const backend = memoryBackend(scripted(replies));
     await backend.createRoom(room);
-    const talk = createTalk(backend, () => {});
+    const changed = vi.fn();
+    const talk = createTalk(backend, changed);
     await talk.say(room, "정리해 줘");
-    return { backend, talk, card: (await backend.listConfirms("r"))[0] };
+    return { backend, talk, changed, card: (await backend.listConfirms("r"))[0] };
   }
 
   it("AI가 같은 확인을 다시 구해도 카드는 하나다. 실행을 마친 뒤에 구하면 새 카드가 생긴다", async () => {
     const { backend, talk, card } = await setupCard([ASK, ASK, "지웠습니다.", ASK]);
     await talk.say(room, "아직이야?");
     expect((await backend.listConfirms("r")).map((c) => c.id)).toEqual([card.id]);
-    await talk.decide(room, card, true);
+    await talk.decide(room, { ...card, deleteStamp: (await backend.previewDelete(card.id)).stamp }, true);
     expect(await backend.listConfirms("r")).toEqual([]);
     // 끝난 뒤에 같은 일을 또 구하면 그것은 새 물음이다.
     await talk.say(room, "한 번 더 정리해 줘");
@@ -914,7 +915,8 @@ describe("확인 카드", () => {
 
   it("승인하면 실행되고, 결과를 팀장이 받아 알린다. 두 번 실행되지 않는다", async () => {
     const { backend, talk, card } = await setupCard([ASK, "지웠어요."]);
-    await talk.decide(room, card, true);
+    const preview = await backend.previewDelete(card.id);
+    await talk.decide(room, { ...card, deleteStamp: preview.stamp }, true);
     expect(await backend.listConfirms("r")).toEqual([]);
     const report = backend.runs.at(-1)!;
     expect(report.cmd).toBe("claude");
@@ -923,6 +925,32 @@ describe("확인 카드", () => {
     expect((await backend.listMessages("r")).at(-1)?.body).toBe("지웠어요.");
     await expect(backend.runConfirm(card.id)).rejects.toBe("not_approved");
     await expect(backend.decideConfirm(card.id, true)).rejects.toBe("not_pending");
+  });
+
+  it("승인한 삭제 미리보기가 달라지면 AI를 부르지 않고 다시 확인받는다", async () => {
+    const { backend, talk, changed, card } = await setupCard([ASK, "지웠어요."]);
+    const run = vi.spyOn(backend, "runConfirm");
+    await talk.decide(room, card, true);
+    expect(run).not.toHaveBeenCalled();
+    expect((await backend.listConfirms(room.id))[0].status).toBe("pending");
+
+    vi.spyOn(backend, "previewDelete").mockResolvedValueOnce({ links: [1], affected: ["shortcut.txt"], stamp: "old" });
+    const old = await backend.previewDelete(card.id);
+    changed.mockClear();
+    await talk.decide(room, { ...card, deleteStamp: old.stamp }, true);
+    expect(run).toHaveBeenCalledExactlyOnceWith(card.id, undefined, old.stamp);
+    expect(changed.mock.calls.filter(([, what]) => what === "log")).toEqual([[room.id, "log"], [room.id, "log"]]);
+    expect(backend.runs).toHaveLength(1);
+    const [pending] = await backend.listConfirms(room.id);
+    expect(pending).toMatchObject({ id: card.id, status: "pending", result: "delete_changed" });
+    expect(pending).not.toHaveProperty("deleteStamp");
+    await vi.waitFor(() => expect(talk.ended(room.id)?.cards).toBe(1));
+
+    const latest = await backend.previewDelete(card.id);
+    await talk.decide(room, { ...pending, deleteStamp: latest.stamp }, true);
+    expect(run).toHaveBeenLastCalledWith(card.id, undefined, latest.stamp);
+    expect(await backend.listConfirms(room.id)).toEqual([]);
+    expect(backend.runs).toHaveLength(2);
   });
 
   it("설치 같은 명령은 승인한 뒤에만 방의 폴더에서 돈다", async () => {

@@ -35,7 +35,7 @@ export function InfoPane({
   catalog: Catalog;
   meter: ReactNode;
   sample: boolean;
-  backend: Pick<Backend, "pickFolder">;
+  backend: Pick<Backend, "pickFolder" | "previewDelete">;
   talk: Pick<Talk, "isBusy" | "decide" | "dismiss">;
 }) {
   const t = useT();
@@ -43,13 +43,14 @@ export function InfoPane({
             <ul className="cards" id="cards">
             {cards.map((card) => (
               <Card
-                key={card.id}
+                key={card.kind === "delete" ? `${card.id}:${card.status}:${card.decidedAt}` : card.id}
                 card={card}
                 folder={room.folder}
-                onDecide={async (approve, remember) => {
+                previewDelete={backend.previewDelete}
+                onDecide={async (approve, remember, deleteStamp) => {
                   // 내보내기는 어디로 꺼낼지 사용자가 고른다. 고르지 않으면 아무 일도 하지 않는다.
                   const dest = approve && card.kind === "export" ? await backend.pickFolder() : undefined;
-                  if (dest !== null) talk.decide(room, card, approve, dest, remember);
+                  if (dest !== null) talk.decide(room, deleteStamp === undefined ? card : { ...card, deleteStamp }, approve, dest, remember);
                 }}
                 onDismiss={() => talk.dismiss(room, card)}
               />

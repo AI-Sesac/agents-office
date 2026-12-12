@@ -39,6 +39,7 @@ export function useTalk(backend: Backend, {
     () => {
       let frame = 0, timer = 0;
       let mounted = false;
+      let cardRead = 0;
       const shown = new Map<string, string>();
       const cancelLive = () => {
         cancelAnimationFrame(frame);
@@ -84,7 +85,8 @@ export function useTalk(backend: Backend, {
         backend.listRooms().then(setRooms);
         if (!isCurrent(roomId)) return;
         backend.listMessages(roomId).then((list) => isCurrent(roomId) && setMessages((prev) => keep(prev, list)));
-        backend.listConfirms(roomId).then((list) => isCurrent(roomId) && setCards(list));
+        const read = ++cardRead;
+        backend.listConfirms(roomId).then((list) => read === cardRead && isCurrent(roomId) && setCards(list));
       }, () => catalogNow.current ?? Promise.resolve(EMPTY));
       return { engine, forgetLive: (id: string) => shown.delete(id), watchLive: () => {
         mounted = true;

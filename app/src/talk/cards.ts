@@ -4,7 +4,8 @@ import { tr } from "../i18n/lang";
 import type { Role } from "../roles";
 import type { Room } from "../rooms";
 
-export function createCards(backend: Backend, { stopped, stopKey, tab, onChange, runLimitMs, termWaitMs }: {
+export function createCards(backend: Backend, { stopped, stopKey, tab, onChange, pendingCard, runLimitMs, termWaitMs }: {
+  pendingCard: (roomId: string, id: string) => void;
   stopped: ReadonlySet<string>;
   stopKey: (roomId: string, role: Role) => string;
   tab: {
@@ -57,7 +58,9 @@ export function createCards(backend: Backend, { stopped, stopKey, tab, onChange,
       return resultPrompt(card, step.ok, step.note);
     }
     try {
-      const out = await backend.runConfirm(card.id, dest);
+      const out = card.kind === "delete"
+        ? await backend.runConfirm(card.id, dest, card.deleteStamp)
+        : await backend.runConfirm(card.id, dest);
       if (!takesFiles(card.kind) && stopped.has(stop)) {
         await backend.finishConfirm(card.id, false, "");
         onChange(room.id, "log");
@@ -93,6 +96,10 @@ export function createCards(backend: Backend, { stopped, stopKey, tab, onChange,
         await backend.finishConfirm(card.id, ok, result);
       }
     } catch (e) {
+      if (card.kind === "delete" && String(e) === "delete_changed") {
+        pendingCard(room.id, card.id);
+        return "";
+      }
       ok = false;
       result = String(e);
     }

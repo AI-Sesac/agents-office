@@ -370,8 +370,10 @@ button.bare { width: 24px; height: 24px; padding: 0; border: 0; background: none
 .card .effect { font-size: 15px; }
 .card .files { font-size: 15px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .card[data-kind="delete"] .files { white-space: pre-wrap; }
-.card [data-file-details] { align-self: flex-start; }
-#file-details ul { overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; cursor: text; -webkit-user-select: text; user-select: text; }
+.card :is([data-file-details], [data-delete-retry]) { align-self: flex-start; }
+.card :is([data-delete-affected], [data-delete-preview], [data-delete-changed]), [data-delete-link] { font-size: 15px; }
+#file-details ul { flex: none; white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; cursor: text; -webkit-user-select: text; user-select: text; }
+#file-details h3 { margin: 0; }
 #file-details li + li { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 #file-details strong { font-weight: 600; }
 .card details { font-size: 15px; }

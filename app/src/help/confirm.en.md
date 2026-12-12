@@ -2,7 +2,7 @@
 
 AIs can only create and edit files inside the room's folder. For anything hard to undo, the AI does not act on its own. Instead, it asks with a confirmation card on the right. The app carries out the action only after you approve it.
 
-- **Delete**: The card shows each file and its parent folder. Choose **View details** to check the full paths. **Delete** moves the files to the Trash. You can restore them from the Trash.
+- **Delete**: The card shows each file and its parent folder. Deleting a link moves only the link to the Trash and leaves the original in place. When deleting an original, the card shows how many links in this room will break. Choose **View details** to see the full paths and affected links. The app only checks links inside this room.
 - **Export**: Copies files to the location you choose.
 - **Install**, **Uninstall**: Installs on or uninstalls from this computer.
 - **Publish**: Publishes to the internet so anyone can see it.

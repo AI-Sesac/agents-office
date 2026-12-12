@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "../../attach";
 import { Md } from "../../markdown";
 import type { Backend } from "../../backend";
-import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm, type ConfirmKind } from "../../confirm";
+import { ACTION, EFFECT, allowKey, shownKind, takesFiles, type Confirm, type ConfirmKind, type DeletePreview } from "../../confirm";
 import { Glyph, RoleIcon, type GlyphName } from "../../icons";
 import { ROLE_NAME, type Ai, type Role } from "../../roles";
 import { type Message, type Room } from "../../rooms";
@@ -246,14 +246,16 @@ const CARD_GLYPH: Record<Exclude<ConfirmKind, "plan">, GlyphName> = {
   publish: "upgrade", pay: "alert", run: "terminal", start: "terminal", halt: "stop", browse: "external",
 };
 
-function DeleteFiles({ folder, detail }: { folder: string; detail: string }) {
+function DeleteFiles({ folder, detail, preview }: { folder: string; detail: string; preview: DeletePreview | null }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   const files = useMemo(() => deleteFilePaths(folder, detail), [folder, detail]);
+  const linkOnly = (i: number) => preview?.links.includes(i) && <> <small data-delete-link>{t.chat.deleteLinkOnly}</small></>;
   return (
     <>
-      <ul className="files">{files.map(({ short }, i) => <li key={i}>{short}</li>)}</ul>
+      <ul className="files">{files.map(({ short }, i) => <li key={i}>{short}{linkOnly(i)}</li>)}</ul>
+      {!!preview?.affected.length && <span data-delete-affected>{t.chat.deleteAffected(preview.affected.length)}</span>}
       <button type="button" className="small" data-file-details aria-haspopup="dialog"
         onClick={(e) => { e.currentTarget.focus(); setOpen(true); }}>{t.chat.fileDetails}</button>
       {open && createPortal(
@@ -272,9 +274,17 @@ function DeleteFiles({ folder, detail }: { folder: string; detail: string }) {
               {files.map(({ full, short }, i) => (
                 <li key={i}>{full.endsWith(short) && short
                   ? <>{full.slice(0, -short.length)}<strong>{short}</strong></>
-                  : full}</li>
+                  : full}{linkOnly(i)}</li>
               ))}
             </ul>
+            {!!preview?.affected.length && (
+              <>
+                <h3 id="file-details-affected-title">{t.chat.deleteAffectedTitle}</h3>
+                <ul id="file-details-affected" aria-labelledby="file-details-affected-title" tabIndex={0}>
+                  {preview.affected.map((path) => <li key={path}>{path}</li>)}
+                </ul>
+              </>
+            )}
           </div>
         </Veil>,
         document.body,
@@ -284,9 +294,28 @@ function DeleteFiles({ folder, detail }: { folder: string; detail: string }) {
 }
 
 /** 확인 카드 하나. 무엇을 하는지, 하면 어떻게 되는지, 실행과 나중에. 나중에로 둔 카드는 삭제할 수 있다. (docs/기획서.md 6.5) */
-export function Card({ card, folder, onDecide, onDismiss }: { card: Confirm; folder: string; onDecide: (approve: boolean, remember?: boolean) => void; onDismiss: () => void }) {
+export function Card({ card, folder, previewDelete, onDecide, onDismiss }: {
+  card: Confirm;
+  folder: string;
+  previewDelete: Backend["previewDelete"];
+  onDecide: (approve: boolean, remember?: boolean, deleteStamp?: string) => void;
+  onDismiss: () => void;
+}) {
   const t = useT();
   const waiting = card.status === "pending" || card.status === "later";
+  const checkingDelete = waiting && card.kind === "delete";
+  const [value, setPreview] = useState<DeletePreview | string>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!checkingDelete) return;
+    let stale = false;
+    void previewDelete(card.id).then(
+      (preview) => { if (!stale) setPreview(preview); },
+      (error) => { if (!stale) setPreview(String(error)); },
+    );
+    return () => { stale = true; };
+  }, [card.id, checkingDelete, previewDelete, attempt]);
+  const checked = value && typeof value !== "string" ? value : null;
   // 실행 카드의 프로그램을 이 방에서 계속 허용한다. 무엇이든 돌릴 수 있는 프로그램은 고를 수 없다.
   const key = allowKey(card);
   const kind = shownKind(card);
@@ -295,7 +324,7 @@ export function Card({ card, folder, onDecide, onDismiss }: { card: Confirm; fol
       <b>{kind === "plan" ? <RoleIcon role="lead" size={18} /> : <Glyph name={CARD_GLYPH[kind]} size={18} />}<span>{card.summary}</span></b>
       <span className="effect">{EFFECT[kind]}</span>
       {card.kind === "delete" ? (
-        <DeleteFiles folder={folder} detail={card.detail} />
+        <DeleteFiles folder={folder} detail={card.detail} preview={checked} />
       ) : takesFiles(card.kind) ? (
         <ul className="files">{card.detail.split("\n").map((f) => <li key={f}>{fileName(f)}</li>)}</ul>
       ) : card.kind === "plan" || card.kind === "halt" || card.kind === "browse" ? (
@@ -306,9 +335,19 @@ export function Card({ card, folder, onDecide, onDismiss }: { card: Confirm; fol
       ) : (
         <pre>{card.detail}</pre>
       )}
+      {checkingDelete && card.result === "delete_changed" && <span role="status" data-delete-changed>{t.chat.deleteChanged}</span>}
+      {checkingDelete && !checked && (
+        <>
+          <span role="status" data-delete-preview={value === undefined ? "checking" : value === "linked_parent" ? "linked_parent" : "failed"}>
+            {value === undefined ? t.chat.deleteChecking : value === "linked_parent" ? t.chat.deleteLinkedParent : t.chat.deleteCheckFailed}
+          </span>
+          {value !== undefined && <button type="button" className="small" data-delete-retry onClick={() => { setPreview(undefined); setAttempt((n) => n + 1); }}>{t.common.retry}</button>}
+        </>
+      )}
       {waiting ? (
         <div className="row">
-          <button className="primary grow" data-approve onClick={() => onDecide(true)}>{ACTION[kind]}</button>
+          <button className="primary grow" data-approve disabled={checkingDelete && !checked?.stamp}
+            onClick={() => onDecide(true, undefined, checked?.stamp)}>{ACTION[kind]}</button>
           {key && <button data-remember onClick={() => onDecide(true, true)}>{kind === "browse" ? t.chat.allow : t.chat.allowCommand(key)}</button>}
           {card.status === "pending" && <button data-later onClick={() => onDecide(false)}>{t.common.later}</button>}
           {card.status === "later" && <button data-dismiss onClick={onDismiss}>{t.common.delete}</button>}

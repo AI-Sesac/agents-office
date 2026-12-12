@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect, inv, keep, setText, createRoom, makeFast, openRoom, openTour, shortcut } from './fixtures.mjs';
 import { checkStateSizes, englishScreen, hasHangul } from './en-check.mjs';
 
@@ -48,6 +50,13 @@ test('확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p }) => 
       if (await p.count('#info[data-rail]')) await p.click('#info-side');
       const room = await makeFast(p, topic);
       const files = ['영업팀/10월/회의록.txt', '개발팀/10월/회의록.txt', '보관/지난해/11월/회의록.txt'];
+      for (const file of files) {
+        fs.mkdirSync(path.dirname(path.join(room.folder, file)), { recursive: true });
+        fs.writeFileSync(path.join(room.folder, file), 'notes');
+      }
+      const alias = '공유/영업팀 회의록.txt';
+      fs.mkdirSync(path.join(room.folder, '공유'));
+      fs.symlinkSync('../' + files[0], path.join(room.folder, alias));
       for (const [kind, summary, detail] of [
         ['delete', englishScreen ? 'Delete three old meeting notes?' : '이전 회의록 3개를 삭제할까요?', files.join('\n')],
         ['browse', 'Open the reference site?', 'https://example.com/reference'],
@@ -63,6 +72,7 @@ test('확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p }) => 
       await openRoom(p, topic);
       await expect.poll(() => p.count('#cards .card')).toBe(4);
       const card = '#cards [data-kind="delete"]';
+      await expect(p.locator(`${card} [data-delete-affected]`)).toHaveText(/1/);
       expect(await p.allTextContents(`${card} .files li`)).toEqual([files[0], files[1], '11월/회의록.txt']);
       await p.waitForSelector('#cards [data-kind="run"] [data-remember]');
       if (englishScreen) expect.soft(await p.evaluate(`(() => {
@@ -75,13 +85,26 @@ test('확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p }) => 
       await shot('cards-delete-browse');
       await p.click(`${card} [data-file-details]`);
       await p.waitForSelector('#file-details-close');
-      expect(await p.allTextContents('#file-details li')).toEqual(files.map(file => `${room.folder}/${file}`));
+      expect(await p.allTextContents('#file-details ul:first-of-type li')).toEqual(files.map(file => `${room.folder}/${file}`));
+      expect(await p.allTextContents('#file-details-affected li')).toEqual([alias]);
       expect(await p.count('#file-details [data-approve]')).toBe(0);
       await shot('cards-delete-details');
       if (percent === 100) await p.click('#file-details-close');
       else await p.evaluate(`(document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true)`);
       await expect.poll(() => p.count('#file-details')).toBe(0);
       await expect(p.locator(card)).toHaveAttribute('data-status', 'pending');
+      // 미리 본 뒤에 연결이 생기면 원본은 남고 바뀐 수로 다시 묻는다.
+      fs.symlinkSync(files[1], path.join(room.folder, '추가 연결'));
+      await p.click(`${card} [data-approve]`);
+      await p.waitForSelector(`${card} [data-delete-changed]`);
+      await expect(p.locator(`${card} [data-delete-affected]`)).toHaveText(/2/);
+      expect(files.every(file => fs.existsSync(path.join(room.folder, file)))).toBe(true);
+      const review = [];
+      await expect.poll(async () => {
+        review.push(...(await inv(p, 'e2e_notices')).ok);
+        return review.length;
+      }).toBe(1);
+      expect(review[0]).toMatchObject({ roomId: room.id, body: englishScreen ? 'Confirmation required.' : '확인이 필요합니다.' });
       await reveal(p, '#cards [data-kind="run"]', 'end');
       await shot('cards-install-remember');
 

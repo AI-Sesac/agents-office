@@ -7,6 +7,7 @@ import { classifyBrowserAddress } from "./browser";
  */
 export type ConfirmKind = "delete" | "export" | "install" | "uninstall" | "publish" | "pay" | "run" | "start" | "plan" | "halt" | "browse";
 export type ConfirmStatus = "pending" | "later" | "approved" | "running" | "done" | "failed" | "dismissed";
+export type DeletePreview = { links: number[]; affected: string[]; stamp: string };
 
 export type Confirm = {
   id: string;
@@ -20,6 +21,8 @@ export type Confirm = {
   result: string | null;
   createdAt: string;
   decidedAt: string | null;
+  /** 삭제를 승인할 때 본 미리보기. 실행 대기열에만 둔다. */
+  deleteStamp?: string;
 };
 
 export const KINDS: ConfirmKind[] = ["delete", "export", "install", "uninstall", "publish", "pay", "run", "start", "plan", "halt", "browse"];

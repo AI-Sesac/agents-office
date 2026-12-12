@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const cards = {
@@ -20,6 +20,8 @@ const cards = {
 export async function seedChat(invoke, room) {
   const createdAt = new Date().toISOString();
   await invoke('room_create', { room });
+  mkdirSync(path.join(room.folder, 'old'), { recursive: true });
+  writeFileSync(path.join(room.folder, cards.delete[1]), 'draft');
   for (const [author, body, extra] of [
     ['user', 'Please review the draft.'],
     ['ai', 'The outline is ready.\n\n- Review the draft\n- Confirm the changes', { took: 72 }],

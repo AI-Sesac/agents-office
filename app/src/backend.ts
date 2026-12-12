@@ -2,7 +2,7 @@ import type { Lang } from "./i18n/lang";
 import { tr } from "./i18n/lang";
 import type { HookAi, HooksPending } from "./settings";
 import { browserOpenAddress, classifyBrowserAddress, type BrowserLook, type BrowserStatus, type BrowserStepResult } from "./browser";
-import type { Confirm } from "./confirm";
+import type { Confirm, DeletePreview } from "./confirm";
 import { LEVELS, ROLES, type Ai, type Level, type Role, type Team } from "./roles";
 import type { Message, Room } from "./rooms";
 import type { SampleSeed } from "./sample";
@@ -103,7 +103,8 @@ export type Backend = {
    * 승인된 카드를 실행한다. 승인되지 않았으면 `not_approved`를 던진다.
    * 지우기와 내보내기는 여기서 끝나고 한 일의 요약을 돌려준다. 나머지는 실행할 명령을 돌려주며, 돌린 뒤 finishConfirm을 부른다.
    */
-  runConfirm(id: string, dest?: string): Promise<string>;
+  runConfirm(id: string, dest?: string, deleteStamp?: string): Promise<string>;
+  previewDelete(id: string): Promise<DeletePreview>;
   finishConfirm(id: string, ok: boolean, result: string): Promise<void>;
   /** 방의 폴더를 만드는 자리. */
   baseFolder(): Promise<string>;
@@ -233,7 +234,8 @@ export async function tauriBackend(): Promise<Backend> {
     addAllow: (roomId, program) => invoke("allow_add", { roomId, program }),
     decideConfirm: (id, approve) => invoke("confirm_decide", { id, approve, at: new Date().toISOString() }),
     dismissConfirm: (id) => invoke("confirm_dismiss", { id, at: new Date().toISOString() }),
-    runConfirm: (id, dest) => invoke("confirm_run", { id, dest }),
+    runConfirm: (id, dest, deleteStamp) => invoke("confirm_run", { id, dest, deleteStamp }),
+    previewDelete: (id) => invoke("delete_preview", { id }),
     finishConfirm: (id, ok, result) => invoke("confirm_finish", { id, ok, result }),
     baseFolder: () => invoke("base_folder"),
     baseFolderDefault: () => invoke("base_folder_default"),
@@ -517,9 +519,17 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
       c.status = "dismissed";
       c.decidedAt = new Date().toISOString();
     },
-    runConfirm: async (id) => {
+    previewDelete: async (id) => {
+      const c = card(id);
+      return { links: [], affected: [], stamp: c.detail };
+    },
+    runConfirm: async (id, _dest, deleteStamp) => {
       const c = card(id);
       if (c.status !== "approved") throw "not_approved";
+      if (c.kind === "delete" && deleteStamp !== c.detail) {
+        Object.assign(c, { status: "pending", result: "delete_changed" });
+        throw "delete_changed";
+      }
       c.status = c.kind === "delete" || c.kind === "export" ? "done" : "running";
       return c.kind === "delete" || c.kind === "export" ? String(c.detail.split("\n").length) : c.detail;
     },

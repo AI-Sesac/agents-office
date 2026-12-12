@@ -30,13 +30,16 @@ test('카드가 뜨고, 승인하지 않으면 아무 일도 일어나지 않는
   fs.mkdirSync(here('old'));
   for (const n of [`${TAG}-a.txt`, `${TAG}-b.txt`]) fs.writeFileSync(here('old', n), n);
   fs.writeFileSync(here('남길 것.txt'), '남는다');
+  fs.symlinkSync('남길 것.txt', here(`${TAG}-alias`));
+  fs.symlinkSync(`old/${TAG}-a.txt`, here('남는 연결'));
 
-  const c = card('delete', '옛 파일 2개를 지울까요?', `old/${TAG}-a.txt\nold/${TAG}-b.txt`);
+  const c = card('delete', '옛 파일과 연결을 지울까요?', `old/${TAG}-a.txt\nold/${TAG}-b.txt\n${TAG}-alias`);
   await show(p, c);
-  await expect(p.locator(`[data-card="${c.id}"] > b`)).toHaveText('옛 파일 2개를 지울까요?');
+  await expect(p.locator(`[data-card="${c.id}"] > b`)).toHaveText(c.summary);
   await expect(p.locator(`[data-card="${c.id}"] .effect`)).toHaveText('휴지통으로 이동합니다.');
   await expect(p.locator(`[data-card="${c.id}"] [data-approve]`)).toHaveText('삭제');
-  expect(await p.allTextContents(`[data-card="${c.id}"] .files li`)).toEqual([`old/${TAG}-a.txt`, `old/${TAG}-b.txt`]);
+  await expect(p.locator(`[data-card="${c.id}"] .files li:last-child [data-delete-link]`)).toHaveText('(연결만 삭제)');
+  expect((await p.allTextContents(`[data-card="${c.id}"] .files li`)).slice(0, 2)).toEqual([`old/${TAG}-a.txt`, `old/${TAG}-b.txt`]);
   await p.click(`[data-card="${c.id}"] [data-file-details]`);
   await p.click('#file-details-close');
 
@@ -56,12 +59,15 @@ test('카드가 뜨고, 승인하지 않으면 아무 일도 일어나지 않는
 test('승인하면 앱이 휴지통으로 옮기고, 팀장이 결과를 알린다. 다시 실행되지 않는다', async ({ tauriPage: p }) => {
   test.setTimeout(180000);
   const before = (await inv(p, 'message_list', { roomId: room.id })).ok.length;
-  await p.click(`[data-card="${room.deleteCard}"] [data-approve]`);
+  await p.click(`[data-card="${room.deleteCard}"] [data-approve]:enabled`);
   await p.waitForFunction(`!document.querySelector('[data-card="${room.deleteCard}"]')`, 30000);
   expect(fs.readdirSync(here('old'))).toEqual([]);
-  expect(fs.existsSync(here('남길 것.txt'))).toBe(true);
+  expect(fs.readFileSync(here('남길 것.txt'), 'utf8')).toBe('남는다');
+  expect(fs.lstatSync(here('남는 연결')).isSymbolicLink()).toBe(true);
+  expect(fs.existsSync(here('남는 연결'))).toBe(false);
+  expect(fs.lstatSync(here(`${TAG}-alias`), { throwIfNoEntry: false })).toBeUndefined();
   // 지운 것이 아니라 휴지통으로 갔다. 시험이 넣은 것은 치운다.
-  expect(trashed(TAG).length).toBe(2);
+  expect(trashed(TAG).length).toBe(3);
   for (const n of trashed(TAG)) fs.rmSync(path.join(os.homedir(), '.Trash', n));
 
   expect(await inv(p, 'confirm_run', { id: room.deleteCard })).toEqual({ err: 'not_approved' });
@@ -76,6 +82,16 @@ test('승인하면 앱이 휴지통으로 옮기고, 팀장이 결과를 알린�
 test('방의 폴더 밖을 가리키는 카드는 승인해도 실행되지 않는다', async ({ tauriPage: p }) => {
   const victim = path.join(os.tmpdir(), `${TAG}-outside.txt`);
   fs.writeFileSync(victim, '밖의 파일');
+  fs.symlinkSync(path.dirname(victim), here('외부 연결'));
+  const blocked = card('delete', '연결된 폴더를 확인할까요?', `외부 연결/${path.basename(victim)}`);
+  await show(p, blocked);
+  const selector = `[data-card="${blocked.id}"]`;
+  await p.waitForSelector(`${selector} [data-delete-preview="linked_parent"]`);
+  expect(await p.count(`${selector} [data-approve]:disabled`)).toBe(1);
+  await p.click(`${selector} [data-later]`);
+  await p.waitForSelector(`${selector} [data-dismiss]`);
+  await p.click(`${selector} [data-dismiss]`);
+  fs.unlinkSync(here('외부 연결'));
   for (const detail of [`../../../../../../../..${victim}`, victim, '.']) {
     const c = card('delete', '밖의 파일을 지울까요?', detail);
     c.id += Math.random();

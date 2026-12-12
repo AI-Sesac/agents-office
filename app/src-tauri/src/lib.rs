@@ -1,6 +1,7 @@
 mod browser;
 mod codex_mcp;
 mod claude_mcp;
+mod deletion;
 mod plat;
 mod rules;
 mod state;
@@ -891,7 +892,8 @@ fn free_name(dir: &std::path::Path, name: &str) -> String {
     let ext = p.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
     let mut out = format!("{stem}{ext}");
     let mut n = 2;
-    while dir.join(&out).exists() {
+    // 휴지통으로 옮긴 상대 링크는 끊겨 있어도 이미 그 이름을 쓴다.
+    while std::fs::symlink_metadata(dir.join(&out)).is_ok() {
         out = format!("{stem} {n}{ext}");
         n += 1;
     }
@@ -958,6 +960,20 @@ fn confirm_files(folder: &str, detail: &str) -> Result<Vec<std::path::PathBuf>, 
     if out.is_empty() { Err("empty_confirm".into()) } else { Ok(out) }
 }
 
+#[tauri::command]
+async fn delete_preview(db: State<'_, store::Db>, id: String) -> Result<deletion::Preview, String> {
+    let (folder, detail) = {
+        let c = db.0.lock().unwrap();
+        let card = store::confirm_get(&c, &id)?;
+        if card.kind != "delete" || !matches!(card.status.as_str(), "pending" | "later") {
+            return Err("not_pending".into());
+        }
+        (store::room_folder(&c, &card.room_id)?, card.detail)
+    };
+    tauri::async_runtime::spawn_blocking(move || deletion::preview(&folder, &detail))
+        .await.map_err(|e| e.to_string())?
+}
+
 /// 승인된 카드를 실행한다. 승인되지 않은 카드는 `not_approved`로 거절한다.
 /// - delete: 적힌 파일을 휴지통으로 옮긴다(되살릴 수 있다).
 /// - export: 적힌 파일을 `dest`(사용자가 고른 폴더)로 복사한다.
@@ -965,21 +981,21 @@ fn confirm_files(folder: &str, detail: &str) -> Result<Vec<std::path::PathBuf>, 
 /// - plan: 실행할 것이 없다. 합의안을 돌려주고, 부른 쪽이 설계에게 넘긴다(명령으로 돌리지 않는다).
 /// 돌려주는 값은 한 일의 요약이거나 실행할 명령이다. delete와 export는 여기서 끝남(done/failed)까지 적는다.
 #[tauri::command]
-fn confirm_run(db: State<store::Db>, id: String, dest: Option<String>) -> Result<String, String> {
-    let c = db.0.lock().unwrap();
-    let card = store::confirm_begin(&c, &id)?;
+async fn confirm_run(db: State<'_, store::Db>, id: String, dest: Option<String>, delete_stamp: Option<String>) -> Result<String, String> {
+    let (card, folder) = {
+        let c = db.0.lock().unwrap();
+        let card = store::confirm_begin(&c, &id)?;
+        let folder = store::room_folder(&c, &card.room_id)?;
+        (card, folder)
+    };
     if !matches!(card.kind.as_str(), "delete" | "export") {
         return Ok(card.detail);
     }
-    let work = || -> Result<String, String> {
-        let folder = store::room_folder(&c, &card.room_id)?;
-        let files = confirm_files(&folder, &card.detail)?;
+    let done = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
         if card.kind == "delete" {
-            for f in &files {
-                plat::trash(f, free_name)?;
-            }
-            return Ok(files.len().to_string());
+            return deletion::execute(&folder, &card.detail, delete_stamp.as_deref(), |path| plat::trash(path, free_name));
         }
+        let files = confirm_files(&folder, &card.detail)?;
         let target = std::path::PathBuf::from(dest.clone().ok_or("no_dest")?);
         if !target.is_dir() {
             return Err("no_dest".into());
@@ -993,8 +1009,12 @@ fn confirm_run(db: State<store::Db>, id: String, dest: Option<String>) -> Result
             }
         }
         Ok(files.len().to_string())
-    };
-    let done = work();
+    }).await.unwrap_or_else(|e| Err(e.to_string()));
+    let c = db.0.lock().unwrap();
+    if matches!(&done, Err(e) if e == "delete_changed") {
+        c.execute("update confirms set status = 'pending', result = 'delete_changed' where id = ?1 and status = 'running'", [&id]).map_err(|e| e.to_string())?;
+        return done;
+    }
     let (status, text) = match &done {
         Ok(n) => ("done", n.clone()),
         Err(e) => ("failed", e.clone()),
@@ -1408,6 +1428,7 @@ pub fn run() {
             store::confirm_add,
             store::confirm_list,
             store::confirm_decide,
+            delete_preview,
             store::confirm_dismiss,
             store::confirm_finish,
             confirm_run,
