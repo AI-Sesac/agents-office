@@ -23,3 +23,25 @@
 4. 결과를 보관하고 시험 앱 창을 닫는다. `$run\app.pid`의 프로세스와 `$run\profile`에 속한 WebView2 프로세스가 끝나면 시험 폴더와 만든 예약 작업을 제거한다. 두 언어 검사와 결과 복사가 끝나면 임시 복제본도 제거한다.
 
 기존 화면만 검사하려면 `-Chat`을 빼고 `OFFICE_WIN_CHAT`을 지운다. 이 모드에는 AI 세 개가 연결된 Windows 계정이 필요하다.
+
+## Windows에서 Rust 시험이 시작되지 않을 때
+
+오멘에서 `cargo test --locked`가 `STATUS_ENTRYPOINT_NOT_FOUND`(0xc0000139)로 끝나면 시험 실행 파일에 Windows 공용 컨트롤 6 매니페스트가 있는지 확인한다. 2026-12-12에는 SSH와 데스크톱에서 모두 같은 오류가 났다. 시험용 앱에는 매니페스트가 있었고 Rust 시험 파일에는 없었다.
+
+위 1번까지 마친 뒤 `app/src-tauri`에서 PowerShell로 아래 명령을 실행한다. Windows SDK의 `mt.exe`로 앱의 매니페스트를 읽어 라이브러리 시험 파일에만 넣는다. Cargo 설정이나 배포용 앱은 바꾸지 않는다. 오멘에서 81건이 통과했고 격리 실측용 1건은 기본 제외됐다.
+
+```powershell
+$mt = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\mt.exe' | Sort-Object FullName | Select-Object -Last 1).FullName
+$manifest = Join-Path $env:TEMP ("office-" + [guid]::NewGuid() + ".manifest")
+try {
+    & $mt -nologo '-inputresource:target\debug\agents-office.exe;#1' "-out:$manifest"
+    if ($LASTEXITCODE) { throw 'mt.exe failed' }
+    $out = cargo rustc --locked --profile test --lib --message-format=json -- -C link-arg=/MANIFEST:EMBED -C "link-arg=/MANIFESTINPUT:$manifest"
+    if ($LASTEXITCODE) { throw 'cargo rustc failed' }
+    $exe = ($out | ConvertFrom-Json | Where-Object executable).executable
+    & $exe
+    if ($LASTEXITCODE) { throw 'Rust tests failed' }
+} finally {
+    Remove-Item -LiteralPath $manifest -ErrorAction SilentlyContinue
+}
+```

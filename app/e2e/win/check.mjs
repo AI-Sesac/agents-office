@@ -57,11 +57,11 @@ try {
   page.setDefaultTimeout(15000);
   const visible = selector => page.locator(selector).waitFor();
   const click = selector => page.locator(selector).click();
-  const wait = expression => page.waitForFunction(expression);
   const invoke = (cmd, args) => page.evaluate(({ cmd, args }) => window.__TAURI__.core.invoke(cmd, args), { cmd, args });
   await visible('#side-rail');
   assert.equal(await invoke('base_folder_default'), path.win32.join(dataDir, 'rooms'));
 
+  const waitSize = (w, h) => page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 1 && Math.abs(innerHeight - height) <= 1, [w, h]);
   let problemCount = 0;
   const checkAtSizes = async visit => {
     for (const [width, height] of [[1440, 900], [1100, 640]]) {
@@ -72,14 +72,14 @@ try {
           }));
         }, code);
         await key('Digit0');
-        await wait("localStorage.getItem('office.size') === '100' || !localStorage.getItem('office.size')");
+        await page.waitForFunction(() => localStorage.getItem('office.size') === '100' || !localStorage.getItem('office.size'));
         await invoke('e2e_window', { action: 'size', width, height });
-        await wait(`Math.abs(innerWidth - ${width}) <= 1 && Math.abs(innerHeight - ${height}) <= 1`);
+        await waitSize(width, height);
         for (const step of [115, 125].filter(step => step <= percent)) {
           await key('Equal');
-          await wait(`localStorage.getItem('office.size') === '${step}'`);
+          await page.waitForFunction(value => localStorage.getItem('office.size') === value, String(step));
         }
-        await wait(`Math.abs(innerWidth - ${width * 100 / percent}) <= 1 && Math.abs(innerHeight - ${height * 100 / percent}) <= 1`);
+        await waitSize(width * 100 / percent, height * 100 / percent);
         const viewport = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]);
         console.log(JSON.stringify({ lang, width, height, percent, viewport }));
         const check = async (screen, selector, required = []) => {
@@ -145,14 +145,14 @@ try {
   await click('#settings');
   await click('#settings-tab-lang');
   await click(`#settings-lang [data-item="${lang}"]`);
-  await wait(`document.documentElement.lang === ${JSON.stringify(lang)}`);
+  await page.waitForFunction(value => document.documentElement.lang === value, lang);
   await click('#settings-close');
 
   if (await page.locator('#my-ais[data-folded=true]').count()) await click('#ais-fold');
 
   const openRoom = async () => {
     await click(`#rooms [data-room="${id}"]`);
-    await wait("document.querySelector('#topic')?.textContent === 'English screen check'");
+    await page.waitForFunction(() => document.querySelector('#topic')?.textContent === 'English screen check');
     for (const toggle of ['office-fold', 'roles-fold']) {
       if (await page.locator(`#${toggle}[aria-expanded="false"]`).count()) await click('#' + toggle);
     }
@@ -161,16 +161,16 @@ try {
     await openRoom();
     await check('main', '#room-roles');
     await click('#roles-edit');
-    await wait("document.querySelectorAll('#team input[type=checkbox]:checked').length === 3 && document.querySelectorAll('#team select[data-model] option').length > 4");
+    await page.waitForFunction(() => document.querySelectorAll('#team input[type=checkbox]:checked').length === 3 && document.querySelectorAll('#team select[data-model] option').length > 4);
     await check('room-roles', '#team');
     await click('#team-cancel');
 
     await click('#new-room');
     await click('#new-mode-team');
-    await wait("document.querySelectorAll('.sheet .checks input:checked').length === 3");
+    await page.waitForFunction(() => document.querySelectorAll('.sheet .checks input:checked').length === 3);
     await check('new-team', '#new-roles-edit');
     await click('#new-roles-edit');
-    await wait("document.querySelector('#new-team [data-role=review] select[data-model]')?.selectedOptions[0]?.textContent.includes('Gemini')");
+    await page.waitForFunction(() => document.querySelector('#new-team [data-role=review] select[data-model]')?.selectedOptions[0]?.textContent.includes('Gemini'));
     await page.locator('#new-team').scrollIntoViewIfNeeded();
     await check('new-roles', '#new-team');
     await click('#new-roles-done');
@@ -184,7 +184,7 @@ try {
     for (const tab of settings) {
       await click('#settings-tab-' + tab);
       if (tab === 'allow') await visible('#allow-empty, [data-allow]');
-      if (tab === 'newroom') await wait("!!document.querySelector('#settings-base')?.textContent");
+      if (tab === 'newroom') await page.waitForFunction(() => !!document.querySelector('#settings-base')?.textContent);
       await check('settings-' + tab, `#settings-sheet[data-tab="${tab}"]`);
     }
     await click('#settings-close');
