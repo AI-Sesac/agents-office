@@ -93,11 +93,11 @@ for c in claude codex agy; do command -v $c || echo "$c 없음"; done
 
 cd app
 npm install
-npm test                              # 단위 시험 774건(시험 파일 45개)
-(cd src-tauri && cargo test)          # Rust 시험 89건
+npm test                              # 단위 시험 782건(시험 파일 45개)
+(cd src-tauri && cargo test --locked) # 맥 Rust 시험 90건. 윈도우는 e2e/win/README.md 참고
 npm run test:scripts                  # 배포 스크립트 시험 6건(가짜 키로 업데이트 서명과 latest.json)
 npm run e2e:build                     # 시험용 빌드 (첫 빌드 1~2분)
-npm run e2e                           # 실제 앱 창을 띄워 250건(시험 파일 50개), 8~9분. 실제 AI를 스무 번 안팎 부른다(모두 가벼운 모델과 낮은 추론 수준)
+npm run e2e                           # 실제 앱 창을 띄워 255건(시험 파일 50개). 실제 AI를 부르며 응답 속도에 따라 20분 이상 걸릴 수 있다.
 cd ..
 
 tools/op-openpencil/install.sh        # 화면 시안용 OpenPencil 래퍼 설치 (맥 전용, 한 번만)
