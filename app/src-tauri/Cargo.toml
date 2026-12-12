@@ -2,7 +2,7 @@
 name = "agents-office"
 version = "0.1.28"
 description = "에이전트 오피스"
-authors = ["KIM TAEK KWON"]
+authors = ["Agent Office Team"]
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
