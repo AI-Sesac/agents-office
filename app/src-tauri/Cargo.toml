@@ -1,6 +1,6 @@
 [package]
 name = "agents-office"
-version = "0.1.28"
+version = "0.1.29"
 description = "에이전트 오피스"
 authors = ["Agent Office Team"]
 edition = "2024"
