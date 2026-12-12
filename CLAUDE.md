@@ -32,7 +32,7 @@
 | 지휘 | 대표님과 대화, 일 나누기, 보고 읽기, 결과 알리기 | 코덱스 Astra 6.3 (당분간) | 제미나이 Neon (High) | 클로드 Opus → 코덱스 Sol |
 | 설계, 문구, 문서 | 만드는 방법 정하기, 화면 문구, `docs/`, 역할 지시문 | 클로드 Opus | 코덱스 Sol | — |
 | 만들기 | 끝이 시험으로 확인되는 구현과 버그 | 코덱스 Sol | 클로드 Opus | — |
-| 파는 일 | 원인을 모르는 버그, 흔들리는 시험 | 코덱스 Astra 6.2 | 코덱스 Sol | 클로드 Fable |
+| 파는 일 | 원인을 모르는 버그, 흔들리는 시험 | 코덱스 Astra 6.3 | 코덱스 Sol | 클로드 Fable |
 | 검토 | 만든 것 확인 | 만든 쪽과 다른 회사 (코덱스가 만들면 클로드, 클로드가 만들면 코덱스 Sol) | 제미나이 Hydrogen | — |
 
 만들기와 검토의 짝은 측정에서 나왔다(`docs/교차검토_측정.md`).
@@ -55,7 +55,7 @@
 4. 실제 AI를 부르는 시험(`npm run e2e`, `npm run measure`)과 포인터 시험은 지휘가 시킨 일꾼 하나만 돌린다. 겹쳐 돌리지 않는다.
 5. 커밋은 검토가 끝난 뒤 지휘가 시킨다. push와 배포는 일꾼에게 시키지 않는다(규칙 7).
 6. 일꾼의 보고는 대표님께 쉬운 말로 줄여 알린다. 검토에서 남은 것은 그대로 알린다.
-7. 같은 버그가 두 번 안 풀리면 코덱스 Astra 6.2 일꾼에게 정석에서 벗어난 가설만 내게 한다. 고치게 하지 않는다.
+7. 같은 버그가 두 번 안 풀리면 코덱스 Astra 6.3 일꾼에게 정석에서 벗어난 가설만 내게 한다. 고치게 하지 않는다.
 
 **대체로 넘어갈 때**
 
@@ -71,10 +71,10 @@
 **부르는 법**
 
 - Orca 안에서 일꾼을 띄운다(Orca의 orchestration 스킬): `orca orchestration worker-start --environment local --worktree current --agent <claude|codex|antigravity> --model <모델> --spec-file <지시 파일>`.
-- 일꾼 모델 이름: `gemini-4-neon-high`, `gemini-4-hydrogen-high`, `claude-opus-5-5`, `claude-fable-5-2`, `gpt-6.2-sol`, `gpt-6.2-astra`.
+- 일꾼 모델 이름: `gemini-4-neon-high`, `gemini-4-hydrogen-high`, `claude-opus-5-5`, `claude-fable-5-2`, `gpt-6.2-sol`, `gpt-6.3-astra`.
 - 실측(2026-12-09): Neon 지휘가 이 문서를 읽고 코덱스 일꾼을 띄워 보고를 받았다. 권한 요청 없이 끝났다. 그 작은 일 한 번에 제미나이의 5시간 한도가 3%, 주간 한도가 1% 줄었다.
 - 추론 수준(`--effort`): 설계, 검토, 파는 일은 high, 만들기는 medium.
-- 클로드가 지휘일 때 코덱스는 하위 에이전트(`ocx-gpt-6-2-sol`, `ocx-gpt-6-2-astra`)로 불러도 된다.
+- 클로드가 지휘할 때 코덱스 Sol은 하위 에이전트(`ocx-gpt-6-2-sol`)로 불러도 된다. Astra 6.3은 Orca에서 띄운다.
 - 코덱스와 제미나이는 `AGENTS.md`를 읽고 이 문서로 온다.
 
 ## 새 기기에서 먼저 확인할 것
