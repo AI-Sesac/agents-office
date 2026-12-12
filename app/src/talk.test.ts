@@ -1530,6 +1530,7 @@ describe("팀장과 작업", () => {
     expect(asked).toContain("[뒤에서 도는 작업: 앱이 알린다]");
     expect(asked).toContain("만들기(코덱스)가 일하는 중");
     expect(asked).toContain("맡긴 일: 빨간 단추를 만든다.");
+    expect(asked).toContain("넘기기 전에 지금 멈출지 끝난 뒤 고칠지 네 추천과 함께 먼저 묻고 답을 기다린다");
     const [card] = await backend.listConfirms("r");
     expect([card.kind, card.status]).toEqual(["halt", "pending"]);
     // 팀장이 일하지 않아도, 작업이 도는 중에도 누를 수 있다.

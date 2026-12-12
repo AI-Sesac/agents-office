@@ -147,6 +147,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       lines.push(`- 맡긴 일: ${brief(taskOf(now.job))}`);
     }
     if (waiting.length) lines.push(`- 차례를 기다리는 작업 ${waiting.length}개:`, ...waiting.map((j) => `  - ${brief(taskOf(j))}`));
+    lines.push("- 사용자가 위 작업을 바꾸면 작은 수정도 넘기기 전에 지금 멈출지 끝난 뒤 고칠지 네 추천과 함께 먼저 묻고 답을 기다린다. 이미 정한 순서는 그대로 따르고(멈추기는 halt 카드), 별개 요청과 확인 카드 결과에는 다시 묻지 않는다.");
     return `${lines.join("\n")}\n\n`;
   }
   /** 멈추기의 표시. 팀장과 작업이 따로 멈춘다. */
