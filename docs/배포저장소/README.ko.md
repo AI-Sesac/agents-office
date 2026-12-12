@@ -126,6 +126,10 @@ AI 사용에 추가 요금은 없습니다. 이미 내는 구독의 한도 안�
 **휴대폰에서도 쓰나요?**
 아니요. 맥과 윈도우에서 쓰는 PC용 앱입니다.
 
+## 소스 코드
+
+소스 코드는 [AI-Sesac/agents-office](https://github.com/AI-Sesac/agents-office/blob/main/README.ko.md)에 있습니다.
+
 ## 고지
 
 - Agent Office는 각 회사의 공식 도구(Claude Code, Codex CLI, Antigravity CLI)를 수정하지 않고 그대로 실행합니다. AI의 로그인과 사용에는 각 서비스의 이용약관이 적용됩니다.

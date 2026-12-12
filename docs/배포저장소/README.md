@@ -126,6 +126,10 @@ It reads and edits files and runs commands inside the room's folder. Design and 
 **Does it work on phones?**
 No. It is a desktop app for Mac and Windows.
 
+## Source code
+
+The source code is at [AI-Sesac/agents-office](https://github.com/AI-Sesac/agents-office).
+
 ## Notice
 
 - Agent Office runs each company's official tools (Claude Code, Codex CLI, Antigravity CLI) as they are, without modifying them. Each service's terms of use apply to signing in to and using the AIs.
