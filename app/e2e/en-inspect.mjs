@@ -6,7 +6,7 @@ const userText = [
   '#rooms .room b', '#topic', '[aria-labelledby="delete-title"] strong', // 방 이름
   '#rooms .room small', '.map-list .text', // 이전 대화의 미리보기
   '#log .bubble', '#log [data-app-line]', '#log .quote span', '#log .blocked pre', // 기존 대화와 도구 원문
-  '.chip b', '#at-list', '#new-folder', '#settings-base', // 파일 이름과 경로
+  '.chip b', '#at-list', '#new-folder', '#settings-base', '#file-details li', // 파일 이름과 경로
   '#cards .card > b span', '#cards pre', '#cards .files', // AI가 쓴 요약과 실행 원문
   '#log .note', '#problem pre', // AI 작업과 Rust/CLI 오류 원문
 ].join(', ');

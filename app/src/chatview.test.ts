@@ -1,8 +1,35 @@
 import { describe, expect, it, vi } from "vitest";
-import { clock, doing, entryScroll, filterMap, firstNew, keep, mapFrom, mapLayout, oneLine, span, spotOf, windowSlide } from "./chatview";
+import { clock, deleteFilePaths, doing, entryScroll, filterMap, firstNew, keep, mapFrom, mapLayout, oneLine, span, spotOf, windowSlide } from "./chatview";
 import type { Message } from "./rooms";
 
 const msg = (seq: number, author: "user" | "ai", body = `${seq}`): Message => ({ id: `m${seq}`, roomId: "r", seq, author, ai: author === "ai" ? "claude" : null, role: null, body, createdAt: "2026-12-01T05:38:00Z", attachments: [] });
+
+describe("삭제 카드의 파일 경로", () => {
+  it("직속 폴더와 파일명을 표시하고 상세 경로에는 방 폴더를 붙인다", () => {
+    expect(deleteFilePaths("/Users/me/Work/Room/", "./root.txt\n\n nested/assets/my file.png \r\n/Volumes/Work/x/log.txt")).toEqual([
+      { short: "Room/root.txt", full: "~/Work/Room/root.txt" },
+      { short: "assets/my file.png", full: "~/Work/Room/nested/assets/my file.png" },
+      { short: "x/log.txt", full: "/Volumes/Work/x/log.txt" },
+    ]);
+    expect(deleteFilePaths("/Work/Room", "build/../.env")[0].short).toBe("/Work/Room/build/../.env");
+  });
+
+  it("직속 폴더와 파일명이 같으면 구별에 필요한 상위 폴더를 표시한다", () => {
+    const detail = "draft/v1/assets/logo.png\nfinal/v1/assets/logo.png\nother/v2/assets/logo.png\nfinal/v1/assets/readme.txt";
+    expect(deleteFilePaths("/Work/Room", detail).map((file) => file.short)).toEqual([
+      "draft/v1/assets/logo.png", "final/v1/assets/logo.png", "v2/assets/logo.png", "assets/readme.txt",
+    ]);
+  });
+
+  it("윈도우의 상대 경로, 드라이브 절대 경로, UNC 경로를 표시한다", () => {
+    const folder = String.raw`C:\Users\me\Work\Room`;
+    expect(deleteFilePaths(folder, ["root.txt", "D:/Work/assets/a.txt", String.raw`\\server\share\docs\a.txt`].join("\n"))).toEqual([
+      { short: "Room\\root.txt", full: "~\\Work\\Room\\root.txt" },
+      { short: "assets\\a.txt", full: "D:\\Work\\assets\\a.txt" },
+      { short: "docs\\a.txt", full: "\\\\server\\share\\docs\\a.txt" },
+    ]);
+  });
+});
 
 describe("방에 들어설 때의 스크롤", () => {
   it("말이 아직 없으면 이동 요청과 보던 자리가 있어도 기다린다", () => {

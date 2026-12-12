@@ -124,6 +124,8 @@ export const koUi = {
     send: "보내기",
     address: "주소",
     details: "자세히",
+    fileDetails: "상세 보기",
+    filesToDelete: "삭제할 파일",
     allow: "계속 허용",
     waiting: "대기 중",
     running: "실행 중",

@@ -47,8 +47,9 @@ test('확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p }) => 
       await createRoom(p, topic, ['claude']);
       if (await p.count('#info[data-rail]')) await p.click('#info-side');
       const room = await makeFast(p, topic);
+      const files = ['영업팀/10월/회의록.txt', '개발팀/10월/회의록.txt', '보관/지난해/11월/회의록.txt'];
       for (const [kind, summary, detail] of [
-        ['delete', 'Delete the old draft?', 'old/지난 초안.txt'],
+        ['delete', englishScreen ? 'Delete three old meeting notes?' : '이전 회의록 3개를 삭제할까요?', files.join('\n')],
         ['browse', 'Open the reference site?', 'https://example.com/reference'],
         ['install', 'Install the packages?', 'npm install'],
         ['run', 'Run the checks?', 'npm test'],
@@ -61,7 +62,8 @@ test('확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p }) => 
       await shortcut(p, 'Escape', 'Escape', false);
       await openRoom(p, topic);
       await expect.poll(() => p.count('#cards .card')).toBe(4);
-      await expect(p.locator('#cards [data-kind="delete"] .files li')).toHaveText('지난 초안.txt');
+      const card = '#cards [data-kind="delete"]';
+      expect(await p.allTextContents(`${card} .files li`)).toEqual([files[0], files[1], '11월/회의록.txt']);
       await p.waitForSelector('#cards [data-kind="run"] [data-remember]');
       if (englishScreen) expect.soft(await p.evaluate(`(() => {
         const range = document.createRange();
@@ -71,6 +73,15 @@ test('확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p }) => 
       await p.evaluate("(document.querySelector('#cards [data-kind=browse] details').open = true, true)");
       await reveal(p, '#cards [data-kind="delete"]', 'start');
       await shot('cards-delete-browse');
+      await p.click(`${card} [data-file-details]`);
+      await p.waitForSelector('#file-details-close');
+      expect(await p.allTextContents('#file-details li')).toEqual(files.map(file => `${room.folder}/${file}`));
+      expect(await p.count('#file-details [data-approve]')).toBe(0);
+      await shot('cards-delete-details');
+      if (percent === 100) await p.click('#file-details-close');
+      else await p.evaluate(`(document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true)`);
+      await expect.poll(() => p.count('#file-details')).toBe(0);
+      await expect(p.locator(card)).toHaveAttribute('data-status', 'pending');
       await reveal(p, '#cards [data-kind="run"]', 'end');
       await shot('cards-install-remember');
 

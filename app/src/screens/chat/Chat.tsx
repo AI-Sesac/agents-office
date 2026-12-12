@@ -1,5 +1,6 @@
 import { useT } from "../../hooks/useT";
 import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { atQuery, dropAt, fileName, isImage, matchFiles } from "../../attach";
 import { Md } from "../../markdown";
 import type { Backend } from "../../backend";
@@ -10,9 +11,11 @@ import { type Message, type Room } from "../../rooms";
 import { snippet, speaker } from "../../reply";
 import { matchSkills, putSkill, slashQuery, type Skill } from "../../skills";
 import { type Queued, type Waiting } from "../../talk";
-import { clock, filterMap, jump, mapFrom, mapLayout, oneLine, span } from "../../chatview";
+import { clock, deleteFilePaths, filterMap, jump, mapFrom, mapLayout, oneLine, span } from "../../chatview";
 import { Chip } from "../../components/Chip";
 import { Elapsed } from "../../components/Elapsed";
+import { CloseButton } from "../../components/CloseButton";
+import { Veil } from "../../components/Veil";
 import { Who } from "../../components/Who";
 
 /** 입력칸에 쓰다 만 글과 붙인 파일. */
@@ -243,8 +246,45 @@ const CARD_GLYPH: Record<Exclude<ConfirmKind, "plan">, GlyphName> = {
   publish: "upgrade", pay: "alert", run: "terminal", start: "terminal", halt: "stop", browse: "external",
 };
 
+function DeleteFiles({ folder, detail }: { folder: string; detail: string }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  const files = useMemo(() => deleteFilePaths(folder, detail), [folder, detail]);
+  return (
+    <>
+      <ul className="files">{files.map(({ short }, i) => <li key={i}>{short}</li>)}</ul>
+      <button type="button" className="small" data-file-details aria-haspopup="dialog"
+        onClick={(e) => { e.currentTarget.focus(); setOpen(true); }}>{t.chat.fileDetails}</button>
+      {open && createPortal(
+        <Veil onClose={close}>
+          <div id="file-details" className="sheet" role="dialog" aria-modal="true" aria-labelledby="file-details-title"
+            onKeyDown={(e) => {
+              if (e.key !== "Escape" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              e.stopPropagation();
+              close();
+            }}>
+            <div className="sheet-head">
+              <h2 id="file-details-title">{t.chat.filesToDelete}</h2>
+              <CloseButton id="file-details-close" onClose={close} />
+            </div>
+            <ul tabIndex={0}>
+              {files.map(({ full, short }, i) => (
+                <li key={i}>{full.endsWith(short) && short
+                  ? <>{full.slice(0, -short.length)}<strong>{short}</strong></>
+                  : full}</li>
+              ))}
+            </ul>
+          </div>
+        </Veil>,
+        document.body,
+      )}
+    </>
+  );
+}
+
 /** 확인 카드 하나. 무엇을 하는지, 하면 어떻게 되는지, 실행과 나중에. 나중에로 둔 카드는 삭제할 수 있다. (docs/기획서.md 6.5) */
-export function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (approve: boolean, remember?: boolean) => void; onDismiss: () => void }) {
+export function Card({ card, folder, onDecide, onDismiss }: { card: Confirm; folder: string; onDecide: (approve: boolean, remember?: boolean) => void; onDismiss: () => void }) {
   const t = useT();
   const waiting = card.status === "pending" || card.status === "later";
   // 실행 카드의 프로그램을 이 방에서 계속 허용한다. 무엇이든 돌릴 수 있는 프로그램은 고를 수 없다.
@@ -254,7 +294,9 @@ export function Card({ card, onDecide, onDismiss }: { card: Confirm; onDecide: (
     <li className={"card " + card.status} data-card={card.id} data-kind={card.kind} data-status={card.status}>
       <b>{kind === "plan" ? <RoleIcon role="lead" size={18} /> : <Glyph name={CARD_GLYPH[kind]} size={18} />}<span>{card.summary}</span></b>
       <span className="effect">{EFFECT[kind]}</span>
-      {takesFiles(card.kind) ? (
+      {card.kind === "delete" ? (
+        <DeleteFiles folder={folder} detail={card.detail} />
+      ) : takesFiles(card.kind) ? (
         <ul className="files">{card.detail.split("\n").map((f) => <li key={f}>{fileName(f)}</li>)}</ul>
       ) : card.kind === "plan" || card.kind === "halt" || card.kind === "browse" ? (
         <details>

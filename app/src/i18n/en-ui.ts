@@ -124,6 +124,8 @@ export const enUi = {
     send: "Send",
     address: "Address",
     details: "Details",
+    fileDetails: "View details",
+    filesToDelete: "Files to delete",
     allow: "Always allow",
     waiting: "Waiting",
     running: "Running",

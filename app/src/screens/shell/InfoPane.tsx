@@ -45,6 +45,7 @@ export function InfoPane({
               <Card
                 key={card.id}
                 card={card}
+                folder={room.folder}
                 onDecide={async (approve, remember) => {
                   // 내보내기는 어디로 꺼낼지 사용자가 고른다. 고르지 않으면 아무 일도 하지 않는다.
                   const dest = approve && card.kind === "export" ? await backend.pickFolder() : undefined;

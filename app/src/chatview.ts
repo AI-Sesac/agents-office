@@ -2,7 +2,36 @@ import { ko } from "./i18n/ko";
 import { locale, tr } from "./i18n/lang";
 import { down, up, type Win } from "./chatwindow";
 import type { Live } from "./talk";
-import type { Message } from "./rooms";
+import { showPath, type Message } from "./rooms";
+
+/** 삭제 카드에는 직속 폴더부터 보이고, 이름이 겹칠 때만 부모를 더 붙인다. */
+export function deleteFilePaths(folder: string, detail: string) {
+  const windowsPath = /^(?:[A-Za-z]:[\\/]|\\\\)/;
+  const counts = new Map<string, number>();
+  const paths = detail.split("\n").map((line) => line.trim()).filter(Boolean).map((path) => {
+    const windows = windowsPath.test(path) || windowsPath.test(folder);
+    const sep = windows ? "\\" : "/";
+    const absolute = path.startsWith("/") || windowsPath.test(path) || (windows && path.startsWith("\\"));
+    const root = folder.replace(windows ? /[\\/]+$/ : /\/+$/, "");
+    const full = absolute || !folder ? path : root + sep + path;
+    const display = (windows ? full.replaceAll("/", "\\") : full).split(sep).filter((part) => part !== ".").join(sep);
+    const parts = display.split(sep).filter(Boolean);
+    for (let i = parts.length - 2; i >= 0; i--) {
+      const suffix = parts.slice(i).join(sep);
+      counts.set(suffix, (counts.get(suffix) ?? 0) + 1);
+    }
+    return { full: showPath(display), parts, sep };
+  });
+  return paths.map(({ full, parts, sep }) => {
+    // 심볼릭 링크 다음의 ..은 단순히 한 칸 지우면 다른 위치가 될 수 있다.
+    if (parts.includes("..")) return { short: full, full };
+    for (let i = parts.length - 2; i >= 0; i--) {
+      const short = parts.slice(i).join(sep);
+      if (counts.get(short) === 1) return { short, full };
+    }
+    return { short: full, full };
+  });
+}
 
 const formatters = (language: ReturnType<typeof locale>) => ({
   time: new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit" }),
