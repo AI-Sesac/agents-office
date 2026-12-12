@@ -13,6 +13,14 @@ const said = async (p, topic) => {
 async function settled(p, topic, n) {
   for (let i = 0; i < 120 && (await said(p, topic)).length < n; i++) await new Promise((r) => setTimeout(r, 500));
 }
+async function checkDeleteDisabled(p, id) {
+  expect(await p.evaluate("document.querySelector('#delete-confirm').disabled")).toBe(true);
+  await p.click('#delete-cancel');
+  expect(await p.evaluate("document.querySelector('#room-delete').disabled")).toBe(true);
+  await p.evaluate(`(document.querySelector('#rooms [data-room="${id}"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 300 })), true)`);
+  expect(await p.evaluate("[...document.querySelectorAll('#menu button')].find(b => b.textContent === '삭제')?.disabled")).toBe(true);
+  await p.evaluate("(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)");
+}
 async function send(p, text) {
   await setText(p, '#msg', text);
   await p.click('#send');
@@ -97,9 +105,14 @@ test('먼저 보내기: 누른 말이 먼저 가고, 팀 방이면 남은 넘기
 test('팀 방: 작업이 도는 동안 보낸 말은 쌓이지 않고 팀장이 바로 받는다. 팀장과 작업이 함께 보이고, 기다리는 작업도 보인다', async ({ tauriPage: p }) => {
   test.setTimeout(240000);
   await createRoom(p, WORK, ['claude']);
-  await send(p, '넘겨줘');
+  const { id } = (await inv(p, 'room_list')).ok.find((r) => r.topic === WORK);
+  await setText(p, '#msg', '넘겨줘');
+  await p.click('#room-delete');
+  // 확인을 연 뒤 방에 일이 시작되는 경우를 만든다.
+  await p.evaluate("(document.querySelector('#send').click(), true)");
   // 팀장이 넘기면 작업이 뒤에서 돈다.
-  await p.waitForFunction(`(document.querySelector('#live')?.textContent ?? '').includes('만들기')`, 60000);
+  await p.waitForFunction(`document.querySelectorAll('#live .by').length === 1 && document.querySelector('#live').textContent.includes('만들기')`, 60000);
+  await checkDeleteDisabled(p, id);
   // 작업이 도는 동안 보낸 말은 쌓이지 않고 팀장에게 바로 간다. 일하는 중 자리에는 작업과 팀장이 함께 있다.
   await send(p, '넘겨줘');
   await p.waitForFunction(`document.querySelectorAll('#live .by').length === 2`, 15000);
@@ -121,4 +134,20 @@ test('팀 방: 작업이 도는 동안 보낸 말은 쌓이지 않고 팀장이 
   // 지운 작업은 돌지 않았다: 만들기는 첫 작업의 한 번뿐이다.
   expect(log.filter((l) => l.startsWith('build:')).length).toBe(1);
   expect(log.at(-1)).toBe('lead: 네');
+});
+
+test('실행 카드 처리 중에는 AI가 쉬고 있어도 방을 지울 수 없다', async ({ tauriPage: p }) => {
+  const { id } = (await inv(p, 'room_list')).ok.find((r) => r.topic === WORK);
+  const card = { id: crypto.randomUUID(), roomId: id, kind: 'run', summary: '기다릴까요?', detail: 'sleep 4', createdAt: new Date().toISOString() };
+  expect(await inv(p, 'confirm_add', { confirm: card })).toEqual({ ok: null });
+  await openRoom(p, TEAM);
+  await openRoom(p, WORK);
+  await p.waitForSelector(`[data-card="${card.id}"] [data-approve]`);
+  await p.click('#room-delete');
+  await p.evaluate(`(document.querySelector('[data-card="${card.id}"] [data-approve]').click(), true)`);
+  await p.waitForFunction("document.querySelector('#delete-confirm').disabled");
+  expect(await p.count('#live')).toBe(0);
+  await checkDeleteDisabled(p, id);
+  await p.waitForSelector('#live', 15000);
+  await p.waitForFunction("!document.querySelector('#room-delete').disabled", 30000);
 });

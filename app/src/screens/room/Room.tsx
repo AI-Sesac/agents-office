@@ -30,7 +30,7 @@ export function TalkMeter({ usage, busy, onRenew }: { usage: SessionUsage | null
 }
 
 /** 방을 지우기 전에 묻는다. 대화는 되돌릴 수 없고, 폴더와 파일은 남는다. */
-export function DeleteRoom({ room, onDelete, onClose }: { room: Room; onDelete: () => Promise<void>; onClose: () => void }) {
+export function DeleteRoom({ room, working, onDelete, onClose }: { room: Room; working: boolean; onDelete: () => Promise<void>; onClose: () => void }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -54,7 +54,7 @@ export function DeleteRoom({ room, onDelete, onClose }: { room: Room; onDelete: 
         {failed && <p id="delete-failed" className="problem" role="alert">{t.room.deleteFailed}</p>}
         <div className="actions">
           <button type="button" id="delete-cancel" autoFocus onClick={onClose}>{t.common.cancel}</button>
-          <button type="button" id="delete-confirm" className="primary" disabled={busy} onClick={run}>{t.common.delete}</button>
+          <button type="button" id="delete-confirm" className="primary" disabled={busy || working} onClick={run}>{t.common.delete}</button>
         </div>
       </div>
     </Veil>

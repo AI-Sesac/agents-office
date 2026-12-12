@@ -3,7 +3,7 @@ import { tr } from "./i18n/lang";
 import type { HookAi, HooksPending } from "./settings";
 import { browserOpenAddress, classifyBrowserAddress, type BrowserLook, type BrowserStatus, type BrowserStepResult } from "./browser";
 import type { Confirm } from "./confirm";
-import type { Ai, Level, Role, Team } from "./roles";
+import { LEVELS, ROLES, type Ai, type Level, type Role, type Team } from "./roles";
 import type { Message, Room } from "./rooms";
 import type { SampleSeed } from "./sample";
 import type { Skill } from "./skills";
@@ -47,7 +47,7 @@ export type Backend = {
   /** 방을 지운다. 대화와 팀 구성이 지워지고, 방의 폴더와 파일은 남는다. */
   deleteRoom(id: string): Promise<void>;
   /** 1:1 방을 팀으로 키운다. 1:1로 이어가던 대화는 버린다. 되돌리는 길은 없다. */
-  toTeam(id: string): Promise<void>;
+  toTeam(id: string, team: Team): Promise<void>;
   /** 방의 폴더를 연다. */
   openFolder(id: string): Promise<string>;
   /** 글을 클립보드에 넣는다. */
@@ -200,7 +200,7 @@ export async function tauriBackend(): Promise<Backend> {
       await invoke("room_delete", { id });
       await Promise.all([invoke("term_close_room", { roomId: id }), browserCloseRoom(id).catch(() => {})]);
     },
-    toTeam: (id) => invoke("room_to_team", { id }),
+    toTeam: (id, team) => invoke("room_to_team", { id, ...team }),
     openFolder: (id) => invoke("room_open_folder", { id }),
     copyText: (text) => invoke("copy_text", { text }),
     requestAttention: () => invoke("request_attention"),
@@ -401,11 +401,21 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
       for (const k of [...sessions.keys()]) if (k.startsWith(`${id}|`)) sessions.delete(k);
       for (let i = confirms.length - 1; i >= 0; i--) if (confirms[i].roomId === id) confirms.splice(i, 1);
     },
-    toTeam: async (id) => {
-      const r = room(id);
-      if (r.mode !== "solo") throw new Error("not_solo");
-      r.mode = "team";
-      for (const k of [...sessions.keys()]) if (k.startsWith(`${id}|`)) sessions.delete(k);
+    toTeam: async (id, team) => {
+      const r = rooms.find((r) => r.id === id);
+      if (r?.kind === "sample") throw new Error("sample_room");
+      if (r?.mode !== "solo") throw new Error("not_solo");
+      if (!team.ais.length) throw new Error("no_ai");
+      if (Object.keys(team.roles).length !== ROLES.length || !ROLES.every((role) => team.ais.includes(team.roles[role]))) throw new Error("bad_roles");
+      if (Object.keys(team.levels).length !== ROLES.length || !ROLES.every((role) => LEVELS.includes(team.levels[role]))) throw new Error("bad_levels");
+      if (new Set(team.ais).size !== team.ais.length) throw new Error("UNIQUE constraint failed: room_ais.room_id, room_ais.ai");
+      Object.assign(r, { mode: "team", ais: [...team.ais], roles: { ...team.roles }, levels: { ...team.levels }, models: { ...team.models } });
+      for (const k of sessions.keys()) {
+        if (!k.startsWith(`${id}|`)) continue;
+        sessions.delete(k);
+        usage.delete(k);
+        rules.delete(k);
+      }
     },
     openFolder: async (id) => room(id).folder,
     copyText: async () => {},

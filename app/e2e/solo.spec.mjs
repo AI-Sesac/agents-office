@@ -140,7 +140,14 @@ test('팀으로 키우면 역할이 생기고, 팀장이 앞의 대화를 이어
   await p.click('#to-team');
   await p.waitForSelector('#team');
   await p.click('#team-cancel');
-  expect((await find(p)).mode).toBe('solo');
+  const before = await find(p);
+  expect(before.mode).toBe('solo');
+  const { id, ais, roles, levels, models } = before;
+  expect(await inv(p, 'session_set', { roomId: id, ai: 'claude', role: 'lead', sessionId: 'before-conversion' })).toEqual({ ok: null });
+  const params = { id, ais, roles, levels, models };
+  expect(await inv(p, 'room_to_team', { ...params, roles: { ...roles, lead: 'codex' } })).toEqual({ err: 'bad_roles' });
+  expect(await find(p)).toEqual(before);
+  expect(await inv(p, 'session_get', { roomId: id, ai: 'claude', role: 'lead' })).toEqual({ ok: 'before-conversion' });
   await p.click('#to-team');
   await p.waitForSelector('#team');
   await p.click('#team-save');
@@ -153,7 +160,7 @@ test('팀으로 키우면 역할이 생기고, 팀장이 앞의 대화를 이어
   expect(team.levels).toEqual({ lead: 'high', design: 'high', build: 'medium', review: 'high' });
   expect((await inv(p, 'session_get', { roomId: room.id, ai: 'claude', role: 'lead' })).ok).toBeNull();
   // 되돌리는 길은 없다.
-  expect(await inv(p, 'room_to_team', { id: room.id })).toEqual({ err: 'not_solo' });
+  expect(await inv(p, 'room_to_team', params)).toEqual({ err: 'not_solo' });
   expect(await p.count('#office-mini [data-office-role]')).toBe(4);
 
   // 새로 시작한 팀장이 앞의 대화를 안다(앱이 글로 건넨다).

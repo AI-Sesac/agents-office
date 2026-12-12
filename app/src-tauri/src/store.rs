@@ -439,15 +439,34 @@ fn delete_room(c: &mut Connection, id: &str) -> Result<(), String> {
 /// 1:1 방을 팀으로 키운다. 되돌리는 길은 없다.
 /// 1:1로 이어가던 대화는 버린다. 팀장은 팀의 지시문으로 새 대화를 시작하고, 앞의 대화는 앱이 글로 건넨다.
 #[tauri::command]
-pub fn room_to_team(db: State<Db>, id: String) -> Result<(), String> {
-    let mut c = db.0.lock().unwrap();
+pub fn room_to_team(
+    db: State<Db>,
+    id: String,
+    ais: Vec<String>,
+    roles: BTreeMap<String, String>,
+    levels: BTreeMap<String, String>,
+    models: Option<BTreeMap<String, Option<String>>>,
+) -> Result<(), String> {
+    to_team(&mut db.0.lock().unwrap(), &id, &ais, &roles, &levels, &models.unwrap_or_default())
+}
+
+fn to_team(
+    c: &mut Connection,
+    id: &str,
+    ais: &[String],
+    roles: &BTreeMap<String, String>,
+    levels: &BTreeMap<String, String>,
+    models: &BTreeMap<String, Option<String>>,
+) -> Result<(), String> {
     let tx = c.transaction().map_err(err)?;
-    normal_room_folder(&tx, &id)?;
-    let n = tx.execute("update rooms set mode = 'team' where id = ?1 and mode = 'solo'", [&id]).map_err(err)?;
+    normal_room_folder(&tx, id)?;
+    let n = tx.execute("update rooms set mode = 'team' where id = ?1 and mode = 'solo'", [id]).map_err(err)?;
     if n != 1 {
         return Err("not_solo".into());
     }
-    tx.execute("delete from sessions where room_id = ?1", [&id]).map_err(err)?;
+    check_team(ais, roles, levels)?;
+    tx.execute("delete from sessions where room_id = ?1", [id]).map_err(err)?;
+    write_team(&tx, id, ais, roles, levels, models)?;
     tx.commit().map_err(err)
 }
 
@@ -480,11 +499,23 @@ pub fn room_team_set(
     let folder = normal_room_folder(&tx, &room_id)?;
     check_team(&ais, &roles, &levels)?;
     folder.ok_or_else(|| "no_room".to_string())?;
-    tx.execute("delete from room_ais where room_id = ?1", [&room_id]).map_err(err)?;
-    for ai in &ais {
+    write_team(&tx, &room_id, &ais, &roles, &levels, &models)?;
+    tx.commit().map_err(err)
+}
+
+fn write_team(
+    tx: &rusqlite::Transaction<'_>,
+    room_id: &str,
+    ais: &[String],
+    roles: &BTreeMap<String, String>,
+    levels: &BTreeMap<String, String>,
+    models: &BTreeMap<String, Option<String>>,
+) -> Result<(), String> {
+    tx.execute("delete from room_ais where room_id = ?1", [room_id]).map_err(err)?;
+    for ai in ais {
         tx.execute("insert into room_ais(room_id, ai) values (?1, ?2)", params![room_id, ai]).map_err(err)?;
     }
-    for (role, ai) in &roles {
+    for (role, ai) in roles {
         // 그 역할을 다른 AI가 맡던 대화는 이어갈 수 없다.
         tx.execute("delete from sessions where room_id = ?1 and role = ?2 and ai != ?3", params![room_id, role, ai]).map_err(err)?;
         tx.execute(
@@ -493,7 +524,7 @@ pub fn room_team_set(
         )
         .map_err(err)?;
     }
-    tx.commit().map_err(err)
+    Ok(())
 }
 
 /// 역할 하나의 AI와 생각 깊이를 바꾼다. 그 역할의 이어가던 대화는 버린다(역할이 바뀌면 새 대화로 시작한다).
@@ -969,6 +1000,44 @@ pub fn room_folder(c: &Connection, room_id: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn to_team_rolls_back_failed_team_write_and_can_retry() {
+        let mut c = open(":memory:".as_ref()).unwrap();
+        c.execute_batch(
+            "insert into rooms(id, topic, folder, created_at, mode) values ('r', 't', '/tmp/r', '', 'solo');
+             insert into room_ais values ('r', 'claude');
+             insert into sessions(room_id, ai, role, session_id) values ('r', 'claude', 'lead', 'old');
+             create temp trigger fail_team_write before update on room_roles
+             when new.role = 'review' and exists (
+                 select 1 from room_roles where room_id = new.room_id and role = 'build' and ai = 'codex'
+             ) begin
+                 select raise(abort, 'team write failed');
+             end;",
+        ).unwrap();
+        for role in ROLES {
+            c.execute("insert into room_roles values ('r', ?1, 'claude', 'low', 'old-model')", [role]).unwrap();
+        }
+        let ais = vec!["codex".into()];
+        let roles = ROLES.into_iter().map(|role| (role.into(), "codex".into())).collect();
+        let levels = ROLES.into_iter().map(|role| (role.into(), "high".into())).collect();
+        let models = ROLES.into_iter().map(|role| (role.into(), Some("new-model".into()))).collect();
+        let state = |c: &Connection| {
+            c.query_row(
+                "select mode, (select session_id from sessions), (select ai from room_ais),
+                        (select count(*) from room_roles where ai = 'claude' and level = 'low' and model = 'old-model'),
+                        (select count(*) from room_roles where ai = 'codex' and level = 'high' and model = 'new-model')
+                 from rooms where id = 'r'", [],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?)),
+            ).unwrap()
+        };
+        assert!(to_team(&mut c, "r", &ais, &roles, &levels, &models).unwrap_err().contains("team write failed"));
+        assert_eq!(state(&c), ("solo".into(), Some("old".into()), "claude".into(), 4, 0));
+
+        c.execute_batch("drop trigger fail_team_write").unwrap();
+        to_team(&mut c, "r", &ais, &roles, &levels, &models).unwrap();
+        assert_eq!(state(&c), ("team".into(), None, "codex".into(), 0, 4));
+    }
 
     #[test]
     fn database_pragmas_and_indexes() {

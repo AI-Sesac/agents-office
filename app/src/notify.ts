@@ -12,6 +12,7 @@ export const PROBLEM_NAME: Record<Problem, string> = {
   get hook() { return tr().problems.hook; },
   get mcp() { return tr().problems.mcp; },
   get mcpTimeout() { return tr().problems.mcpTimeout; },
+  get save() { return tr().common.saveFailed; },
   get failed() { return tr().problems.failed; },
 };
 

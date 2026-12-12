@@ -195,3 +195,25 @@ test('답의 웹 링크를 누르면 브라우저로 열고, 앱 창은 그대�
   await expect(p.locator('#topic')).toHaveText('답글 방');
   expect(await p.evaluate('location.href')).not.toContain('example.com');
 });
+
+test('참조한 방을 지우면 인용과 이동 버튼이 사라지고 원문만 남는다', async ({ tauriPage: p }) => {
+  await createRoom(p, '인용 원본 방', ['claude']);
+  const source = (await inv(p, 'room_list')).ok.find((r) => r.topic === '인용 원본 방');
+  const id = crypto.randomUUID();
+  const token = '#말:' + id.slice(0, 8);
+  const reference = crypto.randomUUID();
+  const add = (roomId, id, body) => inv(p, 'message_add', { message: { id, roomId, author: 'user', ai: null, role: null, body, createdAt: new Date().toISOString(), attachments: [] } });
+  await add(source.id, id, '삭제될 인용문');
+  await add(room.id, reference, token);
+  await openRoom(p, '답글 방');
+  const bubble = `#m-${reference} .bubble`;
+  await p.waitForSelector(bubble + ' .ref');
+  expect(await p.textContent(bubble)).toContain('삭제될 인용문');
+  await rightClick(p, `#rooms [data-room="${source.id}"]`);
+  await pick(p, '삭제');
+  await p.click('#delete-confirm');
+  await p.waitForFunction("!document.querySelector('#delete-confirm')");
+  await expect(p.locator(bubble)).toHaveText(token);
+  expect(await p.count(bubble + ' .ref')).toBe(0);
+  expect(await inv(p, 'message_find', { prefix: id.slice(0, 8) })).toEqual({ ok: null });
+});

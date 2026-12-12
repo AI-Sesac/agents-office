@@ -2,8 +2,10 @@
 
 exports[`T1 1:1 스트리밍과 저장 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"세어 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -32,14 +34,17 @@ exports[`T1 1:1 스트리밍과 저장 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T2 팀 넘기기와 검토 통과 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"인사 파일을 만들어 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude","codex"]]",
@@ -122,14 +127,17 @@ exports[`T2 팀 넘기기와 검토 통과 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T3 검토 지적과 고친 뒤 재검토 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"인사 파일을 만들어 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude","codex"]]",
@@ -242,14 +250,17 @@ exports[`T3 검토 지적과 고친 뒤 재검토 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T4 합의안 승인 후 설계와 만들기 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"가계부를 만들어 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude","codex"]]",
@@ -277,8 +288,12 @@ exports[`T4 합의안 승인 후 설계와 만들기 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ decideConfirm ["#4",true]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ runConfirm ["#4"]",
@@ -352,14 +367,17 @@ exports[`T4 합의안 승인 후 설계와 만들기 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T5 사라진 대화에서 새 대화로 다시 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"첫 질문입니다.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -384,9 +402,12 @@ exports[`T5 사라진 대화에서 새 대화로 다시 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#4","roomId":"r","author":"user","ai":null,"role":null,"body":"이어서 답해 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -415,14 +436,17 @@ exports[`T5 사라진 대화에서 새 대화로 다시 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T6 모델 거절과 대체 모델 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"세어 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -457,14 +481,17 @@ exports[`T6 모델 거절과 대체 모델 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T7 서버 오류로 끊긴 답과 다시 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"세어 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -487,8 +514,10 @@ exports[`T7 서버 오류로 끊긴 답과 다시 1`] = `
   "→ addMessage [{"id":"#3","roomId":"r","author":"ai","ai":"claude","role":"lead","body":"파랑\\n1 2 3","createdAt":"<t>","attachments":[],"took":"<n>","blocked":null,"cut":true}]",
   "◆ log {"live":{"role":"lead","ai":"claude","text":"파랑\\n1 2 3","tool":null,"detail":null,"retry":{"attempt":2,"max":10,"network":false,"code":529},"hook":false},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":null,"work":null,"problem":"server","who":"claude","code":529,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":"server","who":"claude","code":529,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":"server","who":"claude","code":529,"jobs":0,"queue":0,"next":null}",
   "→ listMessages ["r"]",
+  "◆ live {"live":null,"work":null,"problem":"server","who":"claude","code":529,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":"server","who":"claude","code":529,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -514,14 +543,17 @@ exports[`T7 서버 오류로 끊긴 답과 다시 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"who":"claude","code":529,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"who":"claude","code":529,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"who":"claude","code":529,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T8 이어지는 답을 사용자가 멈춤 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"세어 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -543,13 +575,16 @@ exports[`T8 이어지는 답을 사용자가 멈춤 1`] = `
   "→ addMessage [{"id":"#3","roomId":"r","author":"ai","ai":"claude","role":"lead","body":"파","createdAt":"<t>","attachments":[],"took":"<n>","blocked":null,"cut":false}]",
   "◆ log {"live":{"role":"lead","ai":"claude","text":"파","tool":null,"detail":null,"retry":null,"hook":false},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T9 실행 카드 승인과 계속 허용 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"빌드해 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -576,8 +611,12 @@ exports[`T9 실행 카드 승인과 계속 허용 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ decideConfirm ["#4",true]",
   "→ addAllow ["r","flutter"]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
@@ -611,9 +650,12 @@ exports[`T9 실행 카드 승인과 계속 허용 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#7","roomId":"r","author":"user","ai":null,"role":null,"body":"시험도 해 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -671,15 +713,20 @@ exports[`T9 실행 카드 승인과 계속 허용 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T10 터미널에 키를 보내고 결과를 이어 받음 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"버튼 색을 바꿔 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -731,14 +778,17 @@ exports[`T10 터미널에 키를 보내고 결과를 이어 받음 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T11 쌓인 말과 먼저 보내기 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"첫 질문입니다.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -767,6 +817,7 @@ exports[`T11 쌓인 말과 먼저 보내기 1`] = `
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":1,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":1,"next":null}",
   "→ addMessage [{"id":"#4","roomId":"r","author":"user","ai":null,"role":null,"body":"먼저 답해 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":1,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":1,"next":null}",
@@ -793,6 +844,7 @@ exports[`T11 쌓인 말과 먼저 보내기 1`] = `
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#7","roomId":"r","author":"user","ai":null,"role":null,"body":"기다리는 질문입니다.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
@@ -818,14 +870,17 @@ exports[`T11 쌓인 말과 먼저 보내기 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T12 70%에서 인계 노트를 받아 새 대화로 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"가계부를 만들어 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -851,9 +906,12 @@ exports[`T12 70%에서 인계 노트를 받아 새 대화로 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#4","roomId":"r","author":"user","ai":null,"role":null,"body":"차트도 넣어 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude"]]",
@@ -887,14 +945,17 @@ exports[`T12 70%에서 인계 노트를 받아 새 대화로 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T13 브라우저 왕복 두 번과 외부 사이트 카드 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"홈과 외부 사이트를 확인해 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"codex","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["codex"]]",
@@ -944,15 +1005,20 @@ exports[`T13 브라우저 왕복 두 번과 외부 사이트 카드 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T14 뒤에서 도는 작업을 멈추는 카드 승인 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"인사 파일을 만들어 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["claude","codex"]]",
@@ -988,6 +1054,7 @@ exports[`T14 뒤에서 도는 작업을 멈추는 카드 승인 1`] = `
   "→ getSession ["r","codex","build"]",
   "→ hooksGet ["codex"]",
   "→ runCli [{"runId":"#4","cmd":"codex","args":["exec","--json","--skip-git-repo-check","-c","approval_policy=\\"never\\"","-c","openai_base_url=\\"\\"","-c","chatgpt_base_url=\\"https://chatgpt.com/backend-api/\\"","-c","model_provider=\\"openai\\"","-c","notify=[]","-c","sandbox_workspace_write.writable_roots=[]","--ignore-rules","-c","sandbox_workspace_write.exclude_tmpdir_env_var=true","-c","sandbox_workspace_write.exclude_slash_tmp=true","-c","sandbox_workspace_write.network_access=false","-c","model_reasoning_effort=\\"medium\\"","-c","default_permissions=\\"office-#5\\"","-c","permissions.office-#5.filesystem={\\":root\\"=\\"read\\",\\":tmpdir\\"=\\"write\\",\\"/b/방\\"=\\"write\\",\\"/Users/me/.cache\\"=\\"write\\",\\"/Users/me/Library/Caches\\"=\\"write\\",\\"/Users/me/Library/Developer\\"=\\"write\\",\\"/Users/me/Library/Logs\\"=\\"write\\",\\"/Users/me/.npm\\"=\\"write\\",\\"/Users/me/.yarn\\"=\\"write\\",\\"/Users/me/.pnpm-store\\"=\\"write\\",\\"/Users/me/Library/pnpm\\"=\\"write\\",\\"/Users/me/.bun\\"=\\"write\\",\\"/Users/me/.pub-cache\\"=\\"write\\",\\"/Users/me/.dart-tool\\"=\\"write\\",\\"/Users/me/.flutter\\"=\\"write\\",\\"/Users/me/.gradle\\"=\\"write\\",\\"/Users/me/.m2\\"=\\"write\\",\\"/Users/me/.cargo/registry\\"=\\"write\\",\\"/Users/me/.cargo/git\\"=\\"write\\",\\"/Users/me/go/pkg\\"=\\"write\\",\\"/Users/me/.cocoapods\\"=\\"write\\",\\"/var/folders/xx/C\\"=\\"write\\",\\"/private/tmp\\"=\\"write\\",\\"/Users/me/.ssh\\"=\\"none\\",\\"/Users/me/.aws\\"=\\"none\\",\\"/Users/me/.gnupg\\"=\\"none\\",\\"/Users/me/.netrc\\"=\\"none\\",\\"/Users/me/.npmrc\\"=\\"none\\",\\"/Users/me/.docker\\"=\\"none\\",\\"/Users/me/.kube\\"=\\"none\\",\\"/Users/me/.azure\\"=\\"none\\",\\"/Users/me/Library/Application Support/com.cheng80.agents-office/browser\\"=\\"none\\",\\"/Users/me/.config/gh\\"=\\"none\\",\\"/Users/me/.config/gcloud\\"=\\"none\\",\\"/Users/me/Library/Keychains\\"=\\"none\\",\\"/Users/me/.claude\\"=\\"none\\",\\"/Users/me/.claude.json\\"=\\"none\\",\\"/Users/me/.codex/auth.json\\"=\\"none\\",\\"/Users/me/.gemini\\"=\\"none\\"}","-c","permissions.office-#5.network={enabled=true}"],"prompt":"<지시문:build>\\n\\n---\\n\\n[팀장의 지시]\\nhello.txt를 만들어 주세요.","cwd":"/b/방","streamStderr":null},"<callback>"]",
+  "◆ live {"live":null,"work":{"role":"build","ai":"codex","text":"","tool":null,"detail":null},"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#6","roomId":"r","author":"user","ai":null,"role":null,"body":"잠깐 멈추는 게 어때요?","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":{"role":"build","ai":"codex","text":"","tool":null,"detail":null},"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"claude","text":"","tool":null,"detail":null},"work":{"role":"build","ai":"codex","text":"","tool":null,"detail":null},"problem":null,"jobs":0,"queue":0,"next":null}",
@@ -1047,15 +1114,20 @@ exports[`T14 뒤에서 도는 작업을 멈추는 카드 승인 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;
 
 exports[`T15 제미나이 표준 오류 스트림 1`] = `
 [
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ addMessage [{"id":"#1","roomId":"r","author":"user","ai":null,"role":null,"body":"인사해 주세요.","createdAt":"<t>","attachments":[],"replyTo":null}]",
   "◆ log {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ live {"live":{"role":"lead","ai":"gemini","text":"","tool":null,"detail":null},"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listRooms []",
   "→ syncRules ["/b/방",["gemini"]]",
@@ -1079,6 +1151,7 @@ exports[`T15 제미나이 표준 오류 스트림 1`] = `
   "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "→ listAllows ["r"]",
   "→ listConfirms ["r"]",
+  "◆ live {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
   "◆ settled {"live":null,"work":null,"problem":null,"jobs":0,"queue":0,"next":null}",
 ]
 `;

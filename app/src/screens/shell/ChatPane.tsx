@@ -48,7 +48,7 @@ export function ChatPane({
   who: Ai | null | undefined;
   code: number | null | undefined;
   onVerify: () => void;
-  talk: Pick<Talk, "retry" | "jobs" | "unjob" | "queue" | "sendNow" | "unqueue" | "next" | "say" | "stop">;
+  talk: Pick<Talk, "isBusy" | "retry" | "jobs" | "unjob" | "queue" | "sendNow" | "unqueue" | "next" | "say" | "stop">;
   mapGo: (id: string) => void;
   dragging: boolean;
   setReply: (message: Message | null) => void;
@@ -84,7 +84,7 @@ export function ChatPane({
           <>
             <div className="head-slot">
               <div className="head-width">
-              <Topic room={room} busy={!!live} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => askDelete(room.id)} />
+              <Topic room={room} busy={talk.isBusy(room.id)} panes={<Panes pane={pane} running={terms.filter((t) => t.running).length} onPane={setPane} />} onSave={saveTopic} onFolder={() => backend.openFolder(room.id)} onDelete={() => askDelete(room.id)} />
               </div>
             </div>
             {/* 가운데: 대화, 터미널, 또는 위아래로 나눠 둘 다(위에 대화, 아래에 터미널). */}
@@ -133,10 +133,10 @@ export function ChatPane({
             {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { followEnd(); void talk.sendNow(room, id); }} onEdit={(id) => {
               const q = talk.queue(room.id).find((x) => x.id === id);
               if (!q) return;
-              talk.unqueue(room.id, id);
+              talk.unqueue(room, id);
               if (q.replyTo) setReply(byId.get(q.replyTo) ?? null);
               setPull((n) => ({ n: n.n + 1, body: q.body, files: q.attachments }));
-            }} onDelete={(id) => talk.unqueue(room.id, id)} />}
+            }} onDelete={(id) => talk.unqueue(room, id)} />}
             {sample ? (
               <div className="sample-actions">
                 <button type="button" id="sample-new" className="primary with-icon" onClick={() => setSheet("room")}><Glyph name="plus" size={20} />{t.common.newRoom}</button>

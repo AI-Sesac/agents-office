@@ -515,10 +515,17 @@ describe("1:1 방", () => {
   it("팀으로 키우면 팀장이 새 대화로 시작하고, 앞의 대화를 글로 건네받는다", async () => {
     const { backend, talk } = await setupSolo(scripted(["메뉴는 커피와 차입니다.", "네, 이어서 하겠습니다."]));
     await talk.say(solo, "메뉴 정해 줘");
-    await backend.toTeam("s");
+    const before = (await backend.listRooms()).find((r) => r.id === "s")!;
+    const session = await backend.getSession("s", "claude", "lead");
+    expect(session).toBeTruthy();
+    const config = { ais: solo.ais, roles: solo.roles, levels: { ...solo.levels, lead: "low" as const } };
+    await expect(backend.toTeam("s", { ...config, ais: [] })).rejects.toThrow("no_ai");
+    expect((await backend.listRooms()).find((r) => r.id === "s")).toEqual(before);
+    expect(await backend.getSession("s", "claude", "lead")).toBe(session);
+    await backend.toTeam("s", config);
     expect(await backend.getSession("s", "claude", "lead")).toBeNull();
     const team = (await backend.listRooms()).find((r) => r.id === "s")!;
-    expect(team.mode).toBe("team");
+    expect(team).toMatchObject({ ...config, mode: "team" });
     await talk.say(team, "빵도 넣어 줘");
     const run = backend.runs[1];
     expect(run.args.join(" ")).not.toContain("--resume");
@@ -528,7 +535,7 @@ describe("1:1 방", () => {
     expect(run.args.join(" ")).toContain("--permission-mode manual");
     expect((await backend.listMessages("s")).at(-1)!.role).toBe("lead");
     // 팀을 1:1로 줄이는 길은 없다.
-    await expect(backend.toTeam("s")).rejects.toThrow("not_solo");
+    await expect(backend.toTeam("s", config)).rejects.toThrow("not_solo");
   });
 
   it("AI가 둘 이상이면 1:1 방을 만들 수 없다", async () => {
@@ -972,6 +979,8 @@ describe("확인 카드", () => {
     backend.terms[0].out = "\x1b[1mFlutter run key commands.\x1b[0m\r\nPerformed hot reload.\r\n";
     const talk = createTalk(backend, () => {}, undefined, undefined, 0);
     await talk.say(room, "버튼 색 바꿔 줘");
+    expect(talk.state(room.id).live).toBeNull();
+    await expect(talk.deleteRoom(room.id)).rejects.toThrow("room_busy");
     await vi.waitFor(() => expect(backend.runs.length).toBe(2));
     await vi.waitFor(() => expect(talk.state("r").live).toBe(null));
     expect(backend.terms.find((x) => x.id === t.id)!.written).toEqual(["r"]);
@@ -1351,7 +1360,7 @@ describe("쌓인 말과 먼저 보내기", () => {
     expect(talk.queue("r").map((q) => q.body)).toEqual(["둘", "셋"]);
     // 쌓인 말은 보내기 전까지 대화에 남지 않는다.
     expect(await log()).toEqual(["나: 하나"]);
-    talk.unqueue("r", talk.queue("r")[1].id);
+    talk.unqueue(room, talk.queue("r")[1].id);
     open();
     await until(async () => (await log()).length === 4 && !talk.state("r").live);
     expect(await log()).toEqual(["나: 하나", "lead/claude: 하나 답", "나: 둘", "lead/claude: 둘 답"]);
@@ -1655,6 +1664,115 @@ describe("방 흐름 종료", () => {
     await expectEnd(4);
   });
 
+  it("첫 말 저장이 끝나기 전에 보낸 말도 차례대로 답하고 다른 방은 기다리지 않는다", async () => {
+    const { backend, talk } = await setup(scripted(["다른 방 답", "첫 답", "둘째 답"]));
+    const other = { ...room, id: "other" };
+    await backend.createRoom(other);
+    const save = gate();
+    const add = backend.addMessage;
+    vi.spyOn(backend, "addMessage").mockImplementationOnce(async (m) => {
+      await save.promise;
+      return add(m);
+    });
+    const first = talk.say(room, "첫 질문");
+    expect(talk.isBusy(room.id)).toBe(true);
+    await expect(talk.deleteRoom(room.id)).rejects.toThrow("room_busy");
+    const second = talk.say(room, "둘째 질문");
+    try {
+      await talk.say(other, "다른 방 질문");
+      expect((await backend.listMessages(other.id)).at(-1)?.body).toBe("다른 방 답");
+      expect(talk.queue(room.id).map(q => q.body)).toEqual(["둘째 질문"]);
+    } finally {
+      save.resolve();
+      await Promise.all([first, second]);
+    }
+    await vi.waitFor(async () => expect((await backend.listMessages(room.id)).map(m => m.body))
+      .toEqual(["첫 질문", "첫 답", "둘째 질문", "둘째 답"]));
+    expect(backend.runs).toHaveLength(3);
+  });
+
+  it("대기 메시지 저장 실패 시 첨부와 답글을 보존하고 다시 보내면 한 번만 저장한다", async () => {
+    const first = gate();
+    const reply = scripted(["첫 답", "둘째 답"]);
+    const { backend, talk, expectEnd } = await setupEnded(async (run, out, cancel) => {
+      await first.promise;
+      await reply(run, out, cancel);
+    });
+    const sending = talk.say(room, "첫 질문");
+    await vi.waitFor(() => expect(backend.runs).toHaveLength(1));
+    const replyTo = (await backend.listMessages(room.id))[0].id;
+    const add = backend.addMessage;
+    let fail = true;
+    backend.addMessage = async m => {
+      if (m.body === "둘째 질문" && fail) throw new Error("storage");
+      return add(m);
+    };
+    await talk.say(room, "둘째 질문", ["첨부/a.txt"], replyTo);
+    first.resolve();
+    await sending;
+    await expectEnd(1, { ...done, problem: "save" });
+    expect(talk.queue(room.id)).toMatchObject([{ body: "둘째 질문", attachments: ["첨부/a.txt"], replyTo }]);
+    fail = false;
+    await talk.retry(room);
+    expect(talk.queue(room.id)).toEqual([]);
+    const messages = await backend.listMessages(room.id);
+    expect(messages.map(m => m.body)).toEqual(["첫 질문", "첫 답", "둘째 질문", "둘째 답"]);
+    expect(messages[2]).toMatchObject({ attachments: ["첨부/a.txt"], replyTo });
+    expect(talk.state(room.id).problem).toBeNull();
+  });
+
+  it("첫 말 저장에 실패하면 쌓인 말로 복구하고, 지우면 재시도도 없어진다", async () => {
+    const { backend, talk } = await setup(good);
+    vi.spyOn(backend, "addMessage").mockRejectedValueOnce(new Error("storage"));
+    await talk.say(room, "보존할 말");
+    expect(backend.runs).toHaveLength(0);
+    expect(talk.queue(room.id)[0].body).toBe("보존할 말");
+    expect(talk.state(room.id).problem).toBe("save");
+    talk.unqueue(room, talk.queue(room.id)[0].id);
+    expect(talk.state(room.id).problem).toBeNull();
+  });
+
+  it("저장은 됐지만 호출 결과만 잃은 말은 중복 저장하지 않고 답한다", async () => {
+    const { backend, talk } = await setup(scripted(["답"]));
+    const add = backend.addMessage;
+    vi.spyOn(backend, "addMessage").mockImplementationOnce(async (m) => {
+      await add(m);
+      throw new Error("response lost");
+    });
+    await talk.say(room, "질문");
+    expect((await backend.listMessages(room.id)).map(m => m.body)).toEqual(["질문", "답"]);
+    expect(talk.queue(room.id)).toEqual([]);
+    expect(backend.runs).toHaveLength(1);
+  });
+
+  it("저장 오류 뒤 새 말은 앞서지 않고, 실패한 말을 지우면 다음 말부터 보낸다", async () => {
+    const { backend, talk } = await setup(scripted(["둘 답", "셋 답"]));
+    vi.spyOn(backend, "addMessage").mockRejectedValueOnce(new Error("storage"));
+    const first = talk.say(room, "하나");
+    await talk.say(room, "둘");
+    await first;
+    await talk.say(room, "셋");
+    expect(talk.queue(room.id).map(q => q.body)).toEqual(["하나", "둘", "셋"]);
+    talk.unqueue(room, talk.queue(room.id)[0].id);
+    await vi.waitFor(() => expect(talk.isBusy(room.id)).toBe(false));
+    expect((await backend.listMessages(room.id)).map(m => m.body)).toEqual(["둘", "둘 답", "셋", "셋 답"]);
+  });
+
+  it("삭제 중과 삭제 뒤에 늦은 전송이 시작되지 않고, 삭제가 실패한 방은 다시 쓸 수 있다", async () => {
+    const { backend, talk, changes } = await setupEnded(good);
+    vi.spyOn(backend, "deleteRoom").mockRejectedValueOnce(new Error("storage"));
+    await expect(talk.deleteRoom(room.id)).rejects.toThrow("storage");
+    expect(talk.isBusy(room.id)).toBe(false);
+    expect(changes).toEqual(["live", "live"]);
+    const deleting = talk.deleteRoom(room.id);
+    await talk.say(room, "삭제 중");
+    await deleting;
+    await talk.say(room, "삭제 뒤");
+    expect(talk.queue(room.id)).toEqual([]);
+    expect(backend.runs).toHaveLength(0);
+    expect(await backend.listMessages(room.id)).toEqual([]);
+  });
+
   it("쌓인 말의 저장과 답까지 기다린다", async () => {
     const reply = scripted(["첫 답", "둘째 답"]);
     const first = gate();
@@ -1749,6 +1867,42 @@ describe("방 흐름 종료", () => {
     cleanup.resolve();
     await sending;
     await expectEnd(1);
+  });
+
+  it("허용 목록을 읽지 못해도 자동 실행 없이 다음 말을 처리한다", async () => {
+    const { backend, talk, expectEnd } = await setupEnded(scripted(["첫 답", "다음 답"]));
+    vi.spyOn(backend, "listAllows").mockRejectedValueOnce(new Error("storage"));
+    const first = talk.say(room, "첫 질문");
+    await talk.say(room, "다음 질문");
+    await first;
+    await expectEnd(2);
+    expect(talk.isBusy(room.id)).toBe(false);
+    expect(talk.queue(room.id)).toEqual([]);
+  });
+
+  it("새 대화 인계가 실패해도 그동안 끝난 작업의 결과는 팀장이 받는다", async () => {
+    const work = gate();
+    const note = gate();
+    const reply = scripted([handoff, "만들었습니다.", review, "마무리"]);
+    const { backend, talk, expectEnd } = await setupEnded(async (run, out, cancel) => {
+      if (backend.runs.length === 2) await work.promise;
+      await reply(run, out, cancel);
+    });
+    const first = talk.say(room, "만들어 줘");
+    await vi.waitFor(() => expect(backend.runs).toHaveLength(2));
+    const read = vi.spyOn(backend, "getSession").mockImplementationOnce(async () => {
+      await note.promise;
+      throw new Error("storage");
+    });
+    const renewing = talk.renew(room);
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    work.resolve();
+    await vi.waitFor(() => expect(talk.state(room.id).work).toBeNull());
+    note.resolve();
+    await expect(renewing).rejects.toThrow("storage");
+    await expectEnd(4);
+    await first;
+    expect(talk.isBusy(room.id)).toBe(false);
   });
 
   it("작업을 멈추는 중에 새로 보낸 말의 완료를 알린다", async () => {
@@ -2433,6 +2587,7 @@ describe("잠복 동작 H1~H3", () => {
       await vi.waitFor(() => expect(readRoom).toHaveBeenCalledTimes(1), waitOptions);
       expect(await backend.listConfirms(room.id)).toEqual([expect.objectContaining({ status: "approved" })]);
       expect(backend.runs).toEqual([]);
+      await expect(talk.deleteRoom(room.id)).rejects.toThrow("room_busy");
       await talk.stop(room.id);
     } finally {
       beforeRun.open();

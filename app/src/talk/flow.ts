@@ -3,10 +3,11 @@ import type { Ended, TalkState } from "./types";
 
 export const IDLE: TalkState = { live: null, work: null, problem: null };
 
-export function createFlow({ idle, stored, pendingCards, onSettled }: {
+export function createFlow({ idle, stored, pendingCards, onSettled, onPending }: {
   idle: (roomId: string) => boolean;
   stored: (roomId: string) => TalkState | undefined;
   pendingCards: (roomId: string) => Promise<Confirm[]>;
+  onPending?: (roomId: string) => void;
   onSettled: (roomId: string) => void;
 }) {
   const active = new Set<string>();
@@ -15,11 +16,18 @@ export function createFlow({ idle, stored, pendingCards, onSettled }: {
   const fresh = new Map<string, Set<string>>();
   const endings = new Map<string, Ended>();
 
-  const hold = (roomId: string) => { tails.set(roomId, (tails.get(roomId) ?? 0) + 1); };
+  function hold(roomId: string) {
+    const count = tails.get(roomId) ?? 0;
+    tails.set(roomId, count + 1);
+    if (!count) onPending?.(roomId);
+  }
   function release(roomId: string): void {
     const count = (tails.get(roomId) ?? 1) - 1;
     if (count) tails.set(roomId, count);
-    else tails.delete(roomId);
+    else {
+      tails.delete(roomId);
+      onPending?.(roomId);
+    }
     void quiet(roomId);
   }
   function follow(roomId: string, work: Promise<unknown>): void {
@@ -49,6 +57,7 @@ export function createFlow({ idle, stored, pendingCards, onSettled }: {
         return;
       }
       tails.delete(roomId);
+      onPending?.(roomId);
     }
     active.delete(roomId);
     fresh.delete(roomId);
@@ -57,6 +66,7 @@ export function createFlow({ idle, stored, pendingCards, onSettled }: {
   }
 
   return {
+    pending: (roomId: string) => tails.has(roomId),
     active, byUser, fresh, hold, release, follow, quiet,
     ended: (roomId: string): Ended | null => endings.get(roomId) ?? null,
   };

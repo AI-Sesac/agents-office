@@ -1,4 +1,4 @@
-import { test, expect, inv, keep, setText, createRoom } from './fixtures.mjs';
+import { test, expect, inv, keep, setText, createRoom, aiReady, openSections } from './fixtures.mjs';
 
 // 실제 창의 포커스 대신 hasFocus의 반환값을 고정한다. 답은 fake-slow/claude가 보낸다.
 const key = 'office.notify';
@@ -34,10 +34,21 @@ test.afterEach(async ({ tauriPage: p }) => {
   }
 });
 
-const create = async (p, label) => {
+const create = async (p, label, solo = false) => {
   const topic = `알림 ${label} ${Date.now()}`;
   rooms.push(topic);
-  await createRoom(p, topic, ['claude']);
+  if (solo) {
+    await p.click('#new-room');
+    await aiReady(p);
+    await p.click('#new-mode-solo');
+    await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
+    await setText(p, '#new-topic', topic);
+    await p.click('#new-create');
+    await expect(p.locator('#topic')).toHaveText(topic);
+    await openSections(p);
+  } else {
+    await createRoom(p, topic, ['claude']);
+  }
   return roomFor(p, topic);
 };
 const completed = (p, replies) => p.waitForFunction(`
@@ -81,24 +92,55 @@ test('쌓은 말까지 끝난 뒤에만 한 번 기록한다', async ({ tauriPag
   await expectCompletionNotice(p, room);
 });
 
+const tapNotice = async (p, roomId) => {
+  // 앱과 같은 이벤트를 받은 뒤 다음 프레임까지 기다려 방 선택을 확인한다.
+  await p.evaluate(`(window.noticeOpen = new Promise(resolve => {
+    window.__TAURI__.event.once('notice-open', () => requestAnimationFrame(() => resolve(true)))
+      .then(() => { window.noticeOpenReady = true; });
+  }), true)`);
+  await p.waitForFunction('window.noticeOpenReady === true');
+  expect(await inv(p, 'e2e_notice_tap', { roomId })).toEqual({ ok: null });
+  await p.evaluate('window.noticeOpen.then(() => (window.noticeOpenReady = false, true))');
+};
+
 test('알림을 누르면 대상 방을 열고 없는 방은 무시한다', async ({ tauriPage: p }) => {
   const other = await create(p, '대상 방');
   await create(p, '현재 방');
-  const tap = async (roomId) => {
-    // 앱과 같은 이벤트를 받은 뒤 다음 프레임까지 기다려 방 선택을 확인한다.
-    await p.evaluate(`(window.noticeOpen = new Promise(resolve => {
-      window.__TAURI__.event.once('notice-open', () => requestAnimationFrame(() => resolve(true)))
-        .then(() => { window.noticeOpenReady = true; });
-    }), true)`);
-    await p.waitForFunction('window.noticeOpenReady === true');
-    expect(await inv(p, 'e2e_notice_tap', { roomId })).toEqual({ ok: null });
-    await p.evaluate('window.noticeOpen.then(() => (window.noticeOpenReady = false, true))');
-  };
-  await tap(other.id);
+  await tapNotice(p, other.id);
   await expect(p.locator('#topic')).toHaveText(other.topic);
-  await tap(crypto.randomUUID());
+  await tapNotice(p, crypto.randomUUID());
   await expect(p.locator('#topic')).toHaveText(other.topic);
 });
+
+for (const [label, solo, convert] of [
+  ['팀 역할', false, false],
+  ['1:1 역할', true, false],
+  ['팀 전환', true, true],
+]) {
+  test(`${label} 편집 중 알림을 눌러도 처음 방에 저장한다`, async ({ tauriPage: p }) => {
+    const other = await create(p, '알림 대상', solo);
+    const editing = await create(p, '편집 대상', solo);
+    const soloSheet = solo && !convert;
+    const level = soloSheet ? '#solo-level' : '#team tr[data-role="lead"] [data-level]';
+    const save = soloSheet ? '#solo-save' : '#team-save';
+    await p.click(convert ? '#to-team' : '#roles-edit');
+    await p.waitForSelector(level);
+    await p.evaluate(`(() => {
+      const select = document.querySelector('${level}');
+      select.value = 'low';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    await tapNotice(p, other.id);
+    await expect(p.locator('#topic')).toHaveText(other.topic);
+    await p.click(save);
+    await p.waitForFunction(`!document.querySelector('${save}')`);
+    const saved = await roomFor(p, editing.topic);
+    expect(saved.levels.lead).toBe('low');
+    expect(saved.mode).toBe(soloSheet ? 'solo' : 'team');
+    expect(await roomFor(p, other.topic)).toEqual(other);
+  });
+}
 
 test('알림 탭은 켬과 끔을 저장하고 테스트 알림을 5초 뒤에 보낸다', async ({ tauriPage: p }) => {
   await p.evaluate("(localStorage.removeItem('office.notify'), true)");

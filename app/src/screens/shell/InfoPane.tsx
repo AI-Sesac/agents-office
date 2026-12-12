@@ -10,7 +10,7 @@ import { roleDetail, type Catalog } from "../../models";
 import { lookOf, seatsOf, type SeatState } from "../../office/layout";
 import { ROLES, type Role } from "../../roles";
 import type { Room } from "../../rooms";
-import type { Live, Talk } from "../../talk";
+import type { Talk } from "../../talk";
 import { Card } from "../chat/Chat";
 import { Office } from "./lazy";
 
@@ -18,7 +18,7 @@ const SOLO: readonly Role[] = ["lead"];
 
 export function InfoPane({
   infoRailed, railed, room, toggleRail, officeShut, toggleOffice, states, cards, setView,
-  rolesShut, toggleRoles, live, setSheet, catalog, meter, sample, backend, talk,
+  rolesShut, toggleRoles, setSheet, catalog, meter, sample, backend, talk,
 }: {
   infoRailed: boolean;
   railed: boolean;
@@ -31,13 +31,12 @@ export function InfoPane({
   setView: (view: "office") => void;
   rolesShut: boolean;
   toggleRoles: () => void;
-  live: Live | null;
   setSheet: (sheet: "toteam" | "solo" | "roles") => void;
   catalog: Catalog;
   meter: ReactNode;
   sample: boolean;
   backend: Pick<Backend, "pickFolder">;
-  talk: Pick<Talk, "decide" | "dismiss">;
+  talk: Pick<Talk, "isBusy" | "decide" | "dismiss">;
 }) {
   const t = useT();
   const cardList = room && cards.length > 0 && (
@@ -86,8 +85,8 @@ export function InfoPane({
             <div className="row between">
               {rolesTitle}
               <div className="row">
-                {!rolesShut && <button id="to-team" className="small with-icon" disabled={!!live} onClick={() => setSheet("toteam")}><Glyph name="team" size={16} />{t.shell.toTeam}</button>}
-                <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("solo")}>{t.common.change}</button>
+                {!rolesShut && <button id="to-team" className="small with-icon" disabled={talk.isBusy(room.id)} onClick={() => setSheet("toteam")}><Glyph name="team" size={16} />{t.shell.toTeam}</button>}
+                <button id="roles-edit" className="small" disabled={talk.isBusy(room.id)} onClick={() => setSheet("solo")}>{t.common.change}</button>
               </div>
             </div>
             {rolesShut && states && <RoleStates id="roles-strip" className="role-strip" roles={SOLO} states={states} />}
@@ -103,7 +102,7 @@ export function InfoPane({
           <section id="room-roles" data-folded={rolesShut}>
             <div className="row between">
               {rolesTitle}
-              {!sample && <button id="roles-edit" className="small" disabled={!!live} onClick={() => setSheet("roles")}>{t.common.change}</button>}
+              {!sample && <button id="roles-edit" className="small" disabled={talk.isBusy(room.id)} onClick={() => setSheet("roles")}>{t.common.change}</button>}
             </div>
             {rolesShut && states && <RoleStates id="roles-strip" className="role-strip" roles={ROLES} states={states} />}
             {!rolesShut && <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />}

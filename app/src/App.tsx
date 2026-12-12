@@ -12,7 +12,7 @@ import { useTalk } from "./hooks/useTalk";
 import { useUpdater } from "./hooks/useUpdater";
 import { useWidth } from "./hooks/useWidth";
 import type { Backend } from "./backend";
-import { AIS, recommendLevels, type Ai } from "./roles";
+import { AIS, recommendLevels, type Ai, type Team } from "./roles";
 import type { Message } from "./rooms";
 import { msgRef, parseRefs, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
@@ -59,6 +59,8 @@ export default function App({ backend }: { backend: Backend }) {
   const [connectionChecked, setConnectionChecked] = useState(false);
   // 방의 가운데에 보이는 것(대화, 터미널)과 지금 방의 터미널.
   const room = rooms?.find((r) => r.id === currentId) ?? null;
+  const [editRoomId, setEditRoomId] = useState<string | null>(null);
+  const editRoom = rooms?.find((r) => r.id === editRoomId);
   const sample = room?.kind === "sample";
   const [chosenPane, setPane] = useState<Pane>("talk");
   const pane = sample ? "talk" : chosenPane;
@@ -83,14 +85,26 @@ export default function App({ backend }: { backend: Backend }) {
   // 삭제를 물을 방. 방 머리의 삭제는 지금 방을, 방 목록의 오른쪽 버튼 메뉴는 누른 방을 가리킨다.
   const [doomedId, setDoomedId] = useState<string | null>(null);
   const doomed = rooms?.find((r) => r.id === doomedId) ?? null;
-  const askDelete = (id: string) => { setDoomedId(id); setSheet("delete"); };
   const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }); };
 
-  const { messages, setMessages, talkUsage, setTalkUsage, reply, setReply, cards, setCards, terms, loadTermsFor, loadTerms, foreignRefs, refMsg, lastWaiting } = useRoomData(backend, { currentId, current });
+  const { messages, setMessages, talkUsage, setTalkUsage, reply, setReply, cards, setCards, terms, loadTermsFor, loadTerms, foreignRefs, refMsg, clearRefs, lastWaiting } = useRoomData(backend, { currentId, current });
   const { talk, forgetLive, busyOf, running, done } = useTalk(backend, {
     redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow, markGeminiVerify,
     sink: { setMessages, setCards, setTalkUsage, loadTermsFor },
   });
+  const saveTeam = async (team: Team) => {
+    if (!editRoom || talk.isBusy(editRoom.id)) throw new Error("room_busy");
+    const convert = sheet === "toteam";
+    if (convert) await backend.toTeam(editRoom.id, team);
+    else await backend.setTeam(editRoom.id, team);
+    setRooms((list) => list!.map((r) => r.id === editRoom.id ? { ...r, ...team, mode: convert ? "team" : r.mode } : r));
+    closeSheet();
+  };
+  const askDelete = (id: string) => {
+    if (talk.isBusy(id)) return;
+    setDoomedId(id);
+    setSheet("delete");
+  };
 
   const openAiSetup = (ai: Ai | null = null) => {
     closeUsage();
@@ -161,10 +175,10 @@ export default function App({ backend }: { backend: Backend }) {
         return r ? <button key={i} type="button" className="ref" data-ref={part.token} onClick={() => setCurrentId(r.id)}>{t.room.ref(r.topic)}</button> : part.token;
       }
       const m = refMsg(part.key);
-      return m ? <button key={i} type="button" className="ref" data-ref={part.token} onClick={() => goMsg(m)}>{speaker(m)}: {snippet(m, 30)}</button> : part.token;
+      return m && rooms?.some((r) => r.id === m.roomId) ? <button key={i} type="button" className="ref" data-ref={part.token} onClick={() => goMsg(m)}>{speaker(m)}: {snippet(m, 30)}</button> : part.token;
     });
   // 복사: 그 말 안에서 끌어 고른 글이 있으면 그것만, 없으면 말 전체.
-  const deleteItem = (id: string): MenuItem => ({ label: t.common.delete, icon: "trash", disabled: !!busyOf(id), run: () => askDelete(id) });
+  const deleteItem = (id: string): MenuItem => ({ label: t.common.delete, icon: "trash", disabled: () => talk.isBusy(id), run: () => askDelete(id) });
   const msgMenu = (m: Message, e: React.MouseEvent) => {
     if (sample) {
       openMenu(e, [deleteItem(m.roomId)]);
@@ -252,7 +266,7 @@ export default function App({ backend }: { backend: Backend }) {
           <InfoPane
             infoRailed={infoRailed} railed={railed} room={room} toggleRail={toggleRail} officeShut={officeShut}
             toggleOffice={toggleOffice} states={states} cards={cards} setView={setView} rolesShut={rolesShut}
-            toggleRoles={toggleRoles} live={live} setSheet={setSheet} catalog={catalog} meter={meter} sample={sample}
+            toggleRoles={toggleRoles} setSheet={(kind) => { setEditRoomId(currentId); setSheet(kind); }} catalog={catalog} meter={meter} sample={sample}
             backend={backend} talk={talk}
           />
         </>
@@ -272,54 +286,43 @@ export default function App({ backend }: { backend: Backend }) {
           }}
         />
       )}
-      {sheet === "roles" && room && (
+      {sheet === "roles" && editRoom && (
         <RoleSheet
-          room={room}
+          room={editRoom}
           statuses={statuses}
           catalog={catalog}
           onClose={closeSheet}
-          onSave={async (team) => {
-            await backend.setTeam(room.id, team);
-            setRooms((list) => list!.map((r) => (r.id === room.id ? { ...r, ...team } : r)));
-            closeSheet();
-          }}
+          onSave={saveTeam}
         />
       )}
-      {sheet === "solo" && room && (
+      {sheet === "solo" && editRoom && (
         <SoloSheet
-          room={room}
+          room={editRoom}
           statuses={statuses}
           catalog={catalog}
           onClose={closeSheet}
-          onSave={async (team) => {
-            await backend.setTeam(room.id, team);
-            setRooms((list) => list!.map((r) => (r.id === room.id ? { ...r, ...team } : r)));
-            closeSheet();
-          }}
+          onSave={saveTeam}
         />
       )}
-      {sheet === "toteam" && room && (
+      {sheet === "toteam" && editRoom && (
         // 1:1 방을 팀으로 키운다. 역할을 정해 저장해야 바뀐다. 추론 수준과 모델은 팀의 추천에서 시작한다.
         <RoleSheet
-          room={{ ...room, levels: recommendLevels(), models: {} }}
+          room={{ ...editRoom, levels: recommendLevels(), models: {} }}
           statuses={statuses}
           catalog={catalog}
           onClose={closeSheet}
-          onSave={async (team) => {
-            await backend.toTeam(room.id);
-            await backend.setTeam(room.id, team);
-            setRooms((list) => list!.map((r) => (r.id === room.id ? { ...r, ...team, mode: "team" } : r)));
-            closeSheet();
-          }}
+          onSave={saveTeam}
         />
       )}
       {sheet === "delete" && doomed && (
         <DeleteRoom
           room={doomed}
+          working={talk.isBusy(doomed.id)}
           onClose={closeSheet}
           onDelete={async () => {
-            await backend.deleteRoom(doomed.id);
+            await talk.deleteRoom(doomed.id);
             forgetLive(doomed.id);
+            clearRefs();
             const left = await backend.listRooms();
             setRooms(left);
             // 보던 방을 지웠으면 남은 방 가운데 맨 위의 것을 연다. 다른 방을 지웠으면 보던 방에 그대로 있는다.

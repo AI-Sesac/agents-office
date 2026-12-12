@@ -53,7 +53,12 @@ export function useRoomData(backend: Backend, { currentId, current }: {
   const refMsg = (key: string) => messages.find((m) => m.id.startsWith(key)) ?? foreignRefs[key] ?? null;
   useEffect(() => {
     const keys = messages.flatMap((m) => (m.author === "user" ? parseRefs(m.body) : [])).filter((r) => r.kind === "msg" && !(r.key in foreignRefs) && !messages.some((m) => m.id.startsWith(r.key))).map((r) => r.key);
-    for (const key of new Set(keys)) backend.findMessage(key).then((m) => setForeignRefs((f) => ({ ...f, [key]: m })));
+    if (!keys.length) return;
+    const lookups = [...new Set(keys)].map(async (key) => [key, await backend.findMessage(key).catch(() => null)] as const);
+    // 방을 지우며 캐시를 비웠으면 그 전에 시작한 조회 결과도 버린다.
+    void Promise.all(lookups).then((entries) => setForeignRefs((f) =>
+      f === foreignRefs ? { ...f, ...Object.fromEntries(entries) } : f));
   }, [backend, messages, foreignRefs]);
-  return { messages, setMessages, talkUsage, setTalkUsage, reply, setReply, cards, setCards, terms, loadTermsFor, loadTerms, foreignRefs, refMsg, lastWaiting };
+  const clearRefs = () => setForeignRefs({});
+  return { clearRefs, messages, setMessages, talkUsage, setTalkUsage, reply, setReply, cards, setCards, terms, loadTermsFor, loadTerms, foreignRefs, refMsg, lastWaiting };
 }

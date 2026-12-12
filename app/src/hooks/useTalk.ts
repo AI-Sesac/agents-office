@@ -64,7 +64,7 @@ export function useTalk(backend: Backend, {
         if (what === "live") {
           if (!mounted) return;
           const { live, work, problem, who, code } = engine.state(roomId);
-          const flag = JSON.stringify([live?.runId, live?.role, work?.runId, work?.role, problem, who, code]);
+          const flag = JSON.stringify([engine.isBusy(roomId), live?.runId, live?.role, work?.runId, work?.role, problem, who, code]);
           if (shown.get(roomId) !== flag) {
             shown.set(roomId, flag);
             return flush();
