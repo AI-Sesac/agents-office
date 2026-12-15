@@ -168,7 +168,8 @@ export function keep(prev: Message[], next: Message[]): Message[] {
 export function jump(id: string, behavior: ScrollBehavior = "smooth"): boolean {
   const el = document.getElementById(`m-${id}`);
   if (!el) return false;
-  el.scrollIntoView({ block: "center", behavior });
+  const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ block: "center", behavior: reducedMotion ? "instant" : behavior });
   // 다시 눌러도 표시되게 지웠다가 붙인다.
   el.classList.remove("flash");
   void el.offsetWidth;

@@ -105,8 +105,8 @@ export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onL
             <span className="who-line"><Who ai={ai} off={status !== "ok"} />{status === "ok" && u?.plan && <span className="plan">: {u.plan}</span>}</span>
             {status !== "ok" ? <div className="row">
                 <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : t.common.checking}</span>
-                {status === "login" && LOGIN[ai] && <button type="button" className="small" onClick={() => onLogin(ai)}>{t.common.logIn}</button>}
-                {status === "verify" && <button type="button" className="small" onClick={() => onLogin(ai)}>{t.common.verify}</button>}
+                {status === "login" && LOGIN[ai] && <button type="button" className="small" aria-label={t.common.actionOn(t.common.logIn, AI_NAME[ai])} onClick={() => onLogin(ai)}>{t.common.logIn}</button>}
+                {status === "verify" && <button type="button" className="small" aria-label={t.common.actionOn(t.common.verify, AI_NAME[ai])} onClick={() => onLogin(ai)}>{t.common.verify}</button>}
               </div>
               : u === undefined ? <span className="status">{t.common.checking}</span>
               : u === null ? <span className="status">{t.ai.usageFailed}</span>
@@ -332,8 +332,8 @@ export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLogg
   const button = (ai: Ai, status: AiStatus) => {
     const url = login?.url;
     if (login?.ai === ai) return <>
-      {url && <button type="button" className="small with-icon" data-login-open={ai} onClick={() => openBrowser({ ...login, url })}><Glyph name="external" size={18} />{t.ai.openBrowser}</button>}
-      <button type="button" className="small" data-login-cancel={ai} onClick={() => backend.cancel(login.runId)}>{t.common.cancel}</button>
+      {url && <button type="button" className="small with-icon" data-login-open={ai} aria-label={t.common.actionOn(t.ai.openBrowser, AI_NAME[ai])} onClick={() => openBrowser({ ...login, url })}><Glyph name="external" size={18} />{t.ai.openBrowser}</button>}
+      <button type="button" className="small" data-login-cancel={ai} aria-label={t.common.actionOn(t.common.cancel, AI_NAME[ai])} onClick={() => backend.cancel(login.runId)}>{t.common.cancel}</button>
     </>;
     const disabled = !!login || verifying || !!updating || pending.has(ai);
     const working = isBusy(ai);
@@ -341,17 +341,17 @@ export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLogg
       title={working ? t.ai.logoutBusy(AI_NAME[ai]) : undefined} disabled={disabled || !!installing || working}
       onClick={() => { setLogoutError(null); setLogout(ai); }}>{t.ai.logOut}</button>;
     if (status === "login" && LOGIN[ai]) return <>
-      <button type="button" className="small" data-login={ai} autoFocus={focusLogin === ai} disabled={disabled} onClick={() => start(ai)}>{t.common.logIn}</button>
+      <button type="button" className="small" data-login={ai} aria-label={t.common.actionOn(t.common.logIn, AI_NAME[ai])} autoFocus={focusLogin === ai} disabled={disabled} onClick={() => start(ai)}>{t.common.logIn}</button>
       {checked[ai] === "ok" && logoutButton}
     </>;
     // 연결됨이어도 저장된 로그인이 실제로는 쓸 수 없는 경우가 있다(상태 확인은 로그인 정보가 있는지만 본다). 다시 로그인할 길을 둔다.
     if ((status === "ok" || status === "verify") && LOGIN[ai]) return <>
-      {status === "verify" && <button type="button" className="small" data-verify={ai} autoFocus={focusLogin === ai} disabled={disabled} onClick={verifyAccount}>{t.common.verify}</button>}
-      <button type="button" className="small" data-relogin={ai} disabled={disabled} onClick={() => start(ai)}>{t.ai.logInAgain}</button>
+      {status === "verify" && <button type="button" className="small" data-verify={ai} aria-label={t.common.actionOn(t.common.verify, AI_NAME[ai])} autoFocus={focusLogin === ai} disabled={disabled} onClick={verifyAccount}>{t.common.verify}</button>}
+      <button type="button" className="small" data-relogin={ai} aria-label={t.common.actionOn(t.ai.logInAgain, AI_NAME[ai])} disabled={disabled} onClick={() => start(ai)}>{t.ai.logInAgain}</button>
       {logoutButton}
     </>;
-    if (installing?.ai === ai) return <button type="button" className="small" data-install-cancel={ai} onClick={() => backend.cancel(installing.runId)}>{t.common.cancel}</button>;
-    if (status === "missing") return <button type="button" className="small" data-install={ai} disabled={!!installing || disabled} onClick={() => install(ai)}>{t.ai.install}</button>;
+    if (installing?.ai === ai) return <button type="button" className="small" data-install-cancel={ai} aria-label={t.common.actionOn(t.common.cancel, AI_NAME[ai])} onClick={() => backend.cancel(installing.runId)}>{t.common.cancel}</button>;
+    if (status === "missing") return <button type="button" className="small" data-install={ai} aria-label={t.common.actionOn(t.ai.install, AI_NAME[ai])} disabled={!!installing || disabled} onClick={() => install(ai)}>{t.ai.install}</button>;
     return null;
   };
   const close = () => {
@@ -393,7 +393,7 @@ export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLogg
           logoutError === "unsupported" ? t.ai.logoutUnsupported : logoutError === "busy" ? t.ai.logoutBusy(AI_NAME[logout]) : t.ai.logoutFailed
         }</p>}
         <div className="actions">
-          <button type="button" id="logout-cancel" autoFocus disabled={loggingOut} onClick={() => finishLogout(logout, false)}>{t.common.cancel}</button>
+          <button type="button" id="logout-cancel" aria-label={t.common.actionOn(t.common.cancel, AI_NAME[logout])} autoFocus disabled={loggingOut} onClick={() => finishLogout(logout, false)}>{t.common.cancel}</button>
           <button type="button" id="logout-confirm" className="primary" aria-busy={loggingOut} aria-disabled={loggingOut || undefined} disabled={!loggingOut && isBusy(logout)} onClick={() => confirmLogout(logout)}>
             {loggingOut ? t.ai.loggingOut : t.ai.logOut}
           </button>
@@ -439,9 +439,9 @@ function LoginCode({ backend, ai, onOpen, onSubmit, onCancel }: { backend: Backe
           <input id="login-code-input" type="password" autoFocus autoComplete="off" spellCheck={false} disabled={busy} value={code} onChange={(e) => setCode(e.target.value)} />
         </label>
         <div className="actions">
-          <button type="button" id="login-code-open" className="push with-icon" onClick={onOpen}><Glyph name="external" size={18} />{t.ai.openBrowser}</button>
-          <button type="button" id="login-code-cancel" onClick={onCancel}>{t.common.cancel}</button>
-          <button type="submit" id="login-code-ok" className="primary" disabled={!code.trim() || busy}>{t.ai.confirm}</button>
+          <button type="button" id="login-code-open" aria-label={t.common.actionOn(t.ai.openBrowser, AI_NAME[ai])} className="push with-icon" onClick={onOpen}><Glyph name="external" size={18} />{t.ai.openBrowser}</button>
+          <button type="button" id="login-code-cancel" aria-label={t.common.actionOn(t.common.cancel, AI_NAME[ai])} onClick={onCancel}>{t.common.cancel}</button>
+          <button type="submit" id="login-code-ok" aria-label={t.common.actionOn(t.ai.confirm, AI_NAME[ai])} className="primary" disabled={!code.trim() || busy}>{t.ai.confirm}</button>
         </div>
       </form>
     </Veil>

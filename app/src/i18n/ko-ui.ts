@@ -1,10 +1,11 @@
 export const koUi = {
   common: {
+    actionOn: (action: string, target: string) => `${action} (${target})`,
     close: "닫기",
     closeTitle: "닫기 (Esc)",
     cancel: "취소",
     delete: "삭제",
-    retry: "다시",
+    retry: "다시 시도",
     refresh: "새로 고침",
     save: "저장",
     saveFailed: "저장하지 못했습니다.",

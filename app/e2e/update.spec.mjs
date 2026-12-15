@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { updateFeed } from './update-feed.mjs';
 import { test, expect, DATA, createRoom, inv, keep } from './fixtures.mjs';
+import { checkNarrowButtons } from './en-check.mjs';
 
 const bin = new URL('../src-tauri/target/debug/agents-office', import.meta.url);
 const checksum = () => createHash('sha256').update(fs.readFileSync(bin)).digest('hex');
@@ -76,6 +77,7 @@ test('업데이트를 취소하면 실행 중인 터미널을 유지한다', asy
     await p.click('#settings-tab-update');
     await p.click('#settings-update-run');
     await expect(p.locator('#update-ask #update-ask-effect')).toHaveText('실행 중인 터미널 1개가 종료됩니다.');
+    await checkNarrowButtons(p, '#update-ask', [['#update-ask-cancel', 96, 46], ['#update-ask-ok', 96, 46]]);
     await p.click('#update-ask-cancel');
     await p.waitForFunction("!document.querySelector('#update-ask')");
     await p.waitForSelector('#settings-update-run');

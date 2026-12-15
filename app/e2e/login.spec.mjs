@@ -44,10 +44,12 @@ test('사용량의 로그인 버튼으로 AI 연결을 열고, 브라우저 대�
   await p.waitForSelector(codexRow);
   await p.click(codexRow);
   await expect(p.locator('#usage-pop [data-usage="claude"] button')).toHaveText('로그인');
+  await expect(p.locator('#usage-pop [data-usage="claude"] button')).toHaveAttribute('aria-label', '로그인 (클로드)');
   await p.click('#usage-pop [data-usage="claude"] button');
   expect(await p.count('#usage-pop')).toBe(0);
   const login = '#ai-setup [data-login="claude"]';
   await p.waitForFunction(`document.activeElement.matches('${login}')`);
+  await expect(p.locator(login)).toHaveAttribute('aria-label', '로그인 (클로드)');
   for (const code of ['bad-code', 'good-code']) {
     await p.click(login);
     await expect(p.locator('[data-login-open="claude"]')).toHaveText('브라우저 열기');
@@ -65,6 +67,7 @@ test('코덱스가 오류 출력에 낸 주소를 기다리는 동안 열 수 �
   await p.click('[data-relogin="codex"]');
   await expect(p.locator('[data-login-open="codex"]')).toHaveText('브라우저 열기');
   await p.click('[data-login-open="codex"]');
+  await expect(p.locator('[data-login-cancel="codex"]')).toHaveAttribute('aria-label', '취소 (코덱스)');
   await p.click('[data-login-cancel="codex"]');
   await p.waitForSelector('[data-relogin="codex"]');
   expect(await p.count(alert)).toBe(0);

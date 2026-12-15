@@ -29,6 +29,12 @@ test('AI 관리에서 확인한 가짜 CLI만 요청 순서대로 업데이트�
     const selector = `[data-cli-update="codex"][aria-label="${name}"]`;
     await p.waitForSelector(selector);
     await expect(p.locator(selector)).toHaveText(text);
+    const [width, alignment] = await p.evaluate(`(() => {
+      const button = document.querySelector(${JSON.stringify(selector)});
+      return [Math.round(button.getBoundingClientRect().width), getComputedStyle(button).justifyContent];
+    })()`);
+    expect(width).toBeGreaterThanOrEqual(112);
+    expect(alignment).toBe('center');
   }
   async function proveFake(markers) {
     for (const cmd of commands) {

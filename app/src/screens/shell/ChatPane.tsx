@@ -92,10 +92,10 @@ export function ChatPane({
             <div className="part part-talk" id="part-talk">
             <div className="logwrap">
             <div className="log" id="log" ref={setLog} onScroll={() => onScroll()} onWheel={onWheel} style={windowed ? { overflowAnchor: "none" } : undefined}>
-              {messages.slice(win.from, win.to).map((m) => (
+              {messages.slice(win.from, win.to).map((m, i) => (
                 <Fragment key={m.id}>
                   {m.id === firstNewId && <div className="new-line" id="new-line"><span>{t.chat.newMessages}</span></div>}
-                  <MessageRow m={m} quote={byId.get(m.replyTo ?? "") ?? null} sample={sample} h={hands}
+                  <MessageRow m={m} number={win.from + i + 1} quote={byId.get(m.replyTo ?? "") ?? null} sample={sample} h={hands}
                     refsTick={refsRows.has(m) ? refsTick : null} dayTick={dayTick} />
                 </Fragment>
               ))}

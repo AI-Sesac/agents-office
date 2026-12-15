@@ -89,11 +89,11 @@ export function Topic({ room, busy, panes, onSave, onFolder, onDelete }: { room:
           <Glyph name="pencil" />
         </button>
         <span className="grow" />
-        {room.kind !== "sample" && <>
-          {panes}
-          <button id="room-folder" className="small with-icon" title={showPath(room.folder)} onClick={onFolder}><Glyph name="folder" size={18} />{t.common.folder}</button>
-        </>}
-        <button id="room-delete" className="small with-icon" disabled={busy} onClick={onDelete}><Glyph name="trash" size={18} />{t.common.delete}</button>
+        {room.kind !== "sample" && panes}
+        <div className="row room-actions">
+          {room.kind !== "sample" && <button id="room-folder" className="small with-icon" title={showPath(room.folder)} onClick={onFolder}><Glyph name="folder" size={18} />{t.common.folder}</button>}
+          <button id="room-delete" className="small with-icon" disabled={busy} onClick={onDelete}><Glyph name="trash" size={18} />{t.common.delete}</button>
+        </div>
       </header>
     );
   }

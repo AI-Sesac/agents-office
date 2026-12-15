@@ -37,7 +37,7 @@ describe("업데이트 상태", () => {
     const state = next(checking(manual), { type: "check-failed" });
     expect(state.kind).toBe(kind);
     expect(line(state, false)?.text ?? null).toBe(text);
-    if (manual) expect(line(state, false)?.buttons).toEqual([{ id: "update-retry", label: "다시" }]);
+    if (manual) expect(line(state, false)?.buttons).toEqual([{ id: "update-retry", label: "다시 시도" }]);
   });
 
   it.each([
@@ -75,7 +75,7 @@ describe("업데이트 상태", () => {
     expect(next(downloading, { type: "install-failed", error: "busy" })).toEqual(available);
     expect(next(installing, { type: "install-failed", error: "busy" })).toEqual(available);
     expect(installFailed.kind).toBe("install-failed");
-    expect(line(installFailed, false)).toMatchObject({ text: "업데이트하지 못했습니다.", buttons: [{ id: "update-retry", label: "다시" }, { id: "update-manual", label: "직접 받기" }] });
+    expect(line(installFailed, false)).toMatchObject({ text: "업데이트하지 못했습니다.", buttons: [{ id: "update-retry", label: "다시 시도" }, { id: "update-manual", label: "직접 받기" }] });
   });
 
   it("모든 상태와 확인 창의 문구에 가운뎃점과 줄표가 없다", () => {

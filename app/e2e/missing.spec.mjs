@@ -39,6 +39,7 @@ test('깔려 있지 않은 AI는 설치 필요로 보이고, 설치를 누르면
   expect(await p.count('#ai-setup [data-install]')).toBe(await p.count('#ai-setup [data-status="missing"]'));
   await p.click('#ai-setup [data-install="claude"]');
   await expect(p.locator('#ai-setup [data-ai="claude"] .status')).toHaveText('설치 중');
+  await expect(p.locator('#ai-setup [data-install-cancel="claude"]')).toHaveAttribute('aria-label', '취소 (클로드)');
   await expect(p.locator('#ai-setup [data-install-cancel="claude"]')).toHaveText('취소');
   // 깔리면 다시 찾고, 로그인하지 않았으므로 로그인 필요가 된다.
   await p.waitForSelector('#ai-setup [data-ai="claude"][data-status="login"]', 360000);

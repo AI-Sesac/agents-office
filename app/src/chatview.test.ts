@@ -1,8 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
-import { clock, deleteFilePaths, doing, entryScroll, filterMap, firstNew, keep, mapFrom, mapLayout, oneLine, span, spotOf, windowSlide } from "./chatview";
+import { clock, deleteFilePaths, doing, entryScroll, filterMap, firstNew, jump, keep, mapFrom, mapLayout, oneLine, span, spotOf, windowSlide } from "./chatview";
 import type { Message } from "./rooms";
 
 const msg = (seq: number, author: "user" | "ai", body = `${seq}`): Message => ({ id: `m${seq}`, roomId: "r", seq, author, ai: author === "ai" ? "claude" : null, role: null, body, createdAt: "2026-12-01T05:38:00Z", attachments: [] });
+
+describe("대화 이동", () => {
+  it.each([
+    [false, undefined, "smooth"],
+    [true, undefined, "instant"],
+    [false, "instant", "instant"],
+  ] as const)("모션 감소 %s, 요청 %s일 때 %s로 이동한다", (reduce, requested, expected) => {
+    const scrollIntoView = vi.fn();
+    const getElementById = vi.fn(() => ({ scrollIntoView, classList: { remove: vi.fn(), add: vi.fn() } }));
+    const matchMedia = vi.fn(() => ({ matches: reduce }));
+    vi.stubGlobal("document", { getElementById });
+    vi.stubGlobal("matchMedia", matchMedia);
+    try {
+      expect(jump("target", requested)).toBe(true);
+      expect(getElementById).toHaveBeenCalledWith("m-target");
+      expect(matchMedia).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)");
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: expected });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe("삭제 카드의 파일 경로", () => {
   it("직속 폴더와 파일명을 표시하고 상세 경로에는 방 폴더를 붙인다", () => {

@@ -246,7 +246,7 @@ const CARD_GLYPH: Record<Exclude<ConfirmKind, "plan">, GlyphName> = {
   publish: "upgrade", pay: "alert", run: "terminal", start: "terminal", halt: "stop", browse: "external",
 };
 
-function DeleteFiles({ folder, detail, preview }: { folder: string; detail: string; preview: DeletePreview | null }) {
+function DeleteFiles({ folder, detail, summary, preview }: { folder: string; detail: string; summary: string; preview: DeletePreview | null }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
@@ -256,7 +256,7 @@ function DeleteFiles({ folder, detail, preview }: { folder: string; detail: stri
     <>
       <ul className="files">{files.map(({ short }, i) => <li key={i}>{short}{linkOnly(i)}</li>)}</ul>
       {!!preview?.affected.length && <span data-delete-affected>{t.chat.deleteAffected(preview.affected.length)}</span>}
-      <button type="button" className="small" data-file-details aria-haspopup="dialog"
+      <button type="button" className="small" data-file-details aria-label={t.common.actionOn(t.chat.fileDetails, summary)} aria-haspopup="dialog"
         onClick={(e) => { e.currentTarget.focus(); setOpen(true); }}>{t.chat.fileDetails}</button>
       {open && createPortal(
         <Veil onClose={close}>
@@ -319,12 +319,13 @@ export function Card({ card, folder, previewDelete, onDecide, onDismiss }: {
   // 실행 카드의 프로그램을 이 방에서 계속 허용한다. 무엇이든 돌릴 수 있는 프로그램은 고를 수 없다.
   const key = allowKey(card);
   const kind = shownKind(card);
+  const remember = key && (kind === "browse" ? t.chat.allow : t.chat.allowCommand(key));
   return (
     <li className={"card " + card.status} data-card={card.id} data-kind={card.kind} data-status={card.status}>
       <b>{kind === "plan" ? <RoleIcon role="lead" size={18} /> : <Glyph name={CARD_GLYPH[kind]} size={18} />}<span>{card.summary}</span></b>
       <span className="effect">{EFFECT[kind]}</span>
       {card.kind === "delete" ? (
-        <DeleteFiles folder={folder} detail={card.detail} preview={checked} />
+        <DeleteFiles folder={folder} detail={card.detail} summary={card.summary} preview={checked} />
       ) : takesFiles(card.kind) ? (
         <ul className="files">{card.detail.split("\n").map((f) => <li key={f}>{fileName(f)}</li>)}</ul>
       ) : card.kind === "plan" || card.kind === "halt" || card.kind === "browse" ? (
@@ -341,16 +342,16 @@ export function Card({ card, folder, previewDelete, onDecide, onDismiss }: {
           <span role="status" data-delete-preview={value === undefined ? "checking" : value === "linked_parent" ? "linked_parent" : "failed"}>
             {value === undefined ? t.chat.deleteChecking : value === "linked_parent" ? t.chat.deleteLinkedParent : t.chat.deleteCheckFailed}
           </span>
-          {value !== undefined && <button type="button" className="small" data-delete-retry onClick={() => { setPreview(undefined); setAttempt((n) => n + 1); }}>{t.common.retry}</button>}
+          {value !== undefined && <button type="button" className="small" data-delete-retry aria-label={t.common.actionOn(t.common.retry, card.summary)} onClick={() => { setPreview(undefined); setAttempt((n) => n + 1); }}>{t.common.retry}</button>}
         </>
       )}
       {waiting ? (
         <div className="row">
-          <button className="primary grow" data-approve disabled={checkingDelete && !checked?.stamp}
+          <button className="primary grow" data-approve aria-label={t.common.actionOn(ACTION[kind], card.summary)} disabled={checkingDelete && !checked?.stamp}
             onClick={() => onDecide(true, undefined, checked?.stamp)}>{ACTION[kind]}</button>
-          {key && <button data-remember onClick={() => onDecide(true, true)}>{kind === "browse" ? t.chat.allow : t.chat.allowCommand(key)}</button>}
-          {card.status === "pending" && <button data-later onClick={() => onDecide(false)}>{t.common.later}</button>}
-          {card.status === "later" && <button data-dismiss onClick={onDismiss}>{t.common.delete}</button>}
+          {remember && <button data-remember aria-label={t.common.actionOn(remember, card.summary)} onClick={() => onDecide(true, true)}>{remember}</button>}
+          {card.status === "pending" && <button data-later aria-label={t.common.actionOn(t.common.later, card.summary)} onClick={() => onDecide(false)}>{t.common.later}</button>}
+          {card.status === "later" && <button data-dismiss aria-label={t.common.actionOn(t.common.delete, card.summary)} onClick={onDismiss}>{t.common.delete}</button>}
         </div>
       ) : (
         // 승인한 실행 카드는 작업 줄에서 차례를 기다린다.
@@ -361,8 +362,9 @@ export function Card({ card, folder, previewDelete, onDecide, onDismiss }: {
 }
 
 /** 말 아래의 버튼 줄: 답글, 복사, 남긴 시각. 평소에는 숨어 있다가 그 말에 포인터를 올리거나 키보드로 닿으면 보인다. */
-export function Acts({ id, at, onReply, onCopy }: { id: string; at: string; onReply?: () => void; onCopy: () => Promise<void> }) {
+export function Acts({ id, number, at, onReply, onCopy }: { id: string; number: number; at: string; onReply?: () => void; onCopy: () => Promise<void> }) {
   const t = useT();
+  const description = `message-action-${id}`;
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -371,10 +373,11 @@ export function Acts({ id, at, onReply, onCopy }: { id: string; at: string; onRe
   }, [copied]);
   return (
     <div className="acts">
-      {onReply && <button type="button" className="bare act" aria-label={t.common.reply} data-reply={id} onClick={onReply}>
+      <span className="sr-only" id={description}>{t.chat.messageNumber(number)}</span>
+      {onReply && <button type="button" className="bare act" aria-label={t.common.reply} aria-describedby={description} data-reply={id} onClick={onReply}>
         <Glyph name="reply" size={18} />
       </button>}
-      <button type="button" className="bare act" aria-label={t.common.copy} data-copy={id} data-copied={copied || undefined} onClick={() => onCopy().then(() => setCopied(true))}>
+      <button type="button" className="bare act" aria-label={t.common.copy} aria-describedby={description} data-copy={id} data-copied={copied || undefined} onClick={() => onCopy().then(() => setCopied(true))}>
         <Glyph name={copied ? "check" : "copy"} size={18} />
       </button>
       {clock(at, new Date(), true) && <time className="when" data-when={id} dateTime={at}>{clock(at, new Date(), true)}</time>}
@@ -540,14 +543,14 @@ export type RowHands = {
   refs: (text: string) => React.ReactNode;
 };
 
-export const MessageRow = memo(function MessageRow({ m, quote, sample, h, refsTick }: {
-  m: Message; quote: Message | null; sample: boolean; h: RefObject<RowHands>;
+export const MessageRow = memo(function MessageRow({ m, number, quote, sample, h, refsTick }: {
+  m: Message; number: number; quote: Message | null; sample: boolean; h: RefObject<RowHands>;
   refsTick: object | null; dayTick: string;
 }) {
   useT();
   if (m.author === "app") return <div className="app-line" id={`m-${m.id}`} data-app-line>{m.body}</div>;
   const menu = (e: React.MouseEvent) => h.current.menu(m, e);
-  const acts = <Acts id={m.id} at={m.createdAt} onReply={sample ? undefined : () => h.current.reply(m)} onCopy={() => h.current.copy(m)} />;
+  const acts = <Acts id={m.id} number={number} at={m.createdAt} onReply={sample ? undefined : () => h.current.reply(m)} onCopy={() => h.current.copy(m)} />;
   if (m.author === "ai" && m.ai) return (
     <AiSays ai={m.ai} role={m.role} text={m.body} attachments={m.attachments} id={m.id} blocked={m.blocked} cut={m.cut} onMenu={menu} took={m.took != null && <span className="took" data-took={m.id}>{span(m.took)}</span>} acts={acts} />
   );
@@ -570,12 +573,12 @@ export function JobList({ items, onDelete }: { items: Waiting[]; onDelete: (id: 
     <ol className="queue jobs" id="jobs">
       {items.map((j, i) => (
         <li key={j.id} data-job={j.id} data-to={j.to}>
-          <span className="n">{i + 1}</span>
+          <span className="n" id={`job-number-${j.id}`}>{i + 1}</span>
           <span className="role">{j.to === "run" ? <Glyph name="terminal" size={16} /> : <RoleIcon role={j.to} size={16} />}{j.label}</span>
-          <button type="button" className="text" aria-expanded={open === j.id} onClick={() => setOpen(open === j.id ? null : j.id)}>
+          <button type="button" className="text" aria-describedby={`job-number-${j.id}`} aria-expanded={open === j.id} onClick={() => setOpen(open === j.id ? null : j.id)}>
             {open === j.id ? j.task.trim() : j.task.replace(/\s+/g, " ").trim()}
           </button>
-          <button type="button" className="icon bare-icon" data-unjob={j.id} aria-label={t.common.delete} title={t.common.delete} onClick={() => onDelete(j.id)}>
+          <button type="button" className="icon bare-icon" data-unjob={j.id} aria-describedby={`job-number-${j.id}`} aria-label={t.common.delete} title={t.common.delete} onClick={() => onDelete(j.id)}>
             <Glyph name="trash" size={20} />
           </button>
         </li>
@@ -590,14 +593,14 @@ export function QueueList({ items, onNow, onEdit, onDelete }: { items: Queued[];
     <ol className="queue" id="queue">
       {items.map((q, i) => (
         <li key={q.id} data-queued={q.id} data-next={q.next || undefined}>
-          <span className="n">{i + 1}</span>
+          <span className="n" id={`queue-number-${q.id}`}>{i + 1}</span>
           <span className="text">{q.body.replace(/\s+/g, " ").trim() || q.attachments.map(fileName).join(", ")}</span>
           {q.body && q.attachments.length > 0 && <span className="files">{t.chat.fileCount(q.attachments.length)}</span>}
-          {q.next ? <span className="soon">{t.chat.nextInQueue}</span> : <button type="button" className="icon bare-icon" data-now={q.id} aria-label={t.chat.sendFirst} title={t.chat.sendFirst} onClick={() => onNow(q.id)}><Glyph name="toFront" /></button>}
-          <button type="button" className="icon bare-icon" data-edit={q.id} aria-label={t.chat.edit} title={t.chat.edit} onClick={() => onEdit(q.id)}>
+          {q.next ? <span className="soon">{t.chat.nextInQueue}</span> : <button type="button" className="icon bare-icon" data-now={q.id} aria-describedby={`queue-number-${q.id}`} aria-label={t.chat.sendFirst} title={t.chat.sendFirst} onClick={() => onNow(q.id)}><Glyph name="toFront" /></button>}
+          <button type="button" className="icon bare-icon" data-edit={q.id} aria-describedby={`queue-number-${q.id}`} aria-label={t.chat.edit} title={t.chat.edit} onClick={() => onEdit(q.id)}>
             <Glyph name="pencil" size={20} />
           </button>
-          <button type="button" className="icon bare-icon" data-unqueue={q.id} aria-label={t.common.delete} title={t.common.delete} onClick={() => onDelete(q.id)}>
+          <button type="button" className="icon bare-icon" data-unqueue={q.id} aria-describedby={`queue-number-${q.id}`} aria-label={t.common.delete} title={t.common.delete} onClick={() => onDelete(q.id)}>
             <Glyph name="trash" size={20} />
           </button>
         </li>

@@ -86,6 +86,7 @@ it("새 참조는 고른 언어로 쓰고 저장된 두 언어 형식을 모두 
 });
 
 const samples: Record<string, unknown[]> = {
+  actionOn: ["Open", "Example server"],
   site: ["example.com"], revokeLabel: ["Demo", "Git"], morePlugins: ["Demo", 2],
   hookApproval: ["Demo"], mcpRefresh: ["Codex"], available: ["0.1.26"], progress: [50],
   removeFile: ["notes.txt"], usageOf: ["Codex", "Usage"], usageAt: ["2:38 PM"], loginTitle: ["Codex"],

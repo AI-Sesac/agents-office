@@ -130,6 +130,7 @@ test('로그인 후 계정 확인이 필요하면 확인과 다시 로그인 버
     await expect(p.locator(`${row} .status`)).toHaveText('계정 확인 필요');
     expect(await p.count('.login-fail')).toBe(0);
     await expect(p.locator(`${row} [data-verify="gemini"]`)).toHaveText('계정 확인');
+    await expect(p.locator(`${row} [data-verify="gemini"]`)).toHaveAttribute('aria-label', '계정 확인 (제미나이)');
     await expect(p.locator(`${row} [data-relogin="gemini"]`)).toHaveText('다시 로그인');
     await expect(p.locator(`${gemini('#my-ais', 'verify')} .status`)).toHaveText('계정 확인 필요');
   } finally {
