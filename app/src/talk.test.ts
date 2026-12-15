@@ -24,7 +24,7 @@ it.each([{ rooms: null }, { rooms: [] }])("방이 없으면 상태를 읽지 않
 
 it("답하거나 작업하는 방만 원래 순서대로 고르고 방마다 상태를 한 번 읽는다", () => {
   const live: Live = { runId: "reply", ai: "claude", role: "lead", text: "", tool: null, detail: null, began: 0 };
-  const work: Live = { ...live, runId: "work", role: "build" };
+  const work: Live = { ...live, runId: "work", ai: "codex", role: "build" };
   const states: Record<string, TalkState> = {
     work: { live: null, work, problem: null },
     idle: { live: null, work: null, problem: "failed" },
@@ -37,6 +37,9 @@ it("답하거나 작업하는 방만 원래 순서대로 고르고 방마다 상
   expect(busyRooms(rooms, state)).toEqual([rooms[0], rooms[2], rooms[3]]);
   expect(state.mock.calls).toEqual([["work"], ["idle"], ["both"], ["live"]]);
   expect(busyOf(states.both)).toBe(live);
+  expect(busyOf(states.both, "claude")).toBe(live);
+  expect(busyOf(states.both, "codex")).toBe(work);
+  expect(busyOf(states.both, "gemini")).toBeNull();
   expect(busyOf(states.work)).toBe(work);
   expect(busyOf(states.idle)).toBeNull();
 });

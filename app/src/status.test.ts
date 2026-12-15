@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { memoryBackend } from "./backend";
-import { checkAi, geminiStatus, geminiVerifyUrl, loginUrl, usable } from "./status";
+import { checkAi, geminiStatus, geminiVerifyUrl, logOutAi, loginUrl, usable } from "./status";
 
 const verifyUrl = "https://accounts.google.com/v3/signin/continue?plt=...&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini&sarp=1&scc=1&flowName=GlifWebSignIn&authuser";
 const ineligible = `Error: Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.
@@ -73,5 +73,55 @@ describe("loginUrl", () => {
     "javascript:alert(1)", "file:///tmp/login", "https://auth.openai.com/oauth",
   ])("클로드 주소로 허용하지 않는다 (%s)", (url) => {
     expect(loginUrl(`Visit: ${url}`, "claude")).toBeNull();
+  });
+});
+
+describe("CLI 로그아웃", () => {
+  it.each([
+    ["claude", "claude", ["auth", "logout"]],
+    ["codex", "codex", ["logout"]],
+    ["gemini", "agy", ["logout"]],
+  ] as const)("%s에는 정식 하위 명령만 사용한다", async (ai, cmd, args) => {
+    const calls: string[][] = [];
+    const backend = memoryBackend(async (run, line) => {
+      calls.push([run.cmd, ...run.args]);
+      if (run.args[0] === "--help") line("Commands:\n  logout  Sign out");
+    });
+    await expect(logOutAi(backend, ai, () => false)).resolves.toBe("ok");
+    expect(calls).toEqual(ai === "gemini" ? [[cmd, "--help"], [cmd, ...args]] : [[cmd, ...args]]);
+  });
+
+  it.each(["unsupported", "busy", "failed"] as const)("agy의 %s 상황에서는 로그아웃을 실행하지 않는다", async (result) => {
+    const backend = memoryBackend(async (run, line) => {
+      expect(run.args).toEqual(["--help"]);
+      if (result === "failed") throw new Error("exit 1");
+      line(result === "unsupported" ? "  /logout  Interactive command" : "  logout  Sign out");
+    });
+    let checks = 0;
+    await expect(logOutAi(backend, "gemini", () => result === "busy" && ++checks > 1)).resolves.toBe(result);
+  });
+
+  it("작업 중에는 CLI를 실행하지 않고, 실행 실패는 성공으로 처리하지 않는다", async () => {
+    const calls: string[][] = [];
+    const backend = memoryBackend(async (run) => { calls.push(run.args); throw new Error("exit 1"); });
+    await expect(logOutAi(backend, "codex", () => true)).resolves.toBe("busy");
+    expect(calls).toEqual([]);
+    await expect(logOutAi(backend, "codex", () => false)).resolves.toBe("failed");
+    expect(calls).toEqual([["logout"]]);
+  });
+
+  it.each(["claude", "gemini"] as const)("%s 명령이 멈추면 취소하고 실패로 돌아온다", async (ai) => {
+    vi.useFakeTimers();
+    try {
+      const backend = memoryBackend(() => new Promise<void>(() => {}));
+      const cancel = vi.spyOn(backend, "cancel");
+      const result = logOutAi(backend, ai, () => false);
+      await vi.advanceTimersByTimeAsync(15000);
+      await expect(result).resolves.toBe("failed");
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(cancel).toHaveBeenCalledWith(expect.stringMatching(/^logout-/));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

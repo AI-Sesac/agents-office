@@ -18,6 +18,8 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
   const [authBad, setAuthBad] = useState<Ai[]>([]);
   const statuses = useMemo<Partial<Statuses>>(() => ({ ...checked, ...Object.fromEntries(authBad.filter((ai) => checked[ai] && checked[ai] !== "verify").map((ai) => [ai, "login" as AiStatus])) }), [checked, authBad]);
   const findRun = useRef(0);
+  const accountVersion = useRef<Partial<Record<Ai, number>>>({});
+  const signedOut = useRef(new Set<Ai>());
   // 각 AI에서 고를 수 있는 모델. 한 번만 묻는다. 대화를 띄울 때의 추천과 역할 화면이 같은 목록을 쓴다.
   // 목록은 앱을 켤 때, 역할을 고르는 창을 열 때, 고른 모델이 거절됐을 때 다시 읽는다. 로그인하거나 다시 찾을 때, 다른 곳에 다녀와 앱으로 돌아왔을 때도
   // 다시 읽는다(아래 accountsChanged). 플랜이 바뀌어도 앱을 다시 켜지 않고 맞춰진다. AI를 부르지 않는다.
@@ -26,7 +28,15 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
   /** 마지막으로 화면에 반영한 목록. 다시 읽은 목록과 견주어 계정이 바뀐 AI를 안다. */
   const catalogShown = useRef<Catalog>(EMPTY);
   const reloadCatalog = useCallback(() => {
-    const p = loadCatalog(backend).catch(() => EMPTY);
+    const versions = { ...accountVersion.current };
+    const p = loadCatalog(backend).catch(() => EMPTY).then((loaded) => {
+      const next = { ...loaded };
+      for (const ai of AIS) {
+        if (signedOut.current.has(ai)) next[ai] = [];
+        else if (versions[ai] !== accountVersion.current[ai]) next[ai] = catalogShown.current[ai];
+      }
+      return next;
+    });
     catalogNow.current = p;
     // 늦게 온 앞의 답이 새 답을 덮지 않게 한다.
     void p.then((c) => { if (catalogNow.current === p) { catalogShown.current = c; setCatalog(c); } });
@@ -40,29 +50,59 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
   // 마지막으로 다 읽은 때. 사용량 창 머리에 "오후 4:12 기준"으로 보인다.
   const [usageAt, setUsageAt] = useState<number | null>(null);
   const [reading, setReading] = useState<Ai[]>([]);
-  const readingNow = useRef(new Set<Ai>());
+  const readingNow = useRef(new Map<Ai, Promise<void>>());
+  const askedUsage = useRef(new Set<Ai>());
   const [usageOpen, setUsageOpen] = useState(false);
   const [focusLogin, setFocusLogin] = useState<Ai | null>(null);
   const closeUsage = useCallback(() => setUsageOpen(false), []);
   const refreshUsage = useCallback((ais: Ai[]) => {
     for (const ai of ais) {
-      if (readingNow.current.has(ai)) continue;
-      readingNow.current.add(ai);
-      setReading([...readingNow.current]);
-      readUsage(backend, ai)
+      if (readingNow.current.has(ai) || signedOut.current.has(ai)) continue;
+      const request = readUsage(backend, ai)
         .catch(() => null)
-        .then((u) => setUsage((prev) => ({ ...prev, [ai]: u })))
+        .then((u) => {
+          if (readingNow.current.get(ai) === request) setUsage((prev) => ({ ...prev, [ai]: u }));
+        })
         .finally(() => {
+          if (readingNow.current.get(ai) !== request) return;
           readingNow.current.delete(ai);
-          setReading([...readingNow.current]);
+          setReading([...readingNow.current.keys()]);
           if (readingNow.current.size === 0) setUsageAt(Date.now());
         });
+      readingNow.current.set(ai, request);
+      setReading([...readingNow.current.keys()]);
     }
   }, [backend]);
 
   /** 마지막으로 로그인 상태를 확인한 때. 앱으로 돌아올 때마다 확인하지 않도록 간격을 둔다. */
   const checkedAt = useRef(0);
   const geminiTurn = useRef(0);
+  const markLoggedOut = (ai: Ai) => {
+    accountVersion.current[ai] = (accountVersion.current[ai] ?? 0) + 1;
+    signedOut.current.add(ai);
+    setStatuses((prev) => ({ ...prev, [ai]: "login" }));
+    setAuthBad((prev) => prev.filter((item) => item !== ai));
+    readingNow.current.delete(ai);
+    askedUsage.current.delete(ai);
+    setReading([...readingNow.current.keys()]);
+    setUsage(({ [ai]: _old, ...rest }) => rest);
+    const next = { ...catalogShown.current, [ai]: [] };
+    catalogShown.current = next;
+    const previous = catalogNow.current;
+    const masked = (previous ?? Promise.resolve(next)).then((c) => ({ ...c, [ai]: [] }));
+    catalogNow.current = masked;
+    setCatalog(next);
+    void masked.then((c) => {
+      if (catalogNow.current === masked) { catalogShown.current = c; setCatalog(c); }
+    });
+  };
+
+  // A status read started before logout cannot restore the old account.
+  const accountStatus = (ai: Ai, status: AiStatus, versions: Partial<Record<Ai, number>>): AiStatus => {
+    if (versions[ai] !== accountVersion.current[ai]) return "login";
+    if (status === "ok" || status === "verify") signedOut.current.delete(ai);
+    return status;
+  };
   const markGeminiVerify = useCallback(() => {
     geminiTurn.current++;
     checkedAt.current = 0;
@@ -72,20 +112,29 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
     const run = ++findRun.current;
     checkedAt.current = Date.now();
     const turn = geminiTurn.current;
-    setStatuses((prev) => prev.gemini === "verify" ? { gemini: "verify" } : {});
+    const versions = { ...accountVersion.current };
+    setStatuses((prev) => Object.fromEntries(AIS.filter((ai) => signedOut.current.has(ai) || prev[ai] === "verify").map((ai) => [ai, prev[ai]])));
     return checkAll(backend, (ai, status) => {
       if (run === findRun.current && (ai !== "gemini" || turn === geminiTurn.current)) {
-        setStatuses((prev) => ({ ...prev, [ai]: status }));
+        const next = accountStatus(ai, status, versions);
+        setStatuses((prev) => ({ ...prev, [ai]: next }));
       }
-    }).then<Statuses>((found) => turn === geminiTurn.current ? found : { ...found, gemini: "verify" });
+    }).then((found) => {
+      if (turn !== geminiTurn.current) found.gemini = "verify";
+      for (const ai of AIS) {
+        if (versions[ai] !== accountVersion.current[ai]) found[ai] = "login";
+      }
+      return found;
+    });
   }, [backend]);
   // 계정이 바뀌었을 수 있을 때(로그인, 다시 찾기, 앱으로 돌아옴) 모델 목록을 다시 읽는다. 유료에서 무료로 바꿔 로그인하면 고를 수 있는 모델과 한도가 달라진다.
   // 사용량은 all이면 연결된 AI 모두, 아니면 목록이나 연결 상태가 달라진 AI만 다시 읽는다. AI를 부르지 않는다.
   const accountsChanged = useCallback(async (found: Partial<Statuses>, before: Partial<Statuses>, all: boolean) => {
     const prevCatalog = catalogShown.current;
+    const versions = { ...accountVersion.current };
     const now = await reloadCatalog();
     const moved = changedAis(prevCatalog, now);
-    refreshUsage(AIS.filter((ai) => found[ai] === "ok" && (all || moved.includes(ai) || before[ai] !== "ok")));
+    refreshUsage(AIS.filter((ai) => versions[ai] === accountVersion.current[ai] && found[ai] === "ok" && (all || moved.includes(ai) || before[ai] !== "ok")));
   }, [reloadCatalog, refreshUsage]);
   /** 다시 찾기와 로그인 뒤. 상태를 처음부터 다시 확인하고 계정에 딸린 것을 다시 읽는다. */
   const findAgain = useCallback(async () => {
@@ -103,9 +152,11 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
       const run = ++findRun.current;
       const before = checkedNow.current;
       const turn = geminiTurn.current;
+      const versions = { ...accountVersion.current };
       void checkAll(backend).then((found) => {
         if (run !== findRun.current) return;
         const next: Statuses = turn === geminiTurn.current ? found : { ...found, gemini: "verify" };
+        for (const ai of AIS) next[ai] = accountStatus(ai, next[ai], versions);
         setStatuses(next);
         void accountsChanged(next, before, false);
       });
@@ -116,7 +167,6 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
   const okAis = useMemo(() => AIS.filter((ai) => statuses[ai] === "ok"), [statuses]);
   const refreshAllUsage = useCallback(() => refreshUsage(okAis), [okAis, refreshUsage]);
   // 연결이 확인된 AI는 한 번 읽고, 어느 방이든 일이 끝나면 다시 읽고, 10분마다 다시 읽는다. 초기화까지 남은 시간은 1분마다 다시 그린다.
-  const askedUsage = useRef(new Set<Ai>());
   useEffect(() => {
     const newAis = okAis.filter((ai) => !askedUsage.current.has(ai));
     newAis.forEach((ai) => askedUsage.current.add(ai));
@@ -131,7 +181,7 @@ export function useAccounts(backend: Backend, { sheet, setDayTick, redraw }: {
     return () => { clearInterval(usageTimer); clearInterval(clockTimer); };
   }, [refreshAllUsage]);
   return {
-    statuses, checked, authBad, setAuthBad, markGeminiVerify, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
+    statuses, checked, authBad, setAuthBad, markGeminiVerify, markLoggedOut, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
     usage, usageAt, reading, refreshUsage, refreshAllUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
   };
 }

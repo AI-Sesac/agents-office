@@ -50,7 +50,7 @@ export default function App({ backend }: { backend: Backend }) {
   // 대화 화면과 오피스 화면.
   const [view, setView] = useState<"chat" | "office">("chat");
   const {
-    statuses, setAuthBad, markGeminiVerify, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
+    statuses, checked, setAuthBad, markGeminiVerify, markLoggedOut, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
     usage, usageAt, reading, refreshAllUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
   } = useAccounts(backend, { sheet, setDayTick, redraw });
   const { rooms, setRooms, currentId, setCurrentId, current, loadRooms, loadFailed, welcome, setWelcome, tour, setTour, replayTour } = useRooms(backend, { setView, setSheet });
@@ -332,7 +332,8 @@ export default function App({ backend }: { backend: Backend }) {
         />
       )}
       {sheet === "help" && <Help onClose={closeSheet} onTour={replayTour} />}
-      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} focusLogin={focusLogin} onFind={findAgain} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => { setFocusLogin(null); closeSheet(); }} />}
+      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} checked={checked} focusLogin={focusLogin} onFind={findAgain}
+        isBusy={(ai) => !!rooms?.some((r) => busyOf(r.id, ai))} onLoggedOut={markLoggedOut} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => { setFocusLogin(null); closeSheet(); }} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
       {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={closeSheet}
         codexPending={codexPending} onControlTab={onControlTab} mcpAlert={mcpAlert} mcpAis={mcpAis} onHooks={onHooks} onMcp={onMcp} onHooksRefresh={onHooksRefresh}

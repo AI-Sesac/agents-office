@@ -1,3 +1,4 @@
+import type { Ai } from "../roles";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { Backend, SessionUsage } from "../backend";
 import { keep } from "../chatview";
@@ -100,7 +101,7 @@ export function useTalk(backend: Backend, {
   );
   useEffect(watchLive, [watchLive]);
 
-  const busyOf = (id: string) => busyState(talk.state(id));
+  const busyOf = (id: string, ai?: Ai) => busyState(talk.state(id), ai);
   // 다른 방에서 돌고 있는 일과, 방금 끝난 다른 방의 일(6초 동안 보인다).
   const running = busyRooms(rooms, talk.state).filter((r) => r.id !== currentId).map((r) => ({ room: r, live: busyOf(r.id)! }));
   const [done, setDone] = useState<{ room: Room; problem: Problem | null } | null>(null);

@@ -21,8 +21,9 @@ import { createCards } from "./talk/cards";
 
 export type { Ended, Live, Problem, Queued, TalkState, Waiting } from "./talk/types";
 
-export function busyOf(s: TalkState): Live | null {
-  return s.live ?? s.work;
+export function busyOf(s: TalkState, ai?: Ai): Live | null {
+  if (!ai) return s.live ?? s.work;
+  return [s.live, s.work].find((live) => live?.ai === ai) ?? null;
 }
 
 export function busyRooms(rooms: Room[] | null, state: (id: string) => TalkState): Room[] {

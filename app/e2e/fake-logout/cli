@@ -1,0 +1,63 @@
+#!/bin/bash
+# This fixture only stores state under the runner's new temporary directory.
+root=${OFFICE_LOGOUT_E2E_ROOT:?}
+[[ "$HOME" == "$root/home" && "$OFFICE_DATA_DIR" == "$root/data" ]] || exit 2
+cli=${0##*/}
+state=$root/data/$cli
+case "$cli:$*" in
+  'claude:auth status'|'codex:login status'|'agy:models')
+    : > "$state.checked"
+    if [[ -f "$state.out" ]]; then
+      if [[ $cli == claude ]]; then
+        echo '{"loggedIn":false}'
+        sleep 0.2
+        exit 0
+      fi
+      exit 1
+    fi
+    if [[ $cli == agy && -f "$state.verify" ]]; then
+      echo 'Eligibility check failed: Your current account is not eligible for Antigravity.' >&2
+      sleep 0.2
+      exit 1
+    fi
+    ;;
+  'agy:--help')
+    printf 'Commands:\n  models  List models\n  logout  Sign out\n'
+    sleep 0.2
+    exit 0
+    ;;
+  'claude:auth logout'|'codex:logout'|'agy:logout')
+    echo logout >> "$state.calls"
+    for ((i=0; i<60; i++)); do
+      [[ -f "$state.logout-hold" ]] || break
+      sleep 0.2
+    done
+    [[ -f "$state.logout-hold" ]] && exit 1
+    [[ -f "$state.fail" ]] && exit 1
+    rm -f "$state.verify"
+    : > "$state.out"
+    exit 0
+    ;;
+  'claude:auth login'|'codex:login'|'agy:acp --login')
+    if [[ $cli == agy ]]; then
+      echo 'https://accounts.google.com/o/oauth2/auth?state=fake-logout-e2e'
+      IFS= read -r code
+      [[ $code == good-code ]] || exit 1
+    fi
+    rm -f "$state.out"
+    exit 0
+    ;;
+  claude:-p\ *)
+    if [[ $2 != /usage && $2 != /model ]]; then
+      if [[ -f "$state.hold" ]]; then
+        : > "$state.working"
+        for ((i=0; i<200; i++)); do
+          [[ -f "$state.hold" ]] || break
+          sleep 0.2
+        done
+      fi
+      exec "${0%/*}/../fake-slow/claude" "$@"
+    fi
+    ;;
+esac
+exec "${0%/*}/../fake-readme/$cli" "$@"
