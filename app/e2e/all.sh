@@ -16,6 +16,8 @@ done
 e2e/run.sh login.spec.mjs env FAKE_CLAUDE_NO_LOGIN=1 PATH=$PWD/e2e/fake-claude:$PATH OFFICE_NO_PATHFIX=1 || exit 1
 # 제미나이 로그인: 로그인 주소를 내고 인증 코드를 받는 가짜 agy를 PATH 맨 앞에 둔다. 브라우저는 열지 않는다.
 e2e/run.sh gemini-login.spec.mjs env PATH=$PWD/e2e/fake:$PATH OFFICE_NO_PATHFIX=1 || exit 1
+# 세 AI 로그아웃과 재로그인. run.sh가 가짜 CLI와 별도 자료 폴더를 지정한다.
+e2e/run.sh logout.spec.mjs || exit 1
 # 관리에는 연결됨인데 대화는 로그인 실패: 상태 확인만 통과하는 가짜 claude를 PATH 맨 앞에 둔다.
 e2e/run.sh auth-fail.spec.mjs env PATH=$PWD/e2e/fake-claude:$PATH OFFICE_NO_PATHFIX=1 || exit 1
 # 여러 방이 함께 도는 것: 몇 초 걸려 답하는 가짜 claude를 PATH 맨 앞에 둔다. AI를 부르지 않는다.

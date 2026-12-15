@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Backend } from "../../backend";
 import { Glyph } from "../../icons";
 import { AIS, AI_CMD, AI_NAME, type Ai } from "../../roles";
-import { geminiVerifyUrl, installCommand, installSteps, LOGIN, LOGIN_CODE, loginUrl, STATUS_NAME, type AiStatus, type Statuses } from "../../status";
+import { geminiVerifyUrl, installCommand, installSteps, LOGIN, LOGIN_CODE, logOutAi, loginUrl, STATUS_NAME, type LogoutResult, type AiStatus, type Statuses } from "../../status";
 import { ON_WINDOWS } from "../../platform";
 import { level, pct, topWindow, untilReset, type UsageMap } from "../../usage";
 import { clock } from "../../chatview";
@@ -128,12 +128,51 @@ export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onL
   );
 }
 
-export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusLogin }: { backend: Backend; statuses: Partial<Statuses>; onFind: () => Promise<Statuses>; onLoggedIn: (ai: Ai) => void; onClose: () => void; focusLogin: Ai | null }) {
+export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLoggedOut, isBusy, onClose, focusLogin }: {
+  backend: Backend; statuses: Partial<Statuses>; checked: Partial<Statuses>;
+  onFind: () => Promise<Statuses>; onLoggedIn: (ai: Ai) => void; onLoggedOut: (ai: Ai) => void;
+  isBusy: (ai: Ai) => boolean; onClose: () => void; focusLogin: Ai | null;
+}) {
   const t = useT();
   // 로그인하는 중인 AI와 그 실행. 브라우저에서 허용하면 명령이 스스로 끝난다.
   const [login, setLogin] = useState<{ ai: Ai; runId: string; url?: string } | null>(null);
   const [loginFailed, setLoginFailed] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [logout, setLogout] = useState<Ai | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<Exclude<LogoutResult, "ok"> | null>(null);
+  const logoutRunning = useRef(false);
+  const busyNow = useRef(isBusy);
+  busyNow.current = isBusy;
+
+  function finishLogout(ai: Ai, success: boolean) {
+    setLogout(null);
+    requestAnimationFrame(() => {
+      const attr = success ? "login" : "logout";
+      (document.querySelector<HTMLElement>(`#ai-setup [data-${attr}="${ai}"]:not(:disabled)`)
+        ?? document.getElementById("ai-close"))?.focus();
+    });
+  }
+
+  async function confirmLogout(ai: Ai) {
+    if (logoutRunning.current) return;
+    // Keep a focusable button in the Veil trap during logout.
+    document.getElementById("logout-confirm")?.focus();
+    logoutRunning.current = true;
+    setLoggingOut(true);
+    setLogoutError(null);
+    try {
+      const result = await logOutAi(backend, ai, () => busyNow.current(ai));
+      if (result === "ok") {
+        onLoggedOut(ai);
+        finishLogout(ai, true);
+      } else setLogoutError(result);
+    } finally {
+      logoutRunning.current = false;
+      setLoggingOut(false);
+    }
+  }
+
   // 인증 코드를 받는 중인 로그인(제미나이). 코드를 넣으면 그 실행의 입력으로 넘긴다.
   const [ask, setAsk] = useState<{ ai: Ai; runId: string; url: string } | null>(null);
   // 설치 중인 AI. 앱이 공식 설치 스크립트를 돌린다.
@@ -207,24 +246,34 @@ export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusL
       {url && <button type="button" className="small with-icon" data-login-open={ai} onClick={() => openBrowser({ ...login, url })}><Glyph name="external" size={18} />{t.ai.openBrowser}</button>}
       <button type="button" className="small" data-login-cancel={ai} onClick={() => backend.cancel(login.runId)}>{t.common.cancel}</button>
     </>;
-    if (status === "login" && LOGIN[ai]) return <button type="button" className="small" data-login={ai} autoFocus={focusLogin === ai} disabled={!!login || verifying} onClick={() => start(ai)}>{t.common.logIn}</button>;
+    const disabled = !!login || verifying;
+    const working = isBusy(ai);
+    const logoutButton = <button type="button" className="small" data-logout={ai} aria-label={t.ai.logoutTitle(AI_NAME[ai])}
+      title={working ? t.ai.logoutBusy(AI_NAME[ai]) : undefined} disabled={disabled || !!installing || working}
+      onClick={() => { setLogoutError(null); setLogout(ai); }}>{t.ai.logOut}</button>;
+    if (status === "login" && LOGIN[ai]) return <>
+      <button type="button" className="small" data-login={ai} autoFocus={focusLogin === ai} disabled={disabled} onClick={() => start(ai)}>{t.common.logIn}</button>
+      {checked[ai] === "ok" && logoutButton}
+    </>;
     // 연결됨이어도 저장된 로그인이 실제로는 쓸 수 없는 경우가 있다(상태 확인은 로그인 정보가 있는지만 본다). 다시 로그인할 길을 둔다.
     if ((status === "ok" || status === "verify") && LOGIN[ai]) return <>
       {status === "verify" && <button type="button" className="small" data-verify={ai} autoFocus={focusLogin === ai} disabled={!!login || verifying} onClick={verifyAccount}>{t.common.verify}</button>}
-      <button type="button" className="small" data-relogin={ai} disabled={!!login || verifying} onClick={() => start(ai)}>{t.ai.logInAgain}</button>
+      <button type="button" className="small" data-relogin={ai} disabled={disabled} onClick={() => start(ai)}>{t.ai.logInAgain}</button>
+      {logoutButton}
     </>;
     if (installing?.ai === ai) return <button type="button" className="small" data-install-cancel={ai} onClick={() => backend.cancel(installing.runId)}>{t.common.cancel}</button>;
     if (status === "missing") return <button type="button" className="small" data-install={ai} disabled={!!installing || !!login} onClick={() => install(ai)}>{t.ai.install}</button>;
     return null;
   };
   const close = () => {
+    if (logout) return;
     if (login) void backend.cancel(login.runId);
     onClose();
   };
   return (
     <>
     <Veil onClose={close}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && close()}>
+      <div className="sheet ai-setup-sheet" inert={!!logout} role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && close()}>
         <div className="sheet-head">
           <h2 id="ai-setup-title">{t.ai.setup}</h2>
           <CloseButton id="ai-close" onClose={close} autoFocus={!focusLogin} />
@@ -243,6 +292,23 @@ export function AiSetup({ backend, statuses, onFind, onLoggedIn, onClose, focusL
         </div>
       </div>
     </Veil>
+    {logout && <Veil onClose={() => { if (!logoutRunning.current) finishLogout(logout, false); }}>
+      <div className="sheet narrow" id="logout-dialog" role="alertdialog" aria-modal="true" aria-labelledby="logout-title" aria-describedby="logout-effect"
+        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); if (!logoutRunning.current) finishLogout(logout, false); } }}>
+        <h2 id="logout-title">{t.ai.logoutTitle(AI_NAME[logout])}</h2>
+        <p id="logout-effect">{t.ai.logoutEffect}</p>
+        {isBusy(logout) && <p className="fail" role="alert">{t.ai.logoutBusy(AI_NAME[logout])}</p>}
+        {logoutError && (logoutError !== "busy" || !isBusy(logout)) && <p id="logout-failed" className="fail" role="alert">{
+          logoutError === "unsupported" ? t.ai.logoutUnsupported : logoutError === "busy" ? t.ai.logoutBusy(AI_NAME[logout]) : t.ai.logoutFailed
+        }</p>}
+        <div className="actions">
+          <button type="button" id="logout-cancel" autoFocus disabled={loggingOut} onClick={() => finishLogout(logout, false)}>{t.common.cancel}</button>
+          <button type="button" id="logout-confirm" className="primary" aria-busy={loggingOut} aria-disabled={loggingOut || undefined} disabled={!loggingOut && isBusy(logout)} onClick={() => confirmLogout(logout)}>
+            {loggingOut ? t.ai.loggingOut : t.ai.logOut}
+          </button>
+        </div>
+      </div>
+    </Veil>}
     {ask && <LoginCode backend={backend} ai={ask.ai} onOpen={() => backend.openLoginUrl(ask.url).catch(() => {})} onSubmit={(code) => backend.cliInput(ask.runId, code)} onCancel={() => backend.cancel(ask.runId)} />}
     </>
   );

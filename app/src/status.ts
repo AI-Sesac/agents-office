@@ -17,13 +17,25 @@ export const STATUS_NAME: Record<AiStatus, string> = {
 /** 방에서 켤 수 있는 AI: 대화가 붙어 있고 연결된 것. */
 export const usable = (statuses: Partial<Statuses>) => AIS.filter((ai) => READY.includes(ai) && statuses[ai] === "ok");
 
-async function output(backend: Backend, cmd: string, args: string[], streamStderr?: boolean): Promise<{ ok: boolean; text: string }> {
+async function output(backend: Backend, cmd: string, args: string[], streamStderr?: boolean, logout = false): Promise<{ ok: boolean; text: string }> {
+  const runId = `${logout ? "logout" : "status"}-${cmd}-${crypto.randomUUID()}`;
   const lines: string[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await backend.runCli({ runId: `status-${cmd}-${crypto.randomUUID()}`, cmd, args, prompt: "", streamStderr }, (l) => lines.push(l));
+    const run = backend.runCli({ runId, cmd, args, prompt: "", streamStderr }, (l) => lines.push(l));
+    if (logout) {
+      await Promise.race([run, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          void backend.cancel(runId).catch(() => {});
+          reject(new Error("logout timeout"));
+        }, 15000);
+      })]);
+    } else await run;
     return { ok: true, text: lines.join("\n") };
   } catch {
     return { ok: false, text: lines.join("\n") };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -51,6 +63,22 @@ export async function checkAi(backend: Backend, ai: Ai): Promise<AiStatus> {
  * 확인한 AI만 넣는다. 없는 AI는 화면에 로그인 버튼이 나오지 않는다.
  */
 export const LOGIN: Partial<Record<Ai, string[]>> = { claude: ["auth", "login"], codex: ["login"], gemini: ["acp", "--login"] };
+
+const LOGOUT: Record<Ai, string[]> = { claude: ["auth", "logout"], codex: ["logout"], gemini: ["logout"] };
+
+export type LogoutResult = "ok" | "failed" | "unsupported" | "busy";
+
+export async function logOutAi(backend: Backend, ai: Ai, isBusy: () => boolean): Promise<LogoutResult> {
+  if (isBusy()) return "busy";
+  if (ai === "gemini") {
+    // Top-level help is safe even in versions where logout is not a subcommand.
+    const help = await output(backend, AI_CMD.gemini, ["--help"], true, true);
+    if (!help.ok) return "failed";
+    if (!/^[ \t]+logout(?:[ \t]|$)/m.test(help.text)) return "unsupported";
+    if (isBusy()) return "busy";
+  }
+  return (await output(backend, AI_CMD[ai], LOGOUT[ai], false, true)).ok ? "ok" : "failed";
+}
 
 /**
  * 로그인 주소를 내고 인증 코드를 입력으로 받는 AI. 제미나이(`agy acp --login`)는 주소를 출력한 뒤
