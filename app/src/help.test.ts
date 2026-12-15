@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import faq from "./help/faq.md?raw";
-import { HELP_FAQ, HELP_MANUAL, HELP_TABS, helpDocs, searchHelp } from "./help";
+import faqEn from "./help/faq.en.md?raw";
+import { HELP_FAQ, HELP_MANUAL, HELP_TABS, helpDocs, parseFaq, searchHelp } from "./help";
 import { shortcuts } from "./shortcuts";
 
 const docs = helpDocs(false);
@@ -21,11 +22,16 @@ describe("도움말", () => {
       "요금과 AI", "연결과 로그인", "오류와 답", "방과 파일", "화면과 설정", "업데이트", "오피스",
     ]);
     const groups = faq.trim().split(/(?=^# )/m);
-    expect(groups.every((group) => /^# .+\n\n## /m.test(group) && group.startsWith("# "))).toBe(true);
+    expect(groups.every((group) => /^# .+\r?\n\r?\n## /m.test(group) && group.startsWith("# "))).toBe(true);
     expect(HELP_FAQ.every(({ questions }) => questions.length >= 2 && questions.length <= 7)).toBe(true);
     const titles = HELP_FAQ.flatMap(({ questions }) => questions.map(({ title }) => title));
     expect(titles).toEqual([...faq.matchAll(/^## (.+)$/gm)].map((match) => match[1]));
     expect(new Set(titles).size).toBe(34);
+  });
+
+  it.each([["한국어", faq], ["영어", faqEn]])("%s FAQ의 CRLF 원고도 LF와 동일하게 파싱한다", (_, markdown) => {
+    const lf = markdown.replace(/\r\n/g, "\n");
+    expect(parseFaq(lf.replace(/\n/g, "\r\n"))).toEqual(parseFaq(lf));
   });
 
   it("띄어쓰기와 대소문자, 마크다운 기호를 무시한다", () => {

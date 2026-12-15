@@ -14,7 +14,7 @@ it("영어 도움말과 개인정보 안내는 한국어의 제목 수준과 순
     expect(headings(english), path).toEqual(headings(files[path]));
   }
   for (const section of ["Privacy policy", "Security notes", "User responsibilities"]) {
-    expect(files["../privacy.en.md"].split("\n")).toContain("## " + section);
+    expect(files["../privacy.en.md"].split(/\r?\n/)).toContain("## " + section);
   }
 });
 

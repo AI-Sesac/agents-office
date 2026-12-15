@@ -63,20 +63,21 @@ try {
 
   const waitSize = (w, h) => page.waitForFunction(([width, height]) => Math.abs(innerWidth - width) <= 1 && Math.abs(innerHeight - height) <= 1, [w, h]);
   let problemCount = 0;
-  const checkAtSizes = async visit => {
+  const checkAtSizes = async (visit, smallSizes = false) => {
     for (const [width, height] of [[1440, 900], [1100, 640]]) {
-      for (const percent of [100, 115, 125]) {
+      for (const percent of smallSizes ? [85, 90, 100, 115, 125] : [100, 115, 125]) {
         const key = async code => page.evaluate(code => {
           window.dispatchEvent(new KeyboardEvent('keydown', {
-            code, key: code === 'Digit0' ? '0' : '=', ctrlKey: true, bubbles: true, cancelable: true,
+            code, key: { Digit0: '0', Minus: '-', Equal: '=' }[code], ctrlKey: true, bubbles: true, cancelable: true,
           }));
         }, code);
         await key('Digit0');
         await page.waitForFunction(() => localStorage.getItem('office.size') === '100' || !localStorage.getItem('office.size'));
         await invoke('e2e_window', { action: 'size', width, height });
         await waitSize(width, height);
-        for (const step of [115, 125].filter(step => step <= percent)) {
-          await key('Equal');
+        const steps = percent < 100 ? [90, 85].filter(step => step >= percent) : [115, 125].filter(step => step <= percent);
+        for (const step of steps) {
+          await key(percent < 100 ? 'Minus' : 'Equal');
           await page.waitForFunction(value => localStorage.getItem('office.size') === value, String(step));
         }
         await waitSize(width * 100 / percent, height * 100 / percent);
@@ -90,7 +91,7 @@ try {
           console.log(JSON.stringify({ screen, width, percent, file, issues }));
         };
 
-        await visit(check);
+        await visit(check, percent);
       }
     }
   };
@@ -157,8 +158,14 @@ try {
       if (await page.locator(`#${toggle}[aria-expanded="false"]`).count()) await click('#' + toggle);
     }
   };
-  await checkAtSizes(async check => {
+  await checkAtSizes(async (check, percent) => {
     await openRoom();
+    if (percent < 100) {
+      const usageLabel = '#my-ais .ai-row[data-ai="claude"] .sub > span:first-child';
+      await visible(usageLabel);
+      await check('main', '#room-roles', [usageLabel]);
+      return;
+    }
     await check('main', '#room-roles');
     await click('#roles-edit');
     await page.waitForFunction(() => document.querySelectorAll('#team input[type=checkbox]:checked').length === 3 && document.querySelectorAll('#team select[data-model] option').length > 4);
@@ -203,7 +210,7 @@ try {
       await check('tour-' + step, card);
       await click(card + ' .primary');
     }
-  });
+  }, chat);
   if (chat) {
     await checkAtSizes(check => checkChat({ page, dataDir, room: chatRoom, check, click, visible }));
   }
