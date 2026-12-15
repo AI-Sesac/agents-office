@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, DATA, chooseLanguage, inv, keep, keepMyAisExpanded, keepSize, shortcut } from './fixtures.mjs';
+import { test, expect, DATA, chooseLanguage, inv, keep, keepMyAisExpanded, keepSize, restoreLanguage, shortcut } from './fixtures.mjs';
 import { resize, setTextSize } from './en-check.mjs';
 
 const root = process.env.OFFICE_CLI_UPDATE_E2E_ROOT;
@@ -20,6 +20,16 @@ test('AI 관리에서 확인한 가짜 CLI만 요청 순서대로 업데이트�
     ? fs.readFileSync(marker('update.calls'), 'utf8').trim().split('\n') : [];
   const accountChecks = () => fs.readFileSync(marker('account.calls'), 'utf8').trim().split('\n').length;
   const phase = (ai, value) => p.waitForSelector(`[data-cli-version="${ai}"][data-phase="${value}"]`);
+  async function clickUpdate(selector) {
+    const ready = `${selector}:not(:disabled)`;
+    await p.waitForSelector(ready);
+    await p.click(ready);
+  }
+  async function checkCodexButton(name, text) {
+    const selector = `[data-cli-update="codex"][aria-label="${name}"]`;
+    await p.waitForSelector(selector);
+    await expect(p.locator(selector)).toHaveText(text);
+  }
   async function proveFake(markers) {
     for (const cmd of commands) {
       expect(await inv(p, 'which', { cmd })).toEqual({ ok: path.join(fake, cmd) });
@@ -67,11 +77,16 @@ test('AI 관리에서 확인한 가짜 CLI만 요청 순서대로 업데이트�
     await phase('claude', 'available');
     await phase('codex', 'available');
     await phase('gemini', 'manual');
+    await p.waitForSelector('[data-cli-update="claude"] svg.lucide-arrow-down-to-line');
     expect(await p.evaluate(`document.querySelector('[data-cli-update-all]').textContent.trim()`)).toBe('Update all');
+    await checkCodexButton('Update Codex', 'Update');
+    await restoreLanguage(p, 'ko');
+    await checkCodexButton('코덱스 업데이트', '업데이트');
+    await restoreLanguage(p, 'en');
     await proveFake(true);
     expect(calls()).toEqual([]);
     touch('allow-update');
-    await p.click('[data-cli-update-all]');
+    await clickUpdate('[data-cli-update-all]');
     await phase('claude', 'running');
     await p.waitForFunction(`document.querySelector('#ai-close').disabled`);
     await p.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
@@ -93,21 +108,24 @@ test('AI 관리에서 확인한 가짜 CLI만 요청 순서대로 업데이트�
     remove('claude.hold');
     await phase('claude', 'failed');
     await phase('codex', 'failed');
+    await p.waitForSelector('[data-cli-update="claude"] svg.lucide-refresh-cw');
+    await checkCodexButton('Retry Codex update', 'Retry');
+    await restoreLanguage(p, 'ko');
+    await checkCodexButton('코덱스 업데이트 다시 시도', '다시 시도');
+    await restoreLanguage(p, 'en');
     expect(calls()).toEqual(['claude', 'codex']);
     await expect.poll(accountChecks).toBeGreaterThan(checksBeforeFocus);
 
     remove('claude.fail');
-    await p.waitForFunction(`!document.querySelector('[data-cli-update="claude"]').disabled`);
     await proveFake(true);
-    await p.click('[data-cli-update="claude"]');
+    await clickUpdate('[data-cli-update="claude"]');
     await phase('claude', 'updated');
     expect(await p.count('#rail-ais [data-ai="claude"][data-cli-available="true"]')).toBe(0);
 
     remove('codex.fail');
     touch('codex.unchanged');
-    await p.waitForFunction(`!document.querySelector('[data-cli-update="codex"]').disabled`);
     await proveFake(true);
-    await p.click('[data-cli-update="codex"]');
+    await clickUpdate('[data-cli-update="codex"]');
     await phase('codex', 'unchanged');
     expect(calls()).toEqual(['claude', 'codex', 'claude', 'codex']);
 
@@ -117,7 +135,7 @@ test('AI 관리에서 확인한 가짜 CLI만 요청 순서대로 업데이트�
     await phase('gemini', 'available');
     await phase('claude', 'current');
     await proveFake(true);
-    await p.click('[data-cli-update="gemini"]');
+    await clickUpdate('[data-cli-update="gemini"]');
     await phase('gemini', 'updated');
     expect(calls()).toEqual(['claude', 'codex', 'claude', 'codex', 'agy']);
     await p.waitForFunction(`!document.querySelector('#ai-close').disabled`);

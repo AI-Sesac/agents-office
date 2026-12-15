@@ -245,6 +245,7 @@ export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLogg
     if (version.phase === "missing") return null;
     const result = results[ai];
     const action = version.phase === "available";
+    const retry = result === "failed";
     const label = updating === ai ? t.cliUpdate.running
       : stillRunning ? t.cliUpdate.stillRunning
       : action && isUpdateBusy(ai) ? t.cliUpdate.busy
@@ -256,8 +257,9 @@ export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLogg
           {version.current && <strong>{version.current}{version.latest && (action || version.phase === "manual") ? ` → ${version.latest}` : ""}</strong>}
           {label}
         </span>
-        {action && <button type="button" className="small" data-cli-update={ai} disabled={updateDisabled || stillRunning || isUpdateBusy(ai)}
-          onClick={() => void runUpdates([ai])}>{result === "failed" ? t.common.retry : t.update.update}</button>}
+        {action && <button type="button" className="small with-icon" data-cli-update={ai} disabled={updateDisabled || stillRunning || isUpdateBusy(ai)}
+          aria-label={retry ? t.cliUpdate.retryAi(AI_NAME[ai]) : t.cliUpdate.updateAi(AI_NAME[ai])}
+          onClick={() => void runUpdates([ai])}><Glyph name={retry ? "refresh" : "download"} size={16} />{retry ? t.cliUpdate.retry : t.update.update}</button>}
       </div>
     );
   };
