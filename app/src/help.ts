@@ -31,7 +31,7 @@ type HelpEntry = { title: string; text: string; id: string };
 type HelpDoc = HelpEntry & { tab: HelpTab };
 
 function sections(text: string, heading: RegExp) {
-  return text.trim().split(heading).filter(Boolean).map((section, index) => {
+  return text.replace(/\r\n/g, "\n").trim().split(heading).filter(Boolean).map((section, index) => {
     const [title, ...body] = section.split("\n");
     return { title: title.replace(/^#+ /, ""), text: body.join("\n").trim(), id: String(index), level: title.startsWith("## ") ? 2 : 1 };
   });

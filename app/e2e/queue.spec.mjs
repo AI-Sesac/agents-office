@@ -58,6 +58,9 @@ test('일하는 동안 보낸 말은 입력칸 위에 쌓이고, 앞의 일이 �
   // 수정(연필)과 삭제(휴지통)는 아이콘이고, 이름은 보조 기술에 준다.
   expect(await p.getAttribute('#queue li [data-edit]', 'aria-label')).toBe('수정');
   expect(await p.getAttribute('#queue li [data-unqueue]', 'aria-label')).toBe('삭제');
+  expect(await p.evaluate(`[...document.querySelectorAll('#queue [data-unqueue]')].map(
+    button => document.getElementById(button.getAttribute('aria-describedby'))?.textContent
+  )`)).toEqual(['1', '2']);
   await p.evaluate(`([...document.querySelectorAll('#queue li')].find((li) => li.querySelector('.text').textContent === '둘').querySelector('[data-edit]').click(), true)`);
   // 수정은 쌓인 데서 빼서 입력칸으로 돌려놓는다. 고치는 동안 저절로 보내지지 않는다.
   await p.waitForFunction(`document.getElementById('msg').value === '둘'`, 5000);

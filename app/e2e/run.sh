@@ -67,23 +67,26 @@ if [[ $SPEC == browser.spec.mjs ]]; then
   export OFFICE_BROWSER_E2E_DATA=$DATA_DIR
   set -- env PATH="$PWD/e2e/fake-browser:$PWD/e2e/fake-claude:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1
 fi
-if [[ $SPEC == logout.spec.mjs ]]; then
+if [[ $SPEC == logout.spec.mjs || $SPEC == cli-update.spec.mjs ]]; then
   if [[ -e $SOCK ]] && lsof -t "$SOCK" >/dev/null 2>&1 || pgrep -f "^$BIN$" >/dev/null; then
     echo "다른 앱 시험이 실행 중이다."
     exit 2
   fi
-  LOGOUT_TMP=$(mktemp -d /private/tmp/office-logout-e2e.XXXXXX) || exit 2
-  trap 'if [[ -n $APP ]]; then kill "$APP" 2>/dev/null; wait "$APP" 2>/dev/null; fi; rm -rf -- "$LOGOUT_TMP"' EXIT
-  DATA_DIR=$LOGOUT_TMP/data
-  LOG=$LOGOUT_TMP/app.log
-  mkdir -p "$DATA_DIR" "$LOGOUT_TMP/home" || exit 2
+  ISOLATED=${SPEC%.spec.mjs}
+  ISOLATED_TMP=$(mktemp -d "/private/tmp/office-$ISOLATED-e2e.XXXXXX") || exit 2
+  trap 'if [[ -n $APP ]]; then kill "$APP" 2>/dev/null; wait "$APP" 2>/dev/null; fi; rm -rf -- "$ISOLATED_TMP"' EXIT
+  DATA_DIR=$ISOLATED_TMP/data
+  LOG=$ISOLATED_TMP/app.log
+  mkdir -p "$DATA_DIR" "$ISOLATED_TMP/home" || exit 2
   for cli in claude codex agy; do
-    [[ -x $PWD/e2e/fake-logout/$cli ]] || exit 2
+    [[ -x $PWD/e2e/fake-$ISOLATED/$cli ]] || exit 2
   done
   export OFFICE_E2E_DATA_DIR=$DATA_DIR
-  export OFFICE_LOGOUT_E2E_ROOT=$LOGOUT_TMP
-  set -- env -i HOME="$LOGOUT_TMP/home" USER="$USER" PATH="$PWD/e2e/fake-logout:/usr/bin:/bin" \
-    OFFICE_LOGOUT_E2E_ROOT="$LOGOUT_TMP" OFFICE_NO_PATHFIX=1
+  ROOT_VAR=OFFICE_LOGOUT_E2E_ROOT
+  [[ $ISOLATED == cli-update ]] && ROOT_VAR=OFFICE_CLI_UPDATE_E2E_ROOT
+  export "$ROOT_VAR=$ISOLATED_TMP"
+  set -- env -i HOME="$ISOLATED_TMP/home" USER="$USER" PATH="$PWD/e2e/fake-$ISOLATED:/usr/bin:/bin" \
+    "$ROOT_VAR=$ISOLATED_TMP" OFFICE_NO_PATHFIX=1
 elif [[ $SPEC == readme-shot.spec.mjs ]]; then
   if [[ -e $SOCK ]] && lsof -t "$SOCK" >/dev/null 2>&1 || pgrep -f "^$BIN$" >/dev/null; then
     echo "다른 앱 시험이 실행 중이다."

@@ -5,6 +5,8 @@ const folders = (base) => fs.existsSync(base) ? fs.readdirSync(base).sort() : []
 
 test('빈 자료는 자동 시드를 하지 않고 시작 가이드에서 샘플 방을 열고 삭제한다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#empty-tour');
+  const widths = await p.evaluate(`[...document.querySelectorAll('#empty > button')].map(button => Math.round(button.getBoundingClientRect().width))`);
+  expect(widths).toEqual([180, 180]);
   const restore = await keep(p, 'office.tour');
   const saved = () => p.evaluate("localStorage.getItem('office.tour')");
   const initial = await saved();

@@ -1,6 +1,6 @@
 import { tr } from "./i18n/lang";
 import type { Backend } from "./backend";
-import { LEVEL_NAME, type Ai, type Level, type Role } from "./roles";
+import { AI_CMD, LEVEL_NAME, type Ai, type Level, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { claudePlan } from "./usage";
 
@@ -271,9 +271,11 @@ export function changedAis(before: Catalog, after: Catalog): Ai[] {
   return (Object.keys(after) as Ai[]).filter((ai) => ids(before, ai) !== ids(after, ai));
 }
 
-/** 각 CLI에 모델 목록을 묻는다. AI를 부르지 않는다. 실패하면 그 AI의 목록은 비어 있고, 모델을 지정하지 않게 된다. */
-export async function loadCatalog(backend: Backend): Promise<Catalog> {
-  const ask = async (cmd: string, args: string[]) => {
+/** CLI에 모델 목록을 묻는다. `retained`의 목록은 그대로 쓰고, 조회가 실패하면 해당 목록을 비운다. */
+export async function loadCatalog(backend: Backend, retained: Partial<Catalog> = {}): Promise<Catalog> {
+  const ask = async (ai: Ai, args: string[]) => {
+    if (retained[ai]) return "";
+    const cmd = AI_CMD[ai];
     const lines: string[] = [];
     try {
       await backend.runCli({ runId: `models-${cmd}-${crypto.randomUUID()}`, cmd, args, prompt: "" }, (l) => lines.push(l));
@@ -288,19 +290,19 @@ export async function loadCatalog(backend: Backend): Promise<Catalog> {
   const [codex, mine, agy, lines, auth] = await Promise.all([
     ask("codex", ["debug", "models", "--bundled"]),
     ask("codex", ["debug", "models"]),
-    ask("agy", ["models"]),
+    ask("gemini", ["models"]),
     ask("claude", ["-p", "/model", "--strict-mcp-config", "--permission-mode", "manual"]),
     ask("claude", ["auth", "status"]),
   ]);
   const account = parseCodexModels(mine);
   const gemini = parseAgyModels(agy);
   // 거절된 모델의 기록에 붙이는 표. 플랜이나 계정의 목록이 바뀌면 기록을 잊는다.
-  stamps.claude = claudePlan(auth) ?? "";
-  stamps.codex = account.map((m) => m.id).join(",");
-  stamps.gemini = gemini.map((m) => m.id).join(",");
+  if (!retained.claude) stamps.claude = claudePlan(auth) ?? "";
+  if (!retained.codex) stamps.codex = account.map((m) => m.id).join(",");
+  if (!retained.gemini) stamps.gemini = gemini.map((m) => m.id).join(",");
   return {
-    claude: without(usableClaude(CLAUDE, parseClaudeLines(lines)), refusedNow("claude")),
-    codex: without(usableCodex(parseCodexModels(codex), account), refusedNow("codex")),
-    gemini: without(gemini, refusedNow("gemini")),
+    claude: retained.claude ?? without(usableClaude(CLAUDE, parseClaudeLines(lines)), refusedNow("claude")),
+    codex: retained.codex ?? without(usableCodex(parseCodexModels(codex), account), refusedNow("codex")),
+    gemini: retained.gemini ?? without(gemini, refusedNow("gemini")),
   };
 }

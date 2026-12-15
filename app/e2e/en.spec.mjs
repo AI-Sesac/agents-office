@@ -6,7 +6,7 @@ import {
   restorePaneState, restartLangFile, languageBeforeTest,
 } from './fixtures.mjs';
 
-import { englishScreen, inspectScreen, resize, screenLang, setTextSize } from './en-check.mjs';
+import { checkNarrowButtons, englishScreen, inspectScreen, resize, screenLang, setTextSize } from './en-check.mjs';
 
 const sizes = [[1440, 900], [1100, 640]];
 async function checkScreens(p, percent) {
@@ -40,6 +40,13 @@ async function checkScreens(p, percent) {
         await shortcut(p, 'Digit0', '0');
         await resize(p, width, height);
         await setTextSize(p, width, percent);
+        const [first, second, verticalGap] = await p.evaluate(`(() => {
+          const [a, b] = [...document.querySelectorAll('#empty > button')].map(el => el.getBoundingClientRect());
+          return [Math.round(a.width), Math.round(b.width), Math.round(b.top - a.bottom)];
+        })()`);
+        expect(first).toBeGreaterThanOrEqual(180);
+        expect(second).toBe(first);
+        if (verticalGap >= 0) expect(verticalGap).toBe(12);
         await inspect('empty', width);
       }
     }
@@ -78,6 +85,7 @@ async function checkScreens(p, percent) {
       await p.waitForSelector('#office[data-ready]', 30000);
       await check('office');
       await p.click('#view-chat');
+      const narrow = englishScreen && width === 1440 && percent === 100;
       for (const [open, name, close] of [
         ['#ai-manage', 'ai', '#ai-close'],
         ['#roles-edit', 'roles', '#team-cancel'],
@@ -88,6 +96,13 @@ async function checkScreens(p, percent) {
         if (name === 'roles') {
           await p.waitForFunction("document.querySelectorAll('#team select[data-model] option').length > 4", 30000);
         }
+        if (narrow && name === 'roles') await checkNarrowButtons(p, '.sheet:has(> #team)', [
+          ['#team-save', 96, 46], ['#team-cancel', 96, 46], ['#team-recommend', 96, 46],
+        ]);
+        if (narrow && name === 'delete') await checkNarrowButtons(p, '.sheet:has(> #delete-title)', [
+          ['#delete-confirm', 96, 46], ['#delete-cancel', 96, 46],
+        ]);
+        if (narrow && name === 'ai') await checkNarrowButtons(p, '.ai-setup-sheet', [['#ai-find', 112, 46]]);
         await check(name);
         await p.click(close);
       }
@@ -99,6 +114,10 @@ async function checkScreens(p, percent) {
       await aiReady(p);
       await check('new');
       await p.click('#new-roles-edit');
+      if (narrow) await checkNarrowButtons(p, '.sheet.new-team', [
+        ['#new-roles-done', 96, 38], ['#new-team-recommend', 96, 38],
+        ['#new-create', 96, 46], ['#new-cancel', 96, 46],
+      ]);
       await check('new-roles');
       await p.click('#new-cancel');
       await p.click('#settings');
@@ -109,6 +128,14 @@ async function checkScreens(p, percent) {
         await p.waitForSelector(`#settings-sheet[data-tab="${tab}"]`);
         if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
         if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
+        if (narrow && tab === 'newroom') await checkNarrowButtons(p, '#settings-sheet', [
+          ['#settings-base-pick', 96, 46], ['#settings-base-reset', 96, 46],
+        ]);
+        if (narrow && tab === 'control') {
+          await p.waitForSelector('#settings-browser-open, #settings-browser-get');
+          const browserAction = await p.count('#settings-browser-open') ? '#settings-browser-open' : '#settings-browser-get';
+          await checkNarrowButtons(p, '#settings-sheet', [[browserAction, 128, 38], ['#settings-browser-clear', 128, 38]]);
+        }
         await check('settings-' + tab);
       }
       await p.click('#settings-close');

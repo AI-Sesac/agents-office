@@ -50,3 +50,38 @@ export async function checkStateSizes(p, run) {
     await restoreSize();
   }
 }
+
+// The native minimum window width prevents testing these CSS viewports by resizing.
+export async function checkNarrowButtons(p, sheet, buttons) {
+  for (const width of [320, 550]) {
+    const problems = await p.evaluate(`(() => {
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed;left:-2000px;border:0;width:${width}px;height:640px';
+      document.body.append(frame);
+      try {
+        const doc = frame.contentDocument;
+        doc.documentElement.lang = document.documentElement.lang;
+        const style = doc.createElement('style');
+        style.textContent = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules].map(rule => rule.cssText)).join('\\n');
+        doc.head.append(style);
+        const panel = document.querySelector(${JSON.stringify(sheet)}).cloneNode(true);
+        doc.body.append(panel);
+        return ${JSON.stringify(buttons)}.flatMap(([selector, minWidth, height]) => {
+          const button = panel.querySelector(selector);
+          if (!button) return [selector + ' missing'];
+          const box = button.getBoundingClientRect();
+          if (box.width < minWidth - 1 || Math.abs(box.height - height) > 1) return [selector + ' size'];
+          for (let parent = button.parentElement; parent; parent = parent.parentElement) {
+            if (frame.contentWindow.getComputedStyle(parent).overflowX === 'visible') continue;
+            const left = parent.getBoundingClientRect().left + parent.clientLeft;
+            if (box.left < left - 1 || box.right > left + parent.clientWidth + 1) return [selector + ' clipped'];
+          }
+          return [];
+        });
+      } finally {
+        frame.remove();
+      }
+    })()`);
+    expect(problems, `${sheet} at ${width} CSS px`).toEqual([]);
+  }
+}

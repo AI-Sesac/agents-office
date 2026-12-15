@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, inv, setText, aiReady, openSections, makeFast, DATA } from './fixtures.mjs';
+import { checkNarrowButtons } from './en-check.mjs';
 
 // 1:1 방: 역할을 나누지 않고 AI 하나와 바로 대화한다. 실제 클로드를 여섯 번 부른다(가벼운 모델과 낮은 추론 수준).
 const TOPIC = '혼자 묻는 방';
@@ -98,6 +99,7 @@ test('오피스에는 그 AI의 자리 하나만 있다', async ({ tauriPage: p 
 test('AI 화면에서 추론 수준과 모델을 바꾼다', async ({ tauriPage: p }) => {
   await p.click('#roles-edit');
   await p.waitForSelector('#solo-sheet');
+  await checkNarrowButtons(p, '#solo-sheet', [['#solo-cancel', 96, 46], ['#solo-save', 96, 46]]);
   await expect(p.locator('#solo-title')).toHaveText('역할');
   expect(await p.evaluate(`document.querySelector('#solo-level').value`)).toBe('low');
   await p.evaluate(`(() => { const el = document.querySelector('#solo-level'); el.value = 'medium'; el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);

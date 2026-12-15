@@ -1,5 +1,5 @@
 import { useT } from "../../hooks/useT";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { Backend } from "../../backend";
 import { Glyph } from "../../icons";
 import { AIS, AI_CMD, AI_NAME, type Ai } from "../../roles";
@@ -11,9 +11,10 @@ import { Bar } from "../../components/Bar";
 import { CloseButton } from "../../components/CloseButton";
 import { RefreshButton } from "../../components/RefreshButton";
 import { Veil } from "../../components/Veil";
+import { pendingCliUpdates, updateCli, type CliVersion, type UpdateResult } from "../../cliUpdate";
 import { Who } from "../../components/Who";
 
-function AiList({ statuses, action, busy }: { statuses: Partial<Statuses>; action?: (ai: Ai, status: AiStatus) => React.ReactNode; busy?: Partial<Record<Ai, string>> }) {
+function AiList({ statuses, action, busy, version }: { version: (ai: Ai) => React.ReactNode; statuses: Partial<Statuses>; action?: (ai: Ai, status: AiStatus) => React.ReactNode; busy?: Partial<Record<Ai, string>> }) {
   const t = useT();
   return (
     <ul className="ais">
@@ -26,6 +27,7 @@ function AiList({ statuses, action, busy }: { statuses: Partial<Statuses>; actio
               <span className={"status " + (status ?? "")}>{busy?.[ai] ?? (status ? STATUS_NAME[status] : t.common.checking)}</span>
               {status && action?.(ai, status)}
             </span>
+            {version(ai)}
           </li>
         );
       })}
@@ -103,8 +105,8 @@ export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onL
             <span className="who-line"><Who ai={ai} off={status !== "ok"} />{status === "ok" && u?.plan && <span className="plan">: {u.plan}</span>}</span>
             {status !== "ok" ? <div className="row">
                 <span className={"status " + (status ?? "")}>{status ? STATUS_NAME[status] : t.common.checking}</span>
-                {status === "login" && LOGIN[ai] && <button type="button" className="small" onClick={() => onLogin(ai)}>{t.common.logIn}</button>}
-                {status === "verify" && <button type="button" className="small" onClick={() => onLogin(ai)}>{t.common.verify}</button>}
+                {status === "login" && LOGIN[ai] && <button type="button" className="small" aria-label={t.common.actionOn(t.common.logIn, AI_NAME[ai])} onClick={() => onLogin(ai)}>{t.common.logIn}</button>}
+                {status === "verify" && <button type="button" className="small" aria-label={t.common.actionOn(t.common.verify, AI_NAME[ai])} onClick={() => onLogin(ai)}>{t.common.verify}</button>}
               </div>
               : u === undefined ? <span className="status">{t.common.checking}</span>
               : u === null ? <span className="status">{t.ai.usageFailed}</span>
@@ -128,9 +130,11 @@ export function UsagePop({ statuses, usage, reading, at, onRefresh, onClose, onL
   );
 }
 
-export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLoggedOut, isBusy, onClose, focusLogin }: {
+export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLoggedOut, isBusy, isUpdateBusy, withAccountReadsPaused, onClose, focusLogin, versions, setVersions, scanCli }: {
   backend: Backend; statuses: Partial<Statuses>; checked: Partial<Statuses>;
+  versions: Partial<Record<Ai, CliVersion>>; setVersions: Dispatch<SetStateAction<Partial<Record<Ai, CliVersion>>>>; scanCli: (refresh?: boolean, ai?: Ai) => boolean;
   onFind: () => Promise<Statuses>; onLoggedIn: (ai: Ai) => void; onLoggedOut: (ai: Ai) => void;
+  isUpdateBusy: (ai: Ai) => boolean; withAccountReadsPaused: (update: () => Promise<boolean>) => Promise<boolean>;
   isBusy: (ai: Ai) => boolean; onClose: () => void; focusLogin: Ai | null;
 }) {
   const t = useT();
@@ -179,6 +183,87 @@ export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLogg
   const [installing, setInstalling] = useState<{ ai: Ai; runId: string } | null>(null);
   // 앱 안의 설치가 실패한 AI. 같은 명령을 사용자가 돌리는 방법을 보인다.
   const [guide, setGuide] = useState<Ai | null>(null);
+  const [results, setResults] = useState<Partial<Record<Ai, UpdateResult>>>({});
+  const [updating, setUpdating] = useState<Ai | null>(null);
+  const [, redrawPending] = useState(0);
+  const pending = new Map(pendingCliUpdates(backend));
+  const updateLock = useRef(false);
+  useEffect(() => {
+    if (updating) return;
+    let open = true;
+    for (const [ai, ended] of pending) {
+      void ended.then(() => {
+        if (!open) return;
+        redrawPending((version) => version + 1);
+        if (!updateLock.current && scanCli(true, ai)) {
+          setResults((prev) => ({ ...prev, [ai]: undefined }));
+        } else {
+          setResults((prev) => ({ ...prev, [ai]: "timedOut" }));
+        }
+      });
+    }
+    return () => { open = false; };
+  }, [pending, scanCli, updating]);
+  const updateBusyNow = useRef(isUpdateBusy);
+  updateBusyNow.current = isUpdateBusy;
+  const dialog = useRef<HTMLDivElement>(null);
+  const checkVersions = () => {
+    setResults({});
+    scanCli(true);
+  };
+  const offers = AIS.filter((ai) => versions[ai]?.phase === "available");
+  const updateDisabled = !!(login || verifying || installing || logout || updating) || AIS.some((ai) => !versions[ai]);
+  async function runUpdates(requested: Ai[]) {
+    if (updateLock.current || updateDisabled) return;
+    const targets = requested.filter((ai) => versions[ai]?.phase === "available" && !pending.has(ai));
+    if (!targets.length) return;
+    updateLock.current = true;
+    dialog.current?.focus();
+    setUpdating(targets[0]);
+    try {
+      const entered = await withAccountReadsPaused(async () => {
+        let ran = false;
+        for (const ai of targets) {
+          setUpdating(ai);
+          setResults((prev) => ({ ...prev, [ai]: undefined }));
+          const result = await updateCli(backend, ai, versions[ai]!, () => updateBusyNow.current(ai));
+          ran ||= !!result.ran;
+          setVersions((prev) => ({ ...prev, [ai]: result.version }));
+          setResults((prev) => ({ ...prev, [ai]: result.result === "busy" ? undefined : result.result }));
+        }
+        return ran;
+      });
+      if (!entered) setResults((prev) => ({ ...prev, [targets[0]]: "accountBusy" }));
+    } finally {
+      updateLock.current = false;
+      setUpdating(null);
+    }
+  }
+  const versionRow = (ai: Ai) => {
+    const version = versions[ai] ?? { phase: "checking" };
+    const stillRunning = pending.has(ai);
+    if (version.phase === "missing") return null;
+    const result = results[ai];
+    const action = version.phase === "available";
+    const retry = result === "failed";
+    const label = updating === ai ? t.cliUpdate.running
+      : stillRunning ? t.cliUpdate.stillRunning
+      : action && isUpdateBusy(ai) ? t.cliUpdate.busy
+      : result === "timedOut" ? t.cliUpdate.changed
+      : result === "failed" ? t.cliUpdate.updateFailed : result ? t.cliUpdate[result] : t.cliUpdate[version.phase];
+    return (
+      <div className="cli-version">
+        <span role="status" data-cli-version={ai} data-phase={updating === ai ? "running" : stillRunning ? "pending" : result ?? version.phase}>
+          {version.current && <strong>{version.current}{version.latest && (action || version.phase === "manual") ? ` → ${version.latest}` : ""}</strong>}
+          {label}
+        </span>
+        {action && <button type="button" className="small with-icon" data-cli-update={ai} disabled={updateDisabled || stillRunning || isUpdateBusy(ai)}
+          aria-label={retry ? t.cliUpdate.retryAi(AI_NAME[ai]) : t.cliUpdate.updateAi(AI_NAME[ai])}
+          onClick={() => void runUpdates([ai])}><Glyph name={retry ? "refresh" : "download"} size={16} />{retry ? t.cliUpdate.retry : t.update.update}</button>}
+      </div>
+    );
+  };
+
   async function install(ai: Ai) {
     const runId = `install-${crypto.randomUUID()}`;
     setInstalling({ ai, runId });
@@ -190,9 +275,13 @@ export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLogg
     } catch {
       ok = false;
     }
-    setInstalling(null);
-    const found = await onFind();
-    if (!ok || found?.[ai] === "missing") setGuide(ai);
+    try {
+      checkVersions();
+      const found = await onFind();
+      if (!ok || found[ai] === "missing") setGuide(ai);
+    } finally {
+      setInstalling(null);
+    }
   }
   async function start(ai: Ai) {
     const runId = `login-${crypto.randomUUID()}`;
@@ -243,42 +332,42 @@ export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLogg
   const button = (ai: Ai, status: AiStatus) => {
     const url = login?.url;
     if (login?.ai === ai) return <>
-      {url && <button type="button" className="small with-icon" data-login-open={ai} onClick={() => openBrowser({ ...login, url })}><Glyph name="external" size={18} />{t.ai.openBrowser}</button>}
-      <button type="button" className="small" data-login-cancel={ai} onClick={() => backend.cancel(login.runId)}>{t.common.cancel}</button>
+      {url && <button type="button" className="small with-icon" data-login-open={ai} aria-label={t.common.actionOn(t.ai.openBrowser, AI_NAME[ai])} onClick={() => openBrowser({ ...login, url })}><Glyph name="external" size={18} />{t.ai.openBrowser}</button>}
+      <button type="button" className="small" data-login-cancel={ai} aria-label={t.common.actionOn(t.common.cancel, AI_NAME[ai])} onClick={() => backend.cancel(login.runId)}>{t.common.cancel}</button>
     </>;
-    const disabled = !!login || verifying;
+    const disabled = !!login || verifying || !!updating || pending.has(ai);
     const working = isBusy(ai);
     const logoutButton = <button type="button" className="small" data-logout={ai} aria-label={t.ai.logoutTitle(AI_NAME[ai])}
       title={working ? t.ai.logoutBusy(AI_NAME[ai]) : undefined} disabled={disabled || !!installing || working}
       onClick={() => { setLogoutError(null); setLogout(ai); }}>{t.ai.logOut}</button>;
     if (status === "login" && LOGIN[ai]) return <>
-      <button type="button" className="small" data-login={ai} autoFocus={focusLogin === ai} disabled={disabled} onClick={() => start(ai)}>{t.common.logIn}</button>
+      <button type="button" className="small" data-login={ai} aria-label={t.common.actionOn(t.common.logIn, AI_NAME[ai])} autoFocus={focusLogin === ai} disabled={disabled} onClick={() => start(ai)}>{t.common.logIn}</button>
       {checked[ai] === "ok" && logoutButton}
     </>;
     // 연결됨이어도 저장된 로그인이 실제로는 쓸 수 없는 경우가 있다(상태 확인은 로그인 정보가 있는지만 본다). 다시 로그인할 길을 둔다.
     if ((status === "ok" || status === "verify") && LOGIN[ai]) return <>
-      {status === "verify" && <button type="button" className="small" data-verify={ai} autoFocus={focusLogin === ai} disabled={!!login || verifying} onClick={verifyAccount}>{t.common.verify}</button>}
-      <button type="button" className="small" data-relogin={ai} disabled={disabled} onClick={() => start(ai)}>{t.ai.logInAgain}</button>
+      {status === "verify" && <button type="button" className="small" data-verify={ai} aria-label={t.common.actionOn(t.common.verify, AI_NAME[ai])} autoFocus={focusLogin === ai} disabled={disabled} onClick={verifyAccount}>{t.common.verify}</button>}
+      <button type="button" className="small" data-relogin={ai} aria-label={t.common.actionOn(t.ai.logInAgain, AI_NAME[ai])} disabled={disabled} onClick={() => start(ai)}>{t.ai.logInAgain}</button>
       {logoutButton}
     </>;
-    if (installing?.ai === ai) return <button type="button" className="small" data-install-cancel={ai} onClick={() => backend.cancel(installing.runId)}>{t.common.cancel}</button>;
-    if (status === "missing") return <button type="button" className="small" data-install={ai} disabled={!!installing || !!login} onClick={() => install(ai)}>{t.ai.install}</button>;
+    if (installing?.ai === ai) return <button type="button" className="small" data-install-cancel={ai} aria-label={t.common.actionOn(t.common.cancel, AI_NAME[ai])} onClick={() => backend.cancel(installing.runId)}>{t.common.cancel}</button>;
+    if (status === "missing") return <button type="button" className="small" data-install={ai} aria-label={t.common.actionOn(t.ai.install, AI_NAME[ai])} disabled={!!installing || disabled} onClick={() => install(ai)}>{t.ai.install}</button>;
     return null;
   };
   const close = () => {
-    if (logout) return;
+    if (logout || updateLock.current) return;
     if (login) void backend.cancel(login.runId);
     onClose();
   };
   return (
     <>
     <Veil onClose={close}>
-      <div className="sheet ai-setup-sheet" inert={!!logout} role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && close()}>
+      <div className="sheet ai-setup-sheet" ref={dialog} tabIndex={-1} inert={!!logout} role="dialog" aria-modal="true" aria-labelledby="ai-setup-title" onKeyDown={(e) => e.key === "Escape" && close()}>
         <div className="sheet-head">
           <h2 id="ai-setup-title">{t.ai.setup}</h2>
-          <CloseButton id="ai-close" onClose={close} autoFocus={!focusLogin} />
+          <CloseButton id="ai-close" onClose={close} autoFocus={!focusLogin} disabled={!!updating} />
         </div>
-        <div id="ai-setup"><AiList statuses={statuses} action={button} busy={installing ? { [installing.ai]: t.common.installing } : undefined} /></div>
+        <div id="ai-setup"><AiList statuses={statuses} action={button} version={versionRow} busy={installing ? { [installing.ai]: t.common.installing } : undefined} /></div>
         {loginFailed && <p className="fail login-fail" role="alert">{t.common.loginFailed}</p>}
         {guide && statuses?.[guide] === "missing" && (
           <ol className="guide" id="ai-guide">
@@ -288,7 +377,9 @@ export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLogg
           </ol>
         )}
         <div className="actions">
-          <button className="with-icon" type="button" id="ai-find" onClick={onFind} disabled={AIS.some((ai) => !statuses[ai])}><Glyph name="refresh" size={18} />{t.ai.findAgain}</button>
+          {offers.length > 0 && <button type="button" className="with-icon" data-cli-update-all disabled={updateDisabled || offers.every((ai) => pending.has(ai) || isUpdateBusy(ai))}
+            onClick={() => void runUpdates(offers)}><Glyph name="download" size={18} />{t.cliUpdate.all}</button>}
+          <button className="with-icon" type="button" id="ai-find" onClick={() => { checkVersions(); void onFind(); }} disabled={!!updating || AIS.some((ai) => !statuses[ai])}><Glyph name="refresh" size={18} />{t.ai.findAgain}</button>
         </div>
       </div>
     </Veil>
@@ -302,7 +393,7 @@ export function AiSetup({ backend, statuses, checked, onFind, onLoggedIn, onLogg
           logoutError === "unsupported" ? t.ai.logoutUnsupported : logoutError === "busy" ? t.ai.logoutBusy(AI_NAME[logout]) : t.ai.logoutFailed
         }</p>}
         <div className="actions">
-          <button type="button" id="logout-cancel" autoFocus disabled={loggingOut} onClick={() => finishLogout(logout, false)}>{t.common.cancel}</button>
+          <button type="button" id="logout-cancel" aria-label={t.common.actionOn(t.common.cancel, AI_NAME[logout])} autoFocus disabled={loggingOut} onClick={() => finishLogout(logout, false)}>{t.common.cancel}</button>
           <button type="button" id="logout-confirm" className="primary" aria-busy={loggingOut} aria-disabled={loggingOut || undefined} disabled={!loggingOut && isBusy(logout)} onClick={() => confirmLogout(logout)}>
             {loggingOut ? t.ai.loggingOut : t.ai.logOut}
           </button>
@@ -348,9 +439,9 @@ function LoginCode({ backend, ai, onOpen, onSubmit, onCancel }: { backend: Backe
           <input id="login-code-input" type="password" autoFocus autoComplete="off" spellCheck={false} disabled={busy} value={code} onChange={(e) => setCode(e.target.value)} />
         </label>
         <div className="actions">
-          <button type="button" id="login-code-open" className="push with-icon" onClick={onOpen}><Glyph name="external" size={18} />{t.ai.openBrowser}</button>
-          <button type="button" id="login-code-cancel" onClick={onCancel}>{t.common.cancel}</button>
-          <button type="submit" id="login-code-ok" className="primary" disabled={!code.trim() || busy}>{t.ai.confirm}</button>
+          <button type="button" id="login-code-open" aria-label={t.common.actionOn(t.ai.openBrowser, AI_NAME[ai])} className="push with-icon" onClick={onOpen}><Glyph name="external" size={18} />{t.ai.openBrowser}</button>
+          <button type="button" id="login-code-cancel" aria-label={t.common.actionOn(t.common.cancel, AI_NAME[ai])} onClick={onCancel}>{t.common.cancel}</button>
+          <button type="submit" id="login-code-ok" aria-label={t.common.actionOn(t.ai.confirm, AI_NAME[ai])} className="primary" disabled={!code.trim() || busy}>{t.ai.confirm}</button>
         </div>
       </form>
     </Veil>

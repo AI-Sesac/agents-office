@@ -60,6 +60,10 @@ test('인용을 누르면 가리킨 말로 간다. 방을 다시 열어도 같�
 test('복사 버튼은 그 말의 글을 클립보드에 넣는다', async ({ tauriPage: p }) => {
   expect(await p.count('#log [data-copy]')).toBe(await p.count('#log .line'));
   expect(await p.getAttribute(`[data-copy="${FIRST}"]`, 'aria-label')).toBe('복사');
+  const context = await p.getAttribute(`[data-copy="${FIRST}"]`, 'aria-describedby');
+  expect(context).toBeTruthy();
+  await expect(p.locator(`[data-reply="${FIRST}"]`)).toHaveAttribute('aria-describedby', context);
+  expect(await p.evaluate(`document.getElementById(${JSON.stringify(context)}).textContent`)).toMatch(/^\d+번째 말$/);
   await p.evaluate(`(document.querySelector('[data-copy="${FIRST}"]').click(), true)`);
   await p.waitForSelector(`[data-copy="${FIRST}"][data-copied]`);
   // 시험에서는 쓰던 클립보드를 건드리지 않게 다른 보드에 넣는다.

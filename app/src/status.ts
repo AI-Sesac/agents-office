@@ -140,9 +140,10 @@ export function installSteps(ai: Ai, windows: boolean): { text: string; code?: s
   return [{ text: windows ? tr().connection.installPowerShell : tr().connection.installTerminal, code }, { text: tr().connection.installFind }, { text: tr().connection.installLogin }];
 }
 
-/** 모든 AI의 상태. `onOne`은 AI 하나의 확인이 끝날 때마다 불린다. */
-export async function checkAll(backend: Backend, onOne?: (ai: Ai, status: AiStatus) => void): Promise<Statuses> {
+/** 상태를 다시 읽은 AI마다 `onOne`을 호출한다. `retained`의 상태는 다시 읽지 않는다. */
+export async function checkAll(backend: Backend, onOne?: (ai: Ai, status: AiStatus) => void, retained: Partial<Statuses> = {}): Promise<Statuses> {
   const list = await Promise.all(AIS.map(async (ai) => {
+    if (retained[ai]) return retained[ai];
     const status = await checkAi(backend, ai);
     onOne?.(ai, status);
     return status;

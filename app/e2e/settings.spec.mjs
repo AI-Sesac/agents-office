@@ -1012,6 +1012,7 @@ test('MCP 서버가 로그인을 기다리거나 연결에 실패하면 톱니�
     await expect(p.locator(login)).toHaveText('로그인');
     await p.click(login);
     await expect(p.locator(login)).toHaveText('취소');
+    await expect(p.locator(login)).toHaveAttribute('aria-label', /^취소 \(office-test-codex/);
     await expect.poll(() => fs.existsSync(loginStarted)).toBe(true);
     await p.click(login);
     await expect(p.locator(login)).toHaveText('로그인');

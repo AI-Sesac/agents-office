@@ -447,6 +447,21 @@ test('방 머리: 대화, 터미널, 분할은 한 덩어리로 붙고, 폴더�
   expect(gaps).toEqual([-1, -1, 24, 12]);
   // 붙은 쪽 모서리는 각지고, 바깥쪽만 둥글다.
   expect(await p.evaluate(`[getComputedStyle(document.querySelector('#pane-talk')).borderTopRightRadius, getComputedStyle(document.querySelector('#pane-term')).borderTopLeftRadius, getComputedStyle(document.querySelector('#pane-talk')).borderTopLeftRadius]`)).toEqual(['0px', '0px', '6px']);
+  const narrow = await p.evaluate(`(() => {
+    const chat = document.querySelector('main.chat');
+    const head = chat.querySelector('header.head');
+    const flags = ['data-head-wrap', 'data-head-tight', 'data-head-icons'].filter(name => !chat.hasAttribute(name));
+    for (const flag of flags) chat.setAttribute(flag, '');
+    head.style.width = '240px';
+    try {
+      const [tab, folder, remove] = ['#pane-talk', '#room-folder', '#room-delete'].map(s => head.querySelector(s).getBoundingClientRect());
+      return [Math.round(tab.width), Math.round(tab.height), folder.top > tab.top, Math.round(remove.top - folder.top)];
+    } finally {
+      head.style.removeProperty('width');
+      for (const flag of flags) chat.removeAttribute(flag);
+    }
+  })()`);
+  expect(narrow).toEqual([38, 38, true, 0]);
 });
 
 test('분할을 고르면 위에 대화, 아래에 터미널이 함께 보인다', async ({ tauriPage: p }) => {

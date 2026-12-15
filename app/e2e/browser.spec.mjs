@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { PluginClient, TauriPage } from '@srsholmes/tauri-playwright';
 import { test as appTest, expect, inv, setText, createRoom, restorePaneState } from './fixtures.mjs';
+import { checkNarrowButtons } from './en-check.mjs';
 
 // The normal fixture tries to stop recording after the app has quit.
 const test = appTest.extend({
@@ -210,6 +211,7 @@ test('기본 켬, 끔 전환, 브라우저 조작, 사이트 승인, 탭과 로�
       await p.click('#settings-browser-clear');
       await expect(p.locator('#settings-browser-confirm[open] #settings-browser-confirm-effect'))
         .toHaveText('삭제하면 다시 로그인해야 합니다.');
+      await checkNarrowButtons(p, '#settings-browser-confirm', [['.actions button:first-child', 96, 46], ['.actions .primary', 96, 46]]);
       expect(fs.existsSync(profile)).toBe(true);
       await p.click('#settings-browser-confirm .primary');
       await expect(p.locator('#settings-browser-line')).toHaveText('로그인 정보를 삭제했습니다.');

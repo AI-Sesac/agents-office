@@ -1,5 +1,6 @@
 export const enUi = {
   common: {
+    actionOn: (action: string, target: string) => `${action} (${target})`,
     close: "Close",
     closeTitle: "Close (Esc)",
     cancel: "Cancel",

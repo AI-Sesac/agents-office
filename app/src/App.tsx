@@ -11,6 +11,7 @@ import { useSettingsAlerts } from "./hooks/useSettingsAlerts";
 import { useTalk } from "./hooks/useTalk";
 import { useUpdater } from "./hooks/useUpdater";
 import { useWidth } from "./hooks/useWidth";
+import { checkCliVersion, savedCliStartup, type CliVersion } from "./cliUpdate";
 import type { Backend } from "./backend";
 import { AIS, recommendLevels, type Ai, type Team } from "./roles";
 import type { Message } from "./rooms";
@@ -45,13 +46,41 @@ export default function App({ backend }: { backend: Backend }) {
   const t = useT();
   const [sheet, setSheet] = useState<"room" | "ai" | "roles" | "solo" | "toteam" | "delete" | "help" | "settings" | null>(null);
   const closeSheet = () => setSheet(null);
+  const [cliVersions, setCliVersions] = useState<Partial<Record<Ai, CliVersion>>>({});
+  const cliScan = useRef({ started: false, running: false, again: false });
+  const scanCli = useCallback((refresh = false, ai?: Ai) => {
+    const scan = cliScan.current;
+    if (!refresh && scan.started) return false;
+    if (scan.running) {
+      if (!ai) scan.again = true;
+      return false;
+    }
+    scan.started = true;
+    scan.running = true;
+    const run = (target?: Ai) => {
+      setCliVersions((prev) => target ? { ...prev, [target]: undefined } : {});
+      void Promise.all((target ? [target] : AIS).map(async (ai) => {
+        const version = await checkCliVersion(backend, ai);
+        setCliVersions((prev) => ({ ...prev, [ai]: version }));
+      })).finally(() => {
+        if (scan.again) {
+          scan.again = false;
+          run();
+        } else scan.running = false;
+      });
+    };
+    run(ai);
+    return true;
+  }, [backend]);
+  useEffect(() => { if (savedCliStartup()) scanCli(); }, [scanCli]);
+  useEffect(() => { if (sheet === "ai") scanCli(); }, [sheet, scanCli]);
   const [, redraw] = useState(0);
   const [dayTick, setDayTick] = useState(() => new Date().toDateString());
   // 대화 화면과 오피스 화면.
   const [view, setView] = useState<"chat" | "office">("chat");
   const {
     statuses, checked, setAuthBad, markGeminiVerify, markLoggedOut, catalog, reloadCatalog, catalogNow, find, findAgain, okAis,
-    usage, usageAt, reading, refreshAllUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
+    withAccountReadsPaused, usage, usageAt, reading, refreshAllUsage, usageOpen, setUsageOpen, closeUsage, focusLogin, setFocusLogin,
   } = useAccounts(backend, { sheet, setDayTick, redraw });
   const { rooms, setRooms, currentId, setCurrentId, current, loadRooms, loadFailed, welcome, setWelcome, tour, setTour, replayTour } = useRooms(backend, { setView, setSheet });
   // 쌓인 말을 고치려고 입력칸으로 돌려놓은 것. n이 바뀔 때마다 입력칸이 받는다.
@@ -238,7 +267,7 @@ export default function App({ backend }: { backend: Backend }) {
   };
 
   const layout = (
-    <div className="app" data-side-rail={sideRailed || undefined} data-rail={infoRailed || undefined}>
+    <div className="app" inert={sheet === "ai"} data-side-rail={sideRailed || undefined} data-rail={infoRailed || undefined}>
       <SideNav
         sideRailed={sideRailed} setSideRailed={setSideRailed} toggleSide={toggleSide} settingsAlert={settingsAlert}
         sheet={sheet} setSheet={setSheet} hooksAlert={hooksAlert} mcpAlert={mcpAlert} checkDisabled={checkDisabled}
@@ -332,8 +361,6 @@ export default function App({ backend }: { backend: Backend }) {
         />
       )}
       {sheet === "help" && <Help onClose={closeSheet} onTour={replayTour} />}
-      {sheet === "ai" && <AiSetup backend={backend} statuses={statuses} checked={checked} focusLogin={focusLogin} onFind={findAgain}
-        isBusy={(ai) => !!rooms?.some((r) => busyOf(r.id, ai))} onLoggedOut={markLoggedOut} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => { setFocusLogin(null); closeSheet(); }} />}
       {menu && <Menu menu={menu} onClose={closeMenu} />}
       {sheet === "settings" && <Settings mode={mode} onPick={pickTheme} onSize={applySize} onClose={closeSheet}
         codexPending={codexPending} onControlTab={onControlTab} mcpAlert={mcpAlert} mcpAis={mcpAis} onHooks={onHooks} onMcp={onMcp} onHooksRefresh={onHooksRefresh}
@@ -352,11 +379,16 @@ export default function App({ backend }: { backend: Backend }) {
     <div className="frame" data-side-rail={sideRailed || undefined}>
       {layout}
       <StatusBar
+        inert={sheet === "ai"} cliVersions={cliVersions}
         sideRailed={sideRailed} statuses={statuses} usage={usage} openAiSetup={openAiSetup} onOpenUsage={onOpenUsage}
         firstConnected={firstConnected} usageOpen={usageOpen} brief={brief} running={running} done={done}
         setCurrentId={setCurrentId}
       />
-      {usageOpen && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} at={usageAt} onRefresh={refreshAllUsage} onClose={closeUsage} onLogin={openAiSetup} />}
+      {sheet === "ai" && <AiSetup backend={backend} versions={cliVersions} setVersions={setCliVersions} scanCli={scanCli} statuses={statuses} checked={checked} focusLogin={focusLogin} onFind={findAgain}
+        isBusy={(ai) => !!rooms?.some((r) => busyOf(r.id, ai))}
+        isUpdateBusy={(ai) => !!rooms?.some((r) => Object.values(r.roles).includes(ai) && talk.isBusy(r.id))}
+        withAccountReadsPaused={withAccountReadsPaused} onLoggedOut={markLoggedOut} onLoggedIn={(ai) => setAuthBad((list) => list.filter((a) => a !== ai))} onClose={() => { setFocusLogin(null); closeSheet(); }} />}
+      {usageOpen && sheet !== "ai" && <UsagePop statuses={statuses} usage={usage} reading={reading.length > 0} at={usageAt} onRefresh={refreshAllUsage} onClose={closeUsage} onLogin={openAiSetup} />}
     </div>
   );
 }

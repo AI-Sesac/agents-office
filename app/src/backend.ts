@@ -110,7 +110,8 @@ export type Backend = {
   baseFolder(): Promise<string>;
   baseFolderDefault(): Promise<string>;
   setBaseFolder(path: string | null): Promise<string>;
-  which(cmd: string): Promise<string | null>;
+  which(cmd: string, resolve?: boolean): Promise<string | null>;
+  latestCliVersion(ai: Ai): Promise<string | null>;
   /** AI가 셸로 닿는 범위를 정하는 데 쓰는 경로. 홈 폴더와 맥의 사용자 캐시 폴더. */
   reachPaths(): Promise<{ home: string | null; userCache: string | null }>;
   /** AI별 사용자 훅 설정. 저장된 값이 없으면 켬. */
@@ -243,7 +244,8 @@ export async function tauriBackend(): Promise<Backend> {
     listAllAllows: () => invoke("allow_list_all"),
     removeAllow: (roomId, program) => invoke("allow_remove", { roomId, program }),
     clearAllows: () => invoke("allow_clear"),
-    which: (cmd) => invoke("which", { cmd }),
+    which: (cmd, resolve) => invoke("which", { cmd, resolve }),
+    latestCliVersion: (ai) => invoke("latest_cli_version", { ai }),
     reachPaths: () => invoke("reach_paths"),
     mcpList: (ai, opts) => invoke("mcp_list", { ai, ...opts }),
     mcpDisabled: (ai) => invoke("mcp_disabled_get", { ai }),
@@ -551,6 +553,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     removeAllow: async (roomId, program) => { allows.get(roomId)?.delete(program); },
     clearAllows: async () => { allows.clear(); },
     which: async (cmd) => `/usr/local/bin/${cmd}`,
+    latestCliVersion: async () => null,
     reachPaths: async () => ({ home: "/Users/me", userCache: "/var/folders/xx/C" }),
     mcpList: async (ai, _opts) => fakeServers
       .filter(({ source }) => ai === "claude" || source !== "connector")

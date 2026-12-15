@@ -29,6 +29,10 @@ test('제어 탭의 MCP 문제와 훅 승인 경고', async ({ tauriPage: p }) =
       );
       if (ai === 'claude') await p.waitForSelector(`${row} .settings-desc`);
       await p.waitForSelector(action);
+      const verb = ai === 'claude' ? (englishScreen ? 'Open' : '열기') : (englishScreen ? 'Log in' : '로그인');
+      const server = ai === 'claude' ? 'claude.ai Office Test' : marker;
+      expect(await p.getAttribute(action, 'aria-label')).toContain(`${verb} (${server}`);
+      expect(await p.evaluate(`document.querySelector(${JSON.stringify(action)}).getBoundingClientRect().width`)).toBeGreaterThanOrEqual(127);
       await reveal(p, row, 'start');
       await reveal(p, action);
       await shot(`mcp-${ai}`);
@@ -71,6 +75,9 @@ test('확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p }) => 
       await shortcut(p, 'Escape', 'Escape', false);
       await openRoom(p, topic);
       await expect.poll(() => p.count('#cards .card')).toBe(4);
+      const later = englishScreen ? 'Later' : '나중에';
+      await expect(p.locator('#cards [data-kind="run"] [data-later]')).toHaveAttribute('aria-label', `${later} (Run the checks?)`);
+      await expect(p.locator('#cards [data-kind="install"] [data-later]')).toHaveAttribute('aria-label', `${later} (Install the packages?)`);
       const card = '#cards [data-kind="delete"]';
       await expect(p.locator(`${card} [data-delete-affected]`)).toHaveText(/1/);
       expect(await p.allTextContents(`${card} .files li`)).toEqual([files[0], files[1], '11월/회의록.txt']);
@@ -83,6 +90,8 @@ test('확인 카드, 대화 오류, 작업 알림', async ({ tauriPage: p }) => 
       await p.evaluate("(document.querySelector('#cards [data-kind=browse] details').open = true, true)");
       await reveal(p, '#cards [data-kind="delete"]', 'start');
       await shot('cards-delete-browse');
+      await expect(p.locator(`${card} [data-file-details]`)).toHaveAttribute('aria-label',
+        englishScreen ? 'View details (Delete three old meeting notes?)' : '상세 보기 (이전 회의록 3개를 삭제할까요?)');
       await p.click(`${card} [data-file-details]`);
       await p.waitForSelector('#file-details-close');
       expect(await p.allTextContents('#file-details ul:first-of-type li')).toEqual(files.map(file => `${room.folder}/${file}`));

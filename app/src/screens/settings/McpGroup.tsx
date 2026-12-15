@@ -70,9 +70,9 @@ function McpSwitch({ ai, server, locked, ready, backend, saved, refresh }: {
         {fix && loginFailed && <p className="fail settings-fail" role="alert">{common.loginFailed}</p>}
         {failed && <p className="fail settings-fail" role="alert">{t.mcpSaveFailed}</p>}
       </div>
-      {fix?.kind === "open" && <button type="button" className="small" data-mcp-open={server.name} disabled={busy}
+      {fix?.kind === "open" && <button type="button" className="small" data-mcp-open={server.name} aria-label={common.actionOn(t.open, label)} disabled={busy}
         onClick={() => void backend.openLoginUrl(fix.url).catch(() => {})}>{t.open}</button>}
-      {fix?.kind === "login" && <button type="button" className="small" data-mcp-login={server.name} disabled={busy}
+      {fix?.kind === "login" && <button type="button" className="small" data-mcp-login={server.name} aria-label={common.actionOn(loggingIn ? common.cancel : common.logIn, label)} disabled={busy}
         onClick={() => void login()}>{loggingIn ? common.cancel : common.logIn}</button>}
       <Switch label={label} on={server.on} disabled={busy || locked || loggingIn} onToggle={() => void toggle()}
         data-mcp-ai={ai} data-mcp-name={server.name} />

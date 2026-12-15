@@ -88,7 +88,7 @@ test('답하다 서버 오류로 끊기면 다시 시도 중임을 알리고, �
   await expect(p.locator('#problem span')).toHaveText('서버 오류 (529)');
   await expect(p.locator('#bar-room .bar-problem')).toHaveText('서버 오류');
   await expect(p.locator('#problem-who')).toHaveText('클로드');
-  await expect(p.locator('#retry')).toHaveText('다시');
+  await expect(p.locator('#retry')).toHaveText('다시 시도');
   // 끊기기 전까지 나온 글이 끊김과 함께 남는다. 오류의 안내문은 말로 남지 않는다.
   const last = await p.evaluate(`(() => { const l = [...document.querySelectorAll('#log .line.theirs')].at(-1); return { cut: l.querySelector('.by .cut')?.textContent ?? null, text: l.querySelector('.bubble').textContent }; })()`);
   expect(last.cut).toBe('끊김');

@@ -456,6 +456,8 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
 - 맥 실측: 빈 홈(`env -i HOME=… PATH=/usr/bin:/bin`)에서 셋 다 묻는 것 없이 종료 코드 0으로 깔렸다(claude 2.1.333, codex 0.172.0, agy 1.5.21). 앱 안의 "설치"로 claude를 깐 것은 `missing.spec.mjs`(12초).
 - 출처: claude는 [공식 문서](https://code.claude.com/docs/en/setup), codex는 [openai/codex README](https://github.com/openai/codex). agy는 공식 문서 페이지를 찾지 못했고 제3자 안내에서 주소를 얻어, 구글 도메인에서 받은 스크립트의 내용을 직접 읽어 확인했다.
 
+**CLI 업데이트**: 맥과 윈도우에서 `which`로 찾은 CLI에 `--version`, `--help`를 묻는다. 공식 배포판이 더 새롭고 최상위 명령 목록에 `update`가 있는 독립 설치판만 사용자 요청으로 `claude update`, `codex update`, `agy update`를 실행한다. 클로드 사용자 설정에 `autoUpdatesChannel: "stable"`이 있으면 stable 배포판과 비교한다.
+
 ## 20. 제미나이의 로그인 상태 보기 (2026-12-01, agy 1.5.21, 오멘의 로그인 안 된 SSH 세션)
 
 | 명령 | 로그인 안 됐을 때 |
