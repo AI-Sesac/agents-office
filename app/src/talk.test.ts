@@ -2,6 +2,7 @@ import { doing } from "./chatview";
 import { describe, expect, it, vi } from "vitest";
 import L from "./ai/claude.lines.json";
 import { memoryBackend, type FakeCli } from "./backend";
+import { checkCliVersion, pendingCliUpdates, updateCli } from "./cliUpdate";
 import { KINDS } from "./confirm";
 import { transcript } from "./ref";
 import { recommendLevels, recommendRoles } from "./roles";
@@ -169,6 +170,40 @@ describe("대화", () => {
     expect(run.prompt.endsWith("\n\n---\n\n첫째 줄 \"따옴표\"\n둘째 줄 $HOME")).toBe(true);
     expect(run.args.join(" ")).toContain("--permission-mode manual");
     expect(run.args.join(" ")).toContain("--effort high");
+  });
+
+  it("시간 초과된 CLI 업데이트가 남아 있으면 대화를 막고 종료 뒤 다시 보낸다", async () => {
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => { finish = resolve; });
+    const { backend, talk } = await setup(async (run, out, cancelled) => {
+      if (run.args[0] === "update") return held;
+      if (run.args[0] === "--version") { out("claude 1.9.0"); return; }
+      if (run.args[0] === "--help") { out("Commands:\n  update  Install a new release"); return; }
+      return good(run, out, cancelled);
+    });
+    backend.latestCliVersion = async () => "2.0.0";
+    const offer = await checkCliVersion(backend, "claude");
+    vi.useFakeTimers();
+    try {
+      const updating = updateCli(backend, "claude", offer, () => false);
+      await vi.advanceTimersByTimeAsync(121000);
+      expect(await updating).toMatchObject({ result: "timedOut" });
+      const ended = pendingCliUpdates(backend).get("claude");
+      expect(ended).toBeDefined();
+      const runs = backend.runs.length;
+      await talk.say(room, "다시 보낼 말");
+      expect(backend.runs).toHaveLength(runs);
+      expect(talk.state(room.id).problem).toBe("failed");
+      finish();
+      await ended;
+      await talk.retry(room);
+      expect(backend.runs).toHaveLength(runs + 1);
+      expect(backend.runs.at(-1)?.prompt).toContain("다시 보낼 말");
+      expect(talk.state(room.id).problem).toBeNull();
+    } finally {
+      finish();
+      vi.useRealTimers();
+    }
   });
 
   it("답글은 가리킨 말을 남기고, AI에게는 그 말을 인용으로 건넨다. 다시 할 때도 같다", async () => {

@@ -15,6 +15,7 @@ import { saveAuto, savedAuto, type AutoCheck } from "../../update";
 import { SIZE_EVENT, SIZE_STEPS, THEME_IDS, savedSize, sizeScale, stepSize, type SizeId, type ThemeMode } from "../../theme";
 import { alertLabel, allowLabel, groupAllows, hookDetail, hookLabel, type HookAi, type HooksPending, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
 import { RefreshButton } from "../../components/RefreshButton";
+import { saveCliStartup, savedCliStartup } from "../../cliUpdate";
 import { Switch } from "../../components/Switch";
 import { Veil } from "../../components/Veil";
 import { CloseButton } from "../../components/CloseButton";
@@ -489,7 +490,8 @@ function UpdateSettings({ checkDisabled, check, updateLine, auto, setAuto, onAut
   checkDisabled: boolean; check: () => void; updateLine: ReactNode; auto: AutoCheck;
   setAuto: (auto: AutoCheck) => void; onAuto: (auto: AutoCheck) => void;
 }) {
-  const t = useT().settings;
+  const { settings: t, cliUpdate } = useT();
+  const [cliStartup, setCliStartup] = useState(savedCliStartup);
   return (
     <>
       <section>
@@ -511,6 +513,16 @@ function UpdateSettings({ checkDisabled, check, updateLine, auto, setAuto, onAut
         }}>
           {Object.entries(t.autoOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
+      </section>
+      <section>
+        <h3>{cliUpdate.title}</h3>
+        <div className="settings-item">
+          <span id="settings-cli-update-label" className="settings-item-text">{cliUpdate.startup}</span>
+          <Switch id="settings-cli-update-startup" labelledBy="settings-cli-update-label" on={cliStartup} onToggle={() => {
+            saveCliStartup(!cliStartup);
+            setCliStartup(!cliStartup);
+          }} />
+        </div>
       </section>
     </>
   );

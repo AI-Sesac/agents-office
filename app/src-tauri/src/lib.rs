@@ -1,6 +1,7 @@
 mod browser;
 mod codex_mcp;
 mod claude_mcp;
+mod cli_update;
 mod deletion;
 mod plat;
 mod rules;
@@ -247,6 +248,11 @@ async fn run_cli(
     keep_stdin: Option<bool>,
     stream_stderr: Option<bool>,
 ) -> Result<i32, String> {
+    let cwd = if run_id.starts_with("cli-update-") || run_id.starts_with("status-cli-") {
+        Some(data_dir(&app).map_err(|e| format!("folder_failed:{e}"))?.to_string_lossy().into_owned())
+    } else {
+        cwd
+    };
     cwd.as_deref().map(absolute_folder).transpose()?;
     app.state::<Runs>().0.lock().unwrap().insert(run_id.clone(), None);
     tauri::async_runtime::spawn_blocking(move || {
@@ -536,8 +542,10 @@ fn cancel(runs: State<Runs>, run_id: String) -> bool {
 }
 
 #[tauri::command]
-fn which(cmd: String) -> Option<String> {
-    plat::which(&cmd).map(|p| p.display().to_string())
+fn which(cmd: String, resolve: Option<bool>) -> Option<String> {
+    let path = plat::which(&cmd)?;
+    let path = if resolve == Some(true) { path.canonicalize().ok()? } else { path };
+    Some(path.display().to_string())
 }
 
 /// AI가 셸로 닿는 범위를 정하는 데 쓰는 경로: 홈 폴더와 맥의 사용자 캐시 폴더(`/var/folders/…/C`, Xcode와 clang이 쓴다).
@@ -1371,6 +1379,7 @@ pub fn run() {
             list_skills,
             cancel,
             which,
+            cli_update::latest_cli_version,
             reach_paths,
             hooks_get,
             hooks_set,

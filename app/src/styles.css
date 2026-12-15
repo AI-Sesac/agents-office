@@ -283,6 +283,12 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 .status.ok { color: var(--ok); }
 .status.login { color: var(--warn); }
 #ai-setup .ais li > .row { flex-wrap: wrap; justify-content: flex-end; }
+#ai-setup .ais li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; }
+.cli-version { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 15px; }
+.cli-version strong { margin-inline-end: 8px; color: var(--ink); overflow-wrap: anywhere; }
+.cli-version button { flex: none; }
+.ai-setup-sheet .actions { flex-wrap: wrap; }
+.ai-setup-sheet [data-cli-update-all] { margin-inline-end: auto; }
 #ai-setup .ais { gap: 0; border-top: 1px solid var(--line); }
 #ai-setup .ais li { min-height: 80px; padding-block: 8px; border-bottom: 1px solid var(--line); font-size: 19px; }
 .sheet.ai-setup-sheet { width: min(700px, calc(100% - 32px)); }
@@ -711,6 +717,7 @@ button.ai-row:hover .track, button.ai-row[aria-expanded="true"] .track { backgro
 button.rail-ai { height: 28px; padding: 0 6px; border: 0; background: transparent; display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 400; white-space: nowrap; min-width: 0; }
 button.rail-ai:hover:not(:disabled), button.rail-ai[aria-expanded="true"] { background: var(--sel); }
 .rail-ai .track { width: 48px; height: 6px; flex: none; }
+.rail-ai .rail-update { color: var(--ok); flex: none; }
 .rail-ai .win { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .rail-ai .claude { --ai-mark: var(--claude-mark); }
 .rail-ai .codex { --ai-mark: var(--codex-mark); }

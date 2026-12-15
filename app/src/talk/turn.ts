@@ -2,6 +2,7 @@ import { ADAPTERS } from "../ai/adapter";
 import { denialLines, type AiEvent } from "../ai/events";
 import { sdkRoot, type Reach } from "../ai/reach";
 import type { Backend } from "../backend";
+import { pendingCliUpdates } from "../cliUpdate";
 import { WRITES, type Role } from "../roles";
 import type { Room } from "../rooms";
 import { visible } from "../team";
@@ -109,6 +110,7 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
           else if (e.kind === "fail") ({ fail, code } = nextFail({ fail, code }, e));
           else if (e.kind === "done") done = e;
       };
+      if (pendingCliUpdates(backend).has(live.ai)) throw "cli_update_pending";
       await backend.runCli({ runId: live.runId, cmd: adapter.cmd, args, prompt, cwd: room.folder, streamStderr: live.ai === "gemini" || undefined }, (line) => {
         for (const e of adapter.parse(line)) take(e);
       });

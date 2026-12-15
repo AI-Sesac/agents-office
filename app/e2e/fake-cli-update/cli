@@ -1,0 +1,46 @@
+#!/bin/bash
+root=${OFFICE_CLI_UPDATE_E2E_ROOT:?}
+[[ "$root" == /private/tmp/office-cli-update-e2e.* && "$HOME" == "$root/home" && "$OFFICE_DATA_DIR" == "$root/data" ]] || exit 2
+cli=${0##*/}
+state=$root/data/$cli
+case "$cli" in
+  claude|codex|agy) ;;
+  *) exit 2 ;;
+esac
+case "$*" in
+  --version|--help|update) [[ "$PWD" == "$OFFICE_DATA_DIR" ]] || exit 2 ;;
+esac
+case "$*" in
+  --version)
+    : > "$state.checked"
+    if [[ -f "$state.updated" ]]; then echo '2.0.0'; else echo '1.9.0'; fi
+    ;;
+  --help)
+    printf 'Available subcommands:\n  exec  Run a prompt\n'
+    [[ ! -f "$state.old" ]] && printf '  update  Update the CLI\n'
+    ;;
+  update)
+    [[ -f "$state.checked" && -f "$root/data/allow-update" && ! -f "$state.old" ]] || exit 2
+    printf '%s\n' "$cli" >> "$root/data/update.calls"
+    for ((i=0; i<45; i++)); do
+      [[ -f "$state.hold" ]] || break
+      sleep 0.2
+    done
+    [[ ! -f "$state.hold" && ! -f "$state.fail" ]] || exit 1
+    [[ -f "$state.unchanged" ]] || : > "$state.updated"
+    ;;
+  *)
+    case "$cli:$*" in
+      'claude:auth status'|'codex:login status'|'agy:models')
+        printf '%s\n' "$cli" >> "$root/data/account.calls"
+        ;;
+    esac
+    # Logged-out Claude exercises update eligibility without an account.
+    if [[ "$cli:$*" == 'claude:auth status' ]]; then
+      echo '{"loggedIn":false}'
+    else
+      exec "${0%/*}/../fake-readme/$cli" "$@"
+    fi
+    ;;
+esac
+sleep 0.2

@@ -63,3 +63,9 @@ If a new version is available, the new version number and an **Update** button a
 ## Privacy
 
 Read the privacy policy, security notes, and user responsibilities. If the text is long, scroll down to read it.
+
+## AI updates
+
+Open **Manage** under **My AIs** to see connection status and installed versions. When a newer version is available, choose **Update** for one AI or **Update all** to update eligible AIs in order. Updates skip missing AIs and AIs assigned to a room where work or a handoff is in progress. If the installation cannot be verified, choose **Scan again**. For versions bundled with a desktop app or versions without update support, use the official app or the tool you used to install them. Choose **Scan again** to recheck connections and versions.
+
+Agent Office checks once at startup. In **Settings** under **Updates**, turn off **Check for AI updates on startup** to skip this check. When the sidebar is collapsed, the status bar marks each AI with an available update. Choose **Manage** to open the AI management window.
