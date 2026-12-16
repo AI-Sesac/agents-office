@@ -15,6 +15,8 @@ Agent Office does not send your conversations, room data, settings, usage, or lo
 - Login data for the AI browser window is stored separately, apart from the browser you normally use.
 - Each AI tool manages the login to its own AI account. Agent Office does not receive or store your AI account passwords.
 
+On Mac, selecting **Check permissions** in Settings starts the helper for a separate installation of Open Computer Use. It checks Accessibility and screen recording permissions. The helper may keep running afterward. This check does not capture the screen, control apps or send the result to AI services.
+
 ### Information sent to connected AI services
 
 When you send a message, the following is sent to the AI services you connected yourself (Anthropic Claude, OpenAI Codex, Google Gemini).

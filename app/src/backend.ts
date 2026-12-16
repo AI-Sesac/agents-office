@@ -37,6 +37,9 @@ export type McpServer = {
   on: boolean;
 };
 
+export type OcuPermissions = { accessibilityTrusted: boolean; screenCaptureGranted: boolean };
+export type OcuPane = "accessibility" | "screenRecording";
+
 export type Backend = {
   fetchPage(url: string): Promise<FetchedPage | null>;
   listRooms(): Promise<Room[]>;
@@ -55,6 +58,8 @@ export type Backend = {
   /** 작업 표시줄(맥은 Dock)의 아이콘으로 돌아올 곳을 알린다. */
   requestAttention(): Promise<void>;
   notify(title: string, body: string, roomId?: string): Promise<void>;
+  ocuPermissions(): Promise<OcuPermissions | null>;
+  openOcuSettings(pane: OcuPane): Promise<void>;
   openNotifySettings(): Promise<void>;
   onNoticeOpen(cb: (roomId: string | null) => void): () => void;
   /** 창의 제목줄을 테마에 맞춘다. null이면 시스템을 따른다. */
@@ -207,6 +212,8 @@ export async function tauriBackend(): Promise<Backend> {
     copyText: (text) => invoke("copy_text", { text }),
     requestAttention: () => invoke("request_attention"),
     notify: (title, body, roomId) => invoke("notify_send", { title, body, roomId }),
+    ocuPermissions: () => invoke("ocu_permissions"),
+    openOcuSettings: (pane) => invoke("ocu_settings_open", { pane }),
     openNotifySettings: () => invoke("notify_settings_open"),
     onNoticeOpen: (cb) => {
       noticeTaps.add(cb);
@@ -425,6 +432,8 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     copyText: async () => {},
     requestAttention: async () => {},
     notify: async () => {},
+    ocuPermissions: async () => null,
+    openOcuSettings: async () => {},
     openNotifySettings: async () => {},
     onNoticeOpen: () => () => {},
     setWindowTheme: async () => {},

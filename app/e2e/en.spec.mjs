@@ -122,10 +122,11 @@ async function checkScreens(p, percent) {
       await p.click('#new-cancel');
       await p.click('#settings');
       const tabs = await p.evaluate("[...document.querySelectorAll('#settings-sheet button[data-tab]')].map(el => el.dataset.tab)");
-      expect(tabs).toHaveLength(9);
+      expect(tabs).toHaveLength(10);
       for (const tab of tabs) {
         await p.click('#settings-tab-' + tab);
         await p.waitForSelector(`#settings-sheet[data-tab="${tab}"]`);
+        if (tab === 'licenses') await p.waitForSelector('#settings-licenses [data-package="react"]');
         if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
         if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
         if (narrow && tab === 'newroom') await checkNarrowButtons(p, '#settings-sheet', [

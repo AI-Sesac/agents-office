@@ -3,6 +3,7 @@ mod codex_mcp;
 mod claude_mcp;
 mod cli_update;
 mod deletion;
+mod ocu;
 mod plat;
 mod rules;
 mod state;
@@ -1413,6 +1414,8 @@ pub fn run() {
             request_attention,
             notify_send,
             notify_settings_open,
+            ocu::ocu_permissions,
+            ocu::ocu_settings_open,
             e2e_notices,
             e2e_notice_tap,
             window_theme,

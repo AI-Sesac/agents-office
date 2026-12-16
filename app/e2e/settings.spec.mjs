@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, inv, keep, keepSize, shortcut, DATA, setText, createRoom, openRoom } from './fixtures.mjs';
 
-const tabs = [['theme', '테마'], ['size', '글자 크기'], ['lang', '언어'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림'], ['control', '제어'], ['privacy', '개인정보']];
+const tabs = [['theme', '테마'], ['size', '글자 크기'], ['lang', '언어'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림'], ['control', '제어'], ['licenses', '오픈소스'], ['privacy', '개인정보']];
 
 const codexHook = '#settings-hooks-codex';
 const codexNote = '#settings-hooks-codex-note';
@@ -99,7 +99,7 @@ const noScroll = async (p, label, tab, percent = 100) => {
   expect(layout, `${label} 닫기 위치와 본문 줄맞춤`).toEqual({
     fits: true, closeInCorner: true, bodyAligned: true, below: true, switchesAligned: true, buttonsAligned: true,
   });
-  const sectionCount = { update: 2, newroom: 2, notify: 2, control: 3 }[tab];
+  const sectionCount = { update: 3, newroom: 2, notify: 2, control: 3 }[tab];
   // WebKit은 확대·축소 시 테두리를 화면 픽셀에 맞춰 반올림한다.
   if (sectionCount && percent === 100) {
     expect(await p.evaluate(`[...document.querySelectorAll('#settings-body > section + section')]
@@ -108,7 +108,7 @@ const noScroll = async (p, label, tab, percent = 100) => {
   }
   if (tab === 'allow') await p.waitForSelector('#allow-empty, [data-allow]');
   if (tab === 'newroom') await p.waitForFunction("!!document.querySelector('#settings-base')?.textContent");
-  const selectors = ['privacy', 'control'].includes(tab) ? ['.settings-tabs'] : ['#settings-body', '.settings-tabs'];
+  const selectors = ['privacy', 'control', 'licenses'].includes(tab) ? ['.settings-tabs'] : ['#settings-body', '.settings-tabs'];
   for (const selector of selectors) {
     const { scroll, client, moved, fits } = await p.evaluate(`(() => {
       const el = document.querySelector('${selector}');
@@ -180,7 +180,7 @@ test('설정은 단추와 단축키로 열리고 닫기, Esc, 바깥 누르기�
   await p.click('#help-close');
 });
 
-test('설정의 아홉 탭이 같은 크기로 열리고 100%에서 제어와 개인정보 본문에 스크롤을 허용한다', async ({ tauriPage: p }) => {
+test('설정의 열 탭이 같은 크기로 열리고 100%에서 제어, 오픈소스, 개인정보 본문에 스크롤을 허용한다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
   const bounds = () => p.evaluate("document.querySelector('#settings-sheet').getBoundingClientRect().toJSON()");
@@ -232,7 +232,7 @@ test('설정의 아홉 탭이 같은 크기로 열리고 100%에서 제어와 �
   }
 });
 
-test('높이 640px의 다섯 배율에서 아홉 탭 목록과 제어 및 개인정보 외 본문은 스크롤되지 않는다', async ({ tauriPage: p }) => {
+test('높이 640px의 다섯 배율에서 열 탭 목록과 제어, 오픈소스, 개인정보 외 본문은 스크롤되지 않는다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#settings');
   const restore = await keepSize(p);
   const initialHooks = (await inv(p, 'hooks_get', { ai: 'codex' })).ok;
@@ -280,7 +280,7 @@ test('언어를 바꾸면 열린 설정에 적용되고 다시 열어도 선택�
     await expect(p.locator('#settings-title')).toHaveText('Settings');
     await expect(p.locator('html')).toHaveAttribute('lang', 'en');
     expect(await p.allTextContents('#settings-sheet .settings-tabs button')).toEqual([
-      'Theme', 'Text size', 'Language', 'Updates', 'New room', 'Permissions', 'Notifications', 'Control', 'Privacy',
+      'Theme', 'Text size', 'Language', 'Updates', 'New room', 'Permissions', 'Notifications', 'Control', 'Open source', 'Privacy',
     ]);
     await noScroll(p, '640px 100% Language', 'lang');
     expect(await p.evaluate(`[...document.querySelectorAll('#settings-sheet .settings-tabs button')]
@@ -996,7 +996,7 @@ test('MCP 서버가 로그인을 기다리거나 연결에 실패하면 톱니�
 
     await p.click(server('codex'));
     await expect(p.locator(server('codex'))).toHaveAttribute('aria-checked', 'false');
-    expect(await p.count('[data-alert]')).toBe(0);
+    await alerts(0);
     await checkRow('codex', '로그인 필요', false);
     expect(await p.count(login)).toBe(0);
     await p.click(server('codex'));
@@ -1076,5 +1076,69 @@ test('MCP 서버가 로그인을 기다리거나 연결에 실패하면 톱니�
       await restoreTheme();
     }
     await esc(p);
+  }
+});
+
+test('오픈소스에서 출처와 고지를 열고 이름과 라이선스로 검색한다', async ({ tauriPage: p }) => {
+  await open(p);
+  try {
+    await p.click('#settings-tab-licenses');
+    const input = '#settings-licenses input';
+    const react = '#settings-licenses [data-package="react"]';
+    await p.waitForSelector(react);
+    await setText(p, input, 'ReAcT');
+    await p.click(react + ' summary');
+    await p.waitForSelector(react + '[open] pre');
+    expect(await p.getAttribute(react + ' a', 'href')).toMatch(/^https:\/\/www\.npmjs\.com\/package\/react\/v\//);
+    expect(await p.evaluate(`document.querySelector('${react} pre').textContent`)).toContain('Copyright (c) Meta');
+    await setText(p, input, 'apache-2.0');
+    await p.waitForSelector('#settings-licenses [data-package="tauri"]');
+    expect(await p.count(react)).toBe(0);
+    await setText(p, input, 'no-match-000');
+    await expect(p.locator('#settings-licenses [role=status]')).toHaveText('검색 결과가 없습니다.');
+    await setText(p, input, '');
+    await p.waitForSelector(react);
+  } finally {
+    await p.click('#settings-close');
+  }
+});
+
+test('맥 앱 제어 권한은 확인 버튼을 눌러야 읽고 두 권한과 도움말을 언어에 맞게 표시한다', async ({ tauriPage: p }) => {
+  const fixture = path.join(DATA, 'ocu-test.json');
+  const write = value => fs.writeFileSync(fixture, JSON.stringify(value));
+  await open(p);
+  try {
+    await p.click('#settings-tab-allow');
+    await expect(p.locator('#ocu-check')).toHaveText('권한 확인');
+    expect(await p.count('[data-ocu-pane]')).toBe(0);
+    write(null);
+    await p.click('#ocu-check');
+    await p.waitForFunction("document.querySelector('#settings-ocu [role=alert]')?.textContent.includes('찾지 못했습니다')");
+    write({ accessibilityTrusted: true, screenCaptureGranted: false });
+    await p.click('#ocu-check');
+    await p.waitForSelector('[data-ocu-pane="screenRecording"]');
+    const states = () => p.evaluate("[...document.querySelectorAll('#settings-ocu .settings-item-state')].map(el=>el.textContent)");
+    expect(await states()).toEqual(['허용됨', '허용 필요']);
+    await p.click('[data-ocu-pane="screenRecording"]');
+    expect(await inv(p, 'ocu_settings_open', { pane: 'other' })).toHaveProperty('err');
+    write({ accessibilityTrusted: true });
+    await p.click('#ocu-check');
+    await p.waitForSelector('#settings-ocu [role=alert]');
+    expect(await p.count('[data-ocu-pane]')).toBe(0);
+    await p.click('#settings-tab-lang');
+    await p.click('#settings-lang [data-item="en"]');
+    await p.click('#settings-tab-allow');
+    await expect(p.locator('#ocu-check')).toHaveText('Check permissions');
+    write({ accessibilityTrusted: false, screenCaptureGranted: true });
+    await p.click('#ocu-check');
+    await p.waitForSelector('[data-ocu-pane="accessibility"]');
+    expect(await states()).toEqual(['Needs access', 'Allowed']);
+    write({ accessibilityTrusted: true, screenCaptureGranted: true });
+    await p.click('#ocu-check');
+    await p.waitForFunction("document.querySelector('#settings-ocu [role=status]')?.textContent.includes('Both permissions')");
+    expect(await states()).toEqual(['Allowed', 'Allowed']);
+  } finally {
+    fs.rmSync(fixture, { force: true });
+    await p.click('#settings-close');
   }
 });

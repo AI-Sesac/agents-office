@@ -187,9 +187,10 @@ try {
 
     await click('#settings');
     const settings = await page.locator('#settings-sheet button[data-tab]').evaluateAll(els => els.map(el => el.dataset.tab));
-    assert.equal(settings.length, 9);
+    assert.equal(settings.length, 10);
     for (const tab of settings) {
       await click('#settings-tab-' + tab);
+      if (tab === 'licenses') await visible('#settings-licenses [data-package="react"]');
       if (tab === 'allow') await visible('#allow-empty, [data-allow]');
       if (tab === 'newroom') await page.waitForFunction(() => !!document.querySelector('#settings-base')?.textContent);
       await check('settings-' + tab, `#settings-sheet[data-tab="${tab}"]`);

@@ -16,6 +16,7 @@
     "release:windows": "scripts/release-windows.sh",
     "version": "node scripts/version.mjs",
     "update": "node scripts/update.mjs",
+    "notices": "node scripts/notices.mjs",
     "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "publish": "scripts/publish.sh",
     "probe:isolation": "node --disable-warning=ExperimentalWarning scripts/probe-isolation.mjs"

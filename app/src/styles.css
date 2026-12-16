@@ -499,9 +499,9 @@ button.sheet-close > svg { pointer-events: none; }
 .settings-content { flex: 1; min-height: 0; display: grid; grid-template-columns: min(216px, 44%) minmax(0, 1fr); gap: 16px; }
 .settings-tabs { display: flex; flex-direction: column; gap: 4px; scroll-padding-block: 6px; border-right: 1px solid var(--line); padding-right: 12px; overflow-y: auto; }
 .settings-tabs button { flex: none; height: auto; min-height: 40px; padding-block: 6px; white-space: normal; }
-@media (max-height: 560px) {
+@media (max-height: 590px) {
   .settings-tabs { gap: 2px; }
-  .settings-tabs button { min-height: 36px; }
+  .settings-tabs button { min-height: 33px; padding-block: 3px; }
 }
 .settings-tabs button[aria-pressed="true"], :is(#settings-theme, #settings-lang) .theme-head { font-weight: 600; }
 /* 스위치의 클릭 영역까지 본문 여백 안에 둔다. */
@@ -520,7 +520,16 @@ button.sheet-close > svg { pointer-events: none; }
 }
 #settings-body h3 { font-size: 17px; margin: 0 0 4px; }
 #settings-body:focus-visible { outline-offset: -2px; }
-#settings-body #settings-privacy-title { font-size: 21px; margin-bottom: 16px; }
+#settings-licenses input { width: 100%; }
+#settings-licenses [role="status"] { color: var(--muted); font-size: 15px; margin: 10px 0; }
+#settings-licenses details { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#settings-licenses summary { cursor: pointer; padding: 12px 4px; }
+#settings-licenses summary:hover { background: var(--sel); }
+#settings-licenses summary:focus-visible { outline-offset: -2px; }
+#settings-licenses summary span { color: var(--muted); font-size: 15px; margin-left: 6px; }
+#settings-licenses a { color: inherit; text-underline-offset: 3px; }
+#settings-licenses pre { white-space: pre-wrap; font: inherit; font-size: 15px; line-height: 1.5; -webkit-user-select: text; user-select: text; }
+#settings-body :is(#settings-privacy-title, #licenses-title) { font-size: 21px; margin-bottom: 16px; }
 #settings-privacy {
   display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px;
   font-size: 17px; line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere;
@@ -560,7 +569,7 @@ button.sheet-close > svg { pointer-events: none; }
 #settings-mcp-claude > .settings-mcp-head { margin-top: 12px; }
 .settings-mcp-head > h4 { margin: 0; font-size: 17px; font-weight: 600; }
 #settings-body > section + section { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
-#settings-sheet:is([data-tab="control"], [data-tab="privacy"]) #settings-body > section:last-child { padding-bottom: 32px; }
+#settings-sheet:is([data-tab="control"], [data-tab="licenses"], [data-tab="privacy"]) #settings-body > section:last-child { padding-bottom: 32px; }
 .settings-row { flex-wrap: wrap; }
 #settings-notify-line, #settings-browser-line { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: 15px; }
 #settings-browser-line:empty { min-height: 0; margin: 0; }
@@ -569,6 +578,9 @@ button.sheet-close > svg { pointer-events: none; }
 #settings-browser-confirm:not([open]) { display: none; }
 #settings-browser-confirm::backdrop { background: var(--tour-scrim); }
 #settings-base { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+#settings-ocu > * + * { margin-top: 16px; }
+#settings-ocu .settings-item-state { white-space: normal; }
+#settings-ocu .settings-item-text { overflow-wrap: anywhere; }
 .settings-allow-head, .settings-allow-row { justify-content: space-between; }
 #allow-list > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
 #allow-list h4, .settings-allow-row span { overflow-wrap: anywhere; min-width: 0; }
