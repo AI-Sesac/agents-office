@@ -29,6 +29,8 @@ export const enLogic = {
     network: "Connection lost",
     model: "No available model",
     hook: "Hook failed",
+    readDenied: "Permission to read a file was denied",
+    denied: "Permission to use a tool was denied",
     mcp: "Could not check MCP servers",
     mcpTimeout: "MCP server check timed out",
     failed: "No response received",

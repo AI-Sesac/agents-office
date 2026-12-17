@@ -24,5 +24,7 @@ export function mcpProblemOf(error: string | null): McpProblem | null {
 }
 
 export function problemOf({ fail, limit, mcpProblem }: { fail: Failure["fail"]; limit: boolean; mcpProblem: McpProblem | null }): Problem {
-  return fail === "auth" || fail === "verify" ? fail : limit ? "limit" : fail === "server" || fail === "network" || fail === "model" || fail === "hook" ? fail : mcpProblem ?? "failed";
+  if (fail === "auth" || fail === "verify") return fail;
+  if (limit) return "limit";
+  return fail && fail !== "other" ? fail : mcpProblem ?? "failed";
 }

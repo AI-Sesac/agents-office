@@ -10,6 +10,8 @@ export const PROBLEM_NAME: Record<Problem, string> = {
   get network() { return tr().problems.network; },
   get model() { return tr().problems.model; },
   get hook() { return tr().problems.hook; },
+  get readDenied() { return tr().problems.readDenied; },
+  get denied() { return tr().problems.denied; },
   get mcp() { return tr().problems.mcp; },
   get mcpTimeout() { return tr().problems.mcpTimeout; },
   get save() { return tr().common.saveFailed; },

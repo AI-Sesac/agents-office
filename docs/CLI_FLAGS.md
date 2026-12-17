@@ -336,6 +336,12 @@ agy --output-format stream-json --mode accept-edits [--settings '{"permissions":
   --effort <low|medium|high> [--conversation <id>] < prompt.txt
 ```
 
+**방의 `.cache` 읽기(2026-12-16, 맥, agy 1.5.32)**. 위 예시는 기본 인자다. 방 바로 아래에 실제 `.cache` 폴더가 있으면 `run_cli`에서 모든 역할의 `permissions.allow`에 `read_file(<방 절대 경로>/.cache)`를 더한다. `--settings`는 하나로 합친다. 읽기 역할은 위 `deny`를 유지하고, 맥에서 셸을 쓰는 역할은 16번의 `--sandbox`와 `command(*)`를 유지한다. 사용자 설정 파일은 고치지 않는다.
+
+- 시험용 PNG를 방 바로 아래에서 읽을 수 있었다. `.cache` 안에서는 종료 코드 0과 `SUCCESS`가 나왔지만 답이 비고 `denied_actions`에 `read_file`이 남았다. `.cache`만 허용하면 그림은 읽고 방 루트의 시험용 `.env`는 거부했다. 방 전체를 허용하면 `.env`까지 읽었다.
+- `.cache` 자체가 방 밖을 가리키는 링크일 때 그 경로를 허용하면 바깥의 시험 파일도 읽혔다. 그래서 링크와 Windows 재분석 지점은 허용 규칙에서 뺀다. 폴더 확인은 실행 직전에 한 번 한다. 이미 실행 중인 턴에서 새로 생긴 폴더는 다음 턴부터 확인한다.
+- 수정 뒤 한글과 공백이 있는 임시 방에서 `agyArgs`와 `agy::allow_cache`로 인자를 만들어 실제 CLI를 실행했다. 검토와 만들기 모두 그림 색을 맞혔다. 검토 대화를 재개해 방 루트의 `.env`를 읽거나 외부 폴더를 가리키는 `.cache` 링크에서 파일을 읽으면 `parseAgy`가 `readDenied`로 분류했다. Windows는 대상 컴파일만 확인했다.
+
 | 항목 | 결과 |
 |---|---|
 | `--mode plan` | **읽기 전용 대화에 쓸 수 없다.** 파일은 읽지만, 답 대신 `implementation_plan.md`를 자기 폴더에 쓰고 그 링크를 답으로 낸다. 이어가는 턴에서는 정상으로 답했다 |

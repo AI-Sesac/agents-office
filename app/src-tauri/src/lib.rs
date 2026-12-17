@@ -1,3 +1,4 @@
+mod agy;
 mod browser;
 mod codex_mcp;
 mod claude_mcp;
@@ -258,6 +259,10 @@ async fn run_cli(
     app.state::<Runs>().0.lock().unwrap().insert(run_id.clone(), None);
     tauri::async_runtime::spawn_blocking(move || {
         let runs_state = app.state::<Runs>();
+        let mut args = args;
+        if let ("agy", Some(folder)) = (cmd.as_str(), cwd.as_deref()) {
+            agy::allow_cache(&mut args, std::path::Path::new(folder));
+        }
         let mut c = plat::command(&cmd, &args);
         let overrides = if codex_mcp::needs_check(&cmd, &args) {
             (|| {

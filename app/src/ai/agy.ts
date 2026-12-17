@@ -3,6 +3,7 @@ import type { Adapter } from "./adapter";
 import { denialLines, failed, toolDetail, withDetail, type AiEvent } from "./events";
 import type { Reach } from "./reach";
 
+// 모든 역할의 .cache 읽기 규칙은 링크 여부를 확인한 뒤 실행 직전에 더한다(agy.rs).
 /** 읽기만 하게 하는 거부 규칙. `--mode plan`은 답 대신 계획 문서를 써 버려서 쓰지 않는다. */
 const READ_ONLY = JSON.stringify({ permissions: { deny: ["write_file(*)", "command(*)"] } });
 /**
@@ -63,7 +64,10 @@ export function parseAgy(line: string): AiEvent[] {
     const error = String(r.error ?? "");
     if (geminiNeedsVerification(error)) return [{ kind: "fail", reason: "verify" }, { kind: "done", ok: false }];
     if (/invalid model selection/i.test(error)) return [{ kind: "fail", reason: "model" }, { kind: "done", ok: false }];
-    // 오류의 글이 있으면 까닭을 가린다(서버 오류, 연결 문제). 제미나이의 서버 오류는 재 보지 못했다. 권한이 거부돼 답이 빈 것은 글이 없어 other다.
+    if (!text && !error && Array.isArray(r.denied_actions) && r.denied_actions.length) {
+      const read = r.denied_actions.some((item: { action?: string }) => item?.action === "read_file");
+      return [{ kind: "fail", reason: read ? "readDenied" : "denied" }, { kind: "done", ok: false }];
+    }
     if (r.status !== "SUCCESS" || !text) return [r.error ? failed(error) : { kind: "fail", reason: "other" }, { kind: "done", ok: false }];
     return [{ kind: "message", text }, { kind: "done", ok: true, text }];
   }

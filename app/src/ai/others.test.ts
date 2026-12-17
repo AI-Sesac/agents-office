@@ -119,7 +119,14 @@ describe("제미나이", () => {
       { kind: "tool", name: "Edit", denied: true },
       { kind: "blocked", tool: "Edit", detail: "outside-x.txt", reason: 'permission check failed for write_file "/w/outside-x.txt": user denied permission for write_file(/w/outside-x.txt)' },
     ]);
-    expect(parseAgy(A.resultDenied)).toEqual([{ kind: "fail", reason: "other" }, { kind: "done", ok: false }]);
+    expect(parseAgy(A.resultDenied)).toEqual([{ kind: "fail", reason: "denied" }, { kind: "done", ok: false }]);
+  });
+  it("제미나이가 파일 읽기를 거부해 답이 빈 경우를 구분한다", () => {
+    const line = (response: string) => JSON.stringify({ event: "result", result: {
+      status: "SUCCESS", response, denied_actions: [{ action: "read_file" }],
+    } });
+    expect(parseAgy(line(""))).toEqual([{ kind: "fail", reason: "readDenied" }, { kind: "done", ok: false }]);
+    expect(parseAgy(line("대답"))).toContainEqual({ kind: "done", ok: true, text: "대답" });
   });
   it("읽기만 할 때는 쓰기와 셸을 거부 규칙으로 막는다", () => {
     const read = agyArgs({ resume: null, write: false, level: "high" });

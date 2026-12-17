@@ -6,7 +6,7 @@ import type { Handoff } from "../team";
 /** retry: CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이면 몇 번째인지. 글이나 도구가 다시 오면 지운다. */
 export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null; detail: string | null; began: number; hook?: boolean; retry?: { attempt: number; max: number; network: boolean; code?: number } | null };
 /** 답을 받지 못한 까닭. server: AI 쪽 서버의 오류. network: 서버에 닿지 못했다. failed: 그 밖(까닭을 모른다). */
-export type Problem = "auth" | "verify" | "limit" | "server" | "network" | "model" | "hook" | "mcp" | "mcpTimeout" | "save" | "failed";
+export type Problem = "auth" | "verify" | "limit" | "server" | "network" | "model" | "hook" | "readDenied" | "denied" | "mcp" | "mcpTimeout" | "save" | "failed";
 /**
  * live는 팀장(1:1이면 그 AI)이 답하는 중인 것, work는 뒤에서 도는 작업(설계, 만들기, 검토)이 답하는 중인 것이다.
  * 팀장과 작업은 따로 돈다. 작업이 도는 동안에도 사용자는 팀장과 말한다.

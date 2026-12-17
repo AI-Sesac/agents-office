@@ -11,6 +11,8 @@ describe("실패 분류", () => {
     ["network", false, "mcp", "network"],
     ["model", false, "mcp", "model"],
     ["hook", false, "mcp", "hook"],
+    ["readDenied", false, null, "readDenied"],
+    ["denied", false, null, "denied"],
     ["other", false, "mcp", "mcp"],
     [null, false, "mcpTimeout", "mcpTimeout"],
     ["other", false, null, "failed"],

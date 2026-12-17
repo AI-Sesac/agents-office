@@ -29,6 +29,8 @@ export const koLogic = {
     network: "연결 끊김",
     model: "쓸 수 있는 모델 없음",
     hook: "훅 실패",
+    readDenied: "파일 읽기 권한이 거부됐습니다",
+    denied: "도구 사용 권한이 거부됐습니다",
     mcp: "MCP 서버 확인 실패",
     mcpTimeout: "MCP 서버 확인 시간 초과",
     failed: "응답을 받지 못했습니다",
