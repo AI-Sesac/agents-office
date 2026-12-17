@@ -1,0 +1,11 @@
+action,delay_ms,stop_ms,before_stop,by_exit,changed_after_exit,other_window_changed,held_input,job_count
+click,50,0.0,0,0,0,0,0,15
+click,900,0.0,0,0,0,0,0,17
+click,1550,0.0,0,0,0,0,0,17
+click,2200,0.0,0,0,0,0,0,17
+click,4200,16.0,1,1,0,0,0,17
+set_value,50,0.0,0,0,0,0,0,15
+set_value,900,0.0,0,0,0,0,0,17
+set_value,1550,0.0,0,0,0,0,0,17
+set_value,2200,15.0,0,0,0,0,0,17
+set_value,4200,0.0,1,1,0,0,0,17

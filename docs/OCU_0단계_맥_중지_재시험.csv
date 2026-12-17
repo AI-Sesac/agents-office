@@ -1,0 +1,13 @@
+action,stalled,delay_ms,stop_ms,before_stop,by_exit,changed_after_exit,other_window_changed,second_helper_ok
+set_value,0,0,4.0,0,1,0,0,1
+set_value,0,3,3.8,1,1,0,0,1
+set_value,0,10,3.6,1,1,0,0,1
+set_value,0,60,3.7,1,1,0,0,1
+set_value,1,25,4.3,0,0,0,0,1
+set_value,1,100,6.9,0,0,0,0,1
+click,0,0,3.2,0,1,0,0,1
+click,0,3,3.8,1,1,0,0,1
+click,0,10,3.8,1,1,0,0,1
+click,0,60,5.2,1,1,0,0,1
+click,1,25,3.9,0,0,0,0,1
+click,1,100,4.4,0,0,0,0,1
