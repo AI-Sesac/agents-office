@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { Switch } from "../../components/Switch";
+import { ON_WINDOWS } from "../../platform";
+import { useEffect, useState } from "react";
 import type { Backend, OcuPane, OcuPermissions } from "../../backend";
 import { useT } from "../../hooks/useT";
 
@@ -60,6 +62,30 @@ export function OcuPermissionsPanel({ backend }: { backend: Backend }) {
         </p>
       </>}
       {error && <p className="settings-desc fail" role="alert">{t[error]}</p>}
+    </section>
+  );
+}
+
+export function ComputerUse({ backend, on, setOn }: { backend: Backend; on?: boolean; setOn: (value: boolean) => void }) {
+  const t = useT().settings.ocu;
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { void backend.ocuSetting().then(setOn, () => setFailed(true)); }, [backend, setOn]);
+  function toggle() {
+    setSaving(true);
+    setFailed(false);
+    void backend.ocuSetting(!on).then(setOn, () => setFailed(true)).finally(() => setSaving(false));
+  }
+  return (
+    <section aria-labelledby="settings-ocu-title">
+      <div className="settings-item">
+        <div className="settings-item-text">
+          <h3 id="settings-ocu-title">{t.enable}</h3>
+          <p className="settings-desc">{t.explain} {t.codex} {ON_WINDOWS ? t.win : t.mac}</p>
+          {failed && <p className="settings-desc fail" role="alert">{t.saveFailed}</p>}
+        </div>
+        <Switch id="settings-ocu-enable" labelledBy="settings-ocu-title" on={!!on} disabled={saving || on === undefined} onToggle={toggle} />
+      </div>
     </section>
   );
 }

@@ -848,3 +848,13 @@ button#stop svg rect { fill: currentColor; }
 .term-view .xterm { height: 100%; -webkit-user-select: text; user-select: text; }
 /* xterm의 바탕은 기본이 검정이다. 줄 높이로 나누고 남은 아래 몇 픽셀에 검은 띠가 보여 바탕색을 맞춘다. */
 .term-view .xterm .xterm-viewport { background-color: var(--bg) !important; }
+
+.ocu-tasks:empty { display: none; }
+.ocu-tasks:not(:empty) { position: fixed; right: 20px; bottom: 52px; z-index: 21; width: min(440px, 90vw); max-height: 80vh; overflow: auto; padding: 8px; }
+.ocu-task { display: grid; gap: 12px; padding: 18px; border-radius: 12px; border: 1px solid var(--border); box-shadow: 0 3px 10px rgb(0 0 0 / 20%); background: var(--bg); overflow-wrap: anywhere; }
+.ocu-task + .ocu-task { margin-top: 12px; }
+.ocu-task summary { cursor: pointer; font-weight: 600; }
+.ocu-task details[open] summary { margin-bottom: 6px; }
+.ocu-task:lang(ko) { word-break: keep-all; }
+.ocu-task select { min-width: 0; width: 100%; padding: 6px; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+.ocu-task .actions { align-items: center; }

@@ -266,7 +266,7 @@ async fn run_cli(
         let mut c = plat::command(&cmd, &args);
         let overrides = if codex_mcp::needs_check(&cmd, &args) {
             (|| {
-                let disabled = mcp_disabled(&app.state::<store::Db>(), "codex")?;
+                let disabled = ocu::session::codex_disabled(&app.state::<store::Db>())?;
                 codex_mcp::overrides(
                     &app.state::<codex_mcp::Cache>(), &runs_state, &run_id, &args,
                     cwd.as_deref().map(std::path::Path::new), &data_dir(&app)?, &disabled,
@@ -536,14 +536,15 @@ fn list_skills(ai: String, folder: String) -> Vec<Skill> {
 }
 
 #[tauri::command]
-fn cancel(runs: State<Runs>, run_id: String) -> bool {
+fn cancel(runs: State<Runs>, desktop: State<ocu::session::Control>, run_id: String) -> bool {
+    let stopped = desktop.cancel(&run_id);
     match runs.0.lock().unwrap().remove(&run_id) {
         Some(Some(pid)) => {
             plat::kill_group(pid);
             true
         }
         Some(None) => true,
-        None => false,
+        None => stopped,
     }
 }
 
@@ -1233,11 +1234,13 @@ fn e2e_window(app: AppHandle, action: String, width: Option<f64>, height: Option
 /// 상태, 사용량, MCP 목록 확인은 AI 작업에서 제외한다.
 pub(crate) fn working(app: &AppHandle) -> bool {
     browser::working(app)
+        || app.state::<ocu::session::Control>().working()
         || app.state::<Runs>().0.lock().unwrap().keys().any(|k| !k.starts_with("status-") && !k.starts_with("usage-") && !k.starts_with("mcp-list-"))
 }
 
 /// 앱 종료와 업데이트 때 돌던 CLI, 방의 터미널, 전용 브라우저를 끝낸다.
 pub(crate) fn stop_children(app: &AppHandle) {
+    app.state::<ocu::session::Control>().stop();
     browser::stop(app);
     for (_, pid) in app.state::<Runs>().0.lock().unwrap().drain() {
         if let Some(pid) = pid { plat::kill_group(pid); }
@@ -1306,6 +1309,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(UiLanguage::default())
         .manage(Runs::default())
+        .manage(ocu::session::Control::default())
         .manage(codex_mcp::Cache::default())
         .manage(claude_mcp::Known::default())
         .manage(Inputs::default())
@@ -1321,6 +1325,13 @@ pub fn run() {
     builder
         // 맥: 창을 닫아도 앱은 남아 하던 일을 계속한다. 끄는 것은 Cmd+Q다. 윈도우는 닫으면 끈다(작업 중이면 묻는다).
         .on_window_event(|window, event| {
+            if window.label() == "main"
+                && (matches!(event, tauri::WindowEvent::CloseRequested { .. })
+                    || (matches!(event, tauri::WindowEvent::Resized(_))
+                        && window.is_minimized().unwrap_or(false)))
+            {
+                window.state::<ocu::session::Control>().close();
+            }
             // 시험 창은 사용자가 옮겨 둔 자리를 기억한다. 다음 시험도 그 자리에 뜬다.
             #[cfg(feature = "e2e")]
             // 화면마다 배율이 달라도 같은 자리에 오도록 논리 좌표로 적는다.
@@ -1421,6 +1432,12 @@ pub fn run() {
             notify_settings_open,
             ocu::ocu_permissions,
             ocu::ocu_settings_open,
+            ocu::session::ocu_setting,
+            ocu::session::ocu_request,
+            ocu::session::ocu_pending,
+            ocu::session::ocu_answer,
+            ocu::session::ocu_step,
+            ocu::session::ocu_end,
             e2e_notices,
             e2e_notice_tap,
             window_theme,

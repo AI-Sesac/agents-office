@@ -212,6 +212,7 @@ test.beforeEach(async ({ tauriPage: p }) => {
     restore: await keep(p, 'office.side.rail'),
     restoreOffice: await keep(p, 'office.mini.folded'),
     restoreRoles: await keep(p, 'office.roles.folded'),
+    restoreOcuGuide: await keep(p, 'office.ocu.guide'),
   });
   await p.evaluate(`(localStorage.setItem('${langKey}', 'ko'), ${langChanged})`);
   if (folded) await p.evaluate("(document.getElementById('side-rail').click(), true)");
@@ -231,6 +232,7 @@ export async function restorePaneState(p, { restoreLang = true } = {}) {
     await saved.restore();
     await saved.restoreOffice();
     await saved.restoreRoles();
+    await saved.restoreOcuGuide();
     sideState.delete(p);
   }
 }

@@ -1,6 +1,6 @@
 import { lang, savedLang, setLang, type LangChoice } from "../../i18n/lang";
 import { useT } from "../../hooks/useT";
-import { OcuPermissionsPanel } from "./OcuPermissionsPanel";
+import { ComputerUse, OcuPermissionsPanel } from "./OcuPermissionsPanel";
 import { Licenses } from "./Licenses";
 import { McpGroup } from "./McpGroup";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
@@ -205,6 +205,7 @@ function ControlSettings({ backend, codexPending, onHooks, onMcp, mcpAis, onHook
     backend.browserStatus().then(setStatus).catch(() => setLine({ text: "browserReadFailed", failed: true }));
   }, [backend]);
 
+  const [computer, setComputer] = useState<boolean>();
   const beforeClaude = useRef<boolean | null>(null);
   useEffect(() => {
     if (beforeClaude.current !== null && claudeHooks !== null && beforeClaude.current !== claudeHooks) onHooks("claude", claudeHooks);
@@ -253,11 +254,12 @@ function ControlSettings({ backend, codexPending, onHooks, onMcp, mcpAis, onHook
               : null} />
         </div>
       </section>
+      <ComputerUse backend={backend} on={computer} setOn={setComputer} />
       <section aria-labelledby="settings-mcp-title">
         <h3 id="settings-mcp-title">{t.mcpTitle}</h3>
         <p className="settings-desc">{t.mcpDesc}</p>
         <McpGroup id="settings-mcp-claude" ai="claude" hooks={claudeHooks} backend={backend} ready={mcpAis.includes("claude")} onMcp={onMcp} />
-        <McpGroup id="settings-mcp-codex" ai="codex" hooks={codexHooks} backend={backend} ready={mcpAis.includes("codex")} onMcp={onMcp} />
+        <McpGroup computer={computer} id="settings-mcp-codex" ai="codex" hooks={codexHooks} backend={backend} ready={mcpAis.includes("codex")} onMcp={onMcp} />
       </section>
     </>
   );

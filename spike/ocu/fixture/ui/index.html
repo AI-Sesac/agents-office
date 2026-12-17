@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><style>body,input,button{font:18px system-ui}input,button{width:240px;margin:5px}#store,#reopen{width:112px}</style>
+<div id="tag"></div><button id="press">Test</button><br><input aria-label="Memo" id="memo"><br>
+<button id="store">Save</button><button id="reopen">Reopen</button><div id="stat"></div>
+<script>
+const id=location.search.slice(1);tag.textContent="Probe "+id;
+let n=0, r=0, saves=0, opens=0;
+function report() {
+  const data=[id,n,r,memo.value];
+  if (saves || opens) data.push(saves,opens);
+  stat.textContent="Done "+n+" R"+r+(saves ? " Saved" : "");
+  window.__TAURI__.core.invoke("save",{data:JSON.stringify(data)});
+}
+press.onclick=()=>{n++;r=Math.floor(Math.random()*90000+10000);report()};
+store.onclick=()=>{sessionStorage.setItem(id,memo.value);memo.value="";saves++;report()};
+reopen.onclick=()=>{memo.value=sessionStorage.getItem(id)??"";opens++;report()};
+memo.oninput=report;
+report();
+</script>

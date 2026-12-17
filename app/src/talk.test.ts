@@ -1,3 +1,4 @@
+import { finalAppReply, parseApp } from "./talk/ocu";
 import { doing } from "./chatview";
 import { describe, expect, it, vi } from "vitest";
 import L from "./ai/claude.lines.json";
@@ -2832,5 +2833,198 @@ describe("잠복 동작 H1~H3", () => {
     expect(backend.runs).toHaveLength(2);
     expect(await backend.getSession(room.id, "claude", "lead")).toBe(SID);
     expect(await bodies()).toEqual(["user:처음", "ai:파랑\n1 2 3 4 5"]);
+  });
+});
+
+
+describe("창 제어", () => {
+  const start = '<office_app>{"op":"read","scope":"control","purpose":"시험 메모 확인","find":["메모"]}</office_app>';
+  const set = '<office_app>{"op":"set","element":5,"value":"입력 시험용"}</office_app>';
+  const choice = { app: "demo", title: "로컬 전용 제목", path: "/private/app", pid: 123, window: 4, bounds: [1, 2, 3, 4] };
+  it("코덱스의 별도 진행 안내만 제외하고 다른 명령이 섞인 응답은 분리하지 않는다", () => {
+    expect(finalAppReply(["확인하겠습니다.", start])).toBe(start);
+    expect(finalAppReply(["`Test` 버튼을 확인하겠습니다.", "승인을 요청합니다.", start])).toBe(start);
+    for (const before of ["<keys>입력</keys>", start, "```", "<browser>open</browser>"])
+      expect(finalAppReply([before, start])).toBeUndefined();
+    expect(finalAppReply(["예시 " + start])).toBeUndefined();
+  });
+  async function desktop(replies: string[], team = false) {
+    const target: Room = { ...room, mode: team ? "team" : "solo" };
+    const state = await setup(scripted(replies), target);
+    const { backend, talk } = state;
+    backend.ocuSetting = async () => true;
+    let id = 0;
+    const offer = vi.spyOn(backend, "ocuRequest").mockImplementation(async () => ({ id: ++id, choices: [choice] }));
+    const approve = vi.spyOn(backend, "ocuAnswer").mockResolvedValue();
+    const end = vi.spyOn(backend, "ocuEnd");
+    const step = vi.spyOn(backend, "ocuStep").mockResolvedValue("5 field #0\n");
+    const done = talk.say(target, "창에서 확인");
+    const answer = async (id: number, choice: number | null = 0, visual = false) => {
+      const card = () => [talk.state("r").live, talk.state("r").work].find(l => l?.ocu?.id === id)?.ocu;
+      await vi.waitFor(() => expect(card()?.phase).toBe("ask"));
+      card()!.answer(choice, visual);
+    };
+    return { ...state, offer, approve, end, step, done, answer };
+  }
+
+  it("승인 전 실행하지 않고 설정과 한글 입력값을 기록에 남기지 않는다", async () => {
+    const { backend, done, answer, step, approve, end, bodies, seen } = await desktop([start, set, "확인했습니다."]);
+    await vi.waitFor(() => expect(backend.runs.length).toBe(1));
+    expect(step).not.toHaveBeenCalled();
+    await answer(1);
+    await done;
+    expect(approve).toHaveBeenCalledExactlyOnceWith(1, 0);
+    expect(step).toHaveBeenNthCalledWith(2, 1, 1, { op: "set", element: 5, value: "입력 시험용" }, ["메모", "입력 시험용"]);
+    expect(end).toHaveBeenCalledWith(1);
+    expect(await bodies()).toEqual(["user:창에서 확인", "ai:확인했습니다."]);
+    expect(seen.join()).not.toContain("입력 시험용");
+    expect(backend.runs.map(run => run.prompt).join()).not.toContain(choice.title);
+    expect(backend.runs[1].prompt).toContain('#0 "메모" 포함 요소 = 5 field');
+  });
+
+  it("같은 창의 사진 전송을 별도 승인한 뒤에만 좌표를 전달한다", async () => {
+    const point = '<office_app>{"op":"point","x":500,"y":101}</office_app>';
+    const { done, answer, approve, step, bodies, backend, end } = await desktop([start, point, "확인"]);
+    step.mockRejectedValueOnce("ocu_visual_offer").mockResolvedValueOnce("Office-window-a.png").mockResolvedValueOnce("Office-window-b.png");
+    await answer(1);
+    await answer(1);
+    await done;
+    expect(approve.mock.calls).toEqual([[1, 0], [1, 0, true]]);
+    expect(step).toHaveBeenLastCalledWith(1, 1, { op: "point", x: 500, y: 101 }, ["메모"]);
+    expect(backend.runs[1].prompt).toContain("Office-window-a.png");
+    expect(backend.runs[1].prompt).toContain('"select":"all"');
+    expect(backend.runs[1].prompt).toContain('"canvas":true,"dragTo"');
+    expect(backend.runs[1].prompt).toContain("계산 과정, 설명, 코드 블록 없이");
+    expect(() => parseApp("x=500, y=101입니다.\n\n" + point)).toThrow();
+    expect(backend.runs[2].prompt).toContain("Office-window-b.png");
+    expect(backend.runs[2].prompt).toContain("중간 확인 결과나 진행 안내도 쓰지 않는다.");
+    expect(await bodies()).toEqual(["user:창에서 확인", "ai:확인"]);
+    expect(end).toHaveBeenCalledWith(1);
+  });
+
+  it("사진 전송을 거절하면 추가 실행 없이 끝낸다", async () => {
+    const { done, answer, approve, step, backend, end } = await desktop([start]);
+    step.mockRejectedValueOnce("ocu_visual_offer");
+    await answer(1);
+    await answer(1, null);
+    await done;
+    expect(approve.mock.calls).toEqual([[1, 0]]);
+    expect(step).toHaveBeenCalledTimes(1);
+    expect(backend.runs).toHaveLength(1);
+    expect(end).toHaveBeenCalledWith(1);
+  });
+
+  it("범위 밖 좌표와 제어 문자가 있는 입력을 거절한다", () => {
+    const canvas = {op:"point", x:320, y:320, canvas:true};
+    expect(parseApp("<office_app>" + JSON.stringify(canvas) + "</office_app>")).toEqual(canvas);
+    for (const extra of [{canvas:true,dragTo:[800,400]}, {select:"all"}, {select:[0,3]}]) {
+      const action = {op:"point", x:0, y:999, ...extra};
+      expect(parseApp("<office_app>" + JSON.stringify(action) + "</office_app>")).toEqual(action);
+    }
+    for (const extra of [{x:-1}, {y:1000}, {x:0.3}, {value:"글\n"}, {element:3}, {canvas:1}, {canvas:true,value:"글"},
+      {dragTo:[5,5]}, {canvas:true,dragTo:[0,999]}, {canvas:true,dragTo:[0,1000]}, {select:[5,5]}, {select:[2,1]},
+      {select:[0,1,2]}, {select:[0,65536]}, {select:"all",value:"글"}, {canvas:true,select:"all"}, {key:"ctrl+a"}]) {
+      const data = JSON.stringify({op:"point", x:0, y:999, ...extra});
+      expect(() => parseApp("<office_app>" + data + "</office_app>")).toThrow();
+    }
+  });
+
+  it("팀장의 화면 확인 뒤 설계 담당은 별도 창 승인을 요청한다", async () => {
+    const view = start.replace("control", "view");
+    const { done, answer, offer, approve, step, backend } = await desktop([
+      view, '확인했습니다.\n<handoff to="design">결과 확인</handoff>', view, "확인", "끝",
+    ], true);
+    step.mockResolvedValueOnce("Office-window-lead.png");
+    await answer(1, 0, true);
+    await answer(2);
+    await done;
+    expect(backend.runs[1].prompt).toContain('<handoff to="design">');
+    expect(offer.mock.calls.map(([owner]) => owner.role)).toEqual(["lead", "design"]);
+    expect(approve.mock.calls).toEqual([[1, 0, true], [2, 0]]);
+  });
+
+  it("만들기의 사진 승인과 파일명을 검토에 넘기지 않는다", async () => {
+    const { done, answer, approve, step, backend } = await desktop([
+      '<handoff to="build">구현</handoff>', start, "완료", start.replace("control", "view"), "<verdict>pass</verdict>", "끝",
+    ], true);
+    step.mockResolvedValueOnce("Office-window-build.png");
+    await answer(1, 0, true);
+    await answer(2);
+    await done;
+    expect(approve.mock.calls).toEqual([[1, 0, true], [2, 0]]);
+    expect(backend.runs[2].prompt).toContain("Office-window-build.png");
+    expect(backend.runs.slice(3).map(r => r.prompt).join()).not.toContain("Office-window-build.png");
+  });
+
+  it("팀장, 설계, 만들기, 검토는 각각 새 승인을 받는다", async () => {
+    const { done, answer, offer, step, backend } = await desktop([start, `<handoff to="design">설계 ${start}</handoff>`, start, '설계 완료', '<handoff to="build">구현</handoff>', start, '만들기 완료', start, '<verdict>pass</verdict>', '끝'], true);
+    for (let i = 1; i <= 4; i++) await answer(i);
+    await done;
+    expect(offer.mock.calls.map(([o]) => o.role)).toEqual(["lead", "design", "build", "review"]);
+    expect(backend.runs[0].prompt).toContain("[오피스 팀장 알림]");
+    expect(backend.runs[0].prompt).toContain('"scope":"view","find":["찾을 문구"]');
+    expect(backend.runs[1].prompt).toContain("창에서 확인");
+    expect(backend.runs[1].prompt).toContain("담당자는 별도로 창 승인을 받는다");
+    expect(step.mock.calls.map(([id]) => id)).toEqual([1, 2, 3, 4]);
+  });
+
+  it("창 저장 후 검토가 실패해도 만들기를 자동으로 반복하지 않는다", async () => {
+    const { done, answer, backend, step } = await desktop(['<handoff to="build">저장</handoff>', start, set, "저장", "<verdict>fix</verdict>", "완료하지 못했습니다."], true);
+    await answer(1);
+    await done;
+    expect(backend.runs[4].prompt).toContain("[팀장이 만들기에게 맡긴 일]");
+    expect(backend.runs[4].prompt).toContain('첫 답은 <office_app>{"op":"read","purpose":"작업 결과 확인","scope":"view"');
+    expect(backend.runs[5].prompt).toContain("[검토 결과: 고칠 것이 남음]");
+    expect(step).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["거절", "멈추기", "권한 회수"])("승인 대기 중 %s", async reason => {
+    const { done, answer, step, end, talk } = await desktop([start]);
+    if (reason === "거절") await answer(1, null);
+    else if (reason === "멈추기") {
+      await vi.waitFor(() => expect(talk.state("r").live?.ocu).toBeDefined());
+      await talk.stopApp("r", "lead");
+    }
+    await done;
+    expect(step).not.toHaveBeenCalled();
+    expect(end).toHaveBeenCalledWith(1);
+    expect(talk.isBusy("r")).toBe(false);
+  });
+
+  it.each([start + start, start + "<keys>abc</keys>", "> " + start, set, "<browser>open</browser>" + start, start.replace("find", "script")])("혼합, 인용, 잘못된 요청은 거절 %s", async raw => {
+    const { done, step, offer } = await desktop([raw]);
+    await done;
+    expect(step).not.toHaveBeenCalled();
+    expect(offer).not.toHaveBeenCalled();
+  });
+
+  it("입력 직후 같은 창을 다시 읽어도 재승인하거나 입력을 반복하지 않는다", async () => {
+    const read = start.replace("control", "view").replace("메모", "결과");
+    const { answer, approve, done, step } = await desktop([start, set, read, "확인했습니다."]);
+    await answer(1);
+    await done;
+    expect(approve).toHaveBeenCalledOnce();
+    expect(step.mock.calls.map(([, , a]) => a.op)).toEqual(["read", "set", "read"]);
+  });
+
+  it("창에 접근성 요소가 없으면 입력하지 않고 지원 한계를 알린다", async () => {
+    const { done, answer, step, backend, bodies, end } = await desktop([start, set]);
+    step.mockRejectedValueOnce("ocu_empty_tree");
+    await answer(1);
+    await done;
+    expect(step.mock.calls.map(([, , a]) => a.op)).toEqual(["read"]);
+    expect(backend.runs).toHaveLength(1);
+    expect(end).toHaveBeenCalledWith(1);
+    expect((await bodies()).at(-1)).toContain("확인할 수 있는 버튼이나 입력칸, 글이 없습니다");
+  });
+
+  it("조작 결과 불명 시 입력이나 AI 요청을 반복하지 않는다", async () => {
+    const { done, answer, step, backend, bodies } = await desktop([start, set]);
+    step.mockResolvedValueOnce("5 field #0\n").mockRejectedValueOnce("ocu_unknown");
+    await answer(1);
+    await done;
+    expect(backend.runs).toHaveLength(2);
+    expect(step).toHaveBeenCalledTimes(2);
+    expect((await bodies()).at(-1)).toContain("반복하지 않았습니다");
   });
 });

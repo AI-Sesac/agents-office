@@ -1,0 +1,36 @@
+<!DOCTYPE html><meta charset="utf-8">
+<style>
+body{margin:0}canvas,input{position:absolute;left:20px;width:285px;box-sizing:border-box}
+canvas{top:16px;height:92px}input{top:120px;height:42px;font:18px sans-serif;caret-color:transparent}div{position:absolute;top:170px}
+</style>
+<canvas aria-hidden="true" width="285" height="92" id="pad"></canvas>
+<input id="memo" aria-label="Memo" value="sample123"><div id="output"></div>
+<script>
+const id=location.search.slice(1), ctx=pad.getContext("2d");
+if(id==="B") memo.value="가나다라마바123";
+const s={id,down:false,point:[30,30],moves:0,commit:0,keys:0};
+let queue=Promise.resolve();
+function render(){
+  ctx.fillStyle="#164974"; ctx.fillRect(0,0,285,92);
+  ctx.fillStyle="orange"; ctx.fillRect(s.point[0]-13,s.point[1]-13,26,26);
+  s.selection=[memo.selectionStart,memo.selectionEnd];
+  s.text=memo.value;
+  output.innerText=id+" Drop "+s.commit+" Position "+s.point+" Selection "+s.selection;
+  const data=JSON.stringify(s);
+  queue=queue.then(()=>window.__TAURI__.core.invoke("save",{data}));
+}
+pad.onpointerdown=e=>{s.down=true;pad.setPointerCapture(e.pointerId);render()};
+pad.onpointermove=e=>{
+  if(!s.down)return;
+  s.buttons=e.buttons;
+  const pressed=location.hash==="#capture" ? pad.hasPointerCapture(e.pointerId) : e.buttons===1;
+  if(pressed){s.moves++;s.point=[e.offsetX,e.offsetY];render()}
+};
+pad.onpointerup=()=>{if(s.down)s.commit++;s.down=false;render()};
+pad.onpointercancel=pad.onlostpointercapture=()=>{s.down=false;render()};
+window.onkeydown=()=>{s.keys++;render()};
+document.onselectionchange=memo.onselect=memo.oninput=render;
+render();
+// WebKit에서 접근성으로 선택하면 selectionchange가 생략되기도 한다.
+setInterval(()=>{if(s.selection[0]!==memo.selectionStart || s.selection[1]!==memo.selectionEnd) render()},50);
+</script>

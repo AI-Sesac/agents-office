@@ -4,6 +4,11 @@ import { test, expect, inv, keep, keepSize, shortcut, DATA, setText, createRoom,
 
 const tabs = [['theme', '테마'], ['size', '글자 크기'], ['lang', '언어'], ['update', '업데이트'], ['newroom', '새 방'], ['allow', '권한'], ['notify', '알림'], ['control', '제어'], ['licenses', '오픈소스'], ['privacy', '개인정보']];
 
+const refreshUntil = (p, label) => p.waitForFunction(`(() => {
+  if (document.querySelector('${codexHook}')?.getAttribute('aria-label') === ${JSON.stringify(label)}) return true;
+  window.dispatchEvent(new Event('focus'));
+  return false;
+})()`);
 const codexHook = '#settings-hooks-codex';
 const codexNote = '#settings-hooks-codex-note';
 const approvalNeeded = '코덱스 (승인 필요)';
@@ -99,7 +104,7 @@ const noScroll = async (p, label, tab, percent = 100) => {
   expect(layout, `${label} 닫기 위치와 본문 줄맞춤`).toEqual({
     fits: true, closeInCorner: true, bodyAligned: true, below: true, switchesAligned: true, buttonsAligned: true,
   });
-  const sectionCount = { update: 3, newroom: 2, notify: 2, control: 3 }[tab];
+  const sectionCount = { update: 3, newroom: 2, notify: 2, control: 4 }[tab];
   // WebKit은 확대·축소 시 테두리를 화면 픽셀에 맞춰 반올림한다.
   if (sectionCount && percent === 100) {
     expect(await p.evaluate(`[...document.querySelectorAll('#settings-body > section + section')]
@@ -716,11 +721,6 @@ test('코덱스 훅이 승인 전이면 승인 필요를 보이고, 창으로 �
   const initialHooks = (await inv(p, 'hooks_get', { ai: 'codex' })).ok;
   const codex = p.locator(codexHook);
   const note = p.locator(codexNote);
-  const refreshUntil = (label) => p.waitForFunction(`(() => {
-    if (document.querySelector('${codexHook}')?.getAttribute('aria-label') === ${JSON.stringify(label)}) return true;
-    window.dispatchEvent(new Event('focus'));
-    return false;
-  })()`);
   try {
     await inv(p, 'hooks_set', { ai: 'codex', on: true });
     await open(p);
@@ -786,7 +786,7 @@ test('코덱스 훅이 승인 전이면 승인 필요를 보이고, 창으로 �
     await expect(codex).toHaveAttribute('aria-label', approvalNeeded);
 
     fs.renameSync(hooksPath, offPath);
-    await refreshUntil('코덱스');
+    await refreshUntil(p, '코덱스');
     expect(await p.count(codexNote)).toBe(0);
     expect(await p.count('[data-alert]')).toBe(0);
 
@@ -977,7 +977,8 @@ test('MCP 서버가 로그인을 기다리거나 연결에 실패하면 톱니�
       await p.waitForFunction("document.documentElement.dataset.palette === 'solarized-dark'");
     }
     await p.click('#settings-tab-control');
-    await expect(p.locator(codexHook)).toHaveAttribute('aria-label', '코덱스');
+    // 방금 옮긴 hooks.json이 비동기 확인에 반영될 때까지 기다린다.
+    await refreshUntil(p, '코덱스');
     await alerts(3);
     await checkRow('codex', '로그인 필요');
     await expect(p.locator('#settings-tab-control[data-alert] .alert-dot')).toHaveAttribute('aria-label', label);
@@ -1101,6 +1102,22 @@ test('오픈소스에서 출처와 고지를 열고 이름과 라이선스로 �
   } finally {
     await p.click('#settings-close');
   }
+});
+
+test('컴퓨터 사용은 제어 탭에서 직접 켜고 끈다', async ({ tauriPage: p }) => {
+  const id = '#settings-ocu-enable';
+  const state = value => p.waitForFunction(`document.querySelector('${id}:enabled')?.getAttribute('aria-checked') === '${value}'`);
+  await open(p);
+  await p.click('#settings-tab-control');
+  await state(false);
+  await p.click(id);
+  await state(true);
+  await p.click('#settings-tab-allow');
+  await p.click('#settings-tab-control');
+  await state(true);
+  await p.click(id);
+  await state(false);
+  await p.click('#settings-close');
 });
 
 test('맥 앱 제어 권한은 확인 버튼을 눌러야 읽고 두 권한과 도움말을 언어에 맞게 표시한다', async ({ tauriPage: p }) => {

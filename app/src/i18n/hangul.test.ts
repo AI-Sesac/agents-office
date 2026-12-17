@@ -11,6 +11,7 @@ const prompts: Record<string, readonly string[]> = {
   "confirm.ts": ["CONFIRM_RULE", "resultPrompt"], // 모델에 넘기는 확인 카드 규칙과 결과
   "ref.ts": ["said", "who", "refNotes"], // 모델 프롬프트에 인용하는 대화
   "reply.ts": ["withReply"], // 모델에 인용하는 답글
+  "talk/ocu.ts": ["APP_RULE", "TEAM_APP_REMINDER", "appStep"], // 모델이 받는 앱 제어 규칙과 관찰 결과
   "talk.ts": ["workNote", "pastFor"], // 모델에 넘기는 진행 상태와 앞선 대화
   "team.ts": ["PERMISSION_RULE", "BLOCKED_RULE", "REPORT_RULE", "NEXT_RULE", "SOLO", "TEAM", "INSTRUCTIONS", "instructionLanguageLine", "blockedNote", "changeNote", "PROMPTS"], // 역할 지시와 역할 간 전달
   "terminal.ts": ["label", "termNote", "TERMINAL_RULE", "TERMINAL_REMINDER", "keysResult"], // 모델이 읽는 터미널 규칙과 보고

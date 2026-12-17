@@ -4,7 +4,7 @@ import type { Handoff } from "../team";
 
 /** 지금 답하고 있는 AI. text는 지금까지 흘러나온 글, tool은 마지막으로 쓴 도구, detail은 그 대상. began은 이 역할이 일을 받은 때(밀리초). */
 /** retry: CLI가 서버 오류나 연결 문제로 스스로 다시 시도하는 중이면 몇 번째인지. 글이나 도구가 다시 오면 지운다. */
-export type Live = { runId: string; ai: Ai; role: Role; text: string; tool: string | null; detail: string | null; began: number; hook?: boolean; retry?: { attempt: number; max: number; network: boolean; code?: number } | null };
+export type Live = { ocu?: import("./ocu").Approval; runId: string; ai: Ai; role: Role; text: string; tool: string | null; detail: string | null; began: number; hook?: boolean; retry?: { attempt: number; max: number; network: boolean; code?: number } | null };
 /** 답을 받지 못한 까닭. server: AI 쪽 서버의 오류. network: 서버에 닿지 못했다. failed: 그 밖(까닭을 모른다). */
 export type Problem = "auth" | "verify" | "limit" | "server" | "network" | "model" | "hook" | "readDenied" | "denied" | "mcp" | "mcpTimeout" | "save" | "failed";
 /**
@@ -30,7 +30,7 @@ export type Inbox = { first: string; request: string; images: string[]; depth: n
 export type Queued = { id: string; body: string; attachments: string[]; replyTo: string | null; next?: boolean; saveFailed?: boolean };
 
 /** 한 역할이 한 번 답한 것. raw에는 앱이 읽는 넘기기와 판정이 들어 있고, text는 화면에 남은 글이다. */
-export type Said = { raw: string; text: string; blocked: string };
+export type Said = { raw: string; text: string; blocked: string; desktop: boolean };
 /** "먼저 보내기": 지금 답하는 역할이 끝나면 남은 넘기기를 건너뛴다. */
 export class Steer extends Error {}
 export class Stop extends Error {

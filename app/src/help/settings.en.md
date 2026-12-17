@@ -33,7 +33,7 @@ Choose **System**, Korean, or **English**. With **System**, the app is shown in 
 
 **Always allow** shows the commands and sites you always allowed on confirmation cards, grouped by room. Sites appear as "Site: " followed by the address. Select **Revoke** to remove only that item in that room, or **Revoke all** to remove all items in every room. Revoked items are asked again with a confirmation card. If nothing is always allowed, "None" appears.
 
-On Mac, use **Mac app control permissions** to check a separate installation of Open Computer Use. **Check permissions** verifies its signature and starts the helper. **Accessibility** allows reading and interacting with controls. **Screen & System Audio Recording** allows screen capture. Select **Open settings** to change access for Open Computer Use yourself. If your Mac asks you to reopen the app, do so and select **Check again**. This check does not give rooms or AI tools access to your apps.
+On macOS 14 or later, open **Mac app control permissions** and select **Check permissions**. The bundled Open Computer Use checks Accessibility and screen recording. Use **Open Settings** for each permission and enable **Agent Office**. Reopen the app if requested, then check again. macOS access is separate from approval for a particular window.
 
 ## Notifications
 
@@ -54,6 +54,15 @@ If a new version is available, the new version number and an **Update** button a
 
 ## Control
 
+- **Computer use** starts off. Turn it on to ask Claude, Codex or Gemini to inspect an open app from a chat or team task. Open a test window, then ask it to enter a sample note and check the result. On Windows, unlock the desktop and use a window running without administrator rights.
+- While computer use is on, new Codex turns in Agent Office temporarily exclude `cua_repl`. Turning it off restores the saved preference. This leaves Codex outside Agent Office unchanged.
+- **How does computer use work?** opens on the first request. You can expand it again on any approval card.
+- Check the room, role, purpose and requested access. Pick a window by its title, process and position. **View** checks for text and controls. **View and control** can click buttons or set a field. Choose **Allow for this task** or **Decline** within 90 seconds. Each role asks separately.
+- If the app draws its own controls, select **Use visual control**. Agent Office also offers this when it finds no controls. Hide sensitive content before selecting **Allow screenshots**. The AI sees the entire selected window and can click or type only with control access. Images are temporarily saved in the room folder and may remain with the AI service. If the window changes before a click, the action stops.
+- With visual control and permission to act, the AI can select all or part of the text in supported fields on Mac and in Windows Tauri apps. On Mac, keep the selected window in front. Try “Select the last three characters in the field.” Selection leaves the text unchanged.
+- In Windows Tauri apps, the AI can enter one line in an empty field. It can also click a canvas.
+- On Mac and in Windows Tauri apps, you can request a straight drag within one canvas. On Mac, keep the window in front. Some apps register a press without moving the item. Describe the start and end points and keep the path visible. The AI may miss the target. Stopping a drag may drop the item partway.
+- One approved task runs at a time for up to five minutes and six steps. **Stop** works from any room. Switching to a different app, minimizing Agent Office or turning the feature off can interrupt control. Check any changes before retrying.
 - **Browser**: Turn on the switch to let AIs open and inspect web pages themselves. They open the web pages they are building, click, type, and capture the screen to attach to the conversation. This is on at first. Turn off the switch if you do not want it. Supported browsers are Chrome, Edge, and Brave. If two or more are installed, choose one from the list. If none is installed, **Get Chrome** appears.
 - **Open window**: Opens the AI browser window. If a site the AI will open requires login, log in yourself in this window first. This window runs separately from the browser you normally use, so it does not use or touch the login data in your usual browser. You cannot select it while Browser is off.
 - **Login data**: In the row below Browser. The AI browser window stores login data separately. Select **Delete**, then select **Delete** again in the confirmation window, to close the AI browser window and delete all login data stored so far. You will need to log in again next time.

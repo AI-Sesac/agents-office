@@ -1,0 +1,24 @@
+<!DOCTYPE html><meta charset="utf-8">
+<style>
+body{margin:0}canvas,input{position:absolute;left:20px;width:285px;box-sizing:border-box}
+canvas{top:16px;height:80px}input{top:116px;height:42px;font:18px sans-serif;caret-color:transparent}div{position:absolute;top:176px}
+</style>
+<canvas aria-hidden="true" width="285" height="80" id="pad"></canvas>
+<input id="memo" aria-label="Memo"><div id="output"></div>
+<script>
+const id=location.search.slice(1), ctx=pad.getContext("2d");
+let clicks=0, x=-1, y=-1, events=0;
+function report() {
+  ctx.fillStyle=clicks?"#238060":"#2944a0";
+  ctx.fillRect(0,0,285,80);
+  ctx.font="20px sans-serif";
+  ctx.fillStyle="white";
+  ctx.fillText(id+" Canvas "+clicks,15,45);
+  const data=JSON.stringify([id,clicks,x,y,memo.value,events]);
+  output.innerText=data;
+  window.__TAURI__.core.invoke("save",{data});
+}
+pad.onclick=e=>{clicks++;x=e.offsetX;y=e.offsetY;report()};
+memo.oninput=()=>{events++;report()};
+report();
+</script>

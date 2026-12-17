@@ -1,3 +1,4 @@
+import { APP_RULE, MAX_APP_STEPS, TEAM_APP_REMINDER, appError, appStep, hasApp } from "./talk/ocu";
 import { tr } from "./i18n/lang";
 import { ko } from "./i18n/ko";
 import type { Backend } from "./backend";
@@ -11,7 +12,7 @@ import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
 import { extractUrls, formatPages } from "./web";
 import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
-import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, instructionLanguageLine, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp } from "./team";
+import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, instructionLanguageLine, parseHandoff, parseNext, parseVerdict, promisedHandoff, stripAppExamples, visible, type FileStamp } from "./team";
 import { Steer, Stop, type Blocked, type Inbox, type Job, type Lane, type Live, type Problem, type Queued, type Said, type TalkState, type Waiting } from "./talk/types";
 import { problemOf } from "./talk/outcome";
 import { createTurn } from "./talk/turn";
@@ -260,7 +261,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
   });
 
   /** 역할 하나에게 말을 건네고 답을 받아 남긴다. 받지 못하면 Stop을 던진다. */
-  async function ask(room: Room, role: Role, prompt: string, images: string[] = []): Promise<Said> {
+  async function ask(room: Room, role: Role, prompt: string, images: string[] = [], original = ""): Promise<Said> {
     // 바로 보낼 말이 있으면 팀장을 더 띄우지 않는다. 지금까지 남은 말은 그대로 둔다.
     if (role === "lead" && steering.has(room.id)) throw new Steer();
     const live = newLive(room, role);
@@ -280,7 +281,9 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 팀장에게는 뒤에서 도는 작업의 진행을 붙인다. 사용자가 중간에 바꾸라고 하면 이것을 보고 판단한다.
     if (role === "lead" && !solo) prompt = workNote(room.id) + prompt;
     // 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
-    const instruction = solo ? SOLO_INSTRUCTION(browser) : INSTRUCTIONS(role, browser);
+    const apps = room.kind !== "sample" && await backend.ocuSetting().catch(() => false);
+    if (apps && original) prompt = join([TEAM_APP_REMINDER, prompt]);
+    const instruction = (solo ? SOLO_INSTRUCTION(browser) : INSTRUCTIONS(role, browser)) + (apps ? APP_RULE : "");
     const rules = stamp(instruction);
     const languageLine = instructionLanguageLine();
     const first = (text: string) => `${instruction}\n\n---\n\n${past}${text}`;
@@ -320,40 +323,59 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const earlier: string[] = [];
     let lastShot: string | undefined;
     let releaseBrowser: (() => void) | undefined;
+    const desktop = hasApp(stripAppExamples(r.raw));
     try {
-      for (let round = 0; browser && round < MAX_BROWSER_ROUNDS && r.ok && !stopped.has(stop); round++) {
-        const steps = parseBrowser(r.raw);
-        if (!steps.length) break;
-        const worker = tab.workBrowser.get(room.id);
-        let notes: string[];
-        let look: BrowserLook | undefined;
-        if (role === "lead" && worker) {
-          notes = [`지금 ${ko.names[worker]} 작업에서 브라우저를 쓰고 있습니다.`];
-        } else {
-          if (role === "lead") {
-            if (!releaseBrowser) {
-              tab.leadBrowser.set(room.id, new Promise<void>((resolve) => { releaseBrowser = resolve; }));
-            }
-          } else {
-            // 작업이 먼저 쓴 탭은 일이 끝날 때까지 팀장이 조작하지 않는다.
-            for (const waiting of tab.waitForLead(room.id, stop)) await waiting;
-            if (stopped.has(stop)) break;
-            tab.workBrowser.set(room.id, role);
+      for (let round = 0; r.ok && !stopped.has(stop); round++) {
+        r.raw = stripAppExamples(r.raw);
+        let result: string;
+        let pictures: string[] = [];
+        if (hasApp(r.raw)) {
+          try {
+            if (!apps) throw "ocu_off";
+            if (!desktop || round >= MAX_APP_STEPS) throw "ocu_limit";
+            result = await appStep(backend, room, live, r.raw, round, () => onChange(room.id, "live"), () => stopped.has(stop), pictures);
+            if (original && r.session) result = join([original, result]);
+          } catch (reason) {
+            await appNote(room.id, appError(reason));
+            onChange(room.id, "log");
+            throw new Stop(null);
           }
-          ({ notes, look } = await tab.browseBatch(room, role, live, steps, stop));
+        } else {
+          if (desktop || !browser || round >= MAX_BROWSER_ROUNDS) break;
+          const steps = parseBrowser(r.raw);
+          if (!steps.length) break;
+          const worker = tab.workBrowser.get(room.id);
+          let notes: string[];
+          let look: BrowserLook | undefined;
+          if (role === "lead" && worker) {
+            notes = [`지금 ${ko.names[worker]} 작업에서 브라우저를 쓰고 있습니다.`];
+          } else {
+            if (role === "lead") {
+              if (!releaseBrowser) {
+                tab.leadBrowser.set(room.id, new Promise<void>((resolve) => { releaseBrowser = resolve; }));
+              }
+            } else {
+              // 작업이 먼저 쓴 탭은 일이 끝날 때까지 팀장이 조작하지 않는다.
+              for (const waiting of tab.waitForLead(room.id, stop)) await waiting;
+              if (stopped.has(stop)) break;
+              tab.workBrowser.set(room.id, role);
+            }
+            ({ notes, look } = await tab.browseBatch(room, role, live, steps, stop));
+          }
+          if (stopped.has(stop)) break;
+          if (look?.shot) lastShot = `첨부/브라우저/${fileName(look.shot)}`;
+          earlier.push(visible(r.raw));
+          result = formatBrowserResult(notes, look, look?.shot ? lastShot : undefined, round + 1 === MAX_BROWSER_ROUNDS);
+          pictures = look?.shot ? [look.shot] : [];
         }
         if (stopped.has(stop)) break;
-        if (look?.shot) lastShot = `첨부/브라우저/${fileName(look.shot)}`;
-        earlier.push(visible(r.raw));
-        const result = formatBrowserResult(notes, look, look?.shot ? lastShot : undefined, round + 1 === MAX_BROWSER_ROUNDS);
-        const pictures = look?.shot ? [look.shot] : [];
         const session = r.session;
         const nextTurn = (text: string, sid: string | null) => {
           set(room.id, { [laneOf(role)]: Object.assign(live, { runId: crypto.randomUUID(), text: join(earlier), tool: null, detail: null }) });
           return turn(room, role, text, sid, live, pictures, used);
         };
         const blocked = r.blocked;
-        const context = join([prompt, join(earlier), result]);
+        const context = join([prompt, join(earlier), desktop ? r.raw : "", result]);
         r = await nextTurn(session ? result : first(context), session);
         if (session && r.lost && !stopped.has(stop)) {
           await backend.setSession(room.id, ai, role, null);
@@ -364,11 +386,19 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         r.blocked = join([blocked, r.blocked]);
       }
     } finally {
+      if (live.ocu) {
+        const id = live.ocu.id;
+        delete live.ocu;
+        onChange(room.id, "live");
+        await backend.ocuEnd(id);
+      }
       if (releaseBrowser) {
         tab.leadBrowser.delete(room.id);
         releaseBrowser();
       }
     }
+    if (hasApp(r.raw)) r.raw = "";
+    if (desktop) r.raw = r.raw.replace(/<(keys|confirm|next)\b[\s\S]*$/i, "");
     r.raw = stripBrowser(r.raw);
     const cancelled = stopped.has(stop);
     // 검토가 판정 한 줄만 쓰면 보이는 글이 비어 검토의 말이 사라진다(가벼운 모델에서 있었다). 판정을 글로 남긴다.
@@ -411,7 +441,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       const { missed } = await sendKeys(backend, room.id, sends);
       append(keysSent, room.id, missed);
     }
-    return { raw: r.raw, text, blocked: r.blocked };
+    return { raw: r.raw, text, blocked: r.blocked, desktop };
   }
 
   /**
@@ -434,9 +464,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     };
     let report = await ask(room, "build", PROMPTS.task(task), images);
     for (let fixes = 0; ; fixes++) {
-      const review = await ask(room, "review", PROMPTS.review(request, task, report.text, await changes()), images);
+      const review = await ask(room, "review", PROMPTS.review(request, task, report.text, await changes(), report.desktop), images);
       const verdict = parseVerdict(review.raw);
-      if (verdict === "pass" || fixes >= MAX_FIXES) return PROMPTS.built(report.text, verdict, review.text, [report.blocked, review.blocked].filter(Boolean).join("\n\n"));
+      // 창에 반영된 작업은 검토에서 문제가 나와도 다시 실행하지 않는다.
+      if (verdict === "pass" || fixes >= MAX_FIXES || report.desktop || review.desktop) return PROMPTS.built(report.text, verdict, review.text, [report.blocked, review.blocked].filter(Boolean).join("\n\n"));
       report = await ask(room, "build", PROMPTS.fix(review.text));
     }
   }
@@ -479,7 +510,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         await ask(room, "lead", prompt, images);
         return;
       }
-      const lead = await ask(room, "lead", prompt, from ? [] : images);
+      const lead = await ask(room, "lead", prompt, from ? [] : images, first === undefined ? body : "");
       // 합의안을 낸 답에서는 넘기지 않는다. 사용자가 카드를 눌러야 넘어간다. 가벼운 모델은 확인을 건너뛰고 일을 시작한다.
       if (parseConfirms(lead.raw).some((c) => c.kind === "plan")) return;
       let handoff = parseHandoff(lead.raw);
@@ -723,6 +754,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const key = stopKey(roomId, lane === "live" ? "lead" : "build");
     stopped.add(key);
     for (let live = states.get(roomId)?.[lane]; live && stopped.has(key); live = states.get(roomId)?.[lane]) {
+      if (live.ocu) {
+        live.ocu.answer(null);
+        await backend.ocuEnd(live.ocu.id);
+      }
       if (await backend.cancel(live.runId)) break;
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -854,6 +889,10 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
           flow.release(room.id);
         }
       }
+    },
+    async stopApp(id: string, role: Role) {
+      const lane = laneOf(role);
+      if (states.get(id)?.[lane]?.ocu) await stopLane(id, lane);
     },
     /** 답하는 중이면 멈춘다. 팀장도 작업도 멈추고, 쌓인 작업과 결과도 버린다. */
     async stop(roomId: string): Promise<void> {

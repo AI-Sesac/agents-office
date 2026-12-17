@@ -513,6 +513,14 @@ https://accounts.google.com/v3/signin/continue?plt=…&continue=https://develope
 - 브라우저의 화면 저장(`shot`)은 방 폴더의 `첨부/브라우저/화면-NNN.png`에 쓰고, 사용자가 붙인 이미지와 같은 길(9번)로 다음 턴에 건넨다: claude와 agy는 프롬프트에 경로를 적고, codex는 `-i <절대 경로>`로도 준다. 새 옵션은 없다.
 - AI용 브라우저의 로그인 정보 폴더(`~/Library/Application Support/com.cheng80.agents-office/browser`)는 16번의 셸 읽기 금지 목록(`reach.ts`의 `SECRETS`)에 넣었다.
 
+### 네이티브 창 제어 (2026-12-16)
+
+- 오피스의 컴퓨터 사용은 켰을 때만 `<office_app>` 한 줄을 응답으로 받는다. 모든 역할과 1:1에 같은 규칙을 붙인다. 코덱스의 별도 진행 안내와 최종 요청은 3절의 `agent_message` 단위로 구별한다. AI용 MCP로 등록하거나 기존 파일, 셸 권한을 확대하지 않는다.
+- 대표님 결정에 따라 **기능을 켠 동안만** 오피스의 새 코덱스 `exec` 턴에서 `cua_repl`을 제외한다. `mcp.disabled.codex`를 수정하지 않고 Rust가 실제 차단 목록을 만든다. 기존 MCP 차단과 같은 검증, 캐시 키를 거친다. 사용자 훅을 끄면 기존 `--ignore-user-config`를 그대로 쓴다. 스위치를 끄면 원래 선택이 적용된다. 오피스 밖의 Codex 설정은 건드리지 않는다.
+- 맥 1:1 실측에서 기본 도구와 함께 열면 Codex가 자체 컴퓨터 도구로 시도하고 실제 값이 바뀌지 않았는데도 완료라고 답했다. 시험용 설정으로 `cua_repl`을 끈 경우와 내장 스위치만 켠 경우는 모두 별도 시험 창의 한글 입력과 거절을 확인했다.
+- OCU v1.1.7은 오피스가 직접 `mcp` 표준 입출력으로 실행한다. 맥은 `OPEN_COMPUTER_USE_DISABLE_APP_AGENT_PROXY=1`로 도우미 소켓을 만들지 않는다. 서명한 앱에서 `doctor --json`의 두 권한을 확인했다. Windows는 정지 상태로 만들고 Job Object에 등록해 재개한다. 양쪽 모두 환경 변수를 제한한다. 기본 경로에서는 `get_app_state`에 창 번호와 `include_screenshot=false`, `click`에는 `click_method=accessibility`, `set_value`에는 방금 확인한 요소 번호만 사용한다.
+- **화면 인식 승인 시** 같은 창 번호로 `include_screenshot=true`를 요청한다. 코덱스는 기존 이미지 첨부 인자를 쓰고 클로드와 제미나이는 방 폴더의 임시 이미지 파일을 읽는다. 별도 권한이나 MCP 설정을 추가하지 않는다. 화면을 읽기 전의 안내와 마지막 단독 `<office_app>` 요청을 구분한다. 맥은 `sky_click`, Windows는 `app_post`로 창 내부를 한 번 클릭한다. 맥은 `canvas:true`와 `dragTo`가 함께 오면 앞 창의 같은 영역에서 AppKit으로 직선 드래그를 한 번 시도한다. OCU의 창 지정 없는 드래그와 전역 마우스 입력을 사용하지 않는다. 맥의 `point`에 `select`가 있으면 앞 창의 일반 입력칸에 `AXSelectedTextRange`를 설정하고 확인한다. 원문이나 키 입력을 CLI로 넘기지 않는다. Windows Tauri의 `WRY_WEBVIEW`는 별도로 처리한다. 일반 좌표는 단일 버튼의 `Invoke`, `value`는 빈 편집 요소의 `SetValue`, `select`는 편집 요소의 `TextPattern`을 통한 선택이다. `"canvas":true`는 검증한 WebView2 자식 창 안에서 한 번 클릭하거나 `dragTo`가 있으면 직선으로 드래그한다. 이 동작들은 서로 대체하지 않는다. 임의의 키나 단축키는 보내지 않는다. 다른 창의 글 입력은 맥에서 `type_text`의 `key_method=sky_key`, Windows에서 확인한 포커스 대상에만 `WM_CHAR`를 쓴다.
+
 ## 23. 사용자 훅, MCP, 권한 격리 (2026-12-10, 맥, claude 2.1.341, codex-cli 0.175.0)
 
 사용자 훅과 설정을 살리면서 권한 격리가 지켜지는지 쟀다. 환경은 앱이 아이콘으로 떴을 때처럼 `CLAUDE_*`(`CLAUDE_CONFIG_DIR` 빼고), `ORCA_*`를 지웠다. 띄우는 방식과 취소는 앱의 `run_cli`, `plat::kill_group`과 같다. 실제 AI 호출은 클로드 5번(haiku, 낮음), 코덱스 7번(`gpt-6-luna`, 낮음). `agy`와 윈도우는 재지 않았다. 앱에 넣은 조합은 `기술명세.md` 4장 "지킬 것" 2번에 있다.
