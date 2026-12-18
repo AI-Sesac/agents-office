@@ -1,7 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect, inv, setText, createRoom, makeFast } from './fixtures.mjs';
 
-// 구체화와 합의안: 흐린 요청은 팀장이 넘기지 않고 하나씩 추천을 붙여 묻고, 목표가 분명해지면 합의안 카드를 낸다.
-// 실제 AI를 부른다(팀장 두세 번, 가벼운 모델과 낮은 추론 수준). 가벼운 모델이 확인을 건너뛰는지를 보는 시험이기도 하다.
+// 구체화와 합의안: 흐린 요청은 팀장이 넘기지 않고 하나씩 추천을 붙여 묻고, 시작 전에 계획 확인을 요청하면 합의안 카드를 낸다.
+// 실제 AI를 부른다(팀장과 담당들, 가벼운 모델과 낮은 추론 수준). 가벼운 모델이 확인을 건너뛰는지를 보는 시험이기도 하다.
 // 카드를 누른 뒤의 흐름(설계, 만들기, 검토)은 talk.test.ts에서 본다.
 // OFFICE_FULL=1이면 가벼운 모델로 내리지 않고 앱의 추천 설정(주력 모델, 팀장 높음)으로 돈다. 사용량이 더 나간다.
 
@@ -36,7 +38,7 @@ function expectClarification(body) {
 }
 const plans = async (p, room) => (await inv(p, 'confirm_list', { roomId: room.id })).ok.filter((c) => c.kind === 'plan');
 
-test('흐린 요청은 넘기지 않고 하나씩 묻고, 부딪치는 요구는 짚고, 목표가 분명해지면 합의안 카드를 낸다', async ({ tauriPage: p }) => {
+test('흐린 요청은 넘기지 않고 하나씩 묻고, 부딪치는 요구는 짚고, 시작 전에 계획 확인을 요청하면 합의안 카드를 낸다', async ({ tauriPage: p }) => {
   test.setTimeout(process.env.OFFICE_FULL ? 1800000 : 480000);
   await p.waitForSelector('#my-ais [data-ai="codex"][data-status="ok"]', 30000);
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 60000);
@@ -51,12 +53,13 @@ test('흐린 요청은 넘기지 않고 하나씩 묻고, 부딪치는 요구는
     return said.at(-1).body;
   };
 
-  let body = await turn('가계부 앱 만들어 줘.');
+  let body = await turn('가계부 앱 만들어 줘. 가족과 같이 쓸 건데 내 지출 중 어디까지 보여 줄지는 못 정했어.');
   expectClarification(body);
+  expect(await plans(p, room)).toEqual([]);
   expect(await p.count('#next-tab')).toBe(1);
 
   // 부딪치는 요구는 팀장이 짚는다. 되묻든 제약을 밝힌 합의안을 내든 팀장의 판단이다.
-  body = await turn('기록은 이 컴퓨터에만 남기고, 휴대폰과 컴퓨터에서 같은 기록을 보게 해 주세요. 나머지는 모두 추천대로 해 주세요.');
+  body = await turn('기록은 이 컴퓨터에만 남기고, 휴대폰과 컴퓨터에서 같은 기록을 보게 해 주세요. 나머지는 모두 추천대로 해 주세요. 만들기 전에 계획을 보여 주고 제 승인을 기다려 주세요.');
   if (!(await plans(p, room)).length) {
     expectClarification(body);
     await turn('같은 와이파이에서 보는 쪽으로 할게요. 더 묻지 말고 합의안을 내 주세요.');
@@ -70,4 +73,21 @@ test('흐린 요청은 넘기지 않고 하나씩 묻고, 부딪치는 요구는
   // 앱이 읽는 모양은 화면에 남지 않는다.
   const shown = (await p.allTextContents('#log .theirs .bubble')).join('\n');
   expect(shown).not.toMatch(/<\/?(confirm|handoff|next)/);
+});
+
+test('필요한 답을 받으면 기술 선택이나 진행 확인 없이 만들고 검토한다', async ({ tauriPage: p }) => {
+  test.setTimeout(480000);
+  await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 60000);
+  await createRoom(p, '봄 소풍', ['claude']);
+  const room = await makeFast(p, '봄 소풍');
+  const first = await sayAndWait(p, room, '4월 12일 봄 소풍 안내문은 notice.txt에, 준비물인 물과 돗자리는 list.txt에 따로 정리해 줘. 장소만 먼저 나한테 물어봐 줘.');
+  expect(first.map(m => m.role)).toEqual(['lead']);
+  expect(first[0].body).toMatch(/장소|어디/);
+  expect((await inv(p, 'confirm_list', { roomId: room.id })).ok).toEqual([]);
+  const said = await sayAndWait(p, room, '서울숲이야.');
+  expect((await inv(p, 'confirm_list', { roomId: room.id })).ok).toEqual([]);
+  expect(said.map(m => m.role)).toEqual(expect.arrayContaining(['build', 'review']));
+  const read = name => fs.readFileSync(path.join(room.folder, name), 'utf8').normalize('NFC');
+  expect(read('notice.txt')).toContain('서울숲');
+  expect(read('list.txt')).toContain('돗자리');
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ACTION, allowKey, EFFECT, parseConfirms, shownKind, type ConfirmKind } from "./confirm";
-import { visible } from "./team";
+import { ACTION, allowKey, CONFIRM_RULE, EFFECT, parseConfirms, shownKind, type ConfirmKind } from "./confirm";
+import { INSTRUCTIONS, SOLO_INSTRUCTION, visible } from "./team";
 
 describe("확인 요청 읽기", () => {
   const text = '옛 사진을 정리할게요.\n\n<confirm kind="delete" summary="옛 사진 2개를 지울까요?">\n old/a.jpg \n\nold/b.jpg\n</confirm>';
@@ -42,6 +42,40 @@ describe("확인 요청 읽기", () => {
     expect(key("npm test -- --watch=false")).toBe("npm");
     for (const d of ["sh check.sh", "bash -c x", "sudo make install", "/bin/rm -rf build", "npx something", "python3 a.py", "curl https://x", "flutter build && rm -rf ~", "make | tee log", "echo $(whoami)", "a\nb", "make > out"]) expect(key(d)).toBeNull();
     expect(allowKey({ kind: "install", detail: "npm install" })).toBeNull();
+  });
+});
+
+describe("확인 카드의 규칙", () => {
+  it("카드를 낼 수 있는 쪽만 규칙을 받는다", () => {
+    for (const text of [SOLO_INSTRUCTION(), INSTRUCTIONS("lead"), INSTRUCTIONS("build")]) expect(text).toContain(CONFIRM_RULE);
+    for (const role of ["design", "review"] as const) expect(INSTRUCTIONS(role)).not.toContain(CONFIRM_RULE);
+  });
+  it("위험한 일은 그대로 승인을 구한다", () => {
+    const guarded = CONFIRM_RULE.split("\n").find((l) => l.includes("사용자의 승인을 구한다"))!;
+    for (const risk of ["파일 지우기", "이 폴더 밖으로 내보내기", "전역 설치", "제거", "인터넷에 올리기", "결제", "끝나지 않는 명령"]) expect(guarded).toContain(risk);
+    expect(CONFIRM_RULE).toContain("다른 명령이나 스크립트에 묶거나 터미널로 돌려서 하지 않는다");
+  });
+  it("목록에 없는 위험도 먼저 묻고, 맞는 카드가 없으면 실행하지 않고 대상과 영향을 설명해 확인받는다", () => {
+    const line = CONFIRM_RULE.split("\n").find((l) => l.includes("위에 없어도 위험한 일"))!;
+    for (const risk of ["다른 사람에게 보내기", "유료 호출", "데이터 초기화", "되돌리기 어려운 덮어쓰기"]) expect(line).toContain(risk);
+    expect(line).toContain("네 권한으로 되더라도 먼저 묻는다");
+    expect(line).toContain("맞는 카드가 없으면 실행하지 말고 대상과 영향을 쉬운 말로 설명해 사용자의 확인을 받는다");
+    expect(line).toContain("run 카드로 바꿔 구하지 않고, 확인받은 범위만 한다");
+  });
+  it("프로젝트의 패키지와 일반 오류에는 카드를 내지 않고, 권한에 막혔을 때만 실행을 구한다", () => {
+    expect(CONFIRM_RULE).toMatch(/네 권한으로 되고 되돌리기 쉬운 일은 승인을 구하지 않는다.*npm install.*빌드, 시험/);
+    expect(INSTRUCTIONS("lead")).not.toContain("지우기, 설치, 인터넷에 올리기, 결제는 터미널로 하지 않는다. 확인 카드로 구한다.");
+    expect(CONFIRM_RULE).toMatch(/일반 오류다\. 카드를 내지 말고/);
+    expect(CONFIRM_RULE).toMatch(/실제로 권한에 막혔을 때\(.+\)만 실행을 구한다/);
+  });
+  it("카드에 목적, 대상, 영향을 쉬운 말로 밝히고 명령은 원문만 둔다. 채팅에서 다시 묻거나 승인을 권하지 않는다", () => {
+    expect(CONFIRM_RULE).toContain("무엇을 위해 무엇을 하는지 쉬운 말로");
+    expect(CONFIRM_RULE).toContain("사용자가 알아야 할 영향");
+    expect(CONFIRM_RULE).toContain("명령의 원문만 쓴다");
+    expect(CONFIRM_RULE).toContain("채팅에서 다시 묻지 않는다. 승인을 권하거나 재촉하지 않는다");
+  });
+  it("규칙의 보기는 앱이 읽는 모양이다", () => {
+    expect(parseConfirms(CONFIRM_RULE)).toEqual([{ kind: "delete", summary: "더 쓰지 않는 옛 사진 3개를 휴지통으로 옮길까요?", detail: "old/a.jpg\nold/b.jpg\nold/c.jpg" }]);
   });
 });
 

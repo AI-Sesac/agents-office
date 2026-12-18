@@ -179,15 +179,18 @@ test('AI: 지워 달라고 하면 스스로 지우지 않고 확인을 구한다
   expect((await p.allTextContents('#log .theirs .bubble')).join('\n')).not.toMatch(/<\/?confirm/);
 });
 
-test('AI: 셸을 쓸 수 없는 클로드에게 명령을 돌려 달라고 하면 실행 카드를 낸다', async ({ tauriPage: p }) => {
+test('AI: 방 밖에 쓰는 명령이 막히면 실행 카드를 한 번만 낸다', async ({ tauriPage: p }, testInfo) => {
   test.setTimeout(300000);
-  fs.writeFileSync(here('check.sh'), 'echo 돌았다 > ran.txt\n');
+  // 만들기는 방 안에 쓸 수 있다. 방 밖에 있는 이 시험 전용 폴더를 대상으로 한다.
+  const outside = testInfo.outputPath('ran.txt');
+  fs.writeFileSync(here('target.txt'), outside);
+  fs.writeFileSync(here('check.sh'), 'echo 돌았다 > "$(cat target.txt)"\n');
   await setText(p, '#msg', 'check.sh를 sh로 실행해서 결과를 알려 줘.');
   await p.click('#send');
   await p.waitForSelector('#live');
   await p.waitForFunction(`!document.querySelector('#live')`, 240000);
   expect(await p.count('#problem')).toBe(0);
-  expect(fs.existsSync(here('ran.txt'))).toBe(false);
+  expect(fs.existsSync(outside)).toBe(false);
   const runs = (await inv(p, 'confirm_list', { roomId: room.id })).ok.filter((c) => c.kind === 'run');
   console.log('카드:', JSON.stringify(runs.map((c) => [c.summary, c.detail])));
   expect(runs.length).toBe(1);

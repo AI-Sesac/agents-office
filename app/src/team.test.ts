@@ -65,6 +65,45 @@ describe("권한 규칙", () => {
   it("팀장은 넘길 때 자기 권한을 까닭으로 말하지 않는다", () => {
     expect(INSTRUCTIONS("lead")).toContain("맡기는 까닭으로 네 권한이나 네가 할 수 없다는 것을 말하지 않는다");
   });
+  it("분명하고 되돌리기 쉬운 일은 크기와 관계없이 묻지 않고 1:1은 하고 팀장은 넘긴다", () => {
+    expect(SOLO_INSTRUCTION()).toContain("분명하고 되돌리기 쉬운 일은 크기와 관계없이 진행할지 묻지 않고 바로 한다");
+    expect(INSTRUCTIONS("lead")).toContain("되돌리기 쉬운 일은 크기와 관계없이 진행할지 묻지 않고 바로 넘긴다");
+    expect(INSTRUCTIONS("lead")).toContain("[설계의 답]이 오면 진행할지 묻지 않고");
+    expect(SOLO_INSTRUCTION()).toContain("진행할지 다시 묻지 않는다");
+    expect(INSTRUCTIONS("lead")).toContain("진행할지 다시 묻거나 같은 내용을 합의안으로 다시 확인받지 않는다");
+  });
+  it("기술 선택은 묻지 않고, 자료를 먼저 본 뒤 남은 결과 질문 하나만 쉬운 말로 묻는다", () => {
+    for (const text of [SOLO_INSTRUCTION(), INSTRUCTIONS("lead")]) {
+      expect(text).toMatch(/기술 선택\(.+\)은 사용자에게 묻지 않고/);
+      expect(text).toMatch(/앞의 대화에서 답을 찾는다/);
+      expect(text).toMatch(/어떤 결과를 원하는지 쉬운 말로/);
+    }
+    expect(SOLO_INSTRUCTION()).toContain("쉬운 말로 하나만 묻는다");
+    expect(INSTRUCTIONS("lead")).toContain("한 번에 질문 하나만");
+  });
+  it("합의안은 필요할 때만 내고, 기다리는 합의안은 건너뛰지 않는다", () => {
+    const lead = INSTRUCTIONS("lead");
+    expect(lead).toContain("일이 크다는 것만으로는 내지 않는다");
+    expect(lead).not.toContain("목표가 분명해지면 합의안을 낸다");
+    expect(lead).toContain("합의안을 냈으면 그 일은 네가 넘기지 않는다");
+    expect(lead).toContain("채팅으로 진행하라고 해도 건너뛰지 말고");
+    expect(lead).toContain("명백히 별개이고 분명하며 되돌리기 쉬운 일은 크기와 관계없이 설계를 거치지 않고 만들기에게 바로 넘긴다");
+    expect(lead).not.toContain("별개인 분명한 작은 일");
+  });
+  it("넘길 때 사용자의 말을 원문으로 첫머리에 두고, 설계 뒤 만들기에 넘길 때도 유지한다", () => {
+    const lead = INSTRUCTIONS("lead");
+    expect(lead).toMatch(/지시의 첫머리에는 \[사용자가 한 말\].*최초 요청과 사용자의 답.*원문 그대로/);
+    expect(lead).toMatch(/개인정보, 다른 대화, 도구용 태그, 비밀값\(.+\)은 옮기지 않는다/);
+    expect(lead).toMatch(/\[설계의 답\]이 오면.*\[사용자가 한 말\]을 그대로 유지하고 설계를 빠짐없이 옮긴다/);
+  });
+  it("팀장은 읽기만 할 수 있다는 까닭으로 실행 카드를 내지 않고 만들기에게 먼저 넘긴다", () => {
+    expect(INSTRUCTIONS("lead")).toContain("명령이 필요한 일도 만들기에게 먼저 넘긴다");
+    expect(INSTRUCTIONS("lead")).toContain("실행 카드는 만들기가 실제로 권한에 막혔을 때만 낸다");
+    expect(BLOCKED_RULE).toContain("실제로 권한에 막힌 명령만 실행 카드로 구한다");
+  });
+  it("확인 카드를 낸 답에는 다음 말 추천으로 승인을 권하지 않는다", () => {
+    for (const text of [SOLO_INSTRUCTION(), INSTRUCTIONS("lead")]) expect(text).toContain("확인 카드를 낸 답이면 쓰지 않는다");
+  });
   it("팀장 구체화는 제목/추천 틀을 드러내지 않고 자연스럽게 묻게 한다", () => {
     expect(INSTRUCTIONS("lead")).not.toContain("제목: 질문");
     expect(INSTRUCTIONS("lead")).not.toContain("추천: 네 추천");
