@@ -419,10 +419,8 @@ pub fn room_create(db: State<Db>, room: Room) -> Result<(), String> {
 /// 방을 지운다. 대화, 이어가던 대화 id, 확인 카드, 팀 구성이 함께 지워진다.
 /// 방의 폴더와 그 안의 파일은 건드리지 않는다. AI가 만든 것을 되돌릴 수 없게 지우지 않으려는 것이다.
 #[tauri::command]
-pub fn room_delete(db: State<Db>, desktop: State<crate::ocu::session::Control>, id: String) -> Result<(), String> {
-    let mut c = db.0.lock().unwrap();
-    desktop.close_room(&id);
-    delete_room(&mut c, &id)
+pub fn room_delete(db: State<Db>, id: String) -> Result<(), String> {
+    delete_room(&mut db.0.lock().unwrap(), &id)
 }
 
 fn delete_room(c: &mut Connection, id: &str) -> Result<(), String> {
@@ -443,16 +441,13 @@ fn delete_room(c: &mut Connection, id: &str) -> Result<(), String> {
 #[tauri::command]
 pub fn room_to_team(
     db: State<Db>,
-    desktop: State<crate::ocu::session::Control>,
     id: String,
     ais: Vec<String>,
     roles: BTreeMap<String, String>,
     levels: BTreeMap<String, String>,
     models: Option<BTreeMap<String, Option<String>>>,
 ) -> Result<(), String> {
-    let mut c = db.0.lock().unwrap();
-    desktop.close_room(&id);
-    to_team(&mut c, &id, &ais, &roles, &levels, &models.unwrap_or_default())
+    to_team(&mut db.0.lock().unwrap(), &id, &ais, &roles, &levels, &models.unwrap_or_default())
 }
 
 fn to_team(
@@ -492,7 +487,6 @@ fn set_topic(c: &Connection, id: &str, topic: &str) -> Result<(), String> {
 #[tauri::command]
 pub fn room_team_set(
     db: State<Db>,
-    desktop: State<crate::ocu::session::Control>,
     room_id: String,
     ais: Vec<String>,
     roles: BTreeMap<String, String>,
@@ -505,7 +499,6 @@ pub fn room_team_set(
     let folder = normal_room_folder(&tx, &room_id)?;
     check_team(&ais, &roles, &levels)?;
     folder.ok_or_else(|| "no_room".to_string())?;
-    desktop.close_room(&room_id);
     write_team(&tx, &room_id, &ais, &roles, &levels, &models)?;
     tx.commit().map_err(err)
 }
@@ -536,7 +529,7 @@ fn write_team(
 
 /// 역할 하나의 AI와 생각 깊이를 바꾼다. 그 역할의 이어가던 대화는 버린다(역할이 바뀌면 새 대화로 시작한다).
 #[tauri::command]
-pub fn room_role_set(db: State<Db>, desktop: State<crate::ocu::session::Control>, room_id: String, role: String, ai: String, level: String) -> Result<(), String> {
+pub fn room_role_set(db: State<Db>, room_id: String, role: String, ai: String, level: String) -> Result<(), String> {
     let mut c = db.0.lock().unwrap();
     normal_room_folder(&c, &room_id)?;
     if !ROLES.contains(&role.as_str()) {
@@ -551,7 +544,6 @@ pub fn room_role_set(db: State<Db>, desktop: State<crate::ocu::session::Control>
         return Err("bad_roles".into());
     }
     let before: String = tx.query_row("select ai from room_roles where room_id = ?1 and role = ?2", params![room_id, role], |r| r.get(0)).map_err(err)?;
-    desktop.close_room(&room_id);
     tx.execute("update room_roles set ai = ?3, level = ?4 where room_id = ?1 and role = ?2", params![room_id, role, ai, level]).map_err(err)?;
     if before != ai {
         // 고른 모델은 그 AI의 것이다. AI가 바뀌면 추천으로 돌아간다.

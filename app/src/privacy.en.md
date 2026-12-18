@@ -15,8 +15,6 @@ Agent Office does not send your conversations, room data, settings, usage, or lo
 - Login data for the AI browser window is stored separately, apart from the browser you normally use.
 - Each AI tool manages the login to its own AI account. Agent Office does not receive or store your AI account passwords.
 
-On Mac, **Check permissions** runs the bundled Open Computer Use to check Agent Office access to Accessibility and screen recording. This check does not capture or control windows. **Open Settings** can display the system permission prompt.
-
 ### Information sent to connected AI services
 
 When you send a message, the following is sent to the AI services you connected yourself (Anthropic Claude, OpenAI Codex, Google Gemini).
@@ -27,7 +25,6 @@ When you send a message, the following is sent to the AI services you connected 
 - Conversations from other rooms that you reference in a message
 - Page text fetched by reading web links
 - Text on screens read through browser control, and captured screen images
-- Computer use normally shares control numbers, types and text matches for the approved window. If you select **Allow screenshots**, the AI also receives images of the entire selected window during this task. Hide sensitive content first. Agent Office stores each image temporarily in the room folder and removes it when replaced or when the task ends. A forced quit can leave a file behind. The AI service may retain images and text you enter.
 - Content the AI receives by using MCP server tools
 
 When checking usage and connection status, each AI tool also sends requests to its service. How the sent information is processed, retained, or used for training is governed by each AI service's terms of service and privacy policy.
@@ -50,10 +47,6 @@ When update checks are on, the app downloads only version information from the r
 - Even after you delete the app, room folders and the data area on this computer may remain.
 
 ## Security notes
-
-### Computer use
-
-Only approve a trusted test window. Clicks and input can change real data. Stop cancels pending steps and cannot undo completed actions. Other software and independently installed MCP servers operate outside the Agent Office queue.
 
 ### Logging in to the AI browser window
 

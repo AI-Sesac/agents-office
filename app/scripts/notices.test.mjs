@@ -12,7 +12,7 @@ test("오픈소스 항목마다 출처와 원문이 있고 같은 출처를 반�
     assert.equal(new URL(p.url).protocol, "https:");
     for (const id of p.notices) assert.ok(texts[id]?.trim(), p.name);
   }
-  for (const name of ["react", "tauri", "SQLite", "webview2-com", "mac-notification-sys", "Open Computer Use", "Go runtime"]) {
+  for (const name of ["react", "tauri", "SQLite", "webview2-com", "mac-notification-sys"]) {
     assert.ok(packages.some(p => p.name === name), name);
   }
 });

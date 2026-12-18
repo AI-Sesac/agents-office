@@ -6,7 +6,6 @@ import { pendingCliUpdates } from "../cliUpdate";
 import { WRITES, type Role } from "../roles";
 import type { Room } from "../rooms";
 import { visible } from "../team";
-import { finalAppReply } from "./ocu";
 import { mcpProblemOf, nextFail, turnOk } from "./outcome";
 import type { Blocked, Live } from "./types";
 
@@ -138,9 +137,7 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
       }
     }
     const mcpProblem = mcpProblemOf(error);
-    const final = ok && (live.ai === "codex" || live.ocu?.visual) ? finalAppReply(blocks) : undefined;
-    const raw = final || join(ok ? blocks : [...blocks, partial]) || (ok ? (result?.text ?? "") : "");
-    return { ok, lost, session, fail, code, limit, mcpProblem, used, window, blocked: formatBlocked(blocked), raw };
+    return { ok, lost, session, fail, code, limit, mcpProblem, used, window, blocked: formatBlocked(blocked), raw: join(ok ? blocks : [...blocks, partial]) || (ok ? (result?.text ?? "") : "") };
   }
 
   return turn;

@@ -104,7 +104,7 @@ const noScroll = async (p, label, tab, percent = 100) => {
   expect(layout, `${label} 닫기 위치와 본문 줄맞춤`).toEqual({
     fits: true, closeInCorner: true, bodyAligned: true, below: true, switchesAligned: true, buttonsAligned: true,
   });
-  const sectionCount = { update: 3, newroom: 2, notify: 2, control: 4 }[tab];
+  const sectionCount = { update: 3, newroom: 2, notify: 2, control: 3 }[tab];
   // WebKit은 확대·축소 시 테두리를 화면 픽셀에 맞춰 반올림한다.
   if (sectionCount && percent === 100) {
     expect(await p.evaluate(`[...document.querySelectorAll('#settings-body > section + section')]
@@ -1100,62 +1100,6 @@ test('오픈소스에서 출처와 고지를 열고 이름과 라이선스로 �
     await setText(p, input, '');
     await p.waitForSelector(react);
   } finally {
-    await p.click('#settings-close');
-  }
-});
-
-test('컴퓨터 사용은 제어 탭에서 직접 켜고 끈다', async ({ tauriPage: p }) => {
-  const id = '#settings-ocu-enable';
-  const state = value => p.waitForFunction(`document.querySelector('${id}:enabled')?.getAttribute('aria-checked') === '${value}'`);
-  await open(p);
-  await p.click('#settings-tab-control');
-  await state(false);
-  await p.click(id);
-  await state(true);
-  await p.click('#settings-tab-allow');
-  await p.click('#settings-tab-control');
-  await state(true);
-  await p.click(id);
-  await state(false);
-  await p.click('#settings-close');
-});
-
-test('맥 앱 제어 권한은 확인 버튼을 눌러야 읽고 두 권한과 도움말을 언어에 맞게 표시한다', async ({ tauriPage: p }) => {
-  const fixture = path.join(DATA, 'ocu-test.json');
-  const write = value => fs.writeFileSync(fixture, JSON.stringify(value));
-  await open(p);
-  try {
-    await p.click('#settings-tab-allow');
-    await expect(p.locator('#ocu-check')).toHaveText('권한 확인');
-    expect(await p.count('[data-ocu-pane]')).toBe(0);
-    write(null);
-    await p.click('#ocu-check');
-    await p.waitForFunction("document.querySelector('#settings-ocu [role=alert]')?.textContent.includes('찾지 못했습니다')");
-    write({ accessibilityTrusted: true, screenCaptureGranted: false });
-    await p.click('#ocu-check');
-    await p.waitForSelector('[data-ocu-pane="screenRecording"]');
-    const states = () => p.evaluate("[...document.querySelectorAll('#settings-ocu .settings-item-state')].map(el=>el.textContent)");
-    expect(await states()).toEqual(['허용됨', '허용 필요']);
-    await p.click('[data-ocu-pane="screenRecording"]');
-    expect(await inv(p, 'ocu_settings_open', { pane: 'other' })).toHaveProperty('err');
-    write({ accessibilityTrusted: true });
-    await p.click('#ocu-check');
-    await p.waitForSelector('#settings-ocu [role=alert]');
-    expect(await p.count('[data-ocu-pane]')).toBe(0);
-    await p.click('#settings-tab-lang');
-    await p.click('#settings-lang [data-item="en"]');
-    await p.click('#settings-tab-allow');
-    await expect(p.locator('#ocu-check')).toHaveText('Check permissions');
-    write({ accessibilityTrusted: false, screenCaptureGranted: true });
-    await p.click('#ocu-check');
-    await p.waitForSelector('[data-ocu-pane="accessibility"]');
-    expect(await states()).toEqual(['Needs access', 'Allowed']);
-    write({ accessibilityTrusted: true, screenCaptureGranted: true });
-    await p.click('#ocu-check');
-    await p.waitForFunction("document.querySelector('#settings-ocu [role=status]')?.textContent.includes('Both permissions')");
-    expect(await states()).toEqual(['Allowed', 'Allowed']);
-  } finally {
-    fs.rmSync(fixture, { force: true });
     await p.click('#settings-close');
   }
 });

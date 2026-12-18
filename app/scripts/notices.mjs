@@ -87,12 +87,6 @@ for (const id of [...needed].sort()) {
   add(name, version, license, `https://crates.io/crates/${name}/${version}`, files.length ? files : await missing(pkg, dir));
 }
 
-const ocu = "https://raw.githubusercontent.com/iFurySt/open-computer-use/v1.1.7/";
-add("Open Computer Use", "1.1.7", "MIT", "https://github.com/iFurySt/open-computer-use/releases/tag/v1.1.7",
-  [await original(ocu + "LICENSE"), await original(ocu + "THIRD_PARTY_NOTICES.md")]);
-add("Go runtime", "1.26.1", "BSD-3-Clause", "https://github.com/golang/go/tree/go1.26.1",
-  [await original("https://raw.githubusercontent.com/golang/go/go1.26.1/LICENSE")]);
-
 const packages = [...entries.values()].sort((a, b) => a.name.localeCompare(b.name, "en") || a.version.localeCompare(b.version, "en"));
 writeFileSync("src/notices.json", JSON.stringify({ packages, texts }, null, 2) + "\n");
 console.log(`${packages.length} packages, ${texts.length} notices`);

@@ -1,6 +1,0 @@
-/target/
-/gen/
-/Cargo.lock
-/*.scale
-/*.state
-/probe.cmd

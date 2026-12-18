@@ -5,8 +5,8 @@ import { Switch } from "../../components/Switch";
 import { useT } from "../../hooks/useT";
 import { mcpAlert, mcpFix, mcpProblem, mcpSourceLabel } from "../../settings";
 
-function McpSwitch({ ai, server, locked, paused, ready, backend, saved, refresh }: {
-  ai: McpAi; server: McpServer; locked: boolean; paused: boolean; ready: boolean; backend: Backend; saved: (on: boolean) => void; refresh: () => void;
+function McpSwitch({ ai, server, locked, ready, backend, saved, refresh }: {
+  ai: McpAi; server: McpServer; locked: boolean; ready: boolean; backend: Backend; saved: (on: boolean) => void; refresh: () => void;
 }) {
   const { settings: t, common } = useT();
   const [busy, setBusy] = useState(false);
@@ -66,7 +66,6 @@ function McpSwitch({ ai, server, locked, paused, ready, backend, saved, refresh 
           <span className="settings-item-name">{server.name}</span>
           {detail && <span className="settings-item-state">({detail})</span>}
         </div>
-        {paused && <p className="settings-desc">{t.ocu.paused}</p>}
         {fix?.kind === "note" && <p className="settings-desc">{fix.text}</p>}
         {fix && loginFailed && <p className="fail settings-fail" role="alert">{common.loginFailed}</p>}
         {failed && <p className="fail settings-fail" role="alert">{t.mcpSaveFailed}</p>}
@@ -75,15 +74,14 @@ function McpSwitch({ ai, server, locked, paused, ready, backend, saved, refresh 
         onClick={() => void backend.openLoginUrl(fix.url).catch(() => {})}>{t.open}</button>}
       {fix?.kind === "login" && <button type="button" className="small" data-mcp-login={server.name} aria-label={common.actionOn(loggingIn ? common.cancel : common.logIn, label)} disabled={busy}
         onClick={() => void login()}>{loggingIn ? common.cancel : common.logIn}</button>}
-      <Switch label={label} on={server.on} disabled={busy || locked || paused || loggingIn} onToggle={() => void toggle()}
+      <Switch label={label} on={server.on} disabled={busy || locked || loggingIn} onToggle={() => void toggle()}
         data-mcp-ai={ai} data-mcp-name={server.name} />
     </div>
   );
 }
 
-export function McpGroup({ ai, id, hooks, ready, backend, onMcp, computer }: { computer?: boolean; ai: McpAi; id: string; hooks: boolean | null; ready: boolean; backend: Backend; onMcp: (ai: McpAi, alert: boolean) => void }) {
+export function McpGroup({ ai, id, hooks, ready, backend, onMcp }: { ai: McpAi; id: string; hooks: boolean | null; ready: boolean; backend: Backend; onMcp: (ai: McpAi, alert: boolean) => void }) {
   const { settings: t, common } = useT();
-  const paused = useCallback((s: McpServer) => !!computer && ai === "codex" && s.name === "cua_repl", [computer, ai]);
   const [servers, setServers] = useState<McpServer[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -116,8 +114,8 @@ export function McpGroup({ ai, id, hooks, ready, backend, onMcp, computer }: { c
   useEffect(() => {
     if (!ready || hooks === null || (hooks && servers === null && !failed)) return;
     onMcp(ai, mcpAlert({ hooks, failed,
-      servers: servers?.map((server) => ({ ...server, on: !paused(server) && (switches.get(server.name) ?? server.on) })) ?? null }));
-  }, [ai, hooks, ready, servers, switches, failed, onMcp, paused]);
+      servers: servers?.map((server) => ({ ...server, on: switches.get(server.name) ?? server.on })) ?? null }));
+  }, [ai, hooks, ready, servers, switches, failed, onMcp]);
 
   const name = t.ai[ai];
   const refresh = () => load(ai === "claude" ? { probe: true, fresh: true } : { fresh: true });
@@ -131,8 +129,8 @@ export function McpGroup({ ai, id, hooks, ready, backend, onMcp, computer }: { c
       {loading && !servers && <span className="settings-empty" role="status">{common.checking}</span>}
       {servers?.length === 0 && <span className="settings-empty">{t.empty}</span>}
       {servers?.map((server) => (
-        <McpSwitch paused={paused(server)} key={server.name} ai={ai} backend={backend} locked={hooks !== true} ready={ready} refresh={refresh}
-          server={{ ...server, on: !paused(server) && (switches.get(server.name) ?? server.on) }}
+        <McpSwitch key={server.name} ai={ai} backend={backend} locked={hooks !== true} ready={ready} refresh={refresh}
+          server={{ ...server, on: switches.get(server.name) ?? server.on }}
           saved={(on) => setSwitches((current) => new Map(current).set(server.name, on))} />
       ))}
       {failed && <p className="fail settings-fail" role="alert">{t.mcpReadFailed}</p>}

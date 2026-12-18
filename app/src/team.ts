@@ -233,11 +233,6 @@ export type Handoff = { to: "design" | "build"; task: string };
 const HANDOFF = /<handoff\s+to\s*=\s*["']?(\w+)["']?\s*>([\s\S]*?)<\/handoff>/i;
 const VERDICT = /<verdict>\s*(\w+)\s*<\/verdict>/gi;
 
-/** 넘길 지시에 예시로 인용한 앱 요청은 실행하지 않고 다음 담당자에게도 보내지 않는다. */
-export function stripAppExamples(text: string): string {
-  return text.replace(HANDOFF, block => block.replace(/<office_app>\s*\{[^<>]*\}<\/office_app>/g, ""));
-}
-
 /** 팀장의 답에서 넘기기를 읽는다. 모양이 맞지 않거나 넘길 수 없는 곳이면 null. */
 export function parseHandoff(text: string): Handoff | null {
   const m = HANDOFF.exec(text);
@@ -274,7 +269,7 @@ export function parseVerdict(text: string): "pass" | "fix" {
 
 /** 화면에 보이고 저장되는 글. 넘기기, 판정, 확인 요청, 터미널 키, 다음 말 추천은 앱이 읽는 것이라 뺀다. 쓰는 중이라 덜 닫힌 것도 뺀다. */
 export function visible(text: string): string {
-  return stripBrowser(text.replace(/<\/?office_app\b[\s\S]*$/i, ""))
+  return stripBrowser(text)
     .replace(/<handoff\b[\s\S]*?<\/handoff>/gi, "")
     .replace(/<verdict>[\s\S]*?<\/verdict>/gi, "")
     .replace(/<confirm\b[\s\S]*?<\/confirm>/gi, "")
@@ -314,9 +309,8 @@ export function changeNote(before: FileStamp[], after: FileStamp[], title = "만
 /** 역할끼리 주고받는 글. 받는 쪽은 앞의 대화를 보지 못하므로 필요한 것을 다 담는다. */
 export const PROMPTS = {
   task: (task: string) => `[팀장의 지시]\n${task}`,
-  review: (request: string, task: string, report: string, changes = "", desktop = false) =>
-    `[사용자의 요청]\n${request}\n\n[${desktop ? "팀장이 만들기에게 맡긴 일" : "팀장의 지시"}]\n${task}\n\n[만들기의 보고]\n${report}${changes ? `\n\n${changes}` : ""}\n\n` +
-    (desktop ? '사용자가 검토 담당에게 화면 확인을 요청했다면 확인할 문구를 채워 첫 답은 <office_app>{"op":"read","purpose":"작업 결과 확인","scope":"view","find":["찾을 문구"]}</office_app> 한 줄만 써서 새 승인을 받아 줘. 만들기의 동작은 반복하지 마. 화면만 검토할 때는 폴더가 비어 있어도 창을 직접 확인해 줘. 파일 변경도 있으면 파일을 따로 검토해 줘.' : "이 폴더의 파일을 직접 읽고 검토해 줘."),
+  review: (request: string, task: string, report: string, changes = "") =>
+    `[사용자의 요청]\n${request}\n\n[팀장의 지시]\n${task}\n\n[만들기의 보고]\n${report}${changes ? `\n\n${changes}` : ""}\n\n이 폴더의 파일을 직접 읽고 검토해 줘.`,
   fix: (findings: string) => `[검토의 지적]\n${findings}\n\n지적된 것을 고치고 무엇을 고쳤는지 보고해 줘.`,
   built: (report: string, verdict: "pass" | "fix", findings: string, blocked = "") =>
     `[만들기의 보고]\n${report}\n\n[검토 결과: ${verdict === "pass" ? "통과" : "고칠 것이 남음"}]\n${findings}${blockedNote(blocked)}\n\n사용자에게 결과를 알려 줘.`,

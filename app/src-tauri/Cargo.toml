@@ -1,6 +1,6 @@
 [package]
 name = "agents-office"
-version = "0.1.32"
+version = "0.1.33"
 description = "에이전트 오피스"
 authors = ["Agent Office Team"]
 edition = "2024"
@@ -21,11 +21,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.11"
 toml = "=1.2.3"
 base64 = "0.22"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-tempfile = "3"
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 # 윈도우의 AI가 CP949, UTF-16으로 쓴 글 파일을 UTF-8로 바꾼다(src/text.rs).
@@ -44,19 +41,12 @@ tokio = { version = "=1.54.1", default-features = false, features = ["time"] }
 libc = "0.2.191"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-core-foundation = "0.10"
-core-graphics = "0.25"
-dispatch2 = "0.3"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSEvent", "NSGraphicsContext", "NSWindow", "objc2-core-graphics"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGEvent", "CGEventTypes", "libc"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSGeometry", "NSProcessInfo"] }
 objc2 = { version = "0.6", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 trash = "5"
-windows = { version = "0.62", features = ["Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant"] }
 # 주소를 기본 브라우저로 열 때 ShellExecuteW를 직접 부른다(plat::open).
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_StationsAndDesktops", "Win32_System_RemoteDesktop", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
