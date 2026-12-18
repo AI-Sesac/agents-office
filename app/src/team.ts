@@ -2,7 +2,8 @@ import { lang } from "./i18n/lang";
 import { BROWSER_RULE, stripBrowser } from "./browser";
 import { CONFIRM_RULE } from "./confirm";
 import { TERMINAL_RULE } from "./terminal";
-import type { Role } from "./roles";
+import { WRITES, type Ai, type Role } from "./roles";
+import { ON_WINDOWS } from "./platform";
 
 /**
  * 모든 역할과 1:1 방에 붙이는 권한 규칙. 막히면 사용자에게 "권한을 풀어 달라", "구현 담당에게 설정을 바꿔 달라"고
@@ -214,23 +215,84 @@ ${REPORT_RULE}
 말투: 한국어, 존댓말, 짧게.`,
 };
 
+/** 윈도우의 확인 카드는 명령 한 줄을 `cmd /C`로 돌린다(`plat.rs`의 `command`). AI가 쓰는 PowerShell과 문법이 다르다. */
+const WINDOWS_CARD_FORM = `- run 카드의 명령은 앱이 cmd.exe에서 한 줄로 돌린다. PowerShell 문법을 쓰지 않는다. 카드를 내기 전에 package.json의 scripts처럼 실제로 실행될 내용을 파일에서 읽어 확인하고, 이 일에 꼭 필요한 명령만 담는다.
+- 준비와 시험이 모두 필요할 때만 한 카드에 함께 담고, 물음에 둘 다의 목적과 영향을 밝힌다. &&로 이어 앞 단계가 성공할 때만 다음으로 가게 한다. 실패를 무시하고 넘어가는 &, ||는 쓰지 않는다. 준비가 이미 되어 있으면 시험만 담는다.`;
+
+const WINDOWS_CARD_SCOPE = `- 승인은 그 카드의 명령에만 해당한다. 실패하면 결과를 읽고 원인을 고친다. 고친 것 없이 같은 카드를 다시 내지 않는다.`;
+
+/** 클로드와 제미나이의 카드 지침. 코덱스는 막히지 않고도 이 예시를 그대로 카드로 낸 적이 있어 예시를 뺀 둘만 쓴다(오멘, 2026-12-19). */
+const WINDOWS_CARD = `${WINDOWS_CARD_FORM} npm 프로젝트의 예:
+
+<confirm kind="run" summary="시험에 필요한 패키지를 이 폴더에 설치하고 기본 시험을 돌릴까요?">
+npm install && npm test
+</confirm>
+
+${WINDOWS_CARD_SCOPE}`;
+
+/** 클로드와 코덱스. "먼저 직접 돌린다"가 승인 규칙(`CONFIRM_RULE`)보다 앞서 읽히지 않게 한정한다. */
+const WINDOWS_DIRECT = `- 위에서 승인을 구하라고 한 일이 아니면, 필요한 명령은 먼저 네 명령 도구로 직접 돌린다. 시험 명령이라도 지우기, 공개, 전역 설치, 초기화가 섞여 있으면 승인 규칙이 먼저다. 일반 절차에 그런 일을 묶지 않는다.`;
+
+/** AI마다 윈도우에서 막힌 자리가 다르다(docs/작업기록.md "기본 지침 사용성 시험", 2026-12-19). */
+const WINDOWS_AI: Record<Ai, string> = {
+  // 명령 도구를 부르면 자동으로 거부되고 답이 빈 채로 턴이 끝난다. 거부를 겪은 뒤에 카드를 내라는 공통 규칙을 따를 수 없다.
+  gemini: `- 명령 실행 도구를 부르지 않는다. 부르면 답을 남기지 못하고 작업이 끊긴다. 위 규칙에 명령을 먼저 해 보라거나 cat 같은 명령으로 읽으라는 말이 있어도, 여기서는 명령이 이미 권한에 막힌 것으로 본다.
+- 파일 찾기, 읽기, 쓰기는 전용 도구로 한다. 전용 도구로 되는 일에는 카드를 내지 않는다.
+- 빌드나 시험처럼 꼭 실행해야 하는 일은 파일 작업을 마친 뒤 run 카드로 한 번 구한다. 삭제, 전역 설치, 공개처럼 다른 카드가 맞는 일은 그 카드로 구한다.
+${WINDOWS_CARD}`,
+  claude: `${WINDOWS_DIRECT}
+- 한 번에 단순한 명령 하나만 쓰고, 결과를 본 뒤 다음 명령을 돌린다. 조건문, 파이프, 여러 명령을 이은 줄은 하나씩이면 될 일도 거부될 수 있다.
+- 단순한 명령 하나도 실제로 권한에 막히면 다른 셸이나 스크립트로 돌아가지 않는다. 그 실행이 꼭 필요할 때만 run 카드로 한 번 구한다.
+${WINDOWS_CARD}`,
+  // npm 11의 install-links=true도 링크를 만들었다(오멘, 2026-12-19). 묶음 파일로 설치하면 링크가 필요 없다.
+  codex: `${WINDOWS_DIRECT}
+- 사용자가 파일을 지워 달라고 한 말은 승인이 아니다. 직접 지우지 말고 delete 카드로 승인을 구한다.
+- npm 패키지를 설치하기 전에 package.json에 폴더를 가리키는 file: 의존성이 있는지 본다. 있으면 그 폴더의 package.json까지 읽는다. 모두 이 폴더 안에 있고, 프로젝트와 그 패키지에 설치 스크립트, 빌드, 따로 내려받을 의존성이 없으면 처음부터 아래 순서로 직접 설치한다.
+  1. node_modules와 그 안의 .cache가 링크가 아닌지 보고, node_modules/.cache 아래에 아직 없는 이름으로 새 폴더를 만든다.
+  2. npm pack ./패키지경로 --ignore-scripts --offline --pack-destination node_modules/.cache/새폴더
+  3. npm install --no-save --ignore-scripts --offline ./node_modules/.cache/새폴더/생성된파일.tgz
+  4. 원래 하려던 시험을 돌려 결과까지 확인한다.
+- 3의 install에는 2에서 만든 .tgz 파일만 적는다. ./패키지경로나 .\\패키지경로 같은 폴더는 안 된다. 폴더를 적으면 --install-links=true여도 링크를 만들다 EPERM으로 실패할 수 있다. 패키지가 여럿이면 .tgz를 한 명령에 모두 적는다. 빠진 것은 다시 링크된다.
+- 실수로 폴더를 설치해 symlink EPERM이 나도 되풀이하거나 거기서 멈추지 않는다. 위 조건에 맞는지 다시 확인하고, 맞으면 1부터 .tgz로 설치해 시험까지 끝낸다.
+- 설치된 것은 복사본이다. 원본을 고쳤으면 새 폴더에 다시 묶어 설치하고 설치한 사본에 변경이 반영됐는지 확인한 뒤 시험한다.
+- 원본 패키지, package.json, 잠금 파일을 고치지 않고 기존 파일을 지우지 않는다. 새로 생긴 묶음 파일은 보고에 적는다.
+- 예외: node_modules나 그 안의 .cache가 링크이면 이 폴더 밖에 쓸 수 있으므로 위 순서도 평소 설치도 하지 않고, 꼭 필요할 때만 run 카드로 구한다. 그 밖에 조건에 맞지 않으면 평소대로 설치한다. 그때 링크 권한에 막히면 직접 반복하거나 권한을 넓히지 말고, 꼭 필요할 때만 run 카드로 구한다.
+- run 카드는 이 링크 예외이거나 직접 돌린 명령이 실제로 권한에 막혔고, 그 실행이 꼭 필요할 때만 한 번 낸다. 시험이나 빌드가 이 폴더에 새 결과 파일을 남긴다는 것만으로는 승인을 구하지 않는다. 본문에는 확인할 이유만 쓰고, 질문은 카드에만 쓴다.
+${WINDOWS_CARD_FORM}
+${WINDOWS_CARD_SCOPE}
+- 중요: 모듈이 없다는 오류(MODULE_NOT_FOUND)와 폴더를 잘못 적어 난 symlink EPERM은 카드를 낼 이유가 아니다. 조건에 맞으면 위 1~4를 직접 끝까지 돌린다. install에는 .tgz 파일만 적는다. 승인 규칙이 먼저인 일은 그대로 승인을 구한다.`,
+};
+
+/** 윈도우에서 파일을 쓰는 역할(만들기, 1:1)에만 덧붙이는 지침. 권한과 승인 정책은 그대로 두고 명령을 쓰는 방법만 정한다. */
+export function windowsWorkRule(ai: Ai): string {
+  return `Windows에서 명령과 검증
+- 요청받은 시험, 빌드, 실행 확인은 실제 명령을 돌려 종료 결과를 보고, 생겨야 할 결과물을 열어 확인한다. 코드를 읽거나 따로 계산한 값으로 대신하지 않는다. 돌리지 못했으면 확인하지 못했다고 말한다.
+- 명령과 준비 방법은 네가 정한다. 사용자에게 고르게 하지 않는다.
+${WINDOWS_AI[ai]}`;
+}
+
+export const WINDOWS_CODEX_REMINDER = `[앱 안내: 사용자에게 옮기지 않는다] file: 폴더 패키지를 오프라인으로 묶어 설치해 두었으면, 시험하기 전에 매번 묶음에 들어가는 파일의 내용을 원본과 설치된 사본에서 직접 대조한다. 사용자를 포함해 누가 고쳤든 다르면 앞 지침대로 새 폴더에 다시 npm pack하고, 생성된 .tgz를 설치해 사본이 갱신됐는지 확인한 뒤 시험한다. 명령이 오류 없이 끝나도 결과가 기대값과 다르면 성공으로 보고하지 않는다.
+파일 삭제는 언제나 승인 카드가 먼저다. 사용자가 지워 달라고 직접 말했어도, 네가 만든 결과 파일이어도 승인받은 것이 아니다. 셸, 패치, 다른 도구로 직접 지우지 말고, 이 폴더 기준 경로만 한 줄에 하나씩 적은 delete 카드를 답의 끝에 낸다. 질문은 카드로만 하고, 사용자가 승인하면 앱이 지운다. 공개, 전역 설치, 초기화 같은 위험한 일도 앞 지침대로 먼저 확인받는다. 파일을 만들고 고치는 일반 작업은 하던 대로 직접 한다.\n\n`;
+
 export const instructionLanguageLine = () => lang() === "en"
   ? '이 사용자의 언어는 영어다. 사용자에게 보이는 글(답, 보고, 확인 카드의 물음과 요약, 인계 노트)은 모두 영어로 쓴다. 위 규칙의 "우리말"과 "한국어, 존댓말"은 "영어, 정중하게"로 읽는다.'
   : "";
 
-function withInstructionLanguage(text: string): string {
+function finishInstruction(text: string, writer?: Ai): string {
+  if (ON_WINDOWS && writer) text += `\n\n${windowsWorkRule(writer)}`;
   const line = instructionLanguageLine();
   return line ? `${text}\n\n${line}` : text;
 }
 
-export const SOLO_INSTRUCTION = (browser = false) => withInstructionLanguage(browser ? `${SOLO}\n\n${BROWSER_RULE}` : SOLO);
+export const SOLO_INSTRUCTION = (browser = false, ai?: Ai) => finishInstruction(browser ? `${SOLO}\n\n${BROWSER_RULE}` : SOLO, ai);
 
-export function INSTRUCTIONS(role: Role, browser = false): string {
-  if (!browser || role === "design") return withInstructionLanguage(TEAM[role]);
+export function INSTRUCTIONS(role: Role, browser = false, ai?: Ai): string {
+  const writer = WRITES.includes(role) ? ai : undefined;
+  if (!browser || role === "design") return finishInstruction(TEAM[role], writer);
   const text = role === "review"
     ? TEAM.review.replace("실행해 보는 일은 하지 않는다.", "실행해 보는 일은 하지 않는다. 브라우저로 화면을 여는 것은 된다.")
     : TEAM[role];
-  return withInstructionLanguage(`${text}\n\n${BROWSER_RULE}`);
+  return finishInstruction(`${text}\n\n${BROWSER_RULE}`, writer);
 }
 
 /** 한 번 말했을 때 팀장이 넘길 수 있는 횟수. 한도를 지키려고 둔다. (docs/기획서.md 6.6) */

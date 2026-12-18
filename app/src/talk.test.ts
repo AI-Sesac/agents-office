@@ -10,7 +10,8 @@ import type { Room } from "./rooms";
 import { checkAll, installCommand, installSteps, loginUrl } from "./status";
 import { CODEX_POLL_MS, MAX_AUTO_RUNS, busyOf, busyRooms, createTalk, formatBlocked, type Live, type TalkState } from "./talk";
 import { TERMINAL_REMINDER } from "./terminal";
-import { INSTRUCTIONS, SOLO_INSTRUCTION } from "./team";
+import { INSTRUCTIONS, SOLO_INSTRUCTION, WINDOWS_CODEX_REMINDER, windowsWorkRule } from "./team";
+import * as platform from "./platform";
 
 /** 이어 가는 팀장 대화에 붙는 터미널 안내를 뺀 글. */
 const bare = (prompt: string) => (prompt.startsWith(TERMINAL_REMINDER) ? prompt.slice(TERMINAL_REMINDER.length) : prompt);
@@ -1479,6 +1480,53 @@ describe("지시문의 판", () => {
     expect(korean.every((text) => !text.includes(englishLine))).toBe(true);
     vi.stubGlobal("navigator", { languages: ["en-US"] });
     expect(read()).toEqual(korean.map((text) => `${text}\n\n${englishLine}`));
+  });
+
+  it("Windows 코덱스가 이어갈 때도 삭제 승인과 사본 확인을 잊지 않게 한다", async () => {
+    const windows = vi.spyOn(platform, "ON_WINDOWS", "get").mockReturnValue(true);
+    try {
+      const solo: Room = { ...room, mode: "solo", ais: ["codex"], roles: recommendRoles(["codex"]) };
+      const { backend, talk } = await setup(scripted(["확인했습니다.", "시험했습니다.", "확인했습니다.", "계속합니다."]), solo);
+      for (const text of ["첫 요청", "고친 뒤 다시 시험해 줘", "지워 줘"]) await talk.say(solo, text);
+      windows.mockReturnValue(false);
+      await talk.say(solo, "다음 요청");
+      expect(backend.runs.map(r => r.prompt.includes(WINDOWS_CODEX_REMINDER))).toEqual([false, true, true, false]);
+      expect(backend.runs[1].prompt).toContain("설치된 사본");
+      expect(backend.runs[2].prompt).toContain("delete");
+      expect(backend.runs[2].prompt).toContain(WINDOWS_CODEX_REMINDER + "지워 줘");
+    } finally {
+      windows.mockRestore();
+    }
+  });
+
+  it("Windows의 실제 담당에게만 실행 지침을 주고 기존 방도 한 번 갱신한다", async () => {
+    const windows = vi.spyOn(platform, "ON_WINDOWS", "get").mockReturnValue(false);
+    try {
+      const solo = { ...room, mode: "solo" as const };
+      const { backend, talk } = await setup(scripted(["네.", "네.", "네."]), solo);
+      await talk.say(solo, "첫 요청");
+      windows.mockReturnValue(true);
+      await talk.say(solo, "두 번째 요청");
+      await talk.say(solo, "세 번째 요청");
+      const rule = windowsWorkRule("claude");
+      expect(backend.runs.map(r => r.prompt.includes(rule))).toEqual([false, true, false]);
+      expect(backend.runs[1].prompt).toContain("지시문이 바뀌었다");
+      expect(backend.runs[1].prompt).not.toContain(windowsWorkRule("gemini"));
+      expect(backend.runs.some(r => r.prompt.includes(WINDOWS_CODEX_REMINDER))).toBe(false);
+
+      const team: Room = { ...room, ais: ["claude", "codex"], roles: { ...room.roles, build: "codex" } };
+      const run = await setup(scripted(['맡깁니다.\n<handoff to="build">작업</handoff>', "했습니다.", "합계가 달라요.\n<verdict>fix</verdict>", "고쳤습니다.", "검토했습니다.\n<verdict>pass</verdict>", "끝났습니다."]), team);
+      await run.talk.say(team, "작업해 줘");
+      expect(run.backend.runs.map(r => r.prompt.includes(windowsWorkRule("codex")))).toEqual([false, true, false, false, false, false]);
+      expect(run.backend.runs.map(r => r.prompt.includes(WINDOWS_CODEX_REMINDER))).toEqual([false, false, false, true, false, false]);
+      expect(run.backend.runs.some(r => r.prompt.includes(rule))).toBe(false);
+      for (const browser of [true, false]) {
+        expect(SOLO_INSTRUCTION(browser, "gemini")).toContain(windowsWorkRule("gemini"));
+        expect(INSTRUCTIONS("design", browser, "gemini")).not.toContain(windowsWorkRule("gemini"));
+      }
+    } finally {
+      windows.mockRestore();
+    }
   });
 
   it("언어를 바꾸면 같은 세션의 다음 턴에서 규칙을 한 번 갱신한다", async () => {

@@ -1,7 +1,8 @@
 import { BROWSER_RULE } from "./browser";
 import { stamp } from "./talk";
 import { describe, expect, it } from "vitest";
-import { BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, REPORT_RULE, SOLO_INSTRUCTION, changeNote, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible } from "./team";
+import { parseConfirms } from "./confirm";
+import { BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, REPORT_RULE, SOLO_INSTRUCTION, changeNote, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, windowsWorkRule } from "./team";
 
 describe("넘기기와 판정 읽기", () => {
   it("팀장의 넘기기를 읽는다", () => {
@@ -115,6 +116,91 @@ describe("권한 규칙", () => {
     for (const role of ["build", "review"] as const) expect(INSTRUCTIONS(role)).toContain(REPORT_RULE);
     for (const text of [SOLO_INSTRUCTION(), INSTRUCTIONS("lead"), INSTRUCTIONS("design")]) expect(text).not.toContain(REPORT_RULE);
     expect(PERMISSION_RULE).not.toContain("그대로 적는다");
+  });
+});
+
+describe("Windows에서 파일을 쓰는 역할의 지침", () => {
+  const AIS = ["claude", "codex", "gemini"] as const;
+  it("셋 모두 요청받은 검증을 실제 명령과 결과물로 확인하고 방법을 사용자에게 묻지 않는다", () => {
+    for (const ai of AIS) {
+      expect(windowsWorkRule(ai)).toMatch(/실제 명령을 돌려 종료 결과를 보고, 생겨야 할 결과물을 열어 확인한다/);
+      expect(windowsWorkRule(ai)).toContain("따로 계산한 값으로 대신하지 않는다");
+      expect(windowsWorkRule(ai)).toContain("사용자에게 고르게 하지 않는다");
+    }
+  });
+  it("실행 카드는 cmd.exe의 한 줄이고, 앞 단계가 성공할 때만 이어 간다", () => {
+    for (const ai of AIS) {
+      expect(windowsWorkRule(ai)).toContain("PowerShell 문법을 쓰지 않는다");
+      expect(windowsWorkRule(ai)).toContain("실패를 무시하고 넘어가는 &, ||는 쓰지 않는다");
+      expect(windowsWorkRule(ai)).toContain("승인은 그 카드의 명령에만 해당한다");
+      expect(windowsWorkRule(ai)).toContain("고친 것 없이 같은 카드를 다시 내지 않는다");
+    }
+  });
+  it("실행 카드 예시는 클로드와 제미나이에만 있다. 코덱스는 막히지 않고도 예시를 그대로 냈다", () => {
+    for (const ai of ["claude", "gemini"] as const) {
+      const cards = parseConfirms(windowsWorkRule(ai));
+      expect(cards).toHaveLength(1);
+      expect(cards[0].kind).toBe("run");
+      expect(cards[0].detail).toBe("npm install && npm test");
+      expect(cards[0].summary).toMatch(/설치하고.*시험을 돌릴까요/);
+    }
+    const codex = windowsWorkRule("codex");
+    expect(parseConfirms(codex)).toHaveLength(0);
+    expect(codex).not.toMatch(/<confirm|npm install && npm test|의 예:/);
+    expect(codex).toContain("run 카드는 이 링크 예외이거나 직접 돌린 명령이 실제로 권한에 막혔고, 그 실행이 꼭 필요할 때만 한 번 낸다");
+    expect(codex).toContain("직접 지우지 말고 delete 카드로 승인을 구한다");
+    expect(codex).toContain("시험이나 빌드가 이 폴더에 새 결과 파일을 남긴다는 것만으로는 승인을 구하지 않는다");
+  });
+  it("제미나이만 명령 도구를 부르지 않고 전용 도구와 카드를 쓴다", () => {
+    expect(windowsWorkRule("gemini")).toContain("명령 실행 도구를 부르지 않는다");
+    expect(windowsWorkRule("gemini")).toContain("파일 찾기, 읽기, 쓰기는 전용 도구로 한다");
+    for (const ai of ["claude", "codex"] as const) {
+      expect(windowsWorkRule(ai)).toContain("위에서 승인을 구하라고 한 일이 아니면, 필요한 명령은 먼저 네 명령 도구로 직접 돌린다");
+      expect(windowsWorkRule(ai)).toContain("시험 명령이라도 지우기, 공개, 전역 설치, 초기화가 섞여 있으면 승인 규칙이 먼저다");
+      expect(windowsWorkRule(ai)).not.toContain("명령 실행 도구를 부르지 않는다");
+    }
+  });
+  it("클로드는 단순한 명령을 하나씩 돌리고 거절을 우회하지 않는다", () => {
+    expect(windowsWorkRule("claude")).toContain("한 번에 단순한 명령 하나만");
+    expect(windowsWorkRule("claude")).toContain("다른 셸이나 스크립트로 돌아가지 않는다");
+  });
+  it("코덱스만 설치 전에 폴더 의존성을 확인해 처음부터 묶음으로 설치하고 원본과 기존 파일을 지킨다", () => {
+    const codex = windowsWorkRule("codex");
+    const check = codex.indexOf("설치하기 전에 package.json에 폴더를 가리키는 file: 의존성이 있는지 본다");
+    expect(check).toBeGreaterThan(-1);
+    expect(codex.indexOf("npm pack")).toBeGreaterThan(check);
+    expect(codex).toContain("있으면 그 폴더의 package.json까지 읽는다");
+    expect(codex).toContain("모두 이 폴더 안에 있고, 프로젝트와 그 패키지에 설치 스크립트, 빌드, 따로 내려받을 의존성이 없으면 처음부터");
+    expect(codex).toMatch(/npm pack \S+ --ignore-scripts --offline --pack-destination node_modules\/\.cache\/\S+/);
+    expect(codex).toMatch(/npm install --no-save --ignore-scripts --offline \.\/node_modules\/\.cache\/\S+\.tgz/);
+    expect(codex).toContain("node_modules와 그 안의 .cache가 링크가 아닌지 보고, node_modules/.cache 아래에 아직 없는 이름으로 새 폴더를 만든다");
+    expect(codex).toContain("패키지가 여럿이면 .tgz를 한 명령에 모두 적는다. 빠진 것은 다시 링크된다");
+    expect(codex).toContain("새로 생긴 묶음 파일은 보고에 적는다");
+    expect(codex).toContain("node_modules나 그 안의 .cache가 링크이면 이 폴더 밖에 쓸 수 있으므로 위 순서도 평소 설치도 하지 않고, 꼭 필요할 때만 run 카드로 구한다");
+    expect(codex).toContain("원본 패키지, package.json, 잠금 파일을 고치지 않고 기존 파일을 지우지 않는다");
+    expect(codex).toContain("원본을 고쳤으면 새 폴더에 다시 묶어 설치하고 설치한 사본에 변경이 반영됐는지 확인한 뒤 시험한다");
+    expect(codex).toContain("링크 권한에 막히면 직접 반복하거나 권한을 넓히지 말고, 꼭 필요할 때만 run 카드로 구한다");
+    expect(codex).toContain("본문에는 확인할 이유만 쓰고, 질문은 카드에만 쓴다");
+    expect(codex.split("\n").at(-1)).toMatch(/MODULE_NOT_FOUND\)와 폴더를 잘못 적어 난 symlink EPERM은 카드를 낼 이유가 아니다.*조건에 맞으면 위 1~4를 직접 끝까지 돌린다.*\.tgz 파일만 적는다.*승인 규칙이 먼저인 일은 그대로/);
+    for (const ai of ["claude", "gemini"] as const) expect(windowsWorkRule(ai)).not.toMatch(/npm pack|\.tgz|symlink|MODULE_NOT_FOUND|질문은 카드에만/);
+  });
+  it("코덱스의 install 입력은 묶음 파일뿐이고, 폴더를 잘못 설치해 막혀도 묶음으로 시험까지 끝낸다", () => {
+    const codex = windowsWorkRule("codex");
+    const installs = codex.match(/npm install --.*/g) ?? [];
+    expect(installs).toHaveLength(1);
+    expect(installs.join(" ").split(" ").slice(2).filter((word) => !word.startsWith("--"))).toEqual(["./node_modules/.cache/새폴더/생성된파일.tgz"]);
+    expect(codex).toContain("install에는 2에서 만든 .tgz 파일만 적는다. ./패키지경로나 .\\패키지경로 같은 폴더는 안 된다");
+    expect(codex).toContain("symlink EPERM이 나도 되풀이하거나 거기서 멈추지 않는다. 위 조건에 맞는지 다시 확인하고, 맞으면 1부터 .tgz로 설치해 시험까지 끝낸다");
+    const steps = ["  1. ", "  2. npm pack ", "  3. npm install ", "  4. 원래 하려던 시험을 돌려"].map((step) => codex.indexOf(step));
+    expect(steps[0]).toBeGreaterThan(-1);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(steps[3]).toBeLessThan(codex.indexOf("run 카드"));
+  });
+  it("전부 허용하는 옵션을 권하지 않고, 기본 지시문에는 들어 있지 않다", () => {
+    for (const ai of AIS) {
+      expect(windowsWorkRule(ai)).not.toMatch(/--dangerously|--yolo|bypassPermissions|danger-full-access|--force/);
+      for (const text of [SOLO_INSTRUCTION(), ...(["lead", "design", "build", "review"] as const).map((role) => INSTRUCTIONS(role))]) expect(text).not.toContain(windowsWorkRule(ai));
+    }
   });
 });
 

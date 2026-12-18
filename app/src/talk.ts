@@ -5,13 +5,14 @@ import { formatBrowserResult, MAX_BROWSER_ROUNDS, mismatchedBrowserTags, parseBr
 import { fileName, isImage, withFiles } from "./attach";
 import { EMPTY, modelName, nextModel, refuseModel, resolveModel, type Catalog } from "./models";
 import { ACTION, allowKey, parseConfirms, promptAction, resultPrompt, shownKind, type Confirm } from "./confirm";
-import { ROLE_NAME, type Ai, type Role } from "./roles";
+import { ON_WINDOWS } from "./platform";
+import { ROLE_NAME, WRITES, type Ai, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
 import { extractUrls, formatPages } from "./web";
 import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
-import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, changeNote, instructionLanguageLine, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp } from "./team";
+import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, WINDOWS_CODEX_REMINDER, changeNote, instructionLanguageLine, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp } from "./team";
 import { Steer, Stop, type Blocked, type Inbox, type Job, type Lane, type Live, type Problem, type Queued, type Said, type TalkState, type Waiting } from "./talk/types";
 import { problemOf } from "./talk/outcome";
 import { createTurn } from "./talk/turn";
@@ -280,7 +281,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 팀장에게는 뒤에서 도는 작업의 진행을 붙인다. 사용자가 중간에 바꾸라고 하면 이것을 보고 판단한다.
     if (role === "lead" && !solo) prompt = workNote(room.id) + prompt;
     // 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
-    const instruction = solo ? SOLO_INSTRUCTION(browser) : INSTRUCTIONS(role, browser);
+    const instruction = solo ? SOLO_INSTRUCTION(browser, ai) : INSTRUCTIONS(role, browser, ai);
     const rules = stamp(instruction);
     const languageLine = instructionLanguageLine();
     const first = (text: string) => `${instruction}\n\n---\n\n${past}${text}`;
@@ -289,9 +290,11 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     const renew = resume !== null && (await backend.getRules(room.id, ai, role)) !== rules;
     // 모델: 사용자가 이 역할에 직접 고른 것, 없으면 추천.
     const model = resolveModel(ai, room.levels[role], room.models?.[role], await catalog());
-    // 이어 가는 팀장 대화에는 터미널 규칙을 짧게 다시 붙인다(지시문은 첫 턴에만 붙는다).
+    // 첫 턴의 지침만으로는 Windows 코덱스가 이전 사본을 시험하거나 직접 삭제한 적이 있다.
+    const reminder = ON_WINDOWS && ai === "codex" && (solo || WRITES.includes(role)) ? WINDOWS_CODEX_REMINDER : "";
     const again = (text: string) =>
-      (renew ? `[앱의 알림: 지시문이 바뀌었다. 앞의 지시문 대신 아래를 따른다.]\n${instruction}\n\n---\n\n` : languageLine ? `${languageLine}\n\n` : "") + (role === "lead" ? TERMINAL_REMINDER + text : text);
+      (renew ? `[앱의 알림: 지시문이 바뀌었다. 앞의 지시문 대신 아래를 따른다.]\n${instruction}\n\n---\n\n` : languageLine ? `${languageLine}\n\n` : "") +
+      (role === "lead" ? TERMINAL_REMINDER : "") + reminder + text;
     let r = await turn(room, role, resume ? again(prompt) : first(prompt), resume, live, images, model, { browser });
     // 이어가려던 대화가 사라졌으면(기록이 지워진 경우) 새 대화로 한 번 더 한다.
     if (resume && r.lost && !stopped.has(stop)) {
