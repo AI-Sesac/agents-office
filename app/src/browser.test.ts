@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { classifyBrowserAddress, formatBrowserResult, parseBrowser } from "./browser";
+import { classifyBrowserAddress, formatBrowserResult, mismatchedBrowserTags, parseBrowser } from "./browser";
 
 describe("브라우저 명령", () => {
+  it("명령만 담고 한쪽 태그가 틀린 답만 다시 요청하며 원문은 실행하지 않는다", () => {
+    const typo = "<browser>\nclick 2\n</browse>";
+    expect(mismatchedBrowserTags(typo)).toBe(true);
+    expect(parseBrowser(typo)).toEqual([]);
+    for (const text of [`예시\n${typo}`, typo + typo, typo.replace("click", "eval"), "<browser>\nlook", "<browse>\nlook\n</browse>"]) {
+      expect(mismatchedBrowserTags(text)).toBe(false);
+    }
+  });
   it("답 끝에서 빈 줄과 모르는 명령을 빼고 따옴표를 유지한다", () => {
     expect(parseBrowser('확인합니다.\n<browser>\nopen "한 글.html"\n\ntype 2 "한 글"\neval alert(1)\nshot\n</browser>\n')).toEqual([
       'open "한 글.html"', 'type 2 "한 글"', "shot",

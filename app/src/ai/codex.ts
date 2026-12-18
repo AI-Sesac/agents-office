@@ -42,9 +42,17 @@ function profile(r: Reach, write: boolean): string[] {
   return ["-c", `default_permissions="${name}"`, "-c", `permissions.${name}.filesystem={${fs.join(",")}}`, "-c", `permissions.${name}.network={enabled=${write}}`];
 }
 
-export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null; reach?: Reach | null; hooks?: boolean }, windows = ON_WINDOWS): string[] {
+// 오피스 브라우저는 도구 목록에 없다. 첫 답과 이어지는 답을 앱이 직접 읽는다.
+export const OFFICE_BROWSER_NOTE = `When the current role instructions enable browser commands, Agent Office provides its own browser via your final answer. For browser interaction do not use cua_repl, tool search, shell, or other browser tools. Return only one plain text command block without commentary or code fences. Replace URL with the requested address:
+<browser>
+open URL
+</browser>
+Stop there. Agent Office executes the block and sends the page back in the next turn. Use the same format with the returned element numbers to interact. Follow Office browser restrictions. For local test pages, perform the interactions the user explicitly requested. If clarification or confirmation is needed, ask directly in your final text and wait. The user cannot see request_user_input tools. Report the result or confirmed error in normal text.`;
+
+export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null; reach?: Reach | null; hooks?: boolean; browser?: boolean }, windows = ON_WINDOWS): string[] {
   const sandbox = o.write ? "workspace-write" : "read-only";
   const reach = o.reach && !windows ? o.reach : null;
+  const instructions = [windows && WINDOWS_CODEX_NOTE, o.browser && OFFICE_BROWSER_NOTE].filter(Boolean).join("\n");
   const common = [
     "--json",
     "--skip-git-repo-check",
@@ -71,8 +79,9 @@ export function codexArgs(o: { resume: string | null; write: boolean; level: Lev
     // allow_login_shell=false: 셸을 사용자의 PowerShell 프로필 없이 띄운다. 프로필의 명령(예: fnm env)이 격리 안에서 쓰기 거부로 오류를 내면
     // AI가 읽기까지 실패한 것으로 보고 멈췄다(2026-11-30). 맥은 로그인 셸이 PATH를 채우므로 그대로 둔다. 윈도우는 앱도 사용자의 PATH를 받는다.
     ...(windows
-      ? ["-c", `windows.sandbox="unelevated"`, "-c", "features.prefer_mxc=true", "-c", "suppress_unstable_features_warning=true", "-c", "allow_login_shell=false", "-c", `developer_instructions="${WINDOWS_CODEX_NOTE}"`]
+      ? ["-c", `windows.sandbox="unelevated"`, "-c", "features.prefer_mxc=true", "-c", "suppress_unstable_features_warning=true", "-c", "allow_login_shell=false"]
       : []),
+    ...(instructions ? ["-c", `developer_instructions=${JSON.stringify(instructions)}`] : []),
     ...(o.model ? ["-m", o.model] : []),
   ];
   // 이어가기에는 -s 옵션이 없다. 설정값으로 준다. 프롬프트 자리의 "-"는 stdin을 읽으라는 뜻이다.

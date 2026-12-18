@@ -54,11 +54,16 @@ export async function checkStateSizes(p, run) {
 // The native minimum window width prevents testing these CSS viewports by resizing.
 export async function checkNarrowButtons(p, sheet, buttons) {
   for (const width of [320, 550]) {
-    const problems = await p.evaluate(`(() => {
+    const problems = await p.evaluate(`(async () => {
       const frame = document.createElement('iframe');
       frame.style.cssText = 'position:fixed;left:-2000px;border:0;width:${width}px;height:640px';
       document.body.append(frame);
       try {
+        // WebKit은 프레임을 붙인 직후 내부 화면의 폭을 잠시 0으로 보고할 수 있다.
+        for (let i = 0; i < 50 && frame.contentWindow.innerWidth !== ${width}; i++) {
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        if (frame.contentWindow.innerWidth !== ${width}) return ['iframe width ' + frame.contentWindow.innerWidth];
         const doc = frame.contentDocument;
         doc.documentElement.lang = document.documentElement.lang;
         const style = doc.createElement('style');

@@ -31,7 +31,7 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
   }
 
   /** AI를 한 번 띄워 끝까지 읽는다. */
-  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], model: string | null, silent = false) {
+  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], model: string | null, { silent = false, browser = false } = {}) {
     const blocks: string[] = [];
     // 지금 대화의 크기와 대화창 크기. 마지막에 온 값이 그 대화의 지금 크기다.
     let used: number | null = null;
@@ -72,7 +72,7 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
           .then(([servers, deny]) => ({ allow: servers.filter((s) => !deny.includes(s.name)).map((s) => s.name), deny }))
           .catch(() => undefined)
         : undefined;
-      const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder), folder: room.folder, hooks, mcp });
+      const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder), folder: room.folder, hooks, mcp, browser });
       if (stopped.has(stopKey(room.id, role))) throw "cancelled";
       // 해석기가 넘긴 사건 하나를 받는다.
       const take = (e: AiEvent) => {

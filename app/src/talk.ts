@@ -1,7 +1,7 @@
 import { tr } from "./i18n/lang";
 import { ko } from "./i18n/ko";
 import type { Backend } from "./backend";
-import { formatBrowserResult, MAX_BROWSER_ROUNDS, parseBrowser, stripBrowser, type BrowserLook } from "./browser";
+import { formatBrowserResult, MAX_BROWSER_ROUNDS, mismatchedBrowserTags, parseBrowser, stripBrowser, type BrowserLook } from "./browser";
 import { fileName, isImage, withFiles } from "./attach";
 import { EMPTY, modelName, nextModel, refuseModel, resolveModel, type Catalog } from "./models";
 import { ACTION, allowKey, parseConfirms, promptAction, resultPrompt, shownKind, type Confirm } from "./confirm";
@@ -225,7 +225,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       // 따로 띄우므로 멈추기가 이 실행을 끊게 상태에 둔다. 끝나면 원래 것으로 돌린다.
       const own: Live = { ...live, runId: crypto.randomUUID() };
       set(room.id, { live: own, problem: null });
-      const r = await turn(room, "lead", PROMPTS.handover, resume, own, [], model, true);
+      const r = await turn(room, "lead", PROMPTS.handover, resume, own, [], model, { silent: true });
       set(room.id, { live, problem: null });
       // 멈췄으면 옮기지 않는다. 앞의 대화를 그대로 둔다.
       if (stopped.has(room.id)) return;
@@ -292,12 +292,12 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     // 이어 가는 팀장 대화에는 터미널 규칙을 짧게 다시 붙인다(지시문은 첫 턴에만 붙는다).
     const again = (text: string) =>
       (renew ? `[앱의 알림: 지시문이 바뀌었다. 앞의 지시문 대신 아래를 따른다.]\n${instruction}\n\n---\n\n` : languageLine ? `${languageLine}\n\n` : "") + (role === "lead" ? TERMINAL_REMINDER + text : text);
-    let r = await turn(room, role, resume ? again(prompt) : first(prompt), resume, live, images, model);
+    let r = await turn(room, role, resume ? again(prompt) : first(prompt), resume, live, images, model, { browser });
     // 이어가려던 대화가 사라졌으면(기록이 지워진 경우) 새 대화로 한 번 더 한다.
     if (resume && r.lost && !stopped.has(stop)) {
       await backend.setSession(room.id, ai, role, null);
       live.runId = crypto.randomUUID();
-      r = await turn(room, role, first(prompt), null, live, images, model);
+      r = await turn(room, role, first(prompt), null, live, images, model, { browser });
     }
     // 고른 모델을 이 계정으로 쓸 수 없으면, 그 모델을 뺀 목록에서의 추천으로 다시 한다. 더 고를 것이 없으면 멈추고 모델 거절로 알린다.
     // 모델을 정하지 않고 CLI의 기본에 맡기지 않는다. 기본이 가장 비싼 줄일 수 있다(대표님 결정, 2026-11-29).
@@ -312,22 +312,26 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
       if (!used) break;
       live.runId = crypto.randomUUID();
       const keep = resume && !r.lost ? resume : null;
-      r = await turn(room, role, keep ? again(prompt) : first(prompt), keep, live, images, used);
+      r = await turn(room, role, keep ? again(prompt) : first(prompt), keep, live, images, used, { browser });
       if (r.fail !== "model") onChange(room.id, "models");
       // 다른 모델로 실제로 답했을 때만 알린다. 서버 오류나 한도로 끝났으면 그 문제만 보인다.
       if (r.ok) await tellRefused(room, ai, tried, used, names);
     }
     const earlier: string[] = [];
+    let askedForTags = false;
     let lastShot: string | undefined;
     let releaseBrowser: (() => void) | undefined;
     try {
       for (let round = 0; browser && round < MAX_BROWSER_ROUNDS && r.ok && !stopped.has(stop); round++) {
         const steps = parseBrowser(r.raw);
-        if (!steps.length) break;
         const worker = tab.workBrowser.get(room.id);
         let notes: string[];
         let look: BrowserLook | undefined;
-        if (role === "lead" && worker) {
+        if (!steps.length) {
+          if (ai !== "codex" || askedForTags || !r.session || round + 1 === MAX_BROWSER_ROUNDS || !mismatchedBrowserTags(r.raw)) break;
+          askedForTags = true;
+          notes = ["명령을 실행하지 않았다. 시작 태그와 끝 태그가 다르다. <browser>와 </browser> 사이에 명령을 다시 써라."];
+        } else if (role === "lead" && worker) {
           notes = [`지금 ${ko.names[worker]} 작업에서 브라우저를 쓰고 있습니다.`];
         } else {
           if (role === "lead") {
@@ -344,19 +348,21 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         }
         if (stopped.has(stop)) break;
         if (look?.shot) lastShot = `첨부/브라우저/${fileName(look.shot)}`;
-        earlier.push(visible(r.raw));
-        const result = formatBrowserResult(notes, look, look?.shot ? lastShot : undefined, round + 1 === MAX_BROWSER_ROUNDS);
+        if (steps.length) earlier.push(visible(r.raw));
+        const result = steps.length ? formatBrowserResult(notes, look, look?.shot ? lastShot : undefined, round + 1 === MAX_BROWSER_ROUNDS) : notes[0];
         const pictures = look?.shot ? [look.shot] : [];
         const session = r.session;
         const nextTurn = (text: string, sid: string | null) => {
           set(room.id, { [laneOf(role)]: Object.assign(live, { runId: crypto.randomUUID(), text: join(earlier), tool: null, detail: null }) });
-          return turn(room, role, text, sid, live, pictures, used);
+          return turn(room, role, text, sid, live, pictures, used, { browser });
         };
         const blocked = r.blocked;
         const context = join([prompt, join(earlier), result]);
         r = await nextTurn(session ? result : first(context), session);
         if (session && r.lost && !stopped.has(stop)) {
           await backend.setSession(room.id, ai, role, null);
+          // 태그 오류에는 앞서 실행한 결과가 없다. 새 대화에 원래 요청을 주면 제출이 반복될 수 있다.
+          if (!steps.length) break;
           r = await nextTurn(first(context), null);
         } else if (r.ok) {
           r.session ??= session;
@@ -369,7 +375,7 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
         releaseBrowser();
       }
     }
-    r.raw = stripBrowser(r.raw);
+    r.raw = browser && ai === "codex" && mismatchedBrowserTags(r.raw) ? tr().record.browserSyntax : stripBrowser(r.raw);
     const cancelled = stopped.has(stop);
     // 검토가 판정 한 줄만 쓰면 보이는 글이 비어 검토의 말이 사라진다(가벼운 모델에서 있었다). 판정을 글로 남긴다.
     const bare = visible(r.raw);

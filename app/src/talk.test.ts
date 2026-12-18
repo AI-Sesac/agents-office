@@ -2092,6 +2092,56 @@ describe("방 흐름 종료", () => {
 describe("브라우저 왕복", () => {
   const open = "<browser>\nopen http://localhost:5173\n</browser>";
 
+  it("코덱스가 태그 한쪽을 틀리면 한 번만 다시 묻고 바르게 보낸 명령만 실행한다", async () => {
+    const target: Room = { ...room, mode: "solo", ais: ["codex"], roles: recommendRoles(["codex"]) };
+    const bad = "<browse>\nclick 2\n</browser>";
+    const { backend, talk, bodies } = await setup(scripted([bad, open, "열었습니다.", bad, bad]), target);
+    await backend.browserSet(true);
+    const run = vi.spyOn(backend, "browserDo");
+    await talk.say(target, "열기");
+    expect(backend.runs[1].prompt).toContain("명령을 실행하지 않았다");
+    expect(backend.runs[1].prompt).not.toContain("앱이 실행했다");
+    expect(backend.runs[1].args.slice(0, 3)).toEqual(["exec", "resume", "codex-1"]);
+    expect(await bodies()).toEqual(["user:열기", "ai:열었습니다."]);
+    await talk.say(target, "다시");
+    expect(backend.runs).toHaveLength(5);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0]).toContain("open http://localhost:5173");
+    expect((await bodies()).at(-1)).toContain("마지막 브라우저 명령");
+  });
+
+  it("명령 형식을 다시 묻다가 대화가 사라져도 처음부터 신청하지 않는다", async () => {
+    const target: Room = { ...room, mode: "solo", ais: ["codex"], roles: recommendRoles(["codex"]) };
+    const answer = scripted([open, "<browse>\nlook\n</browser>", open]);
+    let calls = 0;
+    const { backend, talk } = await setup(async (...args) => {
+      if (++calls === 3) throw "no rollout found";
+      await answer(...args);
+    }, target);
+    await backend.browserSet(true);
+    const run = vi.spyOn(backend, "browserDo");
+    await talk.say(target, "신청하고 결과 확인");
+    expect(calls).toBe(3);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(await backend.getSession("r", "codex", "lead")).toBeNull();
+  });
+
+  it("코덱스에 브라우저가 켜진 동안만 새 요청과 이어지는 요청마다 오피스 명령을 안내한다", async () => {
+    const target: Room = { ...room, mode: "solo", ais: ["codex"], roles: recommendRoles(["codex"]) };
+    const { backend, talk } = await setup(scripted(["첫 답", "다음 답", "마지막 답"]), target);
+    await backend.browserSet(true);
+    await talk.say(target, "열어 주세요");
+    await talk.say(target, "다시 확인해 주세요");
+    expect(backend.runs[1].args.slice(0, 3)).toEqual(["exec", "resume", "codex-1"]);
+    for (const { args } of backend.runs) {
+      expect(args).toContainEqual(expect.stringContaining("cua_repl"));
+      expect(args).toContainEqual(expect.stringContaining("<browser>\\nopen "));
+    }
+    await backend.browserSet(false);
+    await talk.say(target, "그만");
+    expect(backend.runs[2].args.join(" ")).not.toContain("cua_repl");
+  });
+
   it("같은 세션으로 화면과 이미지를 보내고 보이는 말과 마지막 이미지를 함께 남긴다", async () => {
     const target: Room = { ...room, mode: "solo", ais: ["codex"], roles: recommendRoles(["codex"]) };
     const { backend, bodies } = await setup(scripted([
@@ -2107,6 +2157,7 @@ describe("브라우저 왕복", () => {
     await talk.say(target, "홈 확인");
     expect(backend.runs[1].args.slice(0, 3)).toEqual(["exec", "resume", "codex-1"]);
     expect(backend.runs[1].args).toContain(shot);
+    expect(backend.runs[1].args.join(" ")).toContain("cua_repl");
     expect(backend.runs[1].prompt).toContain("TypeError");
     expect(backend.runs[1].prompt).toContain("[붙인 파일]\n- 첨부/브라우저/화면-001.png");
     expect(await bodies()).toEqual(["user:홈 확인", "ai:열겠습니다.\n\n홈 화면입니다."]);
@@ -2120,6 +2171,7 @@ describe("브라우저 왕복", () => {
     const run = vi.spyOn(backend, "browserDo");
     await talk.say(room, "열어 주세요");
     expect(run).toHaveBeenCalledTimes(6);
+    expect(backend.runs[0].args.join(" ")).not.toContain("cua_repl");
     expect(backend.runs).toHaveLength(7);
     expect(backend.runs[6].prompt).toContain("더 조작하지 못한다. 지금까지 본 것으로 답한다.");
   });

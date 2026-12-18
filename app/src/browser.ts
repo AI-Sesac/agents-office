@@ -12,6 +12,14 @@ export type BrowserLook = { url: string; title: string; outline: string; console
 const BLOCK = /<browser>([\s\S]*?)<\/browser>/gi;
 const VERBS = new Set(["open", "look", "click", "type", "press", "wait", "shot", "close"]);
 
+/** 코덱스가 태그 한쪽만 browse로 쓴 경우. 고쳐서 실행하지 않고 다시 쓰게 한다. */
+export function mismatchedBrowserTags(raw: string): boolean {
+  const match = /^<(browser?)>\r?\n([^<>]+)\r?\n<\/(browser?)>$/.exec(raw.trim());
+  if (!match || match[1] === match[3]) return false;
+  const lines = match[2].trim().split(/\r?\n/);
+  return lines.length <= MAX_BROWSER_STEPS && lines.every(line => VERBS.has(line.trim().split(/\s/, 1)[0]));
+}
+
 export function parseBrowser(raw: string): string[] {
   const text = raw.trimEnd();
   const blocks = [...text.matchAll(BLOCK)];
@@ -84,8 +92,13 @@ export function formatBrowserResult(notes: string[], look?: BrowserLook, shot?: 
 }
 
 export const BROWSER_RULE = `브라우저
-- 앱이 제공하는 브라우저로 화면을 확인할 수 있다. 네 도구로 브라우저를 직접 띄우지 않는다.
+- 오피스 브라우저는 답에 쓴 명령을 앱이 실행한다. 브라우저를 조작할 때는 cua_repl 등 별도 도구를 호출하지 않는다. 추가로 확인할 것이 있으면 대화에서 사용자에게 직접 묻는다.
 - 답의 끝에 <browser>로 시작해 </browser>로 닫는 블록 하나를 쓴다. 한 줄에 명령 하나, 한 묶음에 최대 10줄이다.
+- 예를 들어 입력칸이 1번, 누를 버튼이 2번이면 실제 번호와 글을 넣어 아래처럼 쓴다.
+<browser>
+type 1 "입력할 글"
+click 2
+</browser>
 - 명령은 open <http 또는 https 주소 또는 방 폴더의 상대 HTML 경로>, look, click <번호 또는 x,y>, type <번호> <글>, press <키>, wait <초>(최대 5초), shot(한 묶음에 한 장), close를 쓴다. 공백이 들어간 글이나 경로는 따옴표로 감싼다.
 - 번호와 좌표는 최근에 받은 화면을 기준으로 쓴다. 외부 사이트를 열 때는 앱이 필요하면 확인을 구한다. 검토는 이미 계속 허용된 사이트만 연다.
 - 브라우저 블록을 쓰는 답에는 넘기기, 판정, 확인 카드, 터미널 키, 다음 말 추천을 함께 쓰지 않는다.
