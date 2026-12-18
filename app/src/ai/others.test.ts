@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agyArgs, parseAgy } from "./agy";
 import A from "./agy.lines.json";
-import { WINDOWS_CODEX_NOTE, codexArgs, parseCodex } from "./codex";
+import { OFFICE_BROWSER_NOTE, WINDOWS_CODEX_NOTE, codexArgs, parseCodex } from "./codex";
 import { failCode, failKind, failed } from "./events";
 import C from "./codex.lines.json";
 
@@ -54,6 +54,20 @@ describe("모델 지정", () => {
     const resumed = codexArgs({ resume: "tid", write: false, level: "low", model: "gpt-6-luna" });
     expect(resumed[resumed.indexOf("-m") + 1]).toBe("gpt-6-luna");
     expect(codexArgs({ resume: null, write: false, level: "low" })).not.toContain("-m");
+  });
+  it("브라우저 지시를 윈도우 인코딩 지시와 같은 인자에 담고 권한 설정을 보존한다", () => {
+    for (const windows of [true, false]) {
+      for (const resume of [null, "tid"]) {
+        const base = { resume, write: false, level: "low" } as const;
+        const args = codexArgs({ ...base, browser: true }, windows);
+        const note = windows ? WINDOWS_CODEX_NOTE + "\n" + OFFICE_BROWSER_NOTE : OFFICE_BROWSER_NOTE;
+        const index = args.indexOf(`developer_instructions=${JSON.stringify(note)}`);
+        expect(args[index - 1]).toBe("-c");
+        if (windows) args[index] = `developer_instructions="${WINDOWS_CODEX_NOTE}"`;
+        else args.splice(index - 1, 2);
+        expect(args).toEqual(codexArgs(base, windows));
+      }
+    }
   });
   it("윈도우에서는 관리자 승인 없이 도는 격리 방식을 고른다", () => {
     const win = codexArgs({ resume: null, write: true, level: "low" }, true);

@@ -60,12 +60,16 @@ if [[ $SPEC == perf.spec.mjs ]]; then
   DATA_DIR=$PERF_TMP/data
   set -- "$@" env PATH="$PWD/e2e/fake-stream:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1
 fi
-if [[ $SPEC == browser.spec.mjs ]]; then
+if [[ $SPEC == browser.spec.mjs || $SPEC == codex-browser.spec.mjs ]]; then
   BROWSER_TMP=$(mktemp -d /private/tmp/office-browser-e2e.XXXXXX) || exit 2
   trap 'rm -rf -- "$BROWSER_TMP"' EXIT
   DATA_DIR=$BROWSER_TMP/data
-  export OFFICE_BROWSER_E2E_DATA=$DATA_DIR
-  set -- env PATH="$PWD/e2e/fake-browser:$PWD/e2e/fake-claude:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1
+  if [[ $SPEC == browser.spec.mjs ]]; then
+    export OFFICE_BROWSER_E2E_DATA=$DATA_DIR
+    set -- env PATH="$PWD/e2e/fake-browser:$PWD/e2e/fake-claude:$PWD/e2e/fake:$PATH" OFFICE_NO_PATHFIX=1
+  else
+    export OFFICE_E2E_DATA_DIR=$DATA_DIR
+  fi
 fi
 if [[ $SPEC == logout.spec.mjs || $SPEC == cli-update.spec.mjs ]]; then
   if [[ -e $SOCK ]] && lsof -t "$SOCK" >/dev/null 2>&1 || pgrep -f "^$BIN$" >/dev/null; then

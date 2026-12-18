@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import L from "./ai/claude.lines.json";
+import { OFFICE_BROWSER_NOTE } from "./ai/codex";
 import { memoryBackend, type FakeCli } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
@@ -73,7 +74,8 @@ async function traced(cli: FakeCli, target = room) {
           const run = args[0] as Parameters<FakeCli>[0];
           const prompt = [...instructions, [TERMINAL_REMINDER, "<지시문:terminal>"]]
             .reduce((body, [content, marker]) => body.replaceAll(content, () => marker), run.prompt);
-          recorded[0] = { ...run, streamStderr: run.streamStderr ?? null, prompt };
+          const cliArgs = run.args.map((arg) => arg.replace(JSON.stringify(OFFICE_BROWSER_NOTE), "<지시문:browser>"));
+          recorded[0] = { ...run, args: cliArgs, streamStderr: run.streamStderr ?? null, prompt };
         }
         if (key === "fixText") recorded[1] = { sinceMs: args[1] };
         // 지시문 본문과 함께 지시문의 해시도 바뀐다.

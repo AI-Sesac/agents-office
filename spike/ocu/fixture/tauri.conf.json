@@ -1,1 +1,0 @@
-{"productName":"OfficeOCUProbe","version":"0.1.0","identifier":"local.office.ocuprobe","build":{"frontendDist":"ui"},"app":{"windows":[],"withGlobalTauri":true},"bundle":{"active":false,"icon":["../../../app/src-tauri/icons/icon.ico","../../../app/src-tauri/icons/icon.png"]}}

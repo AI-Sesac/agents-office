@@ -6,7 +6,6 @@ import { pendingCliUpdates } from "../cliUpdate";
 import { WRITES, type Role } from "../roles";
 import type { Room } from "../rooms";
 import { visible } from "../team";
-import { finalAppReply } from "./ocu";
 import { mcpProblemOf, nextFail, turnOk } from "./outcome";
 import type { Blocked, Live } from "./types";
 
@@ -32,7 +31,7 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
   }
 
   /** AI를 한 번 띄워 끝까지 읽는다. */
-  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], model: string | null, silent = false) {
+  async function turn(room: Room, role: Role, prompt: string, resume: string | null, live: Live, images: string[], model: string | null, { silent = false, browser = false } = {}) {
     const blocks: string[] = [];
     // 지금 대화의 크기와 대화창 크기. 마지막에 온 값이 그 대화의 지금 크기다.
     let used: number | null = null;
@@ -73,7 +72,7 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
           .then(([servers, deny]) => ({ allow: servers.filter((s) => !deny.includes(s.name)).map((s) => s.name), deny }))
           .catch(() => undefined)
         : undefined;
-      const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder), folder: room.folder, hooks, mcp });
+      const args = adapter.args({ resume, write, level: room.levels[role], images, model, reach: await reach(room.folder), folder: room.folder, hooks, mcp, browser });
       if (stopped.has(stopKey(room.id, role))) throw "cancelled";
       // 해석기가 넘긴 사건 하나를 받는다.
       const take = (e: AiEvent) => {
@@ -138,9 +137,7 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
       }
     }
     const mcpProblem = mcpProblemOf(error);
-    const final = ok && (live.ai === "codex" || live.ocu?.visual) ? finalAppReply(blocks) : undefined;
-    const raw = final || join(ok ? blocks : [...blocks, partial]) || (ok ? (result?.text ?? "") : "");
-    return { ok, lost, session, fail, code, limit, mcpProblem, used, window, blocked: formatBlocked(blocked), raw };
+    return { ok, lost, session, fail, code, limit, mcpProblem, used, window, blocked: formatBlocked(blocked), raw: join(ok ? blocks : [...blocks, partial]) || (ok ? (result?.text ?? "") : "") };
   }
 
   return turn;

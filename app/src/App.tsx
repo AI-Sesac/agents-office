@@ -1,4 +1,3 @@
-import { AppControl } from "./screens/shell/AppControl";
 import { useT } from "./hooks/useT";
 import { minChatWidth, cardArrived } from "./columns";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -379,12 +378,6 @@ export default function App({ backend }: { backend: Backend }) {
   return (
     <div className="frame" data-side-rail={sideRailed || undefined}>
       {layout}
-      <div className="ocu-tasks">
-        {busyRooms(rooms, talk.state).map(r => {
-          const lanes = talk.state(r.id);
-          return [lanes.live, lanes.work].map(l => l?.ocu && <AppControl key={l.ocu.id + ":" + l.ocu.visual} live={l} topic={r.topic} stop={() => void talk.stopApp(r.id, l.role)} />);
-        })}
-      </div>
       <StatusBar
         inert={sheet === "ai"} cliVersions={cliVersions}
         sideRailed={sideRailed} statuses={statuses} usage={usage} openAiSetup={openAiSetup} onOpenUsage={onOpenUsage}

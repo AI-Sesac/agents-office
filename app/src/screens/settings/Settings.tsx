@@ -1,6 +1,5 @@
 import { lang, savedLang, setLang, type LangChoice } from "../../i18n/lang";
 import { useT } from "../../hooks/useT";
-import { ComputerUse, OcuPermissionsPanel } from "./OcuPermissionsPanel";
 import { Licenses } from "./Licenses";
 import { McpGroup } from "./McpGroup";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
@@ -11,7 +10,7 @@ import type { Backend, McpAi } from "../../backend";
 import type { BrowserStatus } from "../../browser";
 import { Glyph, type GlyphName } from "../../icons";
 import { hasHangul, showPath } from "../../rooms";
-import { MOD_KEY, ON_WINDOWS } from "../../platform";
+import { MOD_KEY } from "../../platform";
 import { savedNotify, saveNotify, TEST_NOTICE } from "../../notify";
 import { saveAuto, savedAuto, type AutoCheck } from "../../update";
 import { SIZE_EVENT, SIZE_STEPS, THEME_IDS, savedSize, sizeScale, stepSize, type SizeId, type ThemeMode } from "../../theme";
@@ -205,7 +204,6 @@ function ControlSettings({ backend, codexPending, onHooks, onMcp, mcpAis, onHook
     backend.browserStatus().then(setStatus).catch(() => setLine({ text: "browserReadFailed", failed: true }));
   }, [backend]);
 
-  const [computer, setComputer] = useState<boolean>();
   const beforeClaude = useRef<boolean | null>(null);
   useEffect(() => {
     if (beforeClaude.current !== null && claudeHooks !== null && beforeClaude.current !== claudeHooks) onHooks("claude", claudeHooks);
@@ -254,12 +252,11 @@ function ControlSettings({ backend, codexPending, onHooks, onMcp, mcpAis, onHook
               : null} />
         </div>
       </section>
-      <ComputerUse backend={backend} on={computer} setOn={setComputer} />
       <section aria-labelledby="settings-mcp-title">
         <h3 id="settings-mcp-title">{t.mcpTitle}</h3>
         <p className="settings-desc">{t.mcpDesc}</p>
         <McpGroup id="settings-mcp-claude" ai="claude" hooks={claudeHooks} backend={backend} ready={mcpAis.includes("claude")} onMcp={onMcp} />
-        <McpGroup computer={computer} id="settings-mcp-codex" ai="codex" hooks={codexHooks} backend={backend} ready={mcpAis.includes("codex")} onMcp={onMcp} />
+        <McpGroup id="settings-mcp-codex" ai="codex" hooks={codexHooks} backend={backend} ready={mcpAis.includes("codex")} onMcp={onMcp} />
       </section>
     </>
   );
@@ -326,16 +323,13 @@ export function Settings({ mode, onPick, onSize, onClose, onAuto, check, checkDi
         </div>
         <div className="settings-content">
           <SettingsTabs tab={tab} alert={alert} size={size} setSizeAtOpen={setSizeAtOpen} setTab={setTab} hooksAlert={hooksAlert} mcpWarning={mcpWarning} />
-          <div id="settings-body" key={tab} role="region" aria-labelledby={`settings-tab-${tab}`} tabIndex={tab === "allow" || tab === "privacy" || tab === "licenses" || tab === "control" ? 0 : undefined}>
+          <div id="settings-body" key={tab} role="region" aria-labelledby={`settings-tab-${tab}`} tabIndex={tab === "privacy" || tab === "licenses" || tab === "control" ? 0 : undefined}>
             {tab === "theme" && <ThemeSettings mode={mode} onPick={onPick} />}
             {tab === "size" && <SizeSettings size={size} onSize={onSize} />}
             {tab === "lang" && <LanguageSettings />}
             {tab === "update" && <UpdateSettings checkDisabled={checkDisabled} check={check} updateLine={updateLine} auto={auto} setAuto={setAuto} onAuto={onAuto} />}
             {tab === "newroom" && <RoomSettings backend={backend} />}
-            {tab === "allow" && <>
-              <AllowSettings backend={backend} />
-              {!ON_WINDOWS && <OcuPermissionsPanel backend={backend} />}
-            </>}
+            {tab === "allow" && <AllowSettings backend={backend} />}
             {tab === "control" && <ControlSettings backend={backend} codexPending={codexPending} onHooks={onHooks} onMcp={onMcp} mcpAis={mcpAis} onHooksRefresh={onHooksRefresh} />}
             {tab === "licenses" && <Licenses />}
             {tab === "privacy" && <PrivacySettings />}

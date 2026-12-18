@@ -167,6 +167,7 @@ export const koLogic = {
     needsFix: "고칠 것이 있습니다.",
     passesReview: "고칠 것이 없습니다.",
     checkedScreen: "화면을 확인했습니다.",
+    browserSyntax: "마지막 브라우저 명령의 형식이 잘못되어 그 명령은 실행하지 않았습니다.",
     browserQuestion: (host: string) => `${host} 사이트를 열까요?`,
     startedTerminal: (n: number) => `터미널 ${n}에서 실행 중이다.`,
     commandTimeout: (minutes: number) => `[${minutes}분이 지나 멈췄다]`,

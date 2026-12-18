@@ -167,6 +167,7 @@ export const enLogic = {
     needsFix: "Changes are needed.",
     passesReview: "No changes needed.",
     checkedScreen: "Checked the screen.",
+    browserSyntax: "The last browser command was malformed and did not run.",
     browserQuestion: (host: string) => `Open ${host}?`,
     startedTerminal: (n: number) => `Running in terminal ${n}.`,
     commandTimeout: (minutes: number) => `[Stopped after ${minutes} min]`,

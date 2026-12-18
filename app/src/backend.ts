@@ -1,4 +1,3 @@
-import type { Action as AppAction, Offer } from "./talk/ocu";
 import type { Lang } from "./i18n/lang";
 import { tr } from "./i18n/lang";
 import type { HookAi, HooksPending } from "./settings";
@@ -38,9 +37,6 @@ export type McpServer = {
   on: boolean;
 };
 
-export type OcuPermissions = { accessibilityTrusted: boolean; screenCaptureGranted: boolean };
-export type OcuPane = "accessibility" | "screenRecording";
-
 export type Backend = {
   fetchPage(url: string): Promise<FetchedPage | null>;
   listRooms(): Promise<Room[]>;
@@ -59,14 +55,6 @@ export type Backend = {
   /** 작업 표시줄(맥은 Dock)의 아이콘으로 돌아올 곳을 알린다. */
   requestAttention(): Promise<void>;
   notify(title: string, body: string, roomId?: string): Promise<void>;
-  ocuSetting(on?: boolean): Promise<boolean>;
-  ocuPending(id: number): Promise<boolean>;
-  ocuRequest(owner: { room: string; role: Role; ai: Ai; run: string }, scope: "view" | "control"): Promise<Offer>;
-  ocuAnswer(id: number, choice: number, visual?: boolean): Promise<void>;
-  ocuStep(id: number, number: number, action: AppAction, find: string[]): Promise<string | null>;
-  ocuEnd(id: number): Promise<void>;
-  ocuPermissions(): Promise<OcuPermissions | null>;
-  openOcuSettings(pane: OcuPane): Promise<void>;
   openNotifySettings(): Promise<void>;
   onNoticeOpen(cb: (roomId: string | null) => void): () => void;
   /** 창의 제목줄을 테마에 맞춘다. null이면 시스템을 따른다. */
@@ -219,14 +207,6 @@ export async function tauriBackend(): Promise<Backend> {
     copyText: (text) => invoke("copy_text", { text }),
     requestAttention: () => invoke("request_attention"),
     notify: (title, body, roomId) => invoke("notify_send", { title, body, roomId }),
-    ocuSetting: (on) => invoke("ocu_setting", { on }),
-    ocuPending: (id) => invoke("ocu_pending", { id }),
-    ocuRequest: (owner, scope) => invoke("ocu_request", { owner, scope }),
-    ocuAnswer: (id, choice, visual) => invoke("ocu_answer", { id, choice, visual }),
-    ocuStep: (id, number, action, find) => invoke("ocu_step", { id, number, action, find }),
-    ocuEnd: (id) => invoke("ocu_end", { id }),
-    ocuPermissions: () => invoke("ocu_permissions"),
-    openOcuSettings: (pane) => invoke("ocu_settings_open", { pane }),
     openNotifySettings: () => invoke("notify_settings_open"),
     onNoticeOpen: (cb) => {
       noticeTaps.add(cb);
@@ -445,14 +425,6 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     copyText: async () => {},
     requestAttention: async () => {},
     notify: async () => {},
-    ocuSetting: async () => false,
-    ocuPending: async () => false,
-    ocuRequest: async () => { throw "ocu_off"; },
-    ocuAnswer: async () => { throw "ocu_off"; },
-    ocuStep: async () => { throw "ocu_off"; },
-    ocuEnd: async () => {},
-    ocuPermissions: async () => null,
-    openOcuSettings: async () => {},
     openNotifySettings: async () => {},
     onNoticeOpen: () => () => {},
     setWindowTheme: async () => {},

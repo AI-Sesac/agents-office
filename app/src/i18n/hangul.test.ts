@@ -11,7 +11,6 @@ const prompts: Record<string, readonly string[]> = {
   "confirm.ts": ["CONFIRM_RULE", "resultPrompt"], // 모델에 넘기는 확인 카드 규칙과 결과
   "ref.ts": ["said", "who", "refNotes"], // 모델 프롬프트에 인용하는 대화
   "reply.ts": ["withReply"], // 모델에 인용하는 답글
-  "talk/ocu.ts": ["APP_RULE", "TEAM_APP_REMINDER", "appStep"], // 모델이 받는 앱 제어 규칙과 관찰 결과
   "talk.ts": ["workNote", "pastFor"], // 모델에 넘기는 진행 상태와 앞선 대화
   "team.ts": ["PERMISSION_RULE", "BLOCKED_RULE", "REPORT_RULE", "NEXT_RULE", "SOLO", "TEAM", "INSTRUCTIONS", "instructionLanguageLine", "blockedNote", "changeNote", "PROMPTS"], // 역할 지시와 역할 간 전달
   "terminal.ts": ["label", "termNote", "TERMINAL_RULE", "TERMINAL_REMINDER", "keysResult"], // 모델이 읽는 터미널 규칙과 보고
@@ -27,6 +26,7 @@ const literals: Record<string, readonly string[]> = {
     // 모델에 전달하는 브라우저 실행 보고, 재개 지시, 터미널 결과 및 중단 기록.
     "[앱의 알림: 지시문이 바뀌었다. 앞의 지시문 대신 아래를 따른다.]",
     "지금", "작업에서 브라우저를 쓰고 있습니다.", "터미널",
+    "명령을 실행하지 않았다. 시작 태그와 끝 태그가 다르다. <browser>와 </browser> 사이에 명령을 다시 써라.",
     "멈추기 전까지 바뀐 파일: 앱이 작업 전후의 폴더를 비교한 것", "작업을 멈췄다. 바뀐 파일은 그대로 있다.",
   ],
   "talk/tab.ts": [
