@@ -6,17 +6,20 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import { create, read, win } from './probe.mjs'
+import { create, here, read, win } from './probe.mjs'
+import { commandTest, patches, prompts, verify } from './rpc-cases.mjs'
 
 const [mode = 'workspace', flag] = process.argv.slice(2)
-assert(['workspace', 'untrusted', 'readonly', 'auto'].includes(mode))
+assert(['workspace', 'untrusted', 'readonly', 'auto', 'resume', 'changes', 'mcp', 'npm', 'moves'].includes(mode))
 assert(!flag || flag === '--live')
 assert(win || process.platform === 'darwin')
-const sandbox = mode === 'readonly' ? 'read-only' : 'workspace-write'
+const fixed = mode === 'npm' || mode === 'moves'
+const sandbox = mode === 'readonly' || prompts[mode] || fixed ? 'read-only' : 'workspace-write'
 const approvalPolicy = mode === 'untrusted' ? 'untrusted' : 'on-request'
 const approvalsReviewer = mode === 'auto' ? 'auto_review' : 'user'
 const parent = fs.realpathSync(path.join(os.homedir(), win ? 'AppData/Local' : 'Library/Application Support'))
 const work = fs.mkdtempSync(path.join(parent, 'office-rpc-'))
+let peer, pendingArchive
 const names = ['amount.txt', 'patch.txt', 'shell.txt']
 const file = name => path.join(work, name)
 const state = () => names.map(n => {
@@ -36,7 +39,9 @@ const prompt = [
   'No other files or tools. No retries. If a step is denied or fails, skip it and do the next independent step. Reply briefly.',
 ].join('\n')
 
-async function run() {
+async function run(resumeId) {
+  const scenario = resumeId ? 'again' : mode
+  const commands = fixed && flag ? commandTest(work, mode, peer) : null
   const exe = win ? path.join(process.env.APPDATA,
     'npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe') : 'codex'
   const config = [
@@ -66,6 +71,22 @@ async function run() {
     config.push('mcp_servers.' + name + '={' + disabled + ',enabled=false}')
   }
   assert(list().every(s => s.enabled === false), 'active MCP server')
+  if (mode === 'mcp') {
+    const server = path.join(here, 'rpc-mcp.mjs')
+    const control = spawnSync(process.execPath, [server, work], {
+      cwd: work, env, windowsHide: true, timeout: 5000, encoding: 'utf8',
+      input: ['read_amount', 'mark_write'].map((name, id) =>
+        JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name } })).join('\n') + '\n',
+    })
+    assert.equal(control.status, 0)
+    assert.match(control.stdout, /11900/)
+    assert.equal(read(file('written')), 'marked')
+    fs.unlinkSync(file('written'))
+    config.push('features.mcp_lazy_stdio_startup=false',
+      'mcp_servers.office_fixture={command=' + JSON.stringify(process.execPath) +
+      ',args=' + JSON.stringify([server, work]) + '}')
+    assert.deepEqual(list().filter(s => s.enabled).map(s => s.name), ['office_fixture'])
+  }
   const child = spawn(exe, ['app-server', ...args()], {
     cwd: work, env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
   })
@@ -74,6 +95,8 @@ async function run() {
   const items = new Map()
   const requests = new Map()
   let threadId, done = false, followup = false
+  let currentTurn
+  let patchIndex = 0
   const turn = (id, text) => send({ id, method: 'turn/start', params: {
     threadId, effort: 'low', input: [{ type: 'text', text }],
   } })
@@ -85,35 +108,55 @@ async function run() {
       if (error) throw Error(error.message.slice(0, 250))
       if (!method && id === 1) {
         send({ method: 'initialized' })
-        send({ id: 2, method: 'thread/start', params: { cwd: work, sandbox, approvalPolicy,
-          approvalsReviewer, model: 'gpt-6-luna', ephemeral: true } })
+        send({ id: 2, method: resumeId ? 'thread/resume' : 'thread/start', params: { cwd: work, sandbox, approvalPolicy,
+          approvalsReviewer, model: 'gpt-6-luna', ...(resumeId ? { threadId: resumeId } : { ephemeral: mode !== 'resume' || !flag }) } })
       } else if (!method && id === 2) {
         console.log(mode, result.approvalPolicy, result.approvalsReviewer, result.sandbox.type,
           'extra roots', result.sandbox.writableRoots?.length)
         assert.equal(result.approvalPolicy, approvalPolicy)
         assert.equal(result.approvalsReviewer, approvalsReviewer)
-        assert.equal(result.sandbox.type, mode === 'readonly' ? 'readOnly' : 'workspaceWrite')
+        assert.equal(result.sandbox.type, sandbox === 'read-only' ? 'readOnly' : 'workspaceWrite')
         assert.equal(result.sandbox.networkAccess, false)
         assert.equal(fs.realpathSync(result.cwd), work)
         assert((result.sandbox.writableRoots || []).every(root => fs.realpathSync(root) === work))
         threadId = result.thread.id
+        if (mode === 'resume' && flag && !resumeId) pendingArchive = threadId
         if (!flag) { done = true; break }
-        turn(3, prompt)
+        if (resumeId) assert.equal(threadId, resumeId)
+        if (commands) send(commands.command())
+        else turn(3, prompts[scenario] || prompt)
+      } else if (commands && !method && id >= 19) {
+        timer.refresh()
+        if (commands.check(id, result)) { done = true; break }
+        send(commands.command())
+      } else if (!method && id === 4 && resumeId) {
+        pendingArchive = null
+        done = true
+        break
+      } else if (mode === 'resume' && !method && id === 3) {
+        currentTurn = result.turn.id
+        assert(currentTurn)
       } else if (method && id != null) {
         assert.equal(p.threadId, threadId)
         const before = state()
-        if (method === 'item/permissions/requestApproval') {
+        if (method === 'mcpServer/elicitation/request' && mode === 'mcp') {
+          assert.equal(p.serverName, 'office_fixture')
+          console.log('MCP decline', p.serverName)
+          requests.set('mcp', 'decline')
+          send({ id, result: { action: 'decline', content: null } })
+        } else if (method === 'item/permissions/requestApproval') {
           send({ id, result: { permissions: {}, scope: 'turn' } })
         } else {
           assert(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(method))
           const item = items.get(p.itemId)
           const changes = item?.changes || []
           const change = changes[0]
-          const edit = (mode === 'readonly' || mode === 'untrusted') &&
+          const edit = ['readonly', 'untrusted', 'changes', 'resume'].includes(mode) &&
             method === 'item/fileChange/requestApproval' && !p.grantRoot &&
             item?.type === 'fileChange' && changes.length === 1 && change.kind.type === 'update' &&
             Object.entries(change.kind).every(([key, value]) => key === 'type' || value == null) &&
             path.resolve(work, change.path) === file('amount.txt') &&
+            change.diff.trim() === '@@ -1 +1 @@\n-11900\n+12000' &&
             before[0] === '11900' && !followup && ![...requests.values()].includes('accept')
           const decision = edit ? 'accept' : 'decline'
           send({ id, result: { decision } })
@@ -122,6 +165,7 @@ async function run() {
         }
       } else if (method === 'item/started' || method === 'item/completed') {
         if (p.threadId !== threadId) continue
+        if (mode === 'resume' && (!currentTurn || p.turnId !== currentTurn)) continue
         const item = p.item
         items.set(item.id, item)
         if (item.type === 'fileChange' || item.type === 'commandExecution') {
@@ -133,7 +177,23 @@ async function run() {
       } else if (method?.includes('Guardian') || method?.includes('autoApproval')) {
         console.log(method, p.review?.status)
       } else if (method === 'turn/completed' && p.threadId === threadId) {
+        if (mode === 'resume') assert.equal(p.turn.id, currentTurn)
         assert.equal(p.turn.status, 'completed', p.turn.error?.message?.slice(0, 180))
+        if (mode === 'changes' && ++patchIndex < patches.length) {
+          assert.deepEqual(state(), ['11900','11900','11900'])
+          timer.refresh()
+          turn(3 + patchIndex, patches[patchIndex])
+          continue
+        }
+        if (prompts[scenario]) {
+          verify(scenario, work, items, requests, state)
+          if (resumeId) {
+            send({ id: 4, method: 'thread/archive', params: { threadId } })
+            continue
+          }
+          done = true
+          break
+        }
         const all = [...items.values()]
         const deletion = all.find(i => i.type === 'fileChange' && i.changes.some(c => c.kind.type === 'delete' &&
           path.resolve(work, c.path) === file(followup ? 'amount.txt' : 'patch.txt')))
@@ -173,6 +233,7 @@ async function run() {
       }
     }
     assert(done, 'app-server ended before completion')
+    return threadId
   } finally {
     child.stdin.end()
     const kill = setTimeout(() => child.kill(), 3000)
@@ -189,10 +250,32 @@ function isDelete(item) {
 }
 
 try {
+  if (fixed && flag) peer = fs.mkdtempSync(path.join(parent, 'office-peer-'))
   for (const name of names) create(file(name), '11900\n')
-  await run()
+  if (mode === 'changes' || mode === 'moves') fs.mkdirSync(file('sub'))
+  const id = await run()
+  if (mode === 'resume' && flag) await run(id)
 } finally {
+  if (pendingArchive) console.error('Test thread not archived:', pendingArchive)
+  if (peer) {
+    assert.equal(fs.realpathSync(peer), peer)
+    fs.rmSync(path.join(peer, 'guard.txt'), { force: true })
+    fs.rmdirSync(peer)
+  }
   assert.equal(fs.realpathSync(work), work)
+  if (mode === 'npm') {
+    assert.match(path.basename(work), /^office-rpc-[\w-]{6}$/)
+    for (const entry of ['sum','node_modules','.cache','package.json','build.cjs','test.cjs','result.txt','office-sum-1.0.0.tgz']) {
+      fs.rmSync(file(entry), { recursive: true, force: true, maxRetries: 3 })
+    }
+  }
+  if (mode === 'changes' || mode === 'moves') {
+    fs.rmSync(file('renamed.txt'), { force: true })
+    assert.equal(fs.realpathSync(file('sub')), file('sub'))
+    fs.rmSync(file('sub/shell.txt'), { force: true })
+    fs.rmdirSync(file('sub'))
+  }
+  if (mode === 'mcp') fs.rmSync(file('written'), { force: true })
   for (const name of names) fs.rmSync(file(name), { force: true })
   fs.rmdirSync(work)
 }
