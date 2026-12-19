@@ -303,6 +303,8 @@ claude -p --output-format stream-json --verbose --include-partial-messages \
 
 ### codex
 
+2026-12-20 [app-server 승인 실험](../spike/isolation/README.md). 앱의 작업 실행은 아래와 같이 `exec`를 유지한다. 시험에서는 `thread/start`의 `sandbox`, `approvalPolicy`, `approvalsReviewer`를 지정해 서버 응답과 실제 파일을 대조했다. 맥 0.179.0은 시작 옵션 `-c approval_policy="untrusted"`를 거부하지만 대화 요청의 `approvalPolicy: "untrusted"`는 받았다.
+
 2026-12-10부터 `--ignore-user-config`는 설정의 **제어** 탭에서 사용자 훅을 끈 경우에만 준다. 켠 경우(기본)는 사용자 설정을 읽고 권한과 경로를 `-c`로 덮으며, 맥의 권한 프로필 이름은 턴마다 `office-<UUID>`다(23번). 아래 예시는 그 전의 것이다.
 
 ```bash
