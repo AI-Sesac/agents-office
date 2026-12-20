@@ -7,6 +7,7 @@ import {randomUUID} from 'node:crypto'
 export async function checkOffice(p,data,{inv,aiReady,setText,makeFast}){
   const base=realpathSync(path.join(import.meta.dirname,'../..'))
   assert.match(path.basename(base),/^office-broker\.[a-zA-Z0-9]{8}$/)
+  assert.equal(existsSync(path.join(base,'documents.flag')),existsSync(path.join(base,'document-ui.mjs')),'document test setup')
   assert.equal(realpathSync(data),path.join(base,'trial','data'))
   const topic='승인 검사 '+randomUUID().slice(0,6)
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]',35000)
@@ -35,6 +36,11 @@ export async function checkOffice(p,data,{inv,aiReady,setText,makeFast}){
     console.log(last.author,last.body.slice(0,160))
     assert.equal(last.author,'ai')
     assert.equal(existsSync(ticket),false)
+    return last.body
+  }
+  if(existsSync(path.join(base,'documents.flag'))){
+    const {run}=await import('../../document-ui.mjs')
+    return run({base,room,ticket,ask,cards})
   }
   writeFileSync(amount,'11900',{flag:'wx'})
   grant(['11900',null],[{update:'amount.txt',from:'11900',to:'12000'},{create:'notice.txt',text:'신청 완료'}])
