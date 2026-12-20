@@ -115,7 +115,7 @@ if(mode==='turn'){
   if(fs.existsSync(path.join(base,'documents.flag'))){
     assert.equal(arg('--permission-mode'),'acceptEdits')
     const {documents}=await import('./document-turn.mjs')
-    documents(room,read(0),launch,arg('--resume'),audit)
+    await documents(room,read(0),launch,arg('--resume'),audit)
   }else{
     const grant=claim()
     const input=read(0)

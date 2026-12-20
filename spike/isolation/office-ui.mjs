@@ -35,6 +35,7 @@ export async function checkOffice(p,data,{inv,aiReady,setText,makeFast}){
     const last=(await inv(p,'message_list',{roomId})).ok.at(-1)
     console.log(last.author,last.body.slice(0,160))
     assert.equal(last.author,'ai')
+    assert.ok(!last.cut,'incomplete turn')
     assert.equal(existsSync(ticket),false)
     return last.body
   }

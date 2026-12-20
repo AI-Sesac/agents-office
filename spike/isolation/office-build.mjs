@@ -21,7 +21,17 @@ const replacement=`let mut c = if cfg!(feature="e2e") && cmd=="claude" && args.f
             probe.extend(args.clone());
             plat::command(r#"${process.execPath}"#, &probe)
         } else { plat::command(&cmd, &args) };`
-fs.writeFileSync(lib,src.replace(old,replacement))
+let build=src.replace(old,replacement)
+if(fs.existsSync(path.join(dir,'automatic.flag'))){
+  const open='let conn = store::open(&data_dir(app.handle())?.join("office.db"))?;'
+  const show='                let _ = w.show();'
+  for(const marker of [open,show]) assert.equal(build.split(marker).length,2)
+  build=build.replace(open,`let result = plat::command(r#"${process.execPath}"#, &[r#"${path.join(dir,'document-start.mjs')}"#.into()]).status()?;
+            if !result.success() { return Err(std::io::Error::other("recovery failed").into()); }
+            ${open}`).replace(show,`${show}
+                std::fs::write(data_dir(app.handle())?.join("ready.pid"), std::process::id().to_string())?;`)
+}
+fs.writeFileSync(lib,build)
 
 fs.copyFileSync(path.join(dir,'office-ui.mjs'),path.join(e2e,'office-ui.mjs'),fs.constants.COPYFILE_EXCL)
 fs.writeFileSync(path.join(e2e,'claude-local.spec.mjs'),`
