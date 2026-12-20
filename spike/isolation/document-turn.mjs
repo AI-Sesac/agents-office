@@ -22,6 +22,10 @@ export async function documents(room,input,launch,resume,audit){
     assert.match(message.id,/^[a-zA-Z0-9-]{1,80}$/)
     fs.writeFileSync(path.join(base,'used-'+message.id),'',{flag:'wx'})
     input=message.body
+    if(fs.existsSync(path.join(base,'conversation.flag'))){
+      const {dialog}=await import('./document-dialog.mjs')
+      return dialog(room,message,launch,resume,audit,log)
+    }
   }
   const scope=auto?auto.decide(room,input):manual(room)
   const {kind,grant,targets}=scope

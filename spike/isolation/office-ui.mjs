@@ -9,14 +9,21 @@ export async function checkOffice(p,data,{inv,aiReady,setText,makeFast}){
   assert.match(path.basename(base),/^office-broker\.[a-zA-Z0-9]{8}$/)
   assert.equal(existsSync(path.join(base,'documents.flag')),existsSync(path.join(base,'document-ui.mjs')),'document test setup')
   assert.equal(realpathSync(data),path.join(base,'trial','data'))
-  const topic='승인 검사 '+randomUUID().slice(0,6)
+  const reopen=existsSync(path.join(base,'conversation.flag')) && existsSync(path.join(base,'reopen'))
+  const topic=reopen?readFileSync(path.join(base,'reopen'),'utf8'):'승인 검사 '+randomUUID().slice(0,6)
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]',35000)
-  await p.click('#new-room')
-  await aiReady(p)
-  await p.click('#new-mode-solo')
-  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`)
-  await setText(p,'#new-topic',topic)
-  await p.click('#new-create')
+  if(reopen){
+    const find=`[...document.querySelectorAll('#rooms .room')].find(el=>el.querySelector('b').textContent===${JSON.stringify(topic)})`
+    await p.waitForFunction(`!!${find}`,15000)
+    await p.evaluate(`(${find}.click(), true)`)
+  }else{
+    await p.click('#new-room')
+    await aiReady(p)
+    await p.click('#new-mode-solo')
+    await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`)
+    await setText(p,'#new-topic',topic)
+    await p.click('#new-create')
+  }
   await p.waitForFunction(`document.querySelector('#topic')?.textContent === '${topic}'`,10000)
   const {folder,id:roomId}=await makeFast(p,topic)
   const room=realpathSync(folder)
@@ -38,6 +45,10 @@ export async function checkOffice(p,data,{inv,aiReady,setText,makeFast}){
     assert.ok(!last.cut,'incomplete turn')
     assert.equal(existsSync(ticket),false)
     return last.body
+  }
+  if(existsSync(path.join(base,'conversation.flag'))){
+    const {run}=await import('../../document-dialog-ui.mjs')
+    return run({base,room,topic,reopen,ask,cards})
   }
   if(existsSync(path.join(base,'documents.flag'))){
     const {run}=await import('../../document-ui.mjs')

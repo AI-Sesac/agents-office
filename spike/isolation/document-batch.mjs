@@ -108,13 +108,13 @@ function finish(p,kind,id){
   fs.renameSync(p,archive)
   return archive
 }
-export function apply(grant,proposal,step=()=>{}){
+export function apply(grant,proposal,step=(_point)=>{}){
   const changes=plan(grant,proposal)
   const {room,dir,id}=grant
   const p=pending(room)
   assert.equal(directory(room),dir)
   assert.match(id,/^[a-f0-9-]{36}$/)
-  for(const kind of ['done','restored']) assert.ok(!stat(p+'.'+kind+'.'+id),'used request')
+  for(const kind of ['done','restored','kept']) assert.ok(!stat(p+'.'+kind+'.'+id),'used request')
   fs.mkdirSync(p,{mode:0o700})
   try {
     const files=changes.map(({name,before,body},i)=>{
@@ -176,7 +176,7 @@ export function undo(room,archive,confirmed=false){
   return recover(room)
 }
 
-export function recover(room,step=()=>{}){
+export function recover(room,step=(_point)=>{}){
   const p=pending(room)
   if(!stat(p)) return 'clean'
   directory(p)
@@ -196,6 +196,33 @@ export function recover(room,step=()=>{}){
   }
   if(conflict) return 'conflict'
   return finish(p,'restored',id)
+}
+
+// 복구 후 남은 편집 충돌만 닫는다. 현재 문서는 건드리지 않고 원본과 제안을 함께 보관한다.
+export function keepCurrent(room){
+  const p=pending(room)
+  directory(p)
+  assert.ok(stat(path.join(p,'started'))?.isFile())
+  const {dir,id,files}=JSON.parse(fs.readFileSync(path.join(p,'record'),'utf8'))
+  assert.match(id,/^[a-f0-9-]{36}$/)
+  assert.equal(directory(room),dir)
+  let changed=false
+  for(const [i,{name,before,after}] of files.entries()){
+    const now=state(file(room,name))
+    assert.ok(before && now && !same(now,after),'not a restored edit')
+    if(same(now,before)) continue
+    // 교체 직전 저장된 문서는 이미 제자리로 돌아갔다. 덮기 전 내용은 record에도 있다.
+    const backup=path.join(p,'old'+i)
+    if(stat(backup)) assert.ok(same(state(backup),before),'original changed')
+    else {
+      const copy=path.join(p,'original'+i)
+      if(!stat(copy)) save(copy,text(before.body))
+      assert.equal(state(copy).body,before.body)
+    }
+    changed=true
+  }
+  assert.ok(changed,'no conflict')
+  return finish(p,'kept',id)
 }
 
 function restore(room,p,i,{name,before,after},step){
