@@ -22,6 +22,16 @@ const replacement=`let mut c = if cfg!(feature="e2e") && cmd=="claude" && args.f
             plat::command(r#"${process.execPath}"#, &probe)
         } else { plat::command(&cmd, &args) };`
 let build=src.replace(old,replacement)
+if(fs.existsSync(path.join(dir,'team.flag'))){
+  const turn=path.join(dir,'app/src/talk/turn.ts')
+  assert.equal(fs.realpathSync(turn),turn)
+  assert.equal(fs.lstatSync(turn).nlink,1)
+  const code=fs.readFileSync(turn,'utf8')
+  const marker='await backend.runCli({ codexTurn,'
+  assert.equal(code.split(marker).length,2)
+  fs.writeFileSync(turn,code.replace(marker,`if (room.mode === "team" && live.ai === "claude") args.push("--office-role", role);
+      ${marker}`))
+}
 if(fs.existsSync(path.join(dir,'automatic.flag'))){
   const open='let conn = store::open(&data_dir(app.handle())?.join("office.db"))?;'
   const show='                let _ = w.show();'

@@ -112,7 +112,10 @@ if(mode==='turn'){
   const audit=path.join(base,'audit')
   fs.appendFileSync(audit,JSON.stringify({attempt:true})+'\n')
   const arg=k=>incoming.includes(k)?incoming[incoming.indexOf(k)+1]:null
-  if(fs.existsSync(path.join(base,'documents.flag'))){
+  if(fs.existsSync(path.join(base,'team.flag'))){
+    const {team}=await import('./document-team.mjs')
+    team(room,read(0),launch,arg,audit)
+  }else if(fs.existsSync(path.join(base,'documents.flag'))){
     assert.equal(arg('--permission-mode'),'acceptEdits')
     const {documents}=await import('./document-turn.mjs')
     await documents(room,read(0),launch,arg('--resume'),audit)

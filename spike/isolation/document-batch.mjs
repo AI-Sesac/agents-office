@@ -36,15 +36,18 @@ function state(f,links=false){
 const file=(room,name)=>path.join(room,valid(name))
 const save=(f,content)=>fs.writeFileSync(f,content,{flag:'wx',mode:0o600,flush:true})
 const pending=room=>room+'.pending'
-export function start(room,names,creates=0){
-  assert.ok(!stat(pending(room)) && Number.isInteger(creates) && creates>=0 && creates<=5)
-  const dir=directory(room)
-  const inputs=names.map(name=>{
+export function inspect(room,names){
+  directory(room)
+  return names.map(name=>{
     const before=state(file(room,name))
     assert.ok(before)
     return {name,before}
   })
-  return {room,dir,inputs,creates,id:randomUUID()}
+}
+export function start(room,names,creates=0){
+  assert.ok(!stat(pending(room)) && Number.isInteger(creates) && creates>=0 && creates<=5)
+  const dir=directory(room)
+  return {room,dir,inputs:inspect(room,names),creates,id:randomUUID()}
 }
 
 function small(name,old,next){
@@ -199,11 +202,12 @@ export function recover(room,step=(_point)=>{}){
 }
 
 // 복구 후 남은 편집 충돌만 닫는다. 현재 문서는 건드리지 않고 원본과 제안을 함께 보관한다.
-export function keepCurrent(room){
+export function keepCurrent(room,expected){
   const p=pending(room)
   directory(p)
   assert.ok(stat(path.join(p,'started'))?.isFile())
   const {dir,id,files}=JSON.parse(fs.readFileSync(path.join(p,'record'),'utf8'))
+  if(expected) assert.deepEqual(files.map(f=>f.name),expected,'wrong conflict group')
   assert.match(id,/^[a-f0-9-]{36}$/)
   assert.equal(directory(room),dir)
   let changed=false
