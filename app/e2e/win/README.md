@@ -47,3 +47,7 @@ try {
     Remove-Item -LiteralPath $manifest -ErrorAction SilentlyContinue
 }
 ```
+
+## 코덱스 대화와 파일 승인
+
+구독을 사용하는 별도 시험이다. 로그인된 기기에서 새 시험 자료 폴더로 `launch.ps1`을 실행한다. `-Chat`은 생략한다. 앱이 뜨면 `app`에서 `node e2e/win/codex-rpc.mjs (Join-Path $run 'data')`를 실행한다. 기존 앱이나 사용자의 평소 자료 폴더에서는 돌리지 않는다. 이 시험은 새 방 안의 시험용 파일을 만든 뒤 삭제는 미루고, 미리 작성한 계산 명령만 확인해 실행한다. 맥에서는 새 `OFFICE_E2E_DATA_DIR`로 `e2e/run.sh codex-rpc.spec.mjs`를 실행한다.

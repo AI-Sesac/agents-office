@@ -10,7 +10,7 @@ import type { Room } from "./rooms";
 import { checkAll, installCommand, installSteps, loginUrl } from "./status";
 import { CODEX_POLL_MS, MAX_AUTO_RUNS, busyOf, busyRooms, createTalk, formatBlocked, type Live, type TalkState } from "./talk";
 import { TERMINAL_REMINDER } from "./terminal";
-import { INSTRUCTIONS, SOLO_INSTRUCTION, WINDOWS_CODEX_REMINDER, windowsWorkRule } from "./team";
+import { CODEX_COMMAND_REMINDER, INSTRUCTIONS, SOLO_INSTRUCTION, WINDOWS_CODEX_REMINDER, windowsWorkRule } from "./team";
 import * as platform from "./platform";
 
 /** 이어 가는 팀장 대화에 붙는 터미널 안내를 뺀 글. */
@@ -328,7 +328,7 @@ describe("대화", () => {
     await backend.createRoom({ ...room, ais: ["codex"], roles: { lead: "codex", design: "codex", build: "codex", review: "codex" }, models: { lead: "gpt-x" } });
     const talk = createTalk(backend, () => {});
     await talk.say({ ...room, ais: ["codex"], roles: { lead: "codex", design: "codex", build: "codex", review: "codex" }, models: { lead: "gpt-x" } }, "하나");
-    expect(backend.runs.map((r) => (r.args.includes("-m") ? r.args[r.args.indexOf("-m") + 1] : null))).toEqual(["gpt-x"]);
+    expect(backend.runs.map((r) => r.codexTurn?.model)).toEqual(["gpt-x"]);
     expect((await backend.listMessages("r")).filter((m) => m.author === "app")).toEqual([]);
     expect(talk.state("r").problem).toBe("model");
   });
@@ -495,7 +495,7 @@ function scripted(replies: string[]): FakeCli {
   return async (run, out) => {
     const text = replies[n++] ?? "(답이 떨어졌다)";
     // 이어가는 대화는 실제 AI처럼 같은 대화 id로 답한다.
-    const resumed = run.cmd === "codex" ? (run.args[1] === "resume" ? run.args[2] : null) : run.args.includes("--resume") ? run.args.at(-1)! : null;
+    const resumed = run.cmd === "codex" ? run.codexTurn?.resume : run.args.includes("--resume") ? run.args.at(-1)! : null;
     if (run.cmd === "codex") {
       out(JSON.stringify({ type: "thread.started", thread_id: resumed ?? `codex-${n}` }));
       out(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } }));
@@ -607,14 +607,13 @@ describe("넘기기와 교차 검토", () => {
     const [lead, build, review, wrap] = backend.runs;
     // 만들기만 폴더 안을 고칠 수 있다.
     expect(build.cmd).toBe("codex");
-    // 맥에서는 권한 프로필로 준다. 만들기만 방의 폴더와 개발 도구의 캐시에 쓰고 네트워크를 쓴다. 로그인 정보는 읽지 못한다.
+    // 셸은 읽기 전용이고 만들기의 파일 변경만 따로 검사한다.
+    expect(build.args[0]).toBe("app-server");
+    expect(build.codexTurn?.write).toBe(true);
     const fs = build.args.find((a) => /^permissions\.office-[\w-]+\.filesystem=/.test(a))!;
-    expect(fs).toContain('"/b/방"="write"');
-    expect(fs).toContain('"/Users/me/.npm"="write"');
-    expect(fs).toContain('"/var/folders/xx/C"="write"');
+    expect(fs).not.toContain('"write"');
     expect(fs).toContain('"/Users/me/.ssh"="none"');
-    expect(build.args.join(" ")).toMatch(/permissions\.office-[\w-]+\.network=\{enabled=true\}/);
-    expect(build.args).not.toContain("-s");
+    expect(build.args.join(" ")).toMatch(/permissions\.office-[\w-]+\.network=\{enabled=false\}/);
     expect(lead.args.join(" ")).toContain("--permission-mode manual");
     expect(review.args.join(" ")).toContain("--permission-mode manual");
     // 만들기는 팀장의 지시만 받는다. 사용자와 팀장의 대화는 보지 못한다.
@@ -627,8 +626,8 @@ describe("넘기기와 교차 검토", () => {
     // 팀장은 자기 대화를 이어서 결과를 받는다.
     expect(wrap.args.slice(-2)).toEqual(["--resume", "claude-1"]);
     expect(wrap.prompt).toContain("[검토 결과: 통과]\n확인했습니다. 문제없습니다.");
-    // 파일을 쓸 수 있는 턴(만들기)이 끝난 뒤에만 방 폴더의 글 파일 인코딩을 맞춘다.
-    expect(backend.fixed.map((f) => f.folder)).toEqual(["/b/방"]);
+    // 코덱스가 승인받은 변경 밖의 파일을 앱이 다시 쓰지 않는다.
+    expect(backend.fixed).toEqual([]);
   });
 
   it("검토는 만들기 전후의 폴더를 비교한 목록을 받는다. 고친 뒤에도 만들기 전과 비교한다", async () => {
@@ -670,8 +669,8 @@ describe("넘기기와 교차 검토", () => {
       "lead/claude: 다 됐어요.",
     ]);
     const fix = backend.runs[3];
-    expect(fix.args.slice(0, 3)).toEqual(["exec", "resume", "codex-2"]);
-    expect(fix.prompt).toBe("[검토의 지적]\n내용이 '안녕'이 아니라 '안뇽'입니다.\n\n지적된 것을 고치고 무엇을 고쳤는지 보고해 줘.");
+    expect(fix.codexTurn?.resume).toBe("codex-2");
+    expect(fix.prompt).toBe(CODEX_COMMAND_REMINDER + "[검토의 지적]\n내용이 '안녕'이 아니라 '안뇽'입니다.\n\n지적된 것을 고치고 무엇을 고쳤는지 보고해 줘.");
     expect(backend.runs[5].prompt).toContain("[만들기의 보고]\n'안녕'으로 고쳤습니다.");
   });
 
@@ -776,7 +775,7 @@ describe("넘기기와 교차 검토", () => {
     const [lead, build] = backend.runs;
     expect(lead.prompt.endsWith("이 색으로 만들어 줘\n\n[붙인 파일]\n- 첨부/pic.png\n- 메모.txt")).toBe(true);
     expect(lead.args).not.toContain("-i");
-    expect(build.args.slice(-2)).toEqual(["-i", "/b/방/첨부/pic.png"]);
+    expect(build.codexTurn?.images).toEqual(["/b/방/첨부/pic.png"]);
     const saved = (await backend.listMessages("r"))[0];
     expect([saved.body, saved.attachments]).toEqual(["이 색으로 만들어 줘", ["첨부/pic.png", "메모.txt"]]);
   });
@@ -1482,6 +1481,20 @@ describe("지시문의 판", () => {
     expect(read()).toEqual(korean.map((text) => `${text}\n\n${englishLine}`));
   });
 
+  it("이전 코덱스 대화는 기록을 넘겨 한 번만 새로 열고 다음에는 그대로 이어간다", async () => {
+    const solo: Room = { ...room, mode: "solo", ais: ["codex"], roles: recommendRoles(["codex"]) };
+    const { backend, talk } = await setup(scripted(["기억합니다.", "확인했습니다.", "마칩니다."]), solo);
+    await talk.say(solo, "이 작업의 별명은 산책입니다.");
+    await backend.setSession(solo.id, "codex", "lead", "old-exec", "old-stamp");
+    await talk.say(solo, "앞에 말한 별명을 확인해 주세요.");
+    expect(backend.runs[1].codexTurn?.resume).toBeNull();
+    expect(backend.runs[1].prompt).toContain("이 작업의 별명은 산책입니다.");
+    await talk.say(solo, "마쳐 주세요.");
+    expect(backend.runs[2].codexTurn?.resume).toBe("codex-2");
+    expect(backend.runs[2].prompt).not.toContain("이 작업의 별명은 산책입니다.");
+    expect(backend.runs[2].prompt).toContain("실행 결과가 오면 같은 명령을 다시 요청하지 않는다");
+  });
+
   it("Windows 코덱스가 이어갈 때도 삭제 승인과 사본 확인을 잊지 않게 한다", async () => {
     const windows = vi.spyOn(platform, "ON_WINDOWS", "get").mockReturnValue(true);
     try {
@@ -2149,7 +2162,7 @@ describe("브라우저 왕복", () => {
     await talk.say(target, "열기");
     expect(backend.runs[1].prompt).toContain("명령을 실행하지 않았다");
     expect(backend.runs[1].prompt).not.toContain("앱이 실행했다");
-    expect(backend.runs[1].args.slice(0, 3)).toEqual(["exec", "resume", "codex-1"]);
+    expect(backend.runs[1].codexTurn?.resume).toBe("codex-1");
     expect(await bodies()).toEqual(["user:열기", "ai:열었습니다."]);
     await talk.say(target, "다시");
     expect(backend.runs).toHaveLength(5);
@@ -2180,14 +2193,14 @@ describe("브라우저 왕복", () => {
     await backend.browserSet(true);
     await talk.say(target, "열어 주세요");
     await talk.say(target, "다시 확인해 주세요");
-    expect(backend.runs[1].args.slice(0, 3)).toEqual(["exec", "resume", "codex-1"]);
-    for (const { args } of backend.runs) {
-      expect(args).toContainEqual(expect.stringContaining("cua_repl"));
-      expect(args).toContainEqual(expect.stringContaining("<browser>\\nopen "));
+    expect(backend.runs[1].codexTurn?.resume).toBe("codex-1");
+    for (const { codexTurn } of backend.runs) {
+      expect(codexTurn?.instructions).toContain("cua_repl");
+      expect(codexTurn?.instructions).toContain("<browser>\nopen ");
     }
     await backend.browserSet(false);
     await talk.say(target, "그만");
-    expect(backend.runs[2].args.join(" ")).not.toContain("cua_repl");
+    expect(backend.runs[2].codexTurn?.instructions).not.toContain("cua_repl");
   });
 
   it("같은 세션으로 화면과 이미지를 보내고 보이는 말과 마지막 이미지를 함께 남긴다", async () => {
@@ -2203,9 +2216,9 @@ describe("브라우저 왕복", () => {
     const events: string[] = [];
     const talk = createTalk(backend, (_, event) => events.push(event));
     await talk.say(target, "홈 확인");
-    expect(backend.runs[1].args.slice(0, 3)).toEqual(["exec", "resume", "codex-1"]);
-    expect(backend.runs[1].args).toContain(shot);
-    expect(backend.runs[1].args.join(" ")).toContain("cua_repl");
+    expect(backend.runs[1].codexTurn?.resume).toBe("codex-1");
+    expect(backend.runs[1].codexTurn?.images).toContain(shot);
+    expect(backend.runs[1].codexTurn?.instructions).toContain("cua_repl");
     expect(backend.runs[1].prompt).toContain("TypeError");
     expect(backend.runs[1].prompt).toContain("[붙인 파일]\n- 첨부/브라우저/화면-001.png");
     expect(await bodies()).toEqual(["user:홈 확인", "ai:열겠습니다.\n\n홈 화면입니다."]);
@@ -2495,7 +2508,7 @@ describe("빈틈 G2~G13", () => {
 
   it.each([
     ["G6 팀장만 답하면 글 파일을 맞추지 않는다", room, ["답했습니다."], []],
-    ["G6 팀 작업에서는 만들기 뒤에만 글 파일을 맞춘다", duo, [handoff("a.txt"), "만들었습니다.", "<verdict>pass</verdict>", "완료했습니다."], ["codex"]],
+    ["G6 코덱스가 만들면 앱이 원문을 다시 쓰지 않는다", duo, [handoff("a.txt"), "만들었습니다.", "<verdict>pass</verdict>", "완료했습니다."], []],
     ["G6 1:1 턴 뒤에 글 파일을 맞춘다", solo, ["답했습니다."], ["claude"]],
   ] as const)("%s", async (_name, target, replies, writers) => {
     const { backend, talk } = await setup(scripted([...replies]), target);

@@ -6,13 +6,13 @@ import { ON_WINDOWS } from "../platform";
 
 
 /**
- * codex에 넘기는 옵션. (실측은 docs/CLI_FLAGS.md 14번)
+ * 기존 exec 실험에 넘기는 옵션. (실측은 docs/CLI_FLAGS.md 14번)
  * - 권한과 모델 제공자는 사용자 설정 위에 명시한다.
  * - read-only: 읽기만. workspace-write: 방의 폴더 안 파일 고치기와 셸 명령까지.
  * - workspace-write는 기본으로 임시 폴더에도 쓸 수 있다. 그것을 막아 방의 폴더만 남긴다.
  */
 /**
- * 윈도우의 코덱스에게만 주는 지시. 코덱스는 화면에 pwsh.exe로 적어도 명령을 Windows PowerShell 5.1로 돌린다(`$PSVersionTable`이
+ * 기존 exec 실험의 윈도우 지시. 코덱스는 화면에 pwsh.exe로 적어도 명령을 Windows PowerShell 5.1로 돌린다(`$PSVersionTable`이
  * `Desktop 5.1`, 기본 인코딩 `ks_c_5601-1987`. 윈도우 11, codex 0.167.1, 2026-11-30).
  * - 읽기: 인코딩 없이 `Get-Content`로 읽으면 UTF-8 파일을 CP949로 읽어 한글이 깨진다(`첫 줄: 사과 42`가 `泥?以? ?ш낵 42`). `-Encoding utf8`이면 바르다.
  * - 쓰기: 5.1의 `Set-Content`는 인코딩이 없으면 CP949, `-Encoding utf8`이면 BOM을 붙인다. `>`와 Out-File은 UTF-16이다.
@@ -49,6 +49,7 @@ open URL
 </browser>
 Stop there. Agent Office executes the block and sends the page back in the next turn. Use the same format with the returned element numbers to interact. Follow Office browser restrictions. For local test pages, perform the interactions the user explicitly requested. If clarification or confirmation is needed, ask directly in your final text and wait. The user cannot see request_user_input tools. Report the result or confirmed error in normal text.`;
 
+/** 독립 CLI 실험용. 실제 대화는 serverArgs로 시작한다. */
 export function codexArgs(o: { resume: string | null; write: boolean; level: Level; images?: string[]; model?: string | null; reach?: Reach | null; hooks?: boolean; browser?: boolean }, windows = ON_WINDOWS): string[] {
   const sandbox = o.write ? "workspace-write" : "read-only";
   const reach = o.reach && !windows ? o.reach : null;
@@ -144,9 +145,35 @@ function toolName(item: { type: string; server?: string; tool?: string }): strin
   return type === "command_execution" ? "Bash" : type === "file_change" ? "Edit" : type === "web_search" ? "WebSearch" : type;
 }
 
+// 모델과 이미지, 사용자 지시문은 명령줄에 넣지 않고 표준 입력으로 보낸다.
+export function serverArgs(o: Parameters<Adapter["args"]>[0], windows = ON_WINDOWS): string[] {
+  const config = [
+    'approval_policy="on-request"', 'approvals_reviewer="user"',
+    // app-server에는 --ignore-rules가 없어 기존 명령 허용 규칙이 적용될 수 있다.
+    "features.shell_tool=false", "features.unified_exec=false", "features.apply_patch_streaming_events=false",
+    'openai_base_url=""', 'chatgpt_base_url="https://chatgpt.com/backend-api/"', 'model_provider="openai"',
+    "notify=[]", "sandbox_workspace_write.writable_roots=[]", "sandbox_workspace_write.network_access=false",
+    "sandbox_workspace_write.exclude_tmpdir_env_var=true", "sandbox_workspace_write.exclude_slash_tmp=true",
+    ...(o.hooks === false ? ["features.hooks=false"] : []),
+    ...(windows ? ['windows.sandbox="unelevated"', "features.prefer_mxc=true", "allow_login_shell=false"] : []),
+  ];
+  return ["app-server", ...config.flatMap(c => ["-c", c]),
+    ...(o.reach && !windows ? profile(o.reach, false) : ["-c", 'sandbox_mode="read-only"'])];
+}
+
+export function serverInstructions(write: boolean, browser: boolean) {
+  return [
+    "Use office_read with a relative path to read files or list directories. Do not use shell, terminal or external tools to run commands.",
+    browser && OFFICE_BROWSER_NOTE,
+    write && `Agent Office reviews each apply_patch request. For ordinary edits call apply_patch even in read-only mode. Use *** Update File for existing files, *** Add File only for new ones. Never replace a file by deleting and recreating it. Check the result. Never escalate permissions or bypass a rejected edit.
+Answer questions directly in chat, never via commands. To delete files call office_request_delete with relative paths, never use a command or patch. Both card tools ask for confirmation and never execute an action themselves.
+For a requested check or build that needs a command, call office_request_run with the exact command and a short question explaining its effect. Agent Office will show the confirmation card. No shell is needed. Do not also print a run card. Do not request the command again after receiving its result. Never use this tool for deletion, publishing, global installs, or payments.`,
+  ].filter(Boolean).join("\n");
+}
+
 export const codex: Adapter = {
   cmd: "codex",
-  args: codexArgs,
+  args: serverArgs,
   parse: parseCodex,
   lost: (error) => error.includes("no rollout found"),
 };

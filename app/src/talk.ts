@@ -12,7 +12,7 @@ import { refNotes, transcript } from "./ref";
 import { withReply } from "./reply";
 import { extractUrls, formatPages } from "./web";
 import { TERMINAL_REMINDER, keysResult, parseKeys, sendKeys, termNote } from "./terminal";
-import { INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, WINDOWS_CODEX_REMINDER, changeNote, instructionLanguageLine, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp } from "./team";
+import { CODEX_COMMAND_REMINDER, INSTRUCTIONS, MAX_FIXES, MAX_HANDOFFS, PROMPTS, SOLO_INSTRUCTION, WINDOWS_CODEX_REMINDER, changeNote, instructionLanguageLine, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, type FileStamp } from "./team";
 import { Steer, Stop, type Blocked, type Inbox, type Job, type Lane, type Live, type Problem, type Queued, type Said, type TalkState, type Waiting } from "./talk/types";
 import { problemOf } from "./talk/outcome";
 import { createTurn } from "./talk/turn";
@@ -282,16 +282,21 @@ export function createTalk(backend: Backend, onChange: (roomId: string, what: "l
     if (role === "lead" && !solo) prompt = workNote(room.id) + prompt;
     // 지시문은 그 역할과의 대화 첫 턴에만 붙인다.
     const instruction = solo ? SOLO_INSTRUCTION(browser, ai) : INSTRUCTIONS(role, browser, ai);
-    const rules = stamp(instruction);
+    // exec로 만든 대화에는 office_read를 추가할 수 없다. 화면에 남은 대화로 한 번만 새로 시작한다.
+    const prefix = ai === "codex" ? "rpc1:" : "";
+    const rules = prefix + stamp(instruction);
     const languageLine = instructionLanguageLine();
     const first = (text: string) => `${instruction}\n\n---\n\n${past}${text}`;
-    const resume = await backend.getSession(room.id, ai, role);
+    const saved = await backend.getSession(room.id, ai, role);
+    const previous = saved ? await backend.getRules(room.id, ai, role) : null;
+    const resume = prefix && !previous?.startsWith(prefix) ? null : saved;
     // 이어 가는 대화가 다른 판의 지시문을 받았으면(앱이 바뀐 뒤) 이번 턴에 새 지시문을 한 번 다시 붙인다.
-    const renew = resume !== null && (await backend.getRules(room.id, ai, role)) !== rules;
+    const renew = resume !== null && previous !== rules;
     // 모델: 사용자가 이 역할에 직접 고른 것, 없으면 추천.
     const model = resolveModel(ai, room.levels[role], room.models?.[role], await catalog());
     // 첫 턴의 지침만으로는 Windows 코덱스가 이전 사본을 시험하거나 직접 삭제한 적이 있다.
-    const reminder = ON_WINDOWS && ai === "codex" && (solo || WRITES.includes(role)) ? WINDOWS_CODEX_REMINDER : "";
+    const reminder = ai === "codex" && (solo || WRITES.includes(role))
+      ? (ON_WINDOWS ? WINDOWS_CODEX_REMINDER : CODEX_COMMAND_REMINDER) : "";
     const again = (text: string) =>
       (renew ? `[앱의 알림: 지시문이 바뀌었다. 앞의 지시문 대신 아래를 따른다.]\n${instruction}\n\n---\n\n` : languageLine ? `${languageLine}\n\n` : "") +
       (role === "lead" ? TERMINAL_REMINDER : "") + reminder + text;

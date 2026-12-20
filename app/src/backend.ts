@@ -18,7 +18,10 @@ export type Handover = { note: string; createdAt: string };
 export type TermInfo = { id: string; roomId: string; n: number; command: string | null; running: boolean; code: number | null };
 /** 터미널의 출력 한 조각(end는 지금까지 흘린 글자 수), 또는 끝남. */
 export type TermEvent = { id: string; data: string; end: number } | { id: string; exit: true };
-export type Run = { runId: string; cmd: string; args: string[]; prompt: string; cwd?: string; keepStdin?: boolean; streamStderr?: boolean };
+export type CodexTurn = {
+  write: boolean; resume: string | null; level: string; model?: string | null; images: string[]; instructions: string;
+};
+export type Run = { codexTurn?: CodexTurn; runId: string; cmd: string; args: string[]; prompt: string; cwd?: string; keepStdin?: boolean; streamStderr?: boolean };
 export type UpdateOffer = { version: string; manualOnly: boolean };
 export type UpdateBlockers = { working: boolean; terms: number };
 export type UpdateProgress = { got: number; total: number | null } | { installing: true };

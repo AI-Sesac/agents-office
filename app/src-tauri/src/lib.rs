@@ -1,6 +1,8 @@
 mod agy;
 mod browser;
 mod codex_mcp;
+mod codex_patch;
+mod codex_rpc;
 mod claude_mcp;
 mod cli_update;
 mod deletion;
@@ -248,6 +250,7 @@ async fn run_cli(
     cwd: Option<String>,
     keep_stdin: Option<bool>,
     stream_stderr: Option<bool>,
+    codex_turn: Option<codex_rpc::Turn>,
 ) -> Result<i32, String> {
     let cwd = if run_id.starts_with("cli-update-") || run_id.starts_with("status-cli-") {
         Some(data_dir(&app).map_err(|e| format!("folder_failed:{e}"))?.to_string_lossy().into_owned())
@@ -255,6 +258,12 @@ async fn run_cli(
         cwd
     };
     cwd.as_deref().map(absolute_folder).transpose()?;
+    if codex_turn.is_some() && (cmd != "codex" || args.first().map(String::as_str) != Some("app-server")
+        || cwd.is_none() || keep_stdin.unwrap_or(false) || stream_stderr.unwrap_or(false)) {
+        return Err("codex_invalid_turn".into());
+    }
+    let profile = args.iter().find_map(|v| v.strip_prefix("default_permissions=").map(str::to_owned))
+        .map(|v| serde_json::from_str::<String>(&v).map_err(|_| "codex_profile")).transpose()?;
     app.state::<Runs>().0.lock().unwrap().insert(run_id.clone(), None);
     tauri::async_runtime::spawn_blocking(move || {
         let runs_state = app.state::<Runs>();
@@ -263,7 +272,7 @@ async fn run_cli(
             agy::allow_cache(&mut args, std::path::Path::new(folder));
         }
         let mut c = plat::command(&cmd, &args);
-        let overrides = if codex_mcp::needs_check(&cmd, &args) {
+        let overrides = if codex_turn.is_some() || codex_mcp::needs_check(&cmd, &args) {
             (|| {
                 let disabled = mcp_disabled(&app.state::<store::Db>(), "codex")?;
                 codex_mcp::overrides(
@@ -275,7 +284,7 @@ async fn run_cli(
             Ok(vec![])
         };
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        if let Some(d) = cwd {
+        if let Some(d) = &cwd {
             c.current_dir(d);
         }
         let mut runs = runs_state.0.lock().unwrap();
@@ -294,15 +303,19 @@ async fn run_cli(
         // stdin, stderr를 따로 돌려야 큰 입력·큰 오류 출력에서 서로 막히지 않는다.
         let mut stdin = child.stdin.take().unwrap();
         let keep = keep_stdin.unwrap_or(false);
-        let writer = if keep {
+        let mut rpc = None;
+        let writer = if let Some(turn) = codex_turn {
+            rpc = Some((turn, cwd.unwrap(), prompt, stdin));
+            None
+        } else if keep {
             // 입력을 닫지 않고 둔다. 나중에 cli_input이 한 번 쓰고 닫는다.
             let _ = stdin.write_all(prompt.as_bytes());
             app.state::<Inputs>().0.lock().unwrap().insert(run_id.clone(), stdin);
-            std::thread::spawn(|| {})
+            None
         } else {
-            std::thread::spawn(move || {
+            Some(std::thread::spawn(move || {
                 let _ = stdin.write_all(prompt.as_bytes());
-            })
+            }))
         };
         let mut stderr = child.stderr.take().unwrap();
         let err_app = app.clone();
@@ -334,6 +347,11 @@ async fn run_cli(
         let out_run = run_id.clone();
         let out_reader = std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
+            if let Some((turn, folder, text, stdin)) = rpc {
+                return turn.run(std::path::Path::new(&folder), profile, text, reader, stdin, |msg| {
+                    let _ = out_app.emit("cli-line", Line { run_id: out_run.clone(), line: msg.to_string() });
+                });
+            }
             let mut buf = Vec::new();
             loop {
                 buf.clear();
@@ -345,6 +363,7 @@ async fn run_cli(
                     }
                 }
             }
+            Ok(())
         });
         // 파이프를 물려받은 프로세스가 EOF를 늦출 수 있어 먼저 CLI의 종료를 기다린다.
         plat::sweep_group(pid);
@@ -359,8 +378,8 @@ async fn run_cli(
             (status, cancelled)
         };
         app.state::<Inputs>().0.lock().unwrap().remove(&run_id);
-        let _ = writer.join();
-        let _ = out_reader.join();
+        if let Some(writer) = writer { let _ = writer.join(); }
+        let protocol = out_reader.join().map_err(|_| "cli_reader".to_string()).and_then(|v| v);
         let err = err_reader.join().unwrap_or_default();
         untrack(&app, pid);
         let (status, cancelled) = status;
@@ -369,7 +388,7 @@ async fn run_cli(
             return Err("cancelled".into());
         }
         match status.code() {
-            Some(0) => Ok(0),
+            Some(0) => protocol.map(|_| 0),
             Some(code) => Err(format!("exit:{code}:{}", err.trim())),
             None => Err("killed".into()),
         }

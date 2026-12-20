@@ -5,7 +5,7 @@ import { memoryBackend, type FakeCli } from "./backend";
 import { recommendLevels, recommendRoles } from "./roles";
 import type { Room } from "./rooms";
 import { createTalk, stamp, type Live, type Talk } from "./talk";
-import { INSTRUCTIONS, SOLO_INSTRUCTION } from "./team";
+import { CODEX_COMMAND_REMINDER, INSTRUCTIONS, SOLO_INSTRUCTION } from "./team";
 import { TERMINAL_REMINDER } from "./terminal";
 
 const room: Room = {
@@ -72,14 +72,15 @@ async function traced(cli: FakeCli, target = room) {
         const recorded = [...args];
         if (key === "runCli") {
           const run = args[0] as Parameters<FakeCli>[0];
-          const prompt = [...instructions, [TERMINAL_REMINDER, "<지시문:terminal>"]]
+          const prompt = [...instructions, [CODEX_COMMAND_REMINDER, "<지시문:codex>"], [TERMINAL_REMINDER, "<지시문:terminal>"]]
             .reduce((body, [content, marker]) => body.replaceAll(content, () => marker), run.prompt);
-          const cliArgs = run.args.map((arg) => arg.replace(JSON.stringify(OFFICE_BROWSER_NOTE), "<지시문:browser>"));
-          recorded[0] = { ...run, args: cliArgs, streamStderr: run.streamStderr ?? null, prompt };
+          const rpc = run.codexTurn;
+          const codexTurn = rpc && { ...rpc, instructions: rpc.instructions.replace(OFFICE_BROWSER_NOTE, "<지시문:browser>") };
+          recorded[0] = { ...run, codexTurn, streamStderr: run.streamStderr ?? null, prompt };
         }
         if (key === "fixText") recorded[1] = { sinceMs: args[1] };
         // 지시문 본문과 함께 지시문의 해시도 바뀐다.
-        if (key === "setSession" && typeof args[4] === "string") recorded[4] = rules.get(args[4]) ?? args[4];
+        if (key === "setSession" && typeof args[4] === "string") recorded[4] = rules.get(args[4].replace(/^rpc1:/, "")) ?? args[4];
         trace.push(`→ ${String(key)} ${norm(ids, recorded)}`);
         return method.apply(object, args);
       };
@@ -105,7 +106,7 @@ function scripted(replies: string[], usage: number[] = []): FakeCli {
     const text = replies[i];
     if (text === undefined) throw new Error("예상 밖의 실행");
     if (run.cmd === "codex") {
-      const id = run.args[1] === "resume" ? run.args[2] : `codex-${n}`;
+      const id = run.codexTurn?.resume ?? `codex-${n}`;
       out(JSON.stringify({ type: "thread.started", thread_id: id }));
       out(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } }));
       out(JSON.stringify({ type: "turn.completed" }));

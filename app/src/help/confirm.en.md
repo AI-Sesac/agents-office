@@ -6,6 +6,8 @@ The app asks for approval on the right before actions such as deleting a file, p
 
 If an action such as sending someone your files or overwriting an original has no matching card, the AI explains the consequences in chat and waits for your answer.
 
+Codex can create files and make small text edits in the room without asking. Deleting a file requires a Delete card. Larger changes and renames may stop. Codex may ask you to approve a command to install tools or run tests. Commands you approve and connected tools can change files directly.
+
 - **Delete**: The card shows each file and its parent folder. Deleting a link moves only the link to the Trash and leaves the original in place. When deleting an original, the card shows how many links in this room will break. Choose **View details** to see the full paths and affected links. The app only checks links inside this room.
 - **Export**: Copies files to the location you choose.
 - **Install**, **Uninstall**: Installs or removes a program on this computer. The AI can set up tools for this room on its own within its permissions.

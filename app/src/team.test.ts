@@ -2,7 +2,7 @@ import { BROWSER_RULE } from "./browser";
 import { stamp } from "./talk";
 import { describe, expect, it } from "vitest";
 import { parseConfirms } from "./confirm";
-import { BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, REPORT_RULE, SOLO_INSTRUCTION, changeNote, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, windowsWorkRule } from "./team";
+import { CODEX_COMMAND_REMINDER, WINDOWS_CODEX_REMINDER, BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, REPORT_RULE, SOLO_INSTRUCTION, changeNote, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, windowsWorkRule } from "./team";
 
 describe("넘기기와 판정 읽기", () => {
   it("팀장의 넘기기를 읽는다", () => {
@@ -146,16 +146,17 @@ describe("Windows에서 파일을 쓰는 역할의 지침", () => {
     }
     const codex = windowsWorkRule("codex");
     expect(parseConfirms(codex)).toHaveLength(0);
+    expect(codex).toContain("방 안 설치나 시험에 명령이 꼭 필요하면 run 카드로 한 번");
     expect(codex).not.toMatch(/<confirm|npm install && npm test|의 예:/);
-    expect(codex).toContain("run 카드는 이 링크 예외이거나 직접 돌린 명령이 실제로 권한에 막혔고, 그 실행이 꼭 필요할 때만 한 번 낸다");
     expect(codex).toContain("직접 지우지 말고 delete 카드로 승인을 구한다");
-    expect(codex).toContain("시험이나 빌드가 이 폴더에 새 결과 파일을 남긴다는 것만으로는 승인을 구하지 않는다");
   });
-  it("제미나이만 명령 도구를 부르지 않고 전용 도구와 카드를 쓴다", () => {
+  it("클로드만 직접 명령을 시도하고 코덱스와 제미나이는 별도 도구를 쓴다", () => {
     expect(windowsWorkRule("gemini")).toContain("명령 실행 도구를 부르지 않는다");
     expect(windowsWorkRule("gemini")).toContain("파일 찾기, 읽기, 쓰기는 전용 도구로 한다");
+    expect(windowsWorkRule("claude")).toContain("위에서 승인을 구하라고 한 일이 아니면, 필요한 명령은 먼저 네 명령 도구로 직접 돌린다");
+    expect(windowsWorkRule("codex")).not.toContain("필요한 명령은 먼저 네 명령 도구로 직접 돌린다");
+    expect(windowsWorkRule("codex")).toContain("office_read");
     for (const ai of ["claude", "codex"] as const) {
-      expect(windowsWorkRule(ai)).toContain("위에서 승인을 구하라고 한 일이 아니면, 필요한 명령은 먼저 네 명령 도구로 직접 돌린다");
       expect(windowsWorkRule(ai)).toContain("시험 명령이라도 지우기, 공개, 전역 설치, 초기화가 섞여 있으면 승인 규칙이 먼저다");
       expect(windowsWorkRule(ai)).not.toContain("명령 실행 도구를 부르지 않는다");
     }
@@ -164,37 +165,17 @@ describe("Windows에서 파일을 쓰는 역할의 지침", () => {
     expect(windowsWorkRule("claude")).toContain("한 번에 단순한 명령 하나만");
     expect(windowsWorkRule("claude")).toContain("다른 셸이나 스크립트로 돌아가지 않는다");
   });
-  it("코덱스만 설치 전에 폴더 의존성을 확인해 처음부터 묶음으로 설치하고 원본과 기존 파일을 지킨다", () => {
-    const codex = windowsWorkRule("codex");
-    const check = codex.indexOf("설치하기 전에 package.json에 폴더를 가리키는 file: 의존성이 있는지 본다");
-    expect(check).toBeGreaterThan(-1);
-    expect(codex.indexOf("npm pack")).toBeGreaterThan(check);
-    expect(codex).toContain("있으면 그 폴더의 package.json까지 읽는다");
-    expect(codex).toContain("모두 이 폴더 안에 있고, 프로젝트와 그 패키지에 설치 스크립트, 빌드, 따로 내려받을 의존성이 없으면 처음부터");
-    expect(codex).toMatch(/npm pack \S+ --ignore-scripts --offline --pack-destination node_modules\/\.cache\/\S+/);
-    expect(codex).toMatch(/npm install --no-save --ignore-scripts --offline \.\/node_modules\/\.cache\/\S+\.tgz/);
-    expect(codex).toContain("node_modules와 그 안의 .cache가 링크가 아닌지 보고, node_modules/.cache 아래에 아직 없는 이름으로 새 폴더를 만든다");
-    expect(codex).toContain("패키지가 여럿이면 .tgz를 한 명령에 모두 적는다. 빠진 것은 다시 링크된다");
-    expect(codex).toContain("새로 생긴 묶음 파일은 보고에 적는다");
-    expect(codex).toContain("node_modules나 그 안의 .cache가 링크이면 이 폴더 밖에 쓸 수 있으므로 위 순서도 평소 설치도 하지 않고, 꼭 필요할 때만 run 카드로 구한다");
-    expect(codex).toContain("원본 패키지, package.json, 잠금 파일을 고치지 않고 기존 파일을 지우지 않는다");
-    expect(codex).toContain("원본을 고쳤으면 새 폴더에 다시 묶어 설치하고 설치한 사본에 변경이 반영됐는지 확인한 뒤 시험한다");
-    expect(codex).toContain("링크 권한에 막히면 직접 반복하거나 권한을 넓히지 말고, 꼭 필요할 때만 run 카드로 구한다");
-    expect(codex).toContain("본문에는 확인할 이유만 쓰고, 질문은 카드에만 쓴다");
-    expect(codex.split("\n").at(-1)).toMatch(/MODULE_NOT_FOUND\)와 폴더를 잘못 적어 난 symlink EPERM은 카드를 낼 이유가 아니다.*조건에 맞으면 위 1~4를 직접 끝까지 돌린다.*\.tgz 파일만 적는다.*승인 규칙이 먼저인 일은 그대로/);
-    for (const ai of ["claude", "gemini"] as const) expect(windowsWorkRule(ai)).not.toMatch(/npm pack|\.tgz|symlink|MODULE_NOT_FOUND|질문은 카드에만/);
+  it("코덱스는 실행을 반복하지 않고 저장된 결과를 확인한다", () => {
+    for (const reminder of [CODEX_COMMAND_REMINDER, WINDOWS_CODEX_REMINDER]) {
+      expect(reminder).toContain("같은 명령을 다시 요청하지 않는다");
+      expect(reminder).toContain("office_read로 해당 파일을 읽어 실제 값을 알려 준다");
+    }
   });
-  it("코덱스의 install 입력은 묶음 파일뿐이고, 폴더를 잘못 설치해 막혀도 묶음으로 시험까지 끝낸다", () => {
-    const codex = windowsWorkRule("codex");
-    const installs = codex.match(/npm install --.*/g) ?? [];
-    expect(installs).toHaveLength(1);
-    expect(installs.join(" ").split(" ").slice(2).filter((word) => !word.startsWith("--"))).toEqual(["./node_modules/.cache/새폴더/생성된파일.tgz"]);
-    expect(codex).toContain("install에는 2에서 만든 .tgz 파일만 적는다. ./패키지경로나 .\\패키지경로 같은 폴더는 안 된다");
-    expect(codex).toContain("symlink EPERM이 나도 되풀이하거나 거기서 멈추지 않는다. 위 조건에 맞는지 다시 확인하고, 맞으면 1부터 .tgz로 설치해 시험까지 끝낸다");
-    const steps = ["  1. ", "  2. npm pack ", "  3. npm install ", "  4. 원래 하려던 시험을 돌려"].map((step) => codex.indexOf(step));
-    expect(steps[0]).toBeGreaterThan(-1);
-    expect(steps).toEqual([...steps].sort((a, b) => a - b));
-    expect(steps[3]).toBeLessThan(codex.indexOf("run 카드"));
+  it("코덱스는 파일 수정에 별도 도구를 쓰고 거절을 우회하지 않는다", () => {
+    const rule = windowsWorkRule("codex");
+    expect(rule).toContain("먼저 apply_patch로 요청");
+    expect(rule).toContain("거절된 수정을 명령 실행으로 대신하지 않는다");
+    expect(rule).not.toContain("npm pack");
   });
   it("전부 허용하는 옵션을 권하지 않고, 기본 지시문에는 들어 있지 않다", () => {
     for (const ai of AIS) {
