@@ -6,13 +6,15 @@ import {randomUUID} from 'node:crypto'
 
 export async function checkOffice(p,data,{inv,aiReady,setText,makeFast}){
   const base=realpathSync(path.join(import.meta.dirname,'../..'))
+  const mixed=existsSync(path.join(base,'mixed.flag'))
   const team=existsSync(path.join(base,'team.flag'))
   assert.match(path.basename(base),/^office-broker\.[a-zA-Z0-9]{8}$/)
   assert.equal(existsSync(path.join(base,'documents.flag')),existsSync(path.join(base,'document-ui.mjs')),'document test setup')
   assert.equal(realpathSync(data),path.join(base,'trial','data'))
   const reopen=existsSync(path.join(base,'conversation.flag')) && existsSync(path.join(base,'reopen'))
   const topic=reopen?readFileSync(path.join(base,'reopen'),'utf8'):'승인 검사 '+randomUUID().slice(0,6)
-  await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]',35000)
+  for(const ai of mixed?['claude','codex','gemini']:['claude'])
+    await p.waitForSelector(`#my-ais [data-ai="${ai}"][data-status="ok"]`,35000)
   if(reopen){
     const find=`[...document.querySelectorAll('#rooms .room')].find(el=>el.querySelector('b').textContent===${JSON.stringify(topic)})`
     await p.waitForFunction(`!!${find}`,15000)
@@ -23,7 +25,7 @@ export async function checkOffice(p,data,{inv,aiReady,setText,makeFast}){
       await p.click('#new-mode-team')
       await aiReady(p)
       await p.evaluate(`(document.querySelectorAll('.sheet [data-ai]').forEach(el=>{
-        if(el.checked!==(el.dataset.ai==='claude')) el.click()
+        if(el.checked!==(${mixed} || el.dataset.ai==='claude')) el.click()
       }),true)`)
     }else{
       await aiReady(p)
@@ -45,9 +47,10 @@ export async function checkOffice(p,data,{inv,aiReady,setText,makeFast}){
   const cards=async()=>(await inv(p,'confirm_list',{roomId})).ok
   if(team){
     assert.equal(mode,'team')
-    for(const role of ['lead','build','review']) assert.equal(roles[role],'claude')
+    const expected=mixed?{lead:'claude',build:'codex',review:'gemini'}:{lead:'claude',build:'claude',review:'claude'}
+    for(const [role,ai] of Object.entries(expected)) assert.equal(roles[role],ai)
     const {run}=await import('../../document-team-ui.mjs')
-    return run({base,room,p,cards,send:async text=>{await setText(p,'#msg',text);await p.click('#send')},
+    return run({base,room,p,cards,expectedRoles:expected,mixed,send:async text=>{await setText(p,'#msg',text);await p.click('#send')},
       messages:async()=>(await inv(p,'message_list',{roomId})).ok})
   }
   async function ask(text){

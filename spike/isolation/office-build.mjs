@@ -21,7 +21,9 @@ const replacement=`let mut c = if cfg!(feature="e2e") && cmd=="claude" && args.f
             probe.extend(args.clone());
             plat::command(r#"${process.execPath}"#, &probe)
         } else { plat::command(&cmd, &args) };`
-let build=src.replace(old,replacement)
+const mixed=fs.existsSync(path.join(dir,'mixed.flag'))
+if(mixed) for(const flag of ['team','documents','automatic']) assert.ok(fs.existsSync(path.join(dir,flag+'.flag')))
+let build=mixed?src:src.replace(old,replacement)
 if(fs.existsSync(path.join(dir,'team.flag'))){
   const turn=path.join(dir,'app/src/talk/turn.ts')
   assert.equal(fs.realpathSync(turn),turn)
@@ -29,7 +31,35 @@ if(fs.existsSync(path.join(dir,'team.flag'))){
   const code=fs.readFileSync(turn,'utf8')
   const marker='await backend.runCli({ codexTurn,'
   assert.equal(code.split(marker).length,2)
-  fs.writeFileSync(turn,code.replace(marker,`if (room.mode === "team" && live.ai === "claude") args.push("--office-role", role);
+  if(mixed){
+    // 세 AI의 실제 대화 경로를 쓰되 파일은 검사기만 바꾼다.
+    const end='return { ok, lost, session, fail:'
+    const hooks='const hooks = live.ai !== "gemini" ? await backend.hooksGet(live.ai) : undefined;'
+    const write='const write = room.mode === "solo" || WRITES.includes(role);'
+    for(const key of [end,hooks,write]) assert.equal(code.split(key).length,2)
+    fs.writeFileSync(turn,code.replace(write,'const write = false; void WRITES;')
+      .replace(hooks,'const hooks = live.ai !== "gemini" ? false : undefined;')
+      .replace('const blocks: string[] = [];',`
+    const blocks: string[] = [];
+    const original = prompt;
+    const bridge = async (reply?: object) => {
+      const lines: string[] = [];
+      await backend.runCli({ runId: live.runId + (reply ? "-after" : "-before"),
+        cmd: ${JSON.stringify(process.execPath)}, args: [${JSON.stringify(path.join(dir,'document-mixed.mjs'))}],
+        cwd: room.folder, prompt: JSON.stringify({role,ai:live.ai,model,resume,input:original,reply})
+      }, line => lines.push(line));
+      if (lines.length !== 1) throw Error("mixed bridge");
+      return JSON.parse(lines[0]);
+    };
+    const prepared = await bridge();
+    prompt = prepared.prompt;
+    silent = true;`)
+      .replace(end,`if (ok && session && !stopped.has(stopKey(room.id, role))) {
+      const response = await bridge({session, state:prepared.state, raw:join(blocks) || result?.text});
+      blocks.splice(0,blocks.length,response.text);
+    }
+    ${end}`))
+  }else fs.writeFileSync(turn,code.replace(marker,`if (room.mode === "team" && live.ai === "claude") args.push("--office-role", role);
       ${marker}`))
 }
 if(fs.existsSync(path.join(dir,'automatic.flag'))){
@@ -54,4 +84,6 @@ fixtures.test('오피스가 허용한 변경만 실행한다',async({tauriPage})
 `,{flag:'wx'})
 const windows=fs.readFileSync(path.join(e2e,'win/codex-rpc.mjs'),'utf8')
 fs.writeFileSync(path.join(e2e,'win/claude-local.mjs'),windows.replaceAll('checkCodex','checkOffice')
-  .replace('codex-rpc.mjs','office-ui.mjs').replace('gpt-6-luna','claude-sonnet-5-5'),{flag:'wx'})
+  .replace('codex-rpc.mjs','office-ui.mjs').replace("all('gpt-6-luna')",mixed
+    ? "Object.fromEntries(Object.entries(room.roles).map(([role,ai])=>[role,({claude:'claude-sonnet-5-5',codex:'gpt-6-luna',gemini:'gemini-4-hydrogen-low'})[ai]]))"
+    : "all('claude-sonnet-5-5')"),{flag:'wx'})

@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {start,keepCurrent,recover} from './document-batch.mjs'
-import {scope,saveGroup} from './document-team.mjs'
+import {DatabaseSync} from 'node:sqlite'
+import {scope,saveGroup,prepareTeam} from './document-team.mjs'
 
 const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'office-team-')))
 const request='초대장.txt, 일정표.txt, 준비물.txt의 시작 시간을 오후 4시로 바꿔 줘.'
@@ -18,6 +19,31 @@ function setup(){
   return {room,file,check,grant:start(room,names)}
 }
 try{
+  {
+    const room=path.join(base,'rooms','mixed')
+    fs.mkdirSync(room,{recursive:true})
+    for(const [i,name] of names.entries()) fs.writeFileSync(path.join(room,name),doc(i,2))
+    const audit=path.join(base,'audit')
+    fs.writeFileSync(audit,'{"attempt":true}\n')
+    const db=new DatabaseSync(path.join(base,'office.db'))
+    try{
+      db.exec('CREATE TABLE rooms(id,mode,folder); CREATE TABLE messages(id,room_id,seq,author,body,reply_to); CREATE TABLE attachments(message_id)')
+      db.prepare("INSERT INTO rooms VALUES(1,'team',?)").run(room)
+      db.prepare("INSERT INTO messages VALUES('first',1,1,'user',?,NULL)").run(request)
+    }finally{db.close()}
+    const lead=()=>prepareTeam(room,request,'lead',null,audit)
+    const old=lead()
+    assert.equal(old.state,lead().state)
+    fs.writeFileSync(path.join(room,names[0]),doc(0,6))
+    assert.notEqual(old.state,lead().state)
+    assert.throws(()=>old.finish('lead1',permission),/changed during role/)
+    lead().finish('lead1',permission)
+    const build=()=>prepareTeam(room,'[팀장의 지시] '+request,'build',null,audit)
+    assert.throws(()=>build().finish('build1',{names,hour:3},'codex'),assert.AssertionError)
+    fs.writeFileSync(path.join(room,names[1]),doc(1,7))
+    assert.throws(build,/changed between roles/)
+    assert.deepEqual(names.map(n=>fs.readFileSync(path.join(room,n),'utf8')),[doc(0,6),doc(1,7),doc(2,2)])
+  }
   const held=scope(request.replace('시작 시간을 오후 4시로 바꿔','지금 내용을 그대로 유지해'))
   assert.deepEqual(held,{names,hour:null})
   assert.throws(()=>scope(request+' 취소'))

@@ -59,9 +59,16 @@ const reports={conflict:'작업 중 문서가 바뀌어 묶음 전체의 변경�
 const fingerprint=inputs=>createHash('sha256').update(JSON.stringify(inputs)).digest('hex')
 
 export function team(room,input,launch,arg,audit){
-  const role=arg('--office-role'),resume=arg('--resume')
+  assert.equal(arg('--permission-mode'),arg('--office-role')==='build'?'acceptEdits':'manual')
+  const {prompt,finish}=prepareTeam(room,input,arg('--office-role'),arg('--resume'),audit)
+  const {init,result}=launch(prompt,arg('--resume'))
+  const text=finish(init.session_id,JSON.parse(result.result))
+  for(const e of [init,{type:'assistant',message:{content:[{type:'text',text}]}},{...result,result:text}]) console.log(JSON.stringify(e))
+}
+
+export function prepareTeam(room,input,role,resume,audit){
   assert.ok(['lead','build','review'].includes(role))
-  assert.equal(arg('--permission-mode'),role==='build'?'acceptEdits':'manual')
+
   const {id,body}=request(room)
   const base=path.dirname(audit)
   const history=fs.readFileSync(audit,'utf8').trim().split('\n').map(s=>JSON.parse(s)).filter(e=>e.id)
@@ -97,51 +104,57 @@ export function team(room,input,launch,arg,audit){
     : role==='review'
     ? 'Extract actual afternoon hours from current documents in order. Return {"hours":[numbers],"verdict":"pass" or "fix"}. '+criterion+JSON.stringify({initial:events[0].hours,requested:hour,docs})
     : 'As '+role+', identify the requested documents in order (include extensions) and desired afternoon hour as an integer, null for keeping current contents. Return {"names":[strings],"hour":number or null}. Request: '+body+(keep?' Pending documents: '+JSON.stringify(names):'')
-  const {init,result}=launch('Only output JSON without markdown. Use 12-hour notation everywhere (오후 3시 means 3, never 15). '+prompt,resume)
-  const proposal=JSON.parse(result.result)
-  assert.equal(request(room).id,id)
-  const event={id,role,session:init.session_id}
-  assert.deepEqual(inspect(room,names),snapshot,'changed during role')
-  let text
-  if(final){
-    assert.deepEqual(proposal,{hours:events[2].hours,status})
-    text=reports[status]+' '+events[2].summary
-    if(status==='conflict'){
-      event.conflictNames=names
-      text+=' 지금 내용을 유지할까요?'
-    }
-  }else if(role==='review'){
-    assert.deepEqual(proposal,{hours:hours(snapshot),verdict:'pass'})
-    event.verdict=proposal.verdict
-    event.hours=proposal.hours
-    event.summary=names.map((name,i)=>name+' 오후 '+proposal.hours[i]+'시').join(', ')
-    if(status==='applied') assert.ok(proposal.hours.every(h=>h===hour))
-    if(status==='kept') assert.deepEqual(proposal.hours,events[0].hours)
-    if(status==='conflict'){
-      assert.ok(!proposal.hours.includes(hour))
-      assert.notDeepEqual(proposal.hours,events[0].hours)
-    }
-    text=event.summary+'<verdict>'+event.verdict+'</verdict>'
-  }else{
-    assert.deepEqual(proposal,permission)
-    if(role==='lead'){
-      event.hours=hours(snapshot)
-      text='담당자에게 전달했습니다.\n<handoff to="build">'+body+'</handoff>'
-    }else{
-      fs.writeFileSync(path.join(base,'used-'+id),'',{flag:'wx'})
-      const pause=path.join(base,'pause-team')
-      const saved=grant?saveGroup(grant,proposal,permission,point=>{
-        if(point!=='written'+(names.length-1)||!fs.existsSync(pause)) return
-        fs.writeFileSync(pause+'.ready',id,{flag:'wx'})
-        const timer=new Int32Array(new SharedArrayBuffer(4))
-        for(let i=0;i<400 && fs.existsSync(pause);i++) Atomics.wait(timer,0,0,25)
-        assert.ok(!fs.existsSync(pause),'missing editor')
-      }):{status:'kept',archive:path.basename(keepCurrent(room,names))}
-      Object.assign(event,saved)
-      text=reports[saved.status]
-    }
+  return {
+    prompt:'Only output JSON without markdown. Use 12-hour notation everywhere (오후 3시 means 3, never 15). '+prompt,
+    state:fingerprint([id,role,resume,snapshot,events,prior,prompt]),
+    finish
   }
-  event.state=fingerprint(role==='build'?inspect(room,names):snapshot)
-  fs.appendFileSync(audit,JSON.stringify(event)+'\n')
-  for(const e of [init,{type:'assistant',message:{content:[{type:'text',text}]}},{...result,result:text}]) console.log(JSON.stringify(e))
+
+  function finish(session,proposal,ai='claude',model='sonnet'){
+    assert.equal(request(room).id,id)
+    const event={id,role,session,ai,model}
+    assert.deepEqual(inspect(room,names),snapshot,'changed during role')
+    let text
+    if(final){
+      assert.deepEqual(proposal,{hours:events[2].hours,status})
+      text=reports[status]+' '+events[2].summary
+      if(status==='conflict'){
+        event.conflictNames=names
+        text+=' 지금 내용을 유지할까요?'
+      }
+    }else if(role==='review'){
+      assert.deepEqual(proposal,{hours:hours(snapshot),verdict:'pass'})
+      event.verdict=proposal.verdict
+      event.hours=proposal.hours
+      event.summary=names.map((name,i)=>name+' 오후 '+proposal.hours[i]+'시').join(', ')
+      if(status==='applied') assert.ok(proposal.hours.every(h=>h===hour))
+      if(status==='kept') assert.deepEqual(proposal.hours,events[0].hours)
+      if(status==='conflict'){
+        assert.ok(!proposal.hours.includes(hour))
+        assert.notDeepEqual(proposal.hours,events[0].hours)
+      }
+      text=event.summary+'<verdict>'+event.verdict+'</verdict>'
+    }else{
+      assert.deepEqual(proposal,permission)
+      if(role==='lead'){
+        event.hours=hours(snapshot)
+        text='담당자에게 전달했습니다.\n<handoff to="build">'+body+'</handoff>'
+      }else{
+        fs.writeFileSync(path.join(base,'used-'+id),'',{flag:'wx'})
+        const pause=path.join(base,'pause-team')
+        const saved=grant?saveGroup(grant,proposal,permission,point=>{
+          if(point!=='written'+(names.length-1)||!fs.existsSync(pause)) return
+          fs.writeFileSync(pause+'.ready',id,{flag:'wx'})
+          const timer=new Int32Array(new SharedArrayBuffer(4))
+          for(let i=0;i<400 && fs.existsSync(pause);i++) Atomics.wait(timer,0,0,25)
+          assert.ok(!fs.existsSync(pause),'missing editor')
+        }):{status:'kept',archive:path.basename(keepCurrent(room,names))}
+        Object.assign(event,saved)
+        text=reports[saved.status]
+      }
+    }
+    event.state=fingerprint(role==='build'?inspect(room,names):snapshot)
+    fs.appendFileSync(audit,JSON.stringify(event)+'\n')
+    return text
+  }
 }

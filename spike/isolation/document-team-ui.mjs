@@ -5,12 +5,13 @@ import {setTimeout as wait} from 'node:timers/promises'
 import {randomInt} from 'node:crypto'
 import {start} from './document-batch.mjs'
 
-export async function run({base,room,p,cards,send,messages}){
+export async function run({base,room,p,cards,send,messages,expectedRoles,mixed}){
   const names=['초대장.txt','일정표.txt','준비물.txt']
   const file=i=>path.join(room,names[i])
   const note=(i,h)=>names[i]+' 모임의 시작 시간은 오후 '+h+'시입니다. 남은 내용은 그대로 보관합니다.'
   const read=f=>fs.readFileSync(f,'utf8')
   const assertFiles=hours=>{
+    assert.deepEqual(fs.readdirSync(room).map(n=>n.normalize('NFC')).sort(),[...names,'다른.txt'].sort())
     for(const [i,h] of hours.entries()) assert.equal(read(file(i)),note(i,h))
     assert.equal(read(path.join(room,'다른.txt')),'다른 모임은 오후 2시입니다.')
   }
@@ -42,9 +43,10 @@ export async function run({base,room,p,cards,send,messages}){
     console.log(log.map(m=>[m.role,m.body.slice(0,120)]))
     const roles=['lead','build','review','lead']
     assert.deepEqual(log.map(m=>m.author==='user'?'user':m.role),['user',...roles])
-    assert.ok(log.slice(1).every(m=>m.ai==='claude' && !m.cut))
+    assert.ok(log.slice(1).every(m=>m.ai===expectedRoles[m.role] && !m.cut))
     const events=read(audit).trim().split('\n').map(l=>JSON.parse(l)).filter(e=>e.id===log[0].id)
     assert.deepEqual(events.map(e=>e.role),roles)
+    assert.deepEqual(events.map(e=>e.ai),log.slice(1).map(m=>m.ai))
     assert.equal(events[1].status,status)
     assert.deepEqual(events[2].hours,expected)
     assert.equal(events[2].verdict,'pass')
@@ -66,5 +68,5 @@ export async function run({base,room,p,cards,send,messages}){
   for(const i of [0,1]) assert.equal(read(path.join(dir,'old'+i)),note(i,2))
   await task('시작 시간을 오후 9시로 바꿔 줘.','applied',[9,9,9])
   assert.equal(read(audit).trim().split('\n').length,24)
-  console.log('team: 3 requests, 12 role turns, 2 conflicts kept, 1 rolled back, 3 edited, 0 cards')
+  console.log(mixed?'mixed team:':'team:', '3 requests, 12 role turns, 2 conflicts kept, 1 rolled back, 3 edited, 0 cards')
 }
