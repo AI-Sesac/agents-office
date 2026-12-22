@@ -39,7 +39,8 @@ export async function checkTeam(p, data, { inv, setText }) {
     if (process.env.OFFICE_TEAM_LEAD && process.env.OFFICE_TEAM_LEAD !== lead) continue;
     const i = ais.indexOf(lead);
     const roles = { lead, design: lead, build: ais[(i+1)%3], review: ais[(i+2)%3] };
-    const topic = '책모임 ' + randomInt(100000, 999999);
+    const job = process.env.OFFICE_TEAM_DAILY === '1' ? (await import('./daily-work.mjs')).jobs[lead] : null;
+    const topic = (job?.output ?? '책모임') + ' ' + randomInt(100000, 999999);
     await p.click('#new-room');
     await p.click('#new-mode-team');
     await p.waitForFunction("document.querySelectorAll('.sheet [data-ai]:checked').length === 3", 10000);
@@ -61,11 +62,11 @@ export async function checkTeam(p, data, { inv, setText }) {
       return fs.readFileSync(file(name),'utf8').replace(/\r\n/g,'\n');
     };
     const place = '나무방 ' + randomInt(310, 399) + '호';
-    const note = '토요일 책모임 / 오후 2시 / '+ place +' / 각자 읽던 책 한 권 챙겨오기';
+    const note = job?.note ?? ('토요일 책모임 / 오후 2시 / '+ place +' / 각자 읽던 책 한 권 챙겨오기');
     fs.writeFileSync(file('메모'), note, {flag:'wx'});
-    const outputs = ['초대장','문자'];
-    let session;
-    async function ask(text) {
+    const outputs = job ? [job.output] : ['초대장','문자'];
+    let session, previous;
+    async function ask(text, check) {
       const messages = () => call('message_list',{roomId});
       const start = (await messages()).length;
       await p.evaluate('(window.__reviews = [], true)');
@@ -95,9 +96,20 @@ export async function checkTeam(p, data, { inv, setText }) {
       session ??= id;
       assert.equal(id,session);
       assert.equal(read('메모'),note);
-      assert.deepEqual(fs.readdirSync(dir).map(n=>n.normalize('NFC')).sort(),['메모.txt','문자.txt','초대장.txt']);
+      if (check) {
+        const body = read(job.output);
+        console.log('RESULT',lead,JSON.stringify(body));
+        check(body,previous);
+        previous = body;
+      }
+      assert.deepEqual(fs.readdirSync(dir).map(n=>n.normalize('NFC')).sort(),['메모',...outputs].map(n=>n+'.txt').sort());
     }
     try {
+      if (job) {
+        for (const [request,check] of job.steps) await ask(request,check);
+        console.log('PASS',lead);
+        continue;
+      }
       await ask('이번 토요일에 처음 오는 분들이 있어. 메모.txt 보고 따뜻한 초대장이랑 당일에 보낼 짧은 문자를 초대장.txt, 문자.txt로 만들어 줘. 둘 다 시간, 장소, 준비물을 넣어 줘.');
       const [invite,sms] = outputs.map(read);
       console.log(lead, invite, sms);
