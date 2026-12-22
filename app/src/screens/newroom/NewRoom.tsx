@@ -1,17 +1,19 @@
 import { useT } from "../../hooks/useT";
-import { useEffect, useState } from "react";
-import { levelOf, modelName, resolveModel, roleDetail, type Catalog } from "../../models";
+import { useEffect, useState, type ReactNode } from "react";
+import { roleDetail, type Catalog } from "../../models";
 import type { Backend } from "../../backend";
 import { Glyph } from "../../icons";
-import { AIS, LEVELS, LEVEL_NAME, ROLES, recommendLevels, recommendRoles, type Ai, type Level, type Role, type Team } from "../../roles";
+import { AIS, type Ai, type Team } from "../../roles";
+import { dropAi, fill, newChoice, newTeam, release, setMode as setPick } from "../../recommend";
 import { cleanTopic, defaultFolderName, hasHangul, showPath, uniqueFolder, type Room } from "../../rooms";
 import { usable, type Statuses } from "../../status";
-import { parseRoomMode, ROOM_MODE_KEY } from "../../settings";
+import { parseRoomMode, parseRoomPick, ROOM_MODE_KEY, ROOM_PICK_KEY } from "../../settings";
+import { AiChecks, useAiToggle } from "../../components/AiChecks";
+import { PickBar } from "../../components/PickBar";
 import { RoleList } from "../../components/RoleList";
 import { RoleRow } from "../../components/RoleRow";
 import { Veil } from "../../components/Veil";
-import { Who } from "../../components/Who";
-import { useTeam, TeamTable } from "../team/Team";
+import { NoCross, SoloFields, TeamTable } from "../team/Team";
 
 const newId = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -30,22 +32,22 @@ export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated 
   const [failed, setFailed] = useState(false);
   // 방의 방식: 역할을 나눈 팀, 또는 AI 하나와 1:1.
   const [mode, setMode] = useState(() => parseRoomMode(localStorage.getItem(ROOM_MODE_KEY)));
-  const [chosen, setChosen] = useState<Ai | null>(null);
-  const solo = chosen && found.includes(chosen) ? chosen : (found[0] ?? null);
-  const members = mode === "solo" ? (solo ? [solo] : []) : on;
-  // 1:1 방도 역할이 있다: 그 AI가 팀장 하나를 맡는다. 추론 수준과 모델은 추천에서 시작하고, AI를 바꾸면 모델은 추천으로 돌아간다.
-  const [soloLevel, setSoloLevel] = useState<Level>(recommendLevels().lead);
-  const [soloModel, setSoloModel] = useState<string | null>(null);
-  useEffect(() => { setSoloModel(null); }, [solo]);
-  // 제미나이는 모델마다 추론 수준이 정해져 있다. 추론 수준이 모델을 따라간다.
-  const soloShown = (solo === "gemini" && levelOf(resolveModel("gemini", soloLevel, soloModel, catalog))) || soloLevel;
-  const all = <T,>(v: T) => Object.fromEntries(ROLES.map((r) => [r, v])) as Record<Role, T>;
-  // 팀의 역할: 처음에는 추천. 바꾸기를 누르면 역할 창과 같은 표로 고친다. 켠 AI가 바뀌면 추천으로 다시 맞춘다.
-  const recommended = (ais: Ai[]): Team => ({ ais, roles: ais.length ? recommendRoles(ais) : recommendRoles(["claude"]), levels: recommendLevels(), models: {} });
-  const [team, setTeam, resetTeam] = useTeam(recommended(on), catalog);
+  const solo = mode === "solo";
+  // 팀과 1:1의 배정을 따로 고친다. 추천 방식은 둘이 같다. AI 목록이나 모델 목록이 늦게 와도 맞도록, 그릴 때마다 채운다.
+  const [raws, setRaws] = useState(() => {
+    const start = newTeam(AIS, newChoice(parseRoomPick(localStorage.getItem(ROOM_PICK_KEY))));
+    return { team: start, solo: start };
+  });
   const [editing, setEditing] = useState(false);
-  const onKey = on.join(",");
-  useEffect(() => { resetTeam(recommended(on)); }, [onKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const raw = AIS.filter((ai) => !on.includes(ai)).reduce<Team>((next, ai) => dropAi(next, ai, solo), { ...raws[mode], ais: AIS });
+  const team = fill(raw, solo, catalog);
+  const setTeam = (next: Team) => setRaws({ team: setPick(raws.team, next.choice!.mode), solo: setPick(raws.solo, next.choice!.mode), [mode]: next } as typeof raws);
+  /** 끈 AI의 직접 지정은 푼다. 다시 켜도 되살아나지 않는다. */
+  function drop(ai: Ai) {
+    setRaws({ ...raws, [mode]: dropAi({ ...raws[mode], ais: AIS }, ai, solo) } as typeof raws);
+    setOff([...off, ai]);
+  }
+  const { toggle, ask } = useAiToggle({ id: "new", team, solo, onAdd: (ai) => setOff(off.filter((a) => a !== ai)), onDrop: drop });
 
   useEffect(() => {
     backend.baseFolder().then(setBase);
@@ -56,7 +58,7 @@ export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated 
   const folder = picked ?? (dir.trim() && base ? uniqueFolder(base, dir, rooms.map((r) => r.folder)) : "");
   // 경로에 한글이 있으면 만들지 않는다. 이름을 고치거나 다른 자리를 고르게 한다.
   const hangul = hasHangul(folder);
-  const ready = name !== "" && folder !== "" && !hangul && members.length > 0 && !busy;
+  const ready = name !== "" && folder !== "" && !hangul && on.length > 0 && !busy;
 
   async function pick() {
     const p = await backend.pickFolder();
@@ -65,8 +67,7 @@ export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated 
   async function create() {
     if (!ready) return;
     setBusy(true);
-    const custom = mode === "team" && team.ais.join(",") === members.join(",");
-    const room: Room = { id: newId(), topic: name, folder, createdAt: now(), ais: members, roles: custom ? team.roles : recommendRoles(members), levels: custom ? team.levels : mode === "solo" ? all(soloShown) : recommendLevels(), models: custom ? team.models : mode === "solo" ? all(soloModel) : {}, last: null, mode };
+    const room: Room = { id: newId(), topic: name, folder, createdAt: now(), ...team, last: null, mode };
     setFailed(false);
     try {
       await backend.createRoom(room);
@@ -81,7 +82,7 @@ export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated 
   return (
     <Veil onClose={onClose}>
       <form
-        className={"sheet new-team" + (editing && mode === "team" ? " editing" : "")}
+        className={"sheet new-team" + (editing && !solo ? " editing" : "")}
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-room-title"
@@ -91,12 +92,15 @@ export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated 
         <h2 id="new-room-title">{t.common.newRoom}</h2>
         {/* 팀 방은 좌우 두 칸으로 편다: 왼쪽에 방의 정보, 오른쪽에 역할. 세로로 길어 스크롤하던 것을 한 화면에 담는다. */}
         <div className="new-cols">
-        <RoomFields topic={topic} setTopic={setTopic} picked={picked} dir={dir} setDirName={setDirName} hangul={hangul} folder={folder} pick={pick} mode={mode} setMode={setMode} solo={solo} found={found} setChosen={setChosen} on={on} off={off} setOff={setOff} />
-        {mode === "team" && on.length > 0 && <NewTeamRoles editing={editing} resetTeam={resetTeam} recommended={recommended} on={on} setEditing={setEditing} team={team} setTeam={setTeam} catalog={catalog} />}
-        {mode === "solo" && solo && (
-          // 1:1: 역할은 팀장 하나다. 바꾸기로 그 AI의 추론 수준과 모델을 고른다.
-          <NewSoloRoles editing={editing} setSoloLevel={setSoloLevel} setSoloModel={setSoloModel} setEditing={setEditing} solo={solo} all={all} soloShown={soloShown} soloModel={soloModel} catalog={catalog} />
-        )}
+        <RoomFields topic={topic} setTopic={setTopic} picked={picked} dir={dir} setDirName={setDirName} hangul={hangul} folder={folder} pick={pick} mode={mode} setMode={setMode}>
+          <fieldset className="field">
+            <legend>AI</legend>
+            <AiChecks on={on} can={found} onToggle={toggle} />
+          </fieldset>
+          {ask}
+          <PickBar id="new-pick" team={team} setTeam={setTeam} solo={solo} />
+        </RoomFields>
+        {on.length > 0 && <NewRoles editing={editing} setEditing={setEditing} team={team} setTeam={setTeam} catalog={catalog} solo={solo} />}
         </div>
         {failed && <p id="new-failed" className="problem" role="alert">{t.newroom.createFailed}</p>}
         <div className="actions">
@@ -108,11 +112,11 @@ export function NewRoom({ backend, rooms, statuses, catalog, onClose, onCreated 
   );
 }
 
-function RoomFields({ topic, setTopic, picked, dir, setDirName, hangul, folder, pick, mode, setMode, solo, found, setChosen, on, off, setOff }: {
+function RoomFields({ topic, setTopic, picked, dir, setDirName, hangul, folder, pick, mode, setMode, children }: {
   topic: string; setTopic: (topic: string) => void; picked: string | null; dir: string;
   setDirName: (dir: string) => void; hangul: boolean; folder: string; pick: () => Promise<void>;
   mode: ReturnType<typeof parseRoomMode>; setMode: (mode: ReturnType<typeof parseRoomMode>) => void;
-  solo: Ai | null; found: Ai[]; setChosen: (ai: Ai) => void; on: Ai[]; off: Ai[]; setOff: (off: Ai[]) => void;
+  children: ReactNode;
 }) {
   const t = useT();
   return (
@@ -142,41 +146,14 @@ function RoomFields({ topic, setTopic, picked, dir, setDirName, hangul, folder, 
         <button type="button" id="new-mode-solo" aria-pressed={mode === "solo"} onClick={() => setMode("solo")}>1:1</button>
       </div>
     </div>
-    <fieldset className="field">
-      <legend>AI</legend>
-      <div className="checks">
-        {mode === "solo" && AIS.map((ai) => (
-          <label key={ai} className="pick">
-            <input type="radio" className={"radio " + ai} name="new-solo-ai" data-solo-ai={ai} checked={solo === ai} disabled={!found.includes(ai)} onChange={() => setChosen(ai)} />
-            <Who ai={ai} off={solo !== ai} />
-          </label>
-        ))}
-        {mode === "team" && AIS.map((ai) => {
-          const checked = on.includes(ai);
-          const missing = !found.includes(ai);
-          return (
-            <label key={ai} className="pick">
-              <input
-                type="checkbox"
-                data-ai={ai}
-                checked={checked}
-                disabled={missing || (checked && on.length === 1)}
-                onChange={() => setOff(checked ? [...off, ai] : off.filter((a) => a !== ai))}
-              />
-              <span className="tick"><Glyph name="check" size={16} /></span>
-              <Who ai={ai} off={!checked} />
-            </label>
-          );
-        })}
-      </div>
-    </fieldset>
+    {children}
     </div>
   );
 }
 
-function NewTeamRoles({ editing, resetTeam, recommended, on, setEditing, team, setTeam, catalog }: {
-  editing: boolean; resetTeam: (team: Team) => void; recommended: (ais: Ai[]) => Team; on: Ai[];
-  setEditing: (editing: boolean) => void; team: Team; setTeam: (team: Team) => void; catalog: Catalog;
+/** 역할: 추천으로 채운 목록. 바꾸기를 누르면 팀은 역할 창과 같은 표로, 1:1은 답하는 AI와 추론 수준, 모델로 고친다. */
+function NewRoles({ editing, setEditing, team, setTeam, catalog, solo }: {
+  editing: boolean; setEditing: (editing: boolean) => void; team: Team; setTeam: (team: Team) => void; catalog: Catalog; solo: boolean;
 }) {
   const t = useT();
   return (
@@ -186,61 +163,26 @@ function NewTeamRoles({ editing, resetTeam, recommended, on, setEditing, team, s
         {editing ? (
           // 고친 것은 그대로 두고 목록으로 돌아간다.
           <span className="row">
-            <button type="button" className="small" id="new-team-recommend" onClick={() => resetTeam(recommended(on))}>{t.common.resetRecommended}</button>
+            <button type="button" className="small" id={solo ? "new-solo-recommend" : "new-team-recommend"} onClick={() => setTeam(release(team))}>{t.common.resetRecommended}</button>
             <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>{t.common.done}</button>
           </span>
         ) : (
           <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>{t.common.change}</button>
         )}
       </div>
-      {editing ? (
+      {solo ? (
+        <>
+          <div className="panel">
+            <ul className="roles detailed"><RoleRow role="lead" ai={team.roles.lead} detail={roleDetail(team, "lead", catalog)} /></ul>
+          </div>
+          {editing && <SoloFields id="new-solo" team={team} setTeam={setTeam} catalog={catalog} />}
+        </>
+      ) : editing ? (
         <TeamTable id="new-team" team={team} setTeam={setTeam} catalog={catalog} />
       ) : (
-        <div className="panel"><RoleList roles={team.roles} detail={(role) => roleDetail(team, role, catalog)} /></div>
-      )}
-    </div>
-  );
-}
-
-function NewSoloRoles({ editing, setSoloLevel, setSoloModel, setEditing, solo, all, soloShown, soloModel, catalog }: {
-  editing: boolean; setSoloLevel: (level: Level) => void; setSoloModel: (model: string | null) => void;
-  setEditing: (editing: boolean) => void; solo: Ai; all: <T>(value: T) => Record<Role, T>;
-  soloShown: Level; soloModel: string | null; catalog: Catalog;
-}) {
-  const t = useT();
-  return (
-    <div className="field new-col" id="new-roles">
-      <div className="row between">
-        <span>{t.common.roles}</span>
-        {editing ? (
-          <span className="row">
-            <button type="button" className="small" id="new-solo-recommend" onClick={() => { setSoloLevel(recommendLevels().lead); setSoloModel(null); }}>{t.common.resetRecommended}</button>
-            <button type="button" className="small" id="new-roles-done" onClick={() => setEditing(false)}>{t.common.done}</button>
-          </span>
-        ) : (
-          <button type="button" className="small" id="new-roles-edit" onClick={() => setEditing(true)}>{t.common.change}</button>
-        )}
-      </div>
-      <div className="panel">
-        <ul className="roles detailed">
-          <RoleRow role="lead" ai={solo} detail={roleDetail({ roles: all(solo), levels: all(soloShown), models: all(soloModel) }, "lead", catalog)} />
-        </ul>
-      </div>
-      {editing && (
         <>
-          <label className="field">
-            <span>{t.common.reasoning}</span>
-            <select id="new-solo-level" disabled={solo === "gemini"} value={soloShown} onChange={(e) => setSoloLevel(e.target.value as Level)}>
-              {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAME[l]}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            <span>{t.common.model}</span>
-            <select id="new-solo-model" value={soloModel ?? ""} onChange={(e) => setSoloModel(e.target.value || null)}>
-              <option value="">{[t.common.recommend, modelName(solo, resolveModel(solo, soloShown, null, catalog), catalog)].filter(Boolean).join(": ")}</option>
-              {catalog[solo].map((m) => <option key={m.id} value={m.id}>{[m.name, m.note].filter(Boolean).join(": ")}</option>)}
-            </select>
-          </label>
+          <div className="panel"><RoleList roles={team.roles} detail={(role) => roleDetail(team, role, catalog)} /></div>
+          <NoCross team={team} />
         </>
       )}
     </div>

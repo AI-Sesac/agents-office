@@ -4,6 +4,7 @@ self=$(cd "$(dirname "$0")" && pwd)
 mode=$(cat "$CODEX_HOME/office-e2e-mcp" 2>/dev/null)
 case "$1 $2" in
   "login status") exit 0 ;;
+  "app-server -c") exit 1 ;;
   "mcp login")
     [ "$mode" = auth ] && [ "$#" = 3 ] && [ "$3" = office-test-codex ] || exit 1
     printf '%s\n' "$@" > "$CODEX_HOME/office-e2e-mcp-login-started"

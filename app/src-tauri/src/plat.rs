@@ -187,14 +187,40 @@ pub fn kill_group(pid: u32) {
 /// 그 pid가 지금 돌고 있는 프로그램의 이름(경로 없이, 확장자 없이). 없으면 빈 글.
 pub fn process_name(pid: u32) -> String {
     #[cfg(unix)]
-    let out = Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output();
+    let text = Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     #[cfg(windows)]
-    let out = quiet("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).output();
-    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-    // 그 pid가 없으면 tasklist는 표의 줄 대신 안내 문구를 낸다. 표의 줄은 따옴표로 시작한다.
-    #[cfg(windows)]
-    let text = if text.starts_with('"') { text.split(',').next().unwrap_or("").trim_matches('"').to_string() } else { String::new() };
+    let text = image_path(pid).unwrap_or_default();
     base_name(&text)
+}
+
+/// 도는 프로세스의 실행 파일 경로. 끝났거나 볼 수 없으면 None. `tasklist`를 띄우면 한 번에 0.1초 안팎이 들어 직접 묻는다.
+#[cfg(windows)]
+fn image_path(pid: u32) -> Option<String> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_NATIVE, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SYNCHRONIZE,
+    };
+    let raw = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if raw.is_null() {
+        return None;
+    }
+    // 여기서부터는 어디로 나가도 닫힌다.
+    let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+    // 윈도우 경로의 가장 긴 길이. 파일 이름만 쓰므로 드라이브 글자로 바꾸지 않은 경로(NATIVE)를 받는다.
+    let mut path = vec![0u16; 32768];
+    let mut len = path.len() as u32;
+    if unsafe { QueryFullProcessImageNameW(process.as_raw_handle(), PROCESS_NAME_NATIVE, path.as_mut_ptr(), &mut len) } == 0 {
+        return None;
+    }
+    // 끝난 프로세스도 누가 핸들을 쥐고 있으면(부모의 Child) 열린다. 끝난 것은 이름이 없는 것으로 본다.
+    // 종료 코드로 가리면 259(STILL_ACTIVE)로 끝난 것을 도는 것으로 잘못 본다. 기다리지 않고 끝났는지만 묻는다.
+    if unsafe { WaitForSingleObject(process.as_raw_handle(), 0) } != WAIT_TIMEOUT {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&path[..len as usize]))
 }
 
 /// 경로와 확장자를 뗀 이름. 지난 실행이 남긴 CLI를 알아볼 때 쓴다.
@@ -462,6 +488,22 @@ mod tests {
         assert_ne!(name, base_name(&file.to_string_lossy()));
         // 끝난 pid는 이름이 없다. 치우기는 이름이 같을 때만 끝내므로 건드리지 않는다.
         assert_eq!(process_name(child.id()), "");
+    }
+
+    /// 도는 것은 실행 파일의 이름을, 없는 pid와 끝난 pid는 빈 글을 준다. 끝난 뒤에도 Child가 핸들을 쥐고 있어 pid는 아직 열린다.
+    #[cfg(windows)]
+    #[test]
+    fn process_name_reads_running_image_only() {
+        let me = std::env::current_exe().unwrap();
+        assert_eq!(process_name(std::process::id()).to_lowercase(), base_name(&me.to_string_lossy()).to_lowercase());
+        // 0은 시스템의 유휴 프로세스라 열 수 없고, pid는 4의 배수라 u32::MAX는 쓰이지 않는다.
+        assert_eq!(process_name(0), "");
+        assert_eq!(process_name(u32::MAX), "");
+        for code in ["0", "1", "259"] {
+            let mut child = quiet("cmd").args(["/C", "exit", code]).spawn().unwrap();
+            assert_eq!(child.wait().unwrap().code(), code.parse().ok());
+            assert_eq!(process_name(child.id()), "", "종료 코드 {code}");
+        }
     }
 
     #[test]

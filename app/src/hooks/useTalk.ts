@@ -4,13 +4,15 @@ import type { Backend, SessionUsage } from "../backend";
 import { keep } from "../chatview";
 import type { Confirm } from "../confirm";
 import { EMPTY, type Catalog } from "../models";
+import { tr } from "../i18n/lang";
+import type { Known } from "../recommend";
 import { noticeText, savedNotify, shouldNotify } from "../notify";
 import type { Message, Room } from "../rooms";
 import { busyOf as busyState, busyRooms, createTalk, type Problem } from "../talk";
 import { listen } from "../listen";
 
 export function useTalk(backend: Backend, {
-  redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow, markGeminiVerify,
+  redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow, known, markGeminiVerify,
   sink: { setMessages, setCards, setTalkUsage, loadTermsFor },
 }: {
   redraw: Dispatch<SetStateAction<number>>;
@@ -22,6 +24,8 @@ export function useTalk(backend: Backend, {
   reloadCatalog: () => Promise<Catalog>;
   markGeminiVerify: () => void;
   catalogNow: RefObject<Promise<Catalog> | null>;
+  /** 앱이 이미 읽어 둔 연결 상태와 사용량. */
+  known: RefObject<Known>;
   sink: {
     setMessages: Dispatch<SetStateAction<Message[]>>;
     setCards: Dispatch<SetStateAction<Confirm[]>>;
@@ -42,6 +46,7 @@ export function useTalk(backend: Backend, {
       let mounted = false;
       let cardRead = 0;
       const shown = new Map<string, string>();
+      const asked = new Set<string>();
       const cancelLive = () => {
         cancelAnimationFrame(frame);
         clearTimeout(timer);
@@ -66,7 +71,14 @@ export function useTalk(backend: Backend, {
         if (what === "live") {
           if (!mounted) return;
           const { live, work, problem, who, code } = engine.state(roomId);
-          const flag = JSON.stringify([engine.isBusy(roomId), live?.runId, live?.role, work?.runId, work?.role, problem, who, code]);
+          const asks = engine.approvals(roomId);
+          for (const ask of asks) {
+            if (asked.has(ask.id)) continue;
+            asked.add(ask.id);
+            const room = noticeRooms.current?.find((r) => r.id === roomId);
+            if (room && shouldNotify(savedNotify(), document.hasFocus())) void backend.notify(room.topic, tr().notice.needsReview, roomId).catch(() => {});
+          }
+          const flag = JSON.stringify([engine.isBusy(roomId), live?.runId, live?.role, work?.runId, work?.role, problem, who, code, asks.map((a) => a.id)]);
           if (shown.get(roomId) !== flag) {
             shown.set(roomId, flag);
             return flush();
@@ -88,7 +100,7 @@ export function useTalk(backend: Backend, {
         backend.listMessages(roomId).then((list) => isCurrent(roomId) && setMessages((prev) => keep(prev, list)));
         const read = ++cardRead;
         backend.listConfirms(roomId).then((list) => read === cardRead && isCurrent(roomId) && setCards(list));
-      }, () => catalogNow.current ?? Promise.resolve(EMPTY));
+      }, () => catalogNow.current ?? Promise.resolve(EMPTY), undefined, undefined, () => known.current);
       return { engine, forgetLive: (id: string) => shown.delete(id), watchLive: () => {
         mounted = true;
         return () => {

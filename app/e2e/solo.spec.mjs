@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, inv, setText, aiReady, openSections, makeFast, DATA } from './fixtures.mjs';
+import { test, expect, inv, setText, aiReady, openSections, makeFast, DATA, onlyAis } from './fixtures.mjs';
 import { checkNarrowButtons } from './en-check.mjs';
 
 // 1:1 방: 역할을 나누지 않고 AI 하나와 바로 대화한다. 실제 클로드를 여섯 번 부른다(가벼운 모델과 낮은 추론 수준).
@@ -28,10 +28,10 @@ test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 팀장 �
   expect(await p.count('.sheet .roles li')).toBe(4);
   await expect(p.locator('#new-mode-solo')).toHaveText('1:1');
   await p.click('#new-mode-solo');
-  // 1:1도 역할을 보인다. 팀장 하나이고 고른 AI가 맡는다(2026-12-02부터).
+  // 1:1도 역할을 보인다. 팀장 하나이고 켠 AI 가운데 하나가 맡는다.
   expect(await p.evaluate(`[...document.querySelectorAll('.sheet .roles li')].map((li) => li.dataset.role)`)).toEqual(['lead']);
-  expect(await p.count('.sheet [data-solo-ai]')).toBe(3);
-  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
+  expect(await p.count('.sheet .checks [data-ai]')).toBe(3);
+  await onlyAis(p, ['claude']);
   await setText(p, '#new-topic', TOPIC);
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText(TOPIC);
@@ -47,7 +47,7 @@ test('새 방에서 1:1을 고르면 AI 하나만 고르고, 역할은 팀장 �
   // 1:1 방의 역할은 팀장 하나다.
   expect(await p.evaluate(`[...document.querySelectorAll('#room-solo .roles li')].map((li) => li.dataset.role + ':' + li.querySelector('.role').textContent)`)).toEqual(['lead:팀장']);
   await expect(p.locator('#room-solo .who')).toHaveText('클로드');
-  await expect(p.locator('#room-solo .detail')).toHaveText('Opus 5.5 (높음)');
+  await expect(p.locator('#room-solo .detail')).toHaveText('Opus 5.6 (높음)');
   await expect(p.locator('#to-team')).toHaveText('팀으로');
   // 뒤쪽은 AI가 둘인 1:1 방을 받지 않는다.
   const bad = { ...room, id: 'bad-solo', topic: '잘못된 1:1', folder: path.join(DATA, 'rooms', 'bad-solo'), ais: ['claude', 'codex'] };
@@ -159,7 +159,7 @@ test('팀으로 키우면 역할이 생기고, 팀장이 앞의 대화를 이어
   const team = await find(p);
   expect(team.mode).toBe('team');
   // 추론 수준은 팀의 추천에서 다시 시작한다. 1:1로 이어가던 대화는 버린다.
-  expect(team.levels).toEqual({ lead: 'high', design: 'high', build: 'medium', review: 'high' });
+  expect(team.levels).toEqual({ lead: 'high', design: 'high', build: 'high', review: 'high' });
   expect((await inv(p, 'session_get', { roomId: room.id, ai: 'claude', role: 'lead' })).ok).toBeNull();
   // 되돌리는 길은 없다.
   expect(await inv(p, 'room_to_team', params)).toEqual({ err: 'not_solo' });

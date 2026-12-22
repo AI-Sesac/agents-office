@@ -1,6 +1,5 @@
 import { lang } from "./i18n/lang";
 import type { Backend } from "./backend";
-import { recommendLevels } from "./roles";
 import type { Message, Room } from "./rooms";
 
 type SampleLine = Pick<Message, "ai" | "role" | "body"> & { author: "user" | "ai" };
@@ -33,7 +32,7 @@ export function seedSample(backend: Backend): Promise<string> {
     createdAt: new Date().toISOString(),
     ais: ["claude", "codex", "gemini"],
     roles: { lead: "claude", design: "gemini", build: "claude", review: "codex" },
-    levels: recommendLevels(),
+    levels: { lead: "high", design: "high", build: "medium", review: "high" },
     lines: english ? en : ko,
   });
 }

@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { test, setText, createRoom, inv } from './fixtures.mjs';
+import { test, setText, createRoom, inv, makeFast } from './fixtures.mjs';
 // 팀장과 작업이 함께 도는 화면을 그림으로 남긴다(e2e/shot-work.png). 통과 여부를 따지는 시험이 아니다. AI를 부르지 않는다.
 // 팀장은 몇 초 걸리는 가짜 claude, 만들기는 첫 작업이 오래 걸리는 가짜 codex다.
 // 사용: e2e/run.sh shot-work.spec.mjs env PATH=$PWD/e2e/fake-slow:$PWD/e2e/fake-slow-codex:$PATH OFFICE_NO_PATHFIX=1
@@ -14,7 +14,7 @@ test('팀장과 작업이 함께 도는 화면', async ({ tauriPage: p }) => {
   await p.waitForSelector('#my-ais [data-ai="codex"][data-status="ok"]', 30000);
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 60000);
   await createRoom(p, '작업 화면', ['claude', 'codex']);
-  const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === '작업 화면');
+  const room = await makeFast(p, '작업 화면');
   fs.mkdirSync(room.folder, { recursive: true });
   // 만들기가 뒤에서 돈다.
   await send(p, '인사 파일을 만들어 주세요. 넘겨줘');

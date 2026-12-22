@@ -2,9 +2,12 @@
 # 시험용 가짜 codex(e2e/review.spec.mjs). 만들기를 맡으면 검토가 잡아야 할 문제를 일부러 남긴다.
 # - 처음: hello.txt의 끝에 폴더 규칙의 "끝" 줄을 빠뜨리고(기준 대조), 시키지 않은 notes.txt를 만든다(요청 대조).
 # - 고칠 때(이어가기): 둘 다 고친다.
-# 대화가 아닌 것(로그인 상태, 모델 목록)은 진짜 codex에 넘긴다.
+# 대화 app-server(인자 추가됨)는 가짜 서버로 응답해 실제 AI로 새지 않게 한다. 사용량 app-server(한 단어), 로그인 상태, 모델 목록은 진짜 codex에 넘긴다.
+self=$(cd "$(dirname "$0")" && pwd)
+if [ "$1" = "app-server" ] && [ "$#" -gt 1 ]; then
+  exec node "$self/../fake-codex-server.mjs" codex
+fi
 if [ "$1" != "exec" ]; then
-  self=$(cd "$(dirname "$0")" && pwd)
   real=$(PATH=$(echo "$PATH" | tr ':' '\n' | grep -vx "$self" | paste -sd: -) command -v codex)
   exec "$real" "$@"
 fi

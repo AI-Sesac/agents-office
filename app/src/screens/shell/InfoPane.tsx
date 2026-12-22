@@ -12,6 +12,7 @@ import { ROLES, type Role } from "../../roles";
 import type { Room } from "../../rooms";
 import type { Talk } from "../../talk";
 import { Card } from "../chat/Chat";
+import { NoCross } from "../team/Team";
 import { Office } from "./lazy";
 
 const SOLO: readonly Role[] = ["lead"];
@@ -108,6 +109,7 @@ export function InfoPane({
             </div>
             {rolesShut && states && <RoleStates id="roles-strip" className="role-strip" roles={ROLES} states={states} />}
             {!rolesShut && <RoleList roles={room.roles} detail={(role) => roleDetail(room, role, catalog)} states={states} extra={(role) => role === "lead" && meter} />}
+            <NoCross team={room} />
           </section>
         )}
         {cardList}

@@ -1,37 +1,43 @@
 import { tr } from "./i18n/lang";
 import type { Backend } from "./backend";
-import { AI_CMD, LEVEL_NAME, type Ai, type Level, type Role } from "./roles";
+import { AI_CMD, LEVELS, LEVEL_NAME, type Ai, type Level, type Role } from "./roles";
 import type { Room } from "./rooms";
 import { claudePlan } from "./usage";
 
 /**
- * 모델 고르기. (docs/기획서.md 6.3.1, docs/기술명세.md 4.4)
- * - 기본은 앱의 추천이다. 그 회사가 일상 작업에 쓰라고 둔 주력 모델을 고른다(Opus, sol, hydrogen).
- * - 더 가벼운 줄(sonnet, haiku, luna, flash, argon)과 가장 비싼 줄(fable, astra, carbon, neon)은 추천하지 않는다. 사용자가 역할 화면에서 직접 골라야 쓴다.
+ * 고를 수 있는 모델의 목록. (docs/기획서.md 6.3.1, docs/기술명세.md 4.4) 추천은 `recommend.ts`가 이 목록 안에서 고른다.
  * - 모델 이름은 자주 바뀐다. 코덱스와 제미나이는 CLI에 목록을 물어 그 안에서 고른다.
  * - 목록은 이 계정으로 쓸 수 있는 것과 맞춰 보인다. 코덱스는 계정의 목록과 비교하고(`usableCodex`), 클로드는 CLI가 알려 주는 줄과 비교한다(`usableClaude`). 제미나이는 CLI가 계정의 목록을 준다.
- *   그래도 실제로 불렀다가 거절된 모델은 기억해 목록에서 빼고(`refuseModel`, `without`), 그 턴은 남은 것 가운데 추천으로 다시 보낸다(`nextModel`).
- * - 코덱스는 이 계정으로 쓸 수 있는 모델만 보인다(`usableCodex`). 주력 줄을 쓸 수 없는 계정(무료)에서는 쓸 수 있는 것 가운데 첫째를 추천한다.
+ *   그래도 실제로 불렀다가 거절된 모델은 기억해 목록에서 뺀다(`refuseModel`, `without`). 다른 모델로 바꾸는 것은 사용자가 확인한 뒤에만 한다(`talk/gate.ts`).
  */
-/** note는 그 모델이 어떤 일에 맞는지 한 줄. 역할 화면의 목록에 이름과 함께 보인다. */
-export type ModelOption = { id: string; name: string; note?: string };
+/** note는 그 모델이 어떤 일에 맞는지 한 줄. 역할 화면의 목록에 이름과 함께 보인다. levels는 그 모델이 받는 추론 수준이다. 모르면 없다. */
+export type ModelOption = { id: string; name: string; note?: string; levels?: Level[] };
 /** AI마다 고를 수 있는 모델. */
 export type Catalog = Record<Ai, ModelOption[]>;
 
 // 클로드는 목록을 내는 명령이 없어 앱에 적어 둔다. 줄마다 최신 판과 바로 앞 판이다. 설명은 공식 앱의 모델 고르기에 적힌 것을 옮겼다.
 // 모두 정확한 모델 이름으로 넘겨 판을 고정한다. 별칭(opus 등)은 쓰지 않는다: CLI가 별칭을 새 모델로 옮기면 화면에 보이는 판과 실제로 도는 판이 어긋난다.
-// 새 모델이 나와도 앱의 목록을 고치기 전에는 여기 적힌 판으로 돈다(2026-12-07, 대표님 결정). 여덟 이름 모두 CLI 2.1.337에서 실제로 불러 확인했다.
-// 이 구독으로 쓸 수 없거나 없어진 모델이면 모델 없이 한 번 더 띄운다(talk.ts).
+// 새 모델이 나와도 앱의 목록을 고치기 전에는 여기 적힌 판으로 돈다(2026-12-07, 대표님 결정).
+// 5.6 두 판의 이름은 2026-12-23에 Anthropic의 모델 목록 문서로 확인했고, CLI에서 불러 보지는 않았다. 나머지 여덟 이름은 CLI 2.1.337에서 실제로 불러 확인했다.
+// 추론 수준도 같은 문서에서 옮겼다(다섯 단계). Haiku 4.5는 그 문서에 수준이 없어 비워 둔다.
+const claudeModel = (id: string, name: string, line: "opus" | "fable" | "sonnet" | "haiku", previous = false): ModelOption => ({
+  id, name, ...(id !== "claude-haiku-4-5" && { levels: LEVELS }),
+  get note() { const t = tr().model; return previous ? t.previous(t[line]) : t[line]; },
+});
 const CLAUDE: ModelOption[] = [
-  { id: "claude-opus-5-5", name: "Opus 5.5", get note() { return tr().model.opus; } },
-  { id: "claude-fable-5-2", name: "Fable 5.2", get note() { return tr().model.fable; } },
-  { id: "claude-sonnet-5-5", name: "Sonnet 5.5", get note() { return tr().model.sonnet; } },
-  { id: "claude-haiku-5-5", name: "Haiku 5.5", get note() { return tr().model.haiku; } },
-  { id: "claude-opus-5", name: "Opus 5", get note() { const t = tr().model; return t.previous(t.opus); } },
-  { id: "claude-fable-5-1", name: "Fable 5.1", get note() { const t = tr().model; return t.previous(t.fable); } },
-  { id: "claude-sonnet-5", name: "Sonnet 5", get note() { const t = tr().model; return t.previous(t.sonnet); } },
-  { id: "claude-haiku-4-5", name: "Haiku 4.5", get note() { const t = tr().model; return t.previous(t.haiku); } },
+  claudeModel("claude-opus-5-6", "Opus 5.6", "opus"),
+  claudeModel("claude-fable-5-2", "Fable 5.2", "fable"),
+  claudeModel("claude-sonnet-5-6", "Sonnet 5.6", "sonnet"),
+  claudeModel("claude-haiku-5-5", "Haiku 5.5", "haiku"),
+  claudeModel("claude-opus-5-5", "Opus 5.5", "opus", true),
+  claudeModel("claude-opus-5", "Opus 5", "opus", true),
+  claudeModel("claude-fable-5-1", "Fable 5.1", "fable", true),
+  claudeModel("claude-sonnet-5-5", "Sonnet 5.5", "sonnet", true),
+  claudeModel("claude-sonnet-5", "Sonnet 5", "sonnet", true),
+  claudeModel("claude-haiku-4-5", "Haiku 4.5", "haiku", true),
 ];
+/** 추천 방식이 없는 방(예전 방)이 쓰던 주력 모델. 새 판이 나와도 조용히 옮기지 않는다. */
+const CLAUDE_MAIN = "claude-opus-5-5";
 /** 전에는 클로드의 모델을 별칭으로 저장했다. 저장된 별칭은 판을 고정하던 때의 최신 판으로 읽는다. */
 const CLAUDE_ALIAS: Record<string, string> = { opus: "claude-opus-5-5", fable: "claude-fable-5-2", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" };
 /** 모델 이름의 줄. claude-opus-5-5 → opus. */
@@ -107,19 +113,8 @@ export function refuseModel(ai: Ai, id: string) {
   try {
     localStorage.setItem(REFUSED_KEY, addRefused(localStorage.getItem(REFUSED_KEY), ai, stamps[ai], id));
   } catch {
-    // 남기지 못해도 이번에는 다른 모델로 답했다.
+    // 남기지 못하면 다음에 다시 거절될 뿐이다.
   }
-}
-
-/**
- * 고른 모델이 거절됐을 때 대신 쓸 모델: 거절된 것(tried)을 뺀 목록에서의 추천. 더 고를 것이 없으면 null(거기서 멈춘다).
- * CLI의 기본에 바로 맡기지 않는 까닭: 클로드의 기본은 사용자 설정의 모델이라 가장 비싼 줄일 수 있고, 화면에 어느 모델로 답했는지 적을 수 없다.
- */
-export function nextModel(ai: Ai, level: Level, tried: string[], catalog: Catalog): string | null {
-  const rest = catalog[ai].filter((m) => !tried.includes(m.id));
-  if (rest.length === 0) return null;
-  const next = recommend(ai, { ...catalog, [ai]: rest }, level);
-  return next && !tried.includes(next) ? next : null;
 }
 
 /** 저장된 모델 값을 지금의 이름으로. 클로드의 옛 별칭만 바뀌고 나머지는 그대로다. */
@@ -128,7 +123,6 @@ export function pinModel(ai: Ai, id: string | null | undefined): string | null {
   return ai === "claude" && Object.hasOwn(CLAUDE_ALIAS, id) ? CLAUDE_ALIAS[id] : id;
 }
 export const EMPTY: Catalog = { claude: CLAUDE, codex: [], gemini: [] };
-const ORDER: Level[] = ["low", "medium", "high", "xhigh", "max"];
 const LEVEL = /-(low|medium|high|xhigh|max)$/;
 
 // 코덱스의 설명은 CLI가 영어로 준다. 줄 이름으로 우리말 한 줄을 붙이고, 모르는 줄은 CLI의 설명을 그대로 보인다.
@@ -156,6 +150,7 @@ export function parseCodexModels(json: string): ModelOption[] {
       .map((m) => ({
         id: m.slug,
         name: String(m.display_name ?? m.slug),
+        ...(Array.isArray(m.supported_reasoning_levels) && { levels: LEVELS.filter((l) => m.supported_reasoning_levels.some((x: any) => x?.effort === l)) }),
         get note() { return codexNote(m.slug, String(m.description ?? "")); },
       }));
   } catch {
@@ -182,7 +177,7 @@ const GEMINI_NOTE = [
   [/argon/, "argon"],
   [/flash/, "flash"],
 ] as const;
-/** 제미나이에서 추천하지 않는 줄: 가장 비싼 쪽(carbon, neon)과 가벼운 쪽(flash, argon). */
+/** 제미나이의 주력이 아닌 줄: 가장 비싼 쪽(carbon, neon)과 가벼운 쪽(flash, argon). */
 const GEMINI_SKIP = /carbon|neon|flash|argon/;
 /** 그 가운데 가장 비싼 쪽. 주력 줄을 쓸 수 없는 계정에서도 앱이 고르지 않는다. */
 const GEMINI_TOP = /carbon|neon/;
@@ -209,13 +204,13 @@ export function levelOf(model: string | null | undefined): Level | null {
 const family = (id: string) => id.replace(LEVEL, "");
 
 /**
- * 그 AI의 추천 모델. 목록을 모르면 null(그 CLI의 기본을 쓴다).
- * 제미나이는 모델에 추론 수준이 붙어 있어, 주력 줄에서 level에 맞는 것을 고른다.
+ * 그 AI의 주력 모델. 추천 방식이 없는 방(예전 방)에서 모델을 고르지 않은 역할이 쓴다. 목록을 모르면 null.
+ * 새 방의 추천은 `recommend.ts`의 표를 따른다. 여기서는 예전 방의 배정이 조용히 달라지지 않게 전의 규칙을 그대로 둔다.
  */
 export function recommend(ai: Ai, catalog: Catalog, level: Level = "high"): string | null {
   const pick = (test: (id: string) => boolean) => catalog[ai].find((m) => test(m.id))?.id ?? null;
   // 클로드: Opus가 주력이다. 이 계정으로 Opus를 쓸 수 없으면 쓸 수 있는 것 가운데 첫째. 가장 비싼 줄(Fable)은 그때도 고르지 않는다.
-  if (ai === "claude") return pick((id) => lineOf(id) === "opus") ?? pick((id) => lineOf(id) !== "fable");
+  if (ai === "claude") return pick((id) => id === CLAUDE_MAIN) ?? pick((id) => lineOf(id) === "opus") ?? pick((id) => lineOf(id) !== "fable");
   // 코덱스: sol이 코딩과 일상 작업의 주력이다. 이 계정으로 sol을 쓸 수 없으면(무료 계정) 쓸 수 있는 것 가운데 첫째. 가장 비싼 줄(astra)은 그때도 고르지 않는다.
   if (ai === "codex") return pick((id) => /sol/.test(id)) ?? pick((id) => !/astra/.test(id));
   // 제미나이: hydrogen이 일상 작업의 주력이다. 없으면 가장 비싼 쪽과 가벼운 쪽을 뺀 첫 번째 줄.
@@ -227,36 +222,33 @@ export function recommend(ai: Ai, catalog: Catalog, level: Level = "high"): stri
 /** 제미나이의 한 줄(family)에서 level에 맞는 모델. 그 수준이 없으면 가까운 아래 것, 그것도 없으면 있는 것 가운데 가장 낮은 것. */
 function atLevel(fam: string, level: Level, catalog: Catalog): string | null {
   const has = (l: Level) => catalog.gemini.some((m) => m.id === `${fam}-${l}`);
-  const best = ORDER.slice(0, ORDER.indexOf(level) + 1).reverse().find(has) ?? ORDER.find(has);
+  const best = LEVELS.slice(0, LEVELS.indexOf(level) + 1).reverse().find(has) ?? LEVELS.find(has);
   return best ? `${fam}-${best}` : null;
 }
 
-/** CLI에 넘길 모델 이름. chosen은 사용자가 직접 고른 것이다. */
+/** 추천 방식이 없는 방의 모델: 직접 고른 것, 없으면 그 AI의 주력. */
 export function resolveModel(ai: Ai, level: Level, saved: string | null | undefined, catalog: Catalog): string | null {
   return shownModel(ai, saved, catalog, level) ?? recommend(ai, catalog, level);
 }
 
 /**
- * 모델 칸에 고른 것으로 보일 값이자 실제로 넘길 값. 고르지 않았으면 null(추천).
- * 고른 모델이 이 계정의 목록에 없으면(플랜이 바뀌었거나 거절됐다) 추천으로 돌아간다. 세 AI가 같다. 실제로 도는 것과 화면이 같아야 한다.
- * 제미나이는 그 전에 같은 줄에서 level에 맞는 모델을 찾는다(추론 수준이 붙지 않은 줄 이름으로 저장된 것, 그 수준만 목록에서 빠진 것). 그 줄이 통째로 없으면 추천이다.
- * 목록을 모르면 고른 것을 그대로 둔다.
+ * 모델 칸에 고른 것으로 보일 값. 고르지 않았으면 null이다.
+ * 고른 모델이 목록에 없어도 다른 모델로 바꾸지 않고 그대로 보인다. 띄우기 전에 까닭과 대안을 묻는다(`talk/gate.ts`).
+ * 제미나이의 옛 저장값에는 추론 수준이 붙지 않은 줄 이름이 있다. 그 줄이 목록에 있으면 저장된 수준을 붙인다.
  */
 export function shownModel(ai: Ai, saved: string | null | undefined, catalog: Catalog, level: Level = "high"): string | null {
   const id = pinModel(ai, saved);
-  if (!id) return null;
-  if (catalog[ai].length === 0 || catalog[ai].some((m) => m.id === id)) return id;
-  return ai === "gemini" ? atLevel(family(id), level, catalog) : null;
+  return id && ai === "gemini" && !levelOf(id) && catalog.gemini.some((m) => m.id.startsWith(`${id}-`)) ? `${id}-${level}` : id;
 }
 
-/** 역할 목록에 보일 모델과 추론 수준. 예: "Opus 5.5 (높음)". 제미나이는 모델에 추론 수준이 붙어 있어 그것을 따른다. */
-export function roleDetail(room: Pick<Room, "roles" | "levels" | "models">, role: Role, catalog: Catalog): string {
+/** 역할 목록에 보일 모델과 추론 수준. 예: "Opus 5.6 (높음)". 제미나이는 모델에 추론 수준이 붙어 있어 그것을 따른다. */
+export function roleDetail(room: Pick<Room, "roles" | "levels" | "models" | "choice">, role: Role, catalog: Catalog): string {
   const ai = room.roles[role];
-  const model = resolveModel(ai, room.levels[role], room.models?.[role], catalog);
+  const model = room.choice ? pinModel(ai, room.models?.[role]) : resolveModel(ai, room.levels[role], room.models?.[role], catalog);
   const level = LEVEL_NAME[(ai === "gemini" && levelOf(model)) || room.levels[role]];
   // 이름 끝에 붙은 "(High)" 같은 표시는 뗀다. 추론 수준은 우리말로 따로 적는다.
   const name = modelName(ai, model, catalog).replace(/\s*\([^)]*\)$/, "");
-  return name ? `${name} (${level})` : tr().model.default(level);
+  return name ? `${name} (${level})` : room.choice ? tr().problems.model : tr().model.default(level);
 }
 
 /** 화면에 보일 모델 이름. */

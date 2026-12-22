@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { test, expect, inv, start, setText, aiReady, makeFast, DATA } from './fixtures.mjs';
+import { test, expect, inv, start, setText, aiReady, makeFast, DATA, onlyAis } from './fixtures.mjs';
 
 // 맥에서 창을 닫아도 앱은 남아 하던 일을 계속한다. 실제 클로드를 한 번 부른다(가벼운 모델과 낮은 추론 수준).
 // 창이 숨은 동안에는 화면을 거치지 않고 저장 파일을 직접 읽어, 숨은 화면이 멈춰 있어도 알아챌 수 있게 한다.
@@ -42,7 +42,7 @@ test('창을 닫아 둔 동안에도 AI가 답하고, 답이 남는다', async (
   await p.click('#new-room');
   await aiReady(p);
   await p.click('#new-mode-solo');
-  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
+  await onlyAis(p, ['claude']);
   await setText(p, '#new-topic', TOPIC);
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText(TOPIC);

@@ -14,7 +14,7 @@ Because each AI notices different things. We had the AIs build a household budge
 
 ## Which model should I choose?
 
-At first, we recommend keeping the recommended settings. The most expensive models and high reasoning levels suit difficult tasks but use up your limits quickly. In the model list, each model has a one-line description of what it is for.
+At first, we recommend keeping the recommended settings. Top models and high reasoning levels suit difficult tasks but use up your limits quickly. In the model list, each model has a one-line description of what it is for.
 
 # Connection and login
 
@@ -74,7 +74,7 @@ In the room's folder. Select **Folder** next to the conversation title to open i
 
 ## Can AIs delete files or post to the internet on their own?
 
-AIs cannot do anything hard to undo by themselves. Delete, export, install, uninstall, publishing to the internet, and payments are asked with a confirmation card, and the app carries them out only after you approve. Delete moves files to the Trash, so you can restore them. Install, Uninstall, Publish, and Pay cards show the exact command that will run, so check what will run before you approve.
+We instruct the AI to ask before deleting or exporting files, installing or removing programs system-wide, publishing online, or making payments. The app runs the action on the card only after you approve. You can restore deleted files from the Trash. Install, Uninstall, Publish, and Pay cards show the exact command. The AI can prepare tools for this room within its existing permissions.
 
 However, AIs edit files inside the room's folder without approval. So do not keep important files in the room's folder.
 

@@ -84,6 +84,8 @@ const english = {
     baseChangeFailed: "Could not change the folder.",
     roomMode: "Default mode",
     roomModeDesc: "This mode is selected when you open New room.",
+    roomPick: "Default recommendation",
+    roomPickDesc: "Fills in roles and models for new rooms. Existing rooms do not change.",
     solo: "1:1",
     allowTitle: "Always allow",
     allowDesc: "Commands and sites you chose to always allow. Revoke access to be asked again.",

@@ -3,14 +3,14 @@ import { BROWSER_STEP_MS, MAX_BROWSER_BATCH_MS, browserOpenAddress, classifyBrow
 import type { Confirm } from "../confirm";
 import { ko } from "../i18n/ko";
 import { tr } from "../i18n/lang";
-import type { Role } from "../roles";
+import type { Ai, Role } from "../roles";
 import type { Room } from "../rooms";
 import type { Live } from "./types";
 
 export function createTab(backend: Backend, { stopped, show, addCard }: {
   stopped: ReadonlySet<string>;
   show: (room: Room, role: Role, live: Live, change: Partial<Live>) => void;
-  addCard: (room: Room, card: Pick<Confirm, "kind" | "summary" | "detail">) => Promise<void>;
+  addCard: (room: Room, card: Pick<Confirm, "kind" | "summary" | "detail">, ai: Ai) => Promise<void>;
 }) {
   const leadBrowser = new Map<string, Promise<void>>();
   const workBrowser = new Map<string, Role>();
@@ -50,7 +50,7 @@ export function createTab(backend: Backend, { stopped, show, addCard }: {
       if (address !== null && target?.kind === "external" && result.note === `need_allow:${target.host}`) {
         if (role === "review") notes.push("open 실패: 검토는 계속 허용된 사이트만 열 수 있습니다.");
         else {
-          await addCard(room, { kind: "browse", summary: tr().record.browserQuestion(target.host), detail: address });
+          await addCard(room, { kind: "browse", summary: tr().record.browserQuestion(target.host), detail: address }, live.ai);
           notes.push("open 대기: 사용자 확인이 필요합니다.");
         }
       } else {

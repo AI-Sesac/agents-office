@@ -2,18 +2,18 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import L from "./ai/claude.lines.json";
 import { OFFICE_BROWSER_NOTE } from "./ai/codex";
 import { memoryBackend, type FakeCli } from "./backend";
-import { recommendLevels, recommendRoles } from "./roles";
+import { createTalk, oldLevels, oldRoles } from "./testkit";
 import type { Room } from "./rooms";
-import { createTalk, stamp, type Live, type Talk } from "./talk";
-import { INSTRUCTIONS, SOLO_INSTRUCTION } from "./team";
+import { stamp, type Live, type Talk } from "./talk";
+import { CODEX_COMMAND_REMINDER, INSTRUCTIONS, SOLO_INSTRUCTION } from "./team";
 import { TERMINAL_REMINDER } from "./terminal";
 
 const room: Room = {
   id: "r", topic: "방", folder: "/b/방", createdAt: "2026-01-01T00:00:00Z",
-  ais: ["claude"], roles: recommendRoles(["claude"]), levels: recommendLevels(), last: null,
+  ais: ["claude"], roles: oldRoles(["claude"]), levels: oldLevels(), last: null,
 };
 const solo: Room = { ...room, mode: "solo" };
-const duo: Room = { ...room, ais: ["claude", "codex"], roles: recommendRoles(["claude", "codex"]) };
+const duo: Room = { ...room, ais: ["claude", "codex"], roles: oldRoles(["claude", "codex"]) };
 const handoff = '맡기겠습니다.\n<handoff to="build">hello.txt를 만들어 주세요.</handoff>';
 const pass = "문제없습니다.\n<verdict>pass</verdict>";
 const good: FakeCli = async (_run, out) => {
@@ -72,14 +72,15 @@ async function traced(cli: FakeCli, target = room) {
         const recorded = [...args];
         if (key === "runCli") {
           const run = args[0] as Parameters<FakeCli>[0];
-          const prompt = [...instructions, [TERMINAL_REMINDER, "<지시문:terminal>"]]
+          const prompt = [...instructions, [CODEX_COMMAND_REMINDER, "<지시문:codex>"], [TERMINAL_REMINDER, "<지시문:terminal>"]]
             .reduce((body, [content, marker]) => body.replaceAll(content, () => marker), run.prompt);
-          const cliArgs = run.args.map((arg) => arg.replace(JSON.stringify(OFFICE_BROWSER_NOTE), "<지시문:browser>"));
-          recorded[0] = { ...run, args: cliArgs, streamStderr: run.streamStderr ?? null, prompt };
+          const rpc = run.codexTurn;
+          const codexTurn = rpc && { ...rpc, instructions: rpc.instructions.replace(OFFICE_BROWSER_NOTE, "<지시문:browser>") };
+          recorded[0] = { ...run, codexTurn, streamStderr: run.streamStderr ?? null, prompt };
         }
         if (key === "fixText") recorded[1] = { sinceMs: args[1] };
         // 지시문 본문과 함께 지시문의 해시도 바뀐다.
-        if (key === "setSession" && typeof args[4] === "string") recorded[4] = rules.get(args[4]) ?? args[4];
+        if (key === "setSession" && typeof args[4] === "string") recorded[4] = rules.get(args[4].replace(/^rpc1:/, "")) ?? args[4];
         trace.push(`→ ${String(key)} ${norm(ids, recorded)}`);
         return method.apply(object, args);
       };
@@ -105,7 +106,7 @@ function scripted(replies: string[], usage: number[] = []): FakeCli {
     const text = replies[i];
     if (text === undefined) throw new Error("예상 밖의 실행");
     if (run.cmd === "codex") {
-      const id = run.args[1] === "resume" ? run.args[2] : `codex-${n}`;
+      const id = run.codexTurn?.resume ?? `codex-${n}`;
       out(JSON.stringify({ type: "thread.started", thread_id: id }));
       out(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } }));
       out(JSON.stringify({ type: "turn.completed" }));
@@ -186,7 +187,7 @@ it("T5 사라진 대화에서 새 대화로 다시", async () => {
   expect(trace).toMatchSnapshot();
 });
 
-it("T6 모델 거절과 대체 모델", async () => {
+it("T6 모델 거절과 고른 대안", async () => {
   let first = true;
   const { talk, trace, waitSettled } = await traced(async (...args) => {
     if (first) {
@@ -198,7 +199,10 @@ it("T6 모델 거절과 대체 모델", async () => {
     }
     await good(...args);
   });
-  await talk.say(room, "세어 주세요.");
+  const saying = talk.say(room, "세어 주세요.");
+  await vi.waitFor(() => expect(talk.approvals(room.id)).toHaveLength(1), { interval: 1 });
+  talk.answer(room.id, talk.approvals(room.id)[0].id, 0);
+  await saying;
   await waitSettled();
   expect(trace).toMatchSnapshot();
 });
@@ -303,7 +307,7 @@ it("T12 70%에서 인계 노트를 받아 새 대화로", async () => {
 });
 
 it("T13 브라우저 왕복 두 번과 외부 사이트 카드", async () => {
-  const target: Room = { ...solo, ais: ["codex"], roles: recommendRoles(["codex"]) };
+  const target: Room = { ...solo, ais: ["codex"], roles: oldRoles(["codex"]) };
   const home = "http://localhost:5173";
   const shot = target.folder + "/첨부/브라우저/화면-001.png";
   const { backend, talk, trace, waitSettled } = await traced(scripted([
@@ -369,7 +373,7 @@ it("T14 뒤에서 도는 작업을 멈추는 카드 승인", async () => {
 });
 
 it("T15 제미나이 표준 오류 스트림", async () => {
-  const gemini: Room = { ...room, ais: ["gemini"], roles: recommendRoles(["gemini"]) };
+  const gemini: Room = { ...room, ais: ["gemini"], roles: oldRoles(["gemini"]) };
   const { talk, trace, waitSettled } = await traced(async (_run, out) => {
     out(JSON.stringify({ event: "init", conversation_id: "g-1" }));
     out(JSON.stringify({ event: "step_update", step_update: { step_type: "agent_response", text_delta: "네", usage: { input_tokens: 5 } } }));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agyArgs, parseAgy } from "./agy";
 import A from "./agy.lines.json";
-import { OFFICE_BROWSER_NOTE, WINDOWS_CODEX_NOTE, codexArgs, parseCodex } from "./codex";
+import { OFFICE_BROWSER_NOTE, WINDOWS_CODEX_NOTE, codexArgs, serverArgs, parseCodex } from "./codex";
 import { failCode, failKind, failed } from "./events";
 import C from "./codex.lines.json";
 
@@ -161,4 +161,23 @@ it("코덱스 MCP 도구 이름과 승인 거부를 읽는다", () => {
   expect(parseCodex(C.mcpFailed)).toEqual([{
     kind: "blocked", tool: "probe:mark_rw", reason: "MCP tool call requires approval, but approval policy is never",
   }]);
+});
+
+
+it("코덱스 앱 서버는 이어가기와 만들기에도 읽기 전용이고, 사용자 훅 끄기를 반영한다", () => {
+  for (const windows of [true, false]) {
+    for (const resume of [null, "saved"]) {
+      const args = serverArgs({ resume, write: true, hooks: false, level: "low" }, windows);
+      expect(args[0]).toBe("app-server");
+      expect(args).toContain('approval_policy="on-request"');
+      expect(args).toContain('approvals_reviewer="user"');
+      expect(args).toContain('sandbox_mode="read-only"');
+      expect(args).toContain("features.hooks=false");
+      expect(args).toContain("features.shell_tool=false");
+      expect(args).toContain("features.unified_exec=false");
+      expect(args).toContain("features.apply_patch_streaming_events=false");
+      expect(args).not.toContain("workspace-write");
+      expect(args.includes("features.prefer_mxc=true")).toBe(windows);
+    }
+  }
 });

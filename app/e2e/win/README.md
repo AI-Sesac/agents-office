@@ -47,3 +47,17 @@ try {
     Remove-Item -LiteralPath $manifest -ErrorAction SilentlyContinue
 }
 ```
+
+## 코덱스 대화와 파일 승인
+
+구독을 사용하는 별도 시험이다. 로그인된 기기에서 새 시험 자료 폴더로 `launch.ps1`을 실행한다. `-Chat`은 생략한다. 앱이 뜨면 `app`에서 `node e2e/win/codex-rpc.mjs (Join-Path $run 'data')`를 실행한다. 기존 앱이나 사용자의 평소 자료 폴더에서는 돌리지 않는다. 이 시험은 새 방 안의 시험용 파일을 만든 뒤 삭제는 미루고, 미리 작성한 계산 명령만 확인해 실행한다. 맥에서는 새 `OFFICE_E2E_DATA_DIR`로 `e2e/run.sh codex-rpc.spec.mjs`를 실행한다.
+
+## 제품 기본 지시문으로 세 AI의 역할을 바꾸는 시험
+
+세 AI의 실제 구독을 사용한다. `all.sh`에는 넣지 않았다. 새 자료 폴더와 시험용 빌드에서만 돌린다. 지시문과 CLI 연결은 제품 그대로 두고, 각 AI가 팀장, 만들기, 검토를 한 번씩 맡는다. 모델은 기존 시험과 같이 가벼운 모델과 낮은 추론 수준으로 지정한다.
+
+- Windows에서는 위 코덱스 시험과 같이 `-Chat` 없이 앱을 띄우고 `app`에서 `node e2e/win/team-work.mjs (Join-Path $run 'data')`를 실행한다.
+- 맥에서는 `app`에서 `OFFICE_E2E_DATA_DIR="$(mktemp -d /private/tmp/office-team.XXXXXXXX)" e2e/run.sh team-work.spec.mjs`를 실행한다.
+- 한 조합만 다시 볼 때는 시험을 실행하는 셸의 `OFFICE_TEAM_LEAD`에 `claude`, `codex`, `gemini` 중 팀장 이름을 넣는다.
+
+메모를 읽어 초대장과 문자를 작성한 뒤, 시험기가 문의 문구를 덧붙인다. 이어서 두 글의 시간만 바꿔 달라고 한다. 원문 보존, 검토 담당의 판정, 같은 팀장 대화 유지, 승인 카드와 내부 문구 노출을 확인한다. 한 조합의 PASS는 과제 완료만 뜻한다. 마지막에 failed와 exposed가 모두 비었는지, 종료 코드가 0인지 확인한다. 글의 자연스러움과 메모에 없는 사실을 더했는지는 결과물을 읽어 확인한다.

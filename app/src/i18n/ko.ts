@@ -82,6 +82,8 @@ export const ko = {
     baseChangeFailed: "폴더를 바꾸지 못했습니다.",
     roomMode: "기본 방식",
     roomModeDesc: "새 방 화면을 열 때 먼저 선택되는 방식입니다.",
+    roomPick: "기본 추천 방식",
+    roomPickDesc: "새 방의 역할과 모델을 처음 채우는 방식입니다. 이미 만든 방은 바꾸지 않습니다.",
     solo: "1:1",
     allowTitle: "계속 허용",
     allowDesc: "확인 카드에서 계속 허용한 명령과 사이트입니다. 해제하면 다음부터 다시 묻습니다.",

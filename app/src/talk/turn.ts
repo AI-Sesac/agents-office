@@ -1,3 +1,4 @@
+import { serverInstructions } from "../ai/codex";
 import { ADAPTERS } from "../ai/adapter";
 import { denialLines, type AiEvent } from "../ai/events";
 import { sdkRoot, type Reach } from "../ai/reach";
@@ -5,7 +6,7 @@ import type { Backend } from "../backend";
 import { pendingCliUpdates } from "../cliUpdate";
 import { WRITES, type Role } from "../roles";
 import type { Room } from "../rooms";
-import { visible } from "../team";
+import { visible, visibleLead } from "../team";
 import { mcpProblemOf, nextFail, turnOk } from "./outcome";
 import type { Blocked, Live } from "./types";
 
@@ -42,13 +43,15 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
     const startedIso = new Date().toISOString();
     let partial = "";
     let session: string | null = null;
-    let fail: Extract<AiEvent, { kind: "fail" }>["reason"] | null = null;
+    type Failure = Extract<AiEvent, { kind: "fail" }>["reason"] | null;
+    let fail: Failure = null;
     let code: number | null = null;
     let limit = false;
     let done: Extract<AiEvent, { kind: "done" }> | null = null;
     let error: string | null = null;
     let lost = false;
     const show = (change: Partial<Live>) => publish(room, role, live, change);
+    const shown = role === "lead" && room.mode !== "solo" ? visibleLead : visible;
     const adapter = ADAPTERS[live.ai];
     // 1:1 방의 AI는 혼자 일하므로 파일을 만들고 고칠 수 있다. 팀에서는 만들기만 고친다.
     const write = room.mode === "solo" || WRITES.includes(role);
@@ -85,13 +88,13 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
           else if (e.kind === "hook" && (!e.ended || session)) show({ hook: !e.ended });
           else if (e.kind === "text") {
             partial += e.delta;
-            if (!silent) show({ text: visible(join([...blocks, partial])), tool: null, detail: null, retry: null, hook: false });
+            if (!silent) show({ text: shown(join([...blocks, partial]), true), tool: null, detail: null, retry: null, hook: false });
             else if (live.hook) show({ hook: false });
           }
           else if (e.kind === "message") {
             blocks.push(e.text);
             partial = "";
-            if (!silent) show({ text: visible(join(blocks)), tool: null, detail: null, retry: null, hook: false });
+            if (!silent) show({ text: shown(join(blocks), true), tool: null, detail: null, retry: null, hook: false });
             else if (live.hook) show({ hook: false });
           }
           else if (e.kind === "retry") show({ retry: { attempt: e.attempt, max: e.max, network: e.network, code: e.code } });
@@ -111,7 +114,10 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
           else if (e.kind === "done") done = e;
       };
       if (pendingCliUpdates(backend).has(live.ai)) throw "cli_update_pending";
-      await backend.runCli({ runId: live.runId, cmd: adapter.cmd, args, prompt, cwd: room.folder, streamStderr: live.ai === "gemini" || undefined }, (line) => {
+      const codexTurn = live.ai === "codex"
+        ? { write, resume, level: room.levels[role], model, images, instructions: serverInstructions(write, !!browser) }
+        : undefined;
+      await backend.runCli({ codexTurn, runId: live.runId, cmd: adapter.cmd, args, prompt, cwd: room.folder, streamStderr: live.ai === "gemini" || undefined }, (line) => {
         for (const e of adapter.parse(line)) take(e);
       });
     } catch (e) {
@@ -121,7 +127,7 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
       if (poll) clearInterval(poll);
     }
     // 파일을 쓸 수 있는 턴이 끝나면, 그 턴에 바뀐 글 파일을 BOM 없는 UTF-8로 맞춘다. 윈도우의 셸은 지시를 어기면 CP949나 UTF-16으로 쓴다(뒤쪽 text.rs).
-    if (write) await backend.fixText(room.folder, started);
+    if (write && live.ai !== "codex") await backend.fixText(room.folder, started);
     if (error && adapter.lost(error)) lost = true;
     const result = done as Extract<AiEvent, { kind: "done" }> | null;
     const ok = turnOk(lost, result, error, fail, () => join(blocks));
@@ -137,7 +143,7 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
       }
     }
     const mcpProblem = mcpProblemOf(error);
-    return { ok, lost, session, fail, code, limit, mcpProblem, used, window, blocked: formatBlocked(blocked), raw: join(ok ? blocks : [...blocks, partial]) || (ok ? (result?.text ?? "") : "") };
+    return { ok, lost, session, fail: (error === "codex_permission_hook" ? "hook" : fail) as Failure, code, limit, mcpProblem, used, window, blocked: formatBlocked(blocked), raw: join(ok ? blocks : [...blocks, partial]) || (ok ? (result?.text ?? "") : "") };
   }
 
   return turn;

@@ -7,7 +7,8 @@ import { STATUS_NAME, type AiStatus } from "./status";
  * 구독 사용량. AI를 부르지 않고 읽으므로 사용량이 나가지 않는다. (docs/CLI_FLAGS.md "사용량 읽기")
  * 클로드: `claude -p "/usage"`(글)와 `claude auth status`(플랜). 코덱스: `codex app-server`의 `account/rateLimits/read`. 제미나이: `agy -p "/usage"`.
  */
-export type Window = { label: string; used: number; resetsAt: number | null };
+/** scope는 일부 모델에만 걸리는 한도의 이름이다(예: Fable). 없으면 그 AI 전체의 한도다. */
+export type Window = { label: string; used: number; resetsAt: number | null; scope?: string };
 export type Usage = { plan: string | null; windows: Window[]; credits?: string | null };
 export type UsageMap = Partial<Record<Ai, Usage | null>>;
 
@@ -47,6 +48,7 @@ export function parseClaudeUsage(text: string, now = new Date()): Window[] {
         const t = tr();
         return session ? t.format.hours(5) : scope ? `${t.limits.weekly} (${scope})` : t.limits.weekly;
       },
+      ...(scope && { scope }),
       used: Number(m[3]),
       resetsAt: /resets/i.test(m[4]) ? parseReset(m[4], now) : null,
     });
@@ -121,6 +123,7 @@ export function parseAgyUsage(text: string): Window[] {
         const kind = agyWindowName(c[1]);
         return group && rows.length > 1 ? `${kind} (${group})` : kind;
       },
+      ...(group && { scope: group }),
       used: Math.max(0, Math.min(100, 100 - left)), resetsAt: Number.isNaN(at) ? null : at,
     };
   });
@@ -128,6 +131,13 @@ export function parseAgyUsage(text: string): Window[] {
 
 /** 가장 많이 쓴 창. "내 AI" 칸에는 이것 하나만 보인다. */
 export const topWindow = (u: Usage | null | undefined): Window | null => (u?.windows.length ? u.windows.reduce((a, b) => (b.used > a.used ? b : a)) : null);
+
+/** 읽어 둔 사용량으로 그 모델의 한도를 다 썼는지. 읽지 못했으면 다 쓴 것으로 보지 않는다. 일부 모델의 한도는 이름이 맞는 모델에만 건다. */
+export function exhausted(usage: Usage | null | undefined, model: string, now = Date.now()): boolean {
+  const id = model.toLowerCase().split(/[-.]/);
+  return !!usage?.windows.some((w) => w.used >= 100 && (w.resetsAt === null || w.resetsAt > now)
+    && (!w.scope || w.scope.toLowerCase().split(/[^a-z0-9]+/).some((part) => /^[a-z]{3,}$/.test(part) && id.slice(1).includes(part))));
+}
 
 /** 초기화까지 남은 시간. "4시간 21분 후 초기화", "1일 7시간 후 초기화". */
 export function untilReset(at: number | null, now = Date.now()): string {

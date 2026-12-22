@@ -1,4 +1,4 @@
-import { test, expect, setText, aiReady, openRoom, inv, keep, keepSize, shortcut } from './fixtures.mjs';
+import { test, expect, setText, aiReady, openRoom, inv, keep, keepSize, shortcut, onlyAis } from './fixtures.mjs';
 
 // 다른 방 실행 칩. 몇 초 걸려 답하는 가짜 claude(e2e/fake-slow)로 띄운다(e2e/all.sh). AI를 부르지 않는다.
 const RUN = Date.now() % 100000;
@@ -7,7 +7,7 @@ async function soloRoom(p, topic) {
   await p.click('#new-room');
   await aiReady(p);
   await p.click('#new-mode-solo');
-  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
+  await onlyAis(p, ['claude']);
   await setText(p, '#new-topic', topic);
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText(topic);

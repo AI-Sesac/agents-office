@@ -1,22 +1,22 @@
-import { test, expect, inv, setText, aiReady, openSections, keepSize, shortcut } from './fixtures.mjs';
+import { test, expect, inv, setText, aiReady, openSections, keepSize, shortcut, onlyAis } from './fixtures.mjs';
 import { inspectScreen, resize, setTextSize } from './en-check.mjs';
 
 // 새 방 창에서 역할 바꾸기. 처음에는 추천이 채워져 있고, 바꾸기를 누르면 역할 창과 같은 표로 고친다. AI를 부르지 않는다.
 const picked = (p, role) => p.evaluate(`document.querySelector('#new-team tr[data-role="${role}"] input:checked').dataset.ai`);
 const pick = (p, role, ai) => p.evaluate(`(document.querySelector('#new-team tr[data-role="${role}"] input[data-ai="${ai}"]').click(), true)`);
 const level = (p, role, value) => p.evaluate(`(() => { const el = document.querySelector('#new-team tr[data-role="${role}"] select[data-level]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, '${value}'); el.dispatchEvent(new Event('change', { bubbles: true })); return el.value; })()`);
-const onlyAis = (p, ais) => p.evaluate(`document.querySelectorAll('.sheet .checks [data-ai]').forEach((el) => { if (el.checked !== ${JSON.stringify(ais)}.includes(el.dataset.ai)) el.click(); })`);
 
 test('새 방 창에는 추천 역할이 모델과 추론 수준과 함께 보이고, 바꾸기로 고칠 수 있다', async ({ tauriPage: p }) => {
   for (const ai of ['claude', 'codex']) await p.waitForSelector(`#my-ais [data-ai="${ai}"][data-status="ok"]`, 30000);
   await p.click('#new-room');
   await aiReady(p);
   await onlyAis(p, ['claude', 'codex']);
-  // 처음에는 추천: 클로드 팀장, 설계, 검토와 코덱스 만들기.
-  await p.waitForFunction(`document.querySelector('.sheet [data-role="build"] .who')?.textContent.includes('코덱스')`);
+  // 처음에는 추천: 코덱스 팀장과 검토, 클로드 설계와 만들기.
+  await p.waitForFunction(`document.querySelector('.sheet [data-role="build"] .who')?.textContent.includes('클로드')`);
+  expect(await p.getAttribute('#new-pick-auto', 'aria-pressed')).toBe('true');
   expect(await p.evaluate(`[...document.querySelectorAll('.sheet .roles li')].map((li) => li.dataset.role + ':' + li.querySelector('small').textContent)`)).toEqual(
     // 모델 이름은 모델 목록을 읽은 뒤에 붙는다. 추론 수준은 바로 보인다.
-    expect.arrayContaining([expect.stringMatching(/^lead:.*높음\)?$/), expect.stringMatching(/^build:.*중간\)?$/)]));
+    expect.arrayContaining([expect.stringMatching(/^lead:.*높음\)?$/), expect.stringMatching(/^build:.*높음\)?$/)]));
   // 창의 너비는 그대로다. 고치기 전에는 왼쪽 칸(방의 정보)이 넓고, 표로 고칠 때만 왼쪽이 좁아진다.
   const wide = () => p.evaluate(`[document.querySelector('.sheet'), document.querySelector('#new-topic'), document.querySelector('#new-roles')].map((el) => Math.round(el.getBoundingClientRect().width))`);
   const before = await wide();
@@ -25,25 +25,27 @@ test('새 방 창에는 추천 역할이 모델과 추론 수준과 함께 보�
   expect(before[2]).toBe(380);
   await p.click('#new-roles-edit');
   await p.waitForSelector('#new-team');
-  expect(await picked(p, 'build')).toBe('codex');
+  expect(await picked(p, 'build')).toBe('claude');
   const [sheetWidth, infoWidth, rolesWidth] = await wide();
   expect([sheetWidth, infoWidth]).toEqual([1280, 400]);
   expect(rolesWidth).toBeGreaterThan(before[2]);
   // 새 방 창에서는 AI를 위에서 고른다. 표의 칸 머리에는 체크가 없다.
   expect(await p.count('#new-team thead input')).toBe(0);
-  await pick(p, 'build', 'claude');
-  // 만들기와 검토가 같은 AI면 알려 준다.
+  // 만들기를 바꾸면 검토가 다른 AI로 옮겨 간다. 검토까지 직접 고르면 그대로 두고 알려 준다.
+  await pick(p, 'build', 'codex');
+  expect(await picked(p, 'review')).toBe('claude');
+  await pick(p, 'review', 'codex');
   await p.waitForSelector('#new-team-notice');
   await level(p, 'design', 'xhigh');
   // 완료를 누르면 고친 것을 그대로 둔 채 목록으로 돌아가고, 다시 바꾸기로 들어갈 수 있다.
   await p.click('#new-roles-done');
   await p.waitForFunction(`!document.querySelector('#new-team')`);
   expect(await wide()).toEqual(before);
-  await p.waitForFunction(`document.querySelector('.sheet [data-role="build"] .who')?.textContent.includes('클로드')`);
+  await p.waitForFunction(`document.querySelector('.sheet [data-role="build"] .who')?.textContent.includes('코덱스')`);
   expect(await p.evaluate(`document.querySelector('.sheet [data-role="design"] small').textContent`)).toMatch(/매우 높음\)?$/);
   await p.click('#new-roles-edit');
   await p.waitForSelector('#new-team');
-  expect(await picked(p, 'build')).toBe('claude');
+  expect(await picked(p, 'build')).toBe('codex');
   // 창 위로 화면의 다른 것이 올라오지 않는다: 창 안의 어느 자리를 짚어도 창의 것이다(대화 맵이 역할 위로 올라온 적이 있다).
   expect(await p.evaluate(`(() => { const r = document.querySelector('.sheet').getBoundingClientRect(); const pts = []; for (let x = r.left + 20; x < r.right; x += 40) for (let y = r.top + 20; y < r.bottom; y += 40) pts.push([x, y]); return pts.every(([x, y]) => document.elementFromPoint(x, y)?.closest('.sheet')); })()`)).toBe(true);
   // 두 칸 사이에 줄이 있다.
@@ -53,23 +55,25 @@ test('새 방 창에는 추천 역할이 모델과 추론 수준과 함께 보�
   await expect(p.locator('#topic')).toHaveText('역할 고른 방');
   await openSections(p);
   const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === '역할 고른 방');
-  expect(room.roles).toEqual({ lead: 'claude', design: 'claude', build: 'claude', review: 'claude' });
+  expect(room.roles).toEqual({ lead: 'codex', design: 'claude', build: 'codex', review: 'codex' });
   expect(room.levels.design).toBe('xhigh');
-  expect(room.levels.build).toBe('medium');
+  expect(room.levels.build).toBe('high');
+  expect(room.choice).toMatchObject({ mode: 'auto', fixed: { build: ['ai'], review: ['ai'], design: ['level'] } });
 });
 
-test('켠 AI를 바꾸면 역할은 다시 추천으로 맞춘다', async ({ tauriPage: p }) => {
+test('직접 지정한 AI를 끄면 확인하고, 역할은 다시 추천으로 맞춘다', async ({ tauriPage: p }) => {
   await p.click('#new-room');
   await aiReady(p);
   await onlyAis(p, ['claude', 'codex']);
   await p.click('#new-roles-edit');
   await p.waitForSelector('#new-team');
-  await pick(p, 'build', 'claude');
-  expect(await picked(p, 'build')).toBe('claude');
+  await pick(p, 'build', 'codex');
+  expect(await picked(p, 'build')).toBe('codex');
   await onlyAis(p, ['claude']);
+  await p.click('#new-drop-ok');
   await p.waitForFunction(`!document.querySelector('#new-team tr[data-role="build"] input[data-ai="codex"]:not(:disabled)')`);
   await onlyAis(p, ['claude', 'codex']);
-  await p.waitForFunction(`document.querySelector('#new-team tr[data-role="build"] input:checked')?.dataset.ai === 'codex'`);
+  await p.waitForFunction(`document.querySelector('#new-team tr[data-role="build"] input:checked')?.dataset.ai === 'claude'`);
   await p.click('#new-cancel');
 });
 
@@ -79,7 +83,7 @@ test('1:1도 역할이 있다: 팀장 하나를 그 AI가 맡고, 바꾸기로 �
   await p.click('#new-room');
   await aiReady(p);
   await p.click('#new-mode-solo');
-  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
+  await onlyAis(p, ['claude']);
   // 팀과 같은 두 칸이고, 오른쪽에는 팀장 한 줄만 있다.
   await p.waitForSelector('#new-roles');
   expect(await p.evaluate(`[...document.querySelectorAll('#new-roles .roles li')].map((li) => li.dataset.role + ':' + li.querySelector('.role').textContent + ':' + li.querySelector('.who').textContent)`)).toEqual(['lead:팀장:클로드']);
@@ -95,9 +99,9 @@ test('1:1도 역할이 있다: 팀장 하나를 그 AI가 맡고, 바꾸기로 �
   await p.waitForFunction(`!document.querySelector('#new-solo-level')`);
   expect(await p.evaluate(`document.querySelector('#new-roles .detail').textContent`)).toMatch(/낮음\)?$/);
   // AI를 바꾸면 그 AI가 팀장이 된다.
-  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="codex"]').click(), true)`);
+  await onlyAis(p, ['codex']);
   await p.waitForFunction(`document.querySelector('#new-roles .who').textContent === '코덱스'`);
-  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
+  await onlyAis(p, ['claude']);
   await setText(p, '#new-topic', TOPIC);
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText(TOPIC);

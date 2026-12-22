@@ -96,7 +96,7 @@ async function checkScreens(p, percent) {
         if (name === 'roles') {
           await p.waitForFunction("document.querySelectorAll('#team select[data-model] option').length > 4", 30000);
         }
-        if (narrow && name === 'roles') await checkNarrowButtons(p, '.sheet:has(> #team)', [
+        if (narrow && name === 'roles') await checkNarrowButtons(p, '.sheet:has(#team)', [
           ['#team-save', 96, 46], ['#team-cancel', 96, 46], ['#team-recommend', 96, 46],
         ]);
         if (narrow && name === 'delete') await checkNarrowButtons(p, '.sheet:has(> #delete-title)', [

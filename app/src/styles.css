@@ -299,10 +299,10 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 #ai-setup .ais li { min-height: 80px; padding-block: 8px; border-bottom: 1px solid var(--line); font-size: 19px; }
 .sheet.ai-setup-sheet { width: min(700px, calc(100% - 32px)); }
 .actions.spread { justify-content: space-between; }
-:where(.new-team, .sheet:has(> #team), .sheet:has(> #delete-title), #solo-sheet, #settings-browser-confirm, #update-ask) > .actions,
-.sheet:has(> #team) > .actions > .row,
+:where(.new-team, .sheet:has(#team), .sheet:has(> #delete-title), #solo-sheet, #settings-browser-confirm, #update-ask) > .actions,
+.sheet:has(#team) > .actions > .row,
 #new-roles > .row, #new-roles > .row > .row { flex-wrap: wrap; }
-:where(.new-team, .sheet:has(> #team), .sheet:has(> #delete-title), #solo-sheet, #settings-browser-confirm, #update-ask) > .actions button,
+:where(.new-team, .sheet:has(#team), .sheet:has(> #delete-title), #solo-sheet, #settings-browser-confirm, #update-ask) > .actions button,
 #new-roles > .row button, :is(#new-folder-pick, #settings-base-pick, #settings-base-reset) { min-width: 96px; }
 /* 왼쪽 끝으로 미는 단추. 나머지는 오른쪽에 모인다. */
 .actions .push { margin-right: auto; }
@@ -316,8 +316,15 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 #new-folder-error { color: var(--error); }
 
 .sheet.wide { width: 1040px; }
+/* 역할 창과 1:1 창: 가운데만 스크롤하고 저장과 취소는 늘 보인다. */
+.sheet:has(> .sheet-body) { overflow: hidden; padding-inline: 28px; }
+.sheet:has(> .sheet-body) > :not(.sheet-body) { margin-inline: 4px; }
+/* 안쪽 여백은 포커스 테두리의 자리다. 음수 여백으로 만들면 WebKit이 시트가 옆으로 넘친 것으로 센다. */
+.sheet-body { display: flex; flex-direction: column; gap: inherit; min-height: 0; overflow-y: auto; padding: 4px; }
+.sheet-body > * { flex: none; }
+.sheet:has(> .sheet-body) > :not(.sheet-body) { flex: none; }
 @media (max-height: 560px) {
-  .sheet.wide:has(> #team) { padding-block: 16px; row-gap: 12px; }
+  .sheet.wide:has(#team) { padding-block: 16px; row-gap: 12px; }
 }
 /* 새 방(팀): 창을 넓게 써서 왼쪽에 방의 정보, 오른쪽에 역할을 둔다. 창이 좁으면 위아래로 쌓는다. */
 .new-cols, .new-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
@@ -338,7 +345,8 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
   .sheet.new-team.editing #new-roles { border-left: 0; padding-left: 0; }
 }
 @media (max-width: 1000px) {
-  .sheet.new-team.editing, .sheet:has(> .team) { padding-inline: 12px; }
+  .sheet.new-team.editing { padding-inline: 12px; }
+  .sheet:has(> .sheet-body .team) { padding-inline: 8px; }
   .team thead .pick { flex-direction: column; gap: 4px; }
 }
 .team { width: 100%; border-collapse: collapse; }
@@ -346,8 +354,13 @@ section.mine { padding: 0 4px; display: flex; flex-direction: column; gap: 14px;
 .team thead th, .team thead td { height: 52px; }
 .team thead th:not(.plain) { padding-inline: 6px; }
 .team thead .who { gap: 2px; }
+.team :is(.who, .role) { white-space: nowrap; }
 .team th[scope="row"] { text-align: left; padding-left: 0; }
 .team th.plain { font-size: 15px; color: var(--muted); }
+@media (max-width: 800px) {
+  .team thead th:not(.plain) { padding-inline: 2px; }
+  .team td { padding-inline: 2px; }
+}
 .role.strong { color: var(--ink); font-weight: 600; }
 .team .pick { justify-content: center; position: relative; }
 .radio {
@@ -385,6 +398,23 @@ button.bare { width: 24px; height: 24px; padding: 0; border: 0; background: none
 .card { background: var(--note); border-radius: 8px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
 .card > b { display: flex; align-items: center; gap: 8px; font-size: 19px; overflow-wrap: anywhere; }
 .card > b > svg { flex: none; }
+/* 띄우기 직전의 확인. 입력칸 위에 뜬다. */
+.card.ask { flex: none; margin: 0 28px 12px; max-height: 42vh; overflow-y: auto; container-type: inline-size; }
+.card.ask > .row { position: sticky; bottom: -18px; padding-block: 6px 18px; margin-bottom: -18px; background: var(--note); }
+.info [data-no-cross] { margin: 12px 0 0; }
+.part-term > .card.ask { margin-top: 12px; }
+.card.ask table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.card.ask :is(th, td) { padding: 6px 12px 6px 0; text-align: left; border-bottom: 1px solid var(--line); font-weight: 400; overflow-wrap: anywhere; }
+.card.ask th { color: var(--muted); }
+/* 칸이 좁으면 표를 풀어 한 줄에 하나씩 보인다. */
+@container (max-width: 380px) {
+  .card.ask thead { display: none; }
+  .card.ask :is(table, tbody, tr, td) { display: block; }
+  .card.ask td { padding: 2px 0; border: 0; }
+  .card.ask td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .card.ask tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+}
+.card.ask .pick input { position: static; opacity: 1; flex: none; }
 .card > .note { display: flex; align-items: center; gap: 6px; }
 .card .effect { font-size: 15px; }
 .card .files { font-size: 15px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
@@ -450,6 +480,10 @@ button.grow { flex: 1; }
 .guide { margin: 0; padding: 16px 18px 16px 40px; background: var(--side); border-radius: 8px; list-style: decimal; display: flex; flex-direction: column; gap: 6px; }
 
 .team select[data-model] { width: 100%; max-width: 356px; }
+/* 고른 값이 화살표에 가려지지 않게 자리를 남긴다. WebView2는 화살표와 글자가 맥보다 넓다. */
+.team select[data-level] { min-width: 120px; }
+.team:lang(en) select[data-level] { min-width: 128px; }
+@media (max-width: 800px) { .team select:is([data-level], [data-model]) { padding-inline: 6px 2px; } }
 /* WebView2의 모델명과 화살표가 좁은 역할 표 안에 함께 들어가도록 한다. */
 .windows .team:lang(en) select[data-model] { padding-inline-end: 4px; }
 select:disabled { background: var(--side); color: var(--muted); border-color: var(--line); }
@@ -638,6 +672,13 @@ button.sheet-close > svg { pointer-events: none; }
 .chip-tag.working { z-index: 1; box-shadow: 0 0 0 2px var(--ink), 0 1px 3px rgba(0, 0, 0, .18); }
 .chip-tag.off { color: var(--off); }
 .views { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pickbar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; }
+.pickbar > .field { flex: 1 1 320px; }
+/* 글이 긴 단추가 더 넓은 칸을 가진다. 똑같이 나누면 영어의 마지막 단추가 넘친다. */
+.views.modes { grid-template-columns: repeat(4, auto); }
+.views.modes button { padding-inline: 6px; min-width: 0; }
+.new-team .pickbar { row-gap: 24px; }
+.notice[role="alert"] { flex-wrap: wrap; }
 .views button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 /* 방 목록에서, 지금 AI가 일하고 있는 방. */
 .room { position: relative; }

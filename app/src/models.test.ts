@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY, addRefused, changedAis, levelOf, modelName, nextModel, parseAgyModels, parseClaudeLines, parseCodexModels, pinModel, readRefused, recommend, resolveModel, roleDetail, shownModel, usableClaude, usableCodex, without, type Catalog } from "./models";
+import { EMPTY, addRefused, changedAis, levelOf, modelName, parseAgyModels, parseClaudeLines, parseCodexModels, pinModel, readRefused, recommend, resolveModel, roleDetail, shownModel, usableClaude, usableCodex, without, type Catalog } from "./models";
 
 // 실제 출력에서 필요한 칸만 남긴 것(codex-cli 0.169.1의 `debug models --bundled`, agy 1.5.19의 `models`).
 const CODEX = JSON.stringify({ models: [
@@ -56,10 +56,10 @@ describe("모델 목록 읽기", () => {
     expect(usableCodex(all, parseCodexModels("깨진 것"))).toEqual(all);
     expect(usableCodex(all, [{ id: "남이-넣은-모델", name: "y" }])).toEqual(all);
   });
-  it("클로드: 줄마다 최신 판과 바로 앞 판을 고를 수 있고, 모두 정확한 이름으로 판을 고정한다", () => {
+  it("클로드: 줄마다 최신 판과 앞의 판을 고를 수 있고, 모두 정확한 이름으로 판을 고정한다", () => {
     expect(catalog.claude.map((m) => `${m.id}=${m.name}`)).toEqual([
-      "claude-opus-5-5=Opus 5.5", "claude-fable-5-2=Fable 5.2", "claude-sonnet-5-5=Sonnet 5.5", "claude-haiku-5-5=Haiku 5.5",
-      "claude-opus-5=Opus 5", "claude-fable-5-1=Fable 5.1", "claude-sonnet-5=Sonnet 5", "claude-haiku-4-5=Haiku 4.5",
+      "claude-opus-5-6=Opus 5.6", "claude-fable-5-2=Fable 5.2", "claude-sonnet-5-6=Sonnet 5.6", "claude-haiku-5-5=Haiku 5.5",
+      "claude-opus-5-5=Opus 5.5", "claude-opus-5=Opus 5", "claude-fable-5-1=Fable 5.1", "claude-sonnet-5-5=Sonnet 5.5", "claude-sonnet-5=Sonnet 5", "claude-haiku-4-5=Haiku 4.5",
     ]);
     // 별칭은 넘기지 않는다. CLI가 별칭을 새 모델로 옮겨도 화면에 보이는 판으로 돈다.
     for (const m of catalog.claude) expect(m.id).toMatch(/^claude-[a-z]+-\d+(-\d+)?$/);
@@ -79,7 +79,7 @@ describe("모델 목록 읽기", () => {
     expect(ids(null)).toEqual(EMPTY.claude.map((m) => m.id));
     expect(ids(parseClaudeLines(MODEL))).toEqual(EMPTY.claude.map((m) => m.id));
     // Fable 줄이 없는 계정: Fable의 두 판이 다 빠진다. "opus[1m]" 같은 이름은 줄로 치지 않는다.
-    expect(ids(parseClaudeLines("Available: sonnet, haiku, opus[1m], default"))).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-5", "claude-haiku-4-5"]);
+    expect(ids(parseClaudeLines("Available: sonnet, haiku, opus[1m], default"))).toEqual(["claude-sonnet-5-6", "claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-4-5"]);
     // 줄은 있지만 그 판이 거절된 적이 있으면 그 판만 빠진다.
     expect(ids(null, ["claude-fable-5-1"])).not.toContain("claude-fable-5-1");
     expect(ids(null, ["claude-fable-5-1"])).toContain("claude-fable-5-2");
@@ -109,22 +109,11 @@ describe("모델 목록 읽기", () => {
     expect([readRefused(null, "claude", "Pro"), readRefused("깨진 것", "claude", "Pro"), readRefused('{"claude":{"stamp":"Pro","ids":"x"}}', "claude", "Pro")]).toEqual([[], [], []]);
     expect(readRefused(addRefused("깨진 것", "claude", "Pro", "claude-opus-5"), "claude", "Pro")).toEqual(["claude-opus-5"]);
   });
-  it("고른 모델이 거절되면 그것을 뺀 목록에서의 추천으로 다시 보낸다", () => {
-    // 클로드: Opus 5.5 → Opus 5 → Sonnet 5.5 → … Fable은 끝까지 앱이 고르지 않는다. 더 없으면 null(모델을 정하지 않는다).
-    const tried: string[] = [];
-    const order: (string | null)[] = [];
-    for (let next = recommend("claude", catalog); next; next = nextModel("claude", "high", tried, catalog)) { order.push(next); tried.push(next); }
-    expect(order).toEqual(["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-5", "claude-haiku-4-5"]);
-    expect(nextModel("claude", "high", tried, catalog)).toBeNull();
-    // 직접 고른 Fable이 거절돼도 다른 Fable로 가지 않고 주력으로 간다.
-    expect(nextModel("claude", "high", ["claude-fable-5-2"], catalog)).toBe("claude-opus-5-5");
-    // 코덱스(무료 계정): Luna 둘뿐이다.
-    const free: Catalog = { ...catalog, codex: usableCodex(parseCodexModels(CODEX), parseCodexModels(CODEX_FREE)) };
-    expect([nextModel("codex", "medium", ["gpt-6-luna"], free), nextModel("codex", "medium", ["gpt-6-luna", "gpt-5.6-luna"], free)]).toEqual(["gpt-5.6-luna", null]);
-    // 제미나이: 주력 줄에서 그 수준의 것이 거절되면 가까운 아래 것.
-    expect(nextModel("gemini", "high", ["gemini-4-hydrogen-high"], catalog)).toBe("gemini-4-hydrogen-medium");
-    // 목록을 모르면 고를 것이 없다.
-    expect(nextModel("codex", "medium", ["gpt-x"], EMPTY)).toBeNull();
+  it("코덱스: 모델마다 받는 추론 수준을 읽고, 앱에 없는 수준은 뺀다", () => {
+    const read = (levels: unknown) => parseCodexModels(JSON.stringify({ models: [{ slug: "gpt-x", display_name: "X", visibility: "list", priority: 1, supported_reasoning_levels: levels }] }))[0].levels;
+    expect(read([{ effort: "low" }, { effort: "high" }, { effort: "ultra" }])).toEqual(["low", "high"]);
+    // 적혀 있지 않으면 모르는 것으로 둔다.
+    expect([read(undefined), read("깨진 것")]).toEqual([undefined, undefined]);
   });
   it("제미나이: 제미나이 모델만, 추론 수준이 붙은 그대로", () => {
     expect(catalog.gemini.map((m) => `${m.id}=${m.name}`)).toEqual([
@@ -135,7 +124,7 @@ describe("모델 목록 읽기", () => {
   });
   it("모델마다 어떤 일에 맞는지 한 줄이 붙는다", () => {
     const note = (ai: "claude" | "codex" | "gemini", id: string) => catalog[ai].find((m) => m.id === id)?.note;
-    expect([note("claude", "claude-opus-5-5"), note("claude", "claude-fable-5-2"), note("claude", "claude-sonnet-5-5"), note("claude", "claude-haiku-5-5")]).toEqual(["복잡한 작업과 일상 업무", "최고 난도 작업", "단순 작업에 효율적", "빠른 응답"]);
+    expect([note("claude", "claude-opus-5-6"), note("claude", "claude-fable-5-2"), note("claude", "claude-sonnet-5-6"), note("claude", "claude-haiku-5-5")]).toEqual(["복잡한 작업과 일상 업무", "최고 난도 작업", "단순 작업에 효율적", "빠른 응답"]);
     expect(note("claude", "claude-fable-5-1")).toBe("최고 난도 작업 (이전 세대)");
     expect(note("codex", "gpt-6.2-sol")).toBe("코딩과 일상 업무의 주력");
     expect(note("codex", "gpt-6.2-astra")).toBe("복잡한 전문 작업용 최상위 모델");
@@ -149,6 +138,7 @@ describe("모델 목록 읽기", () => {
   });
 });
 
+// 추천 방식이 없는 방(예전 방)의 주력 모델이다. 새 방의 추천은 recommend.test.ts에서 본다.
 describe("모델 추천", () => {
   it("그 회사의 주력 모델을 고른다. 제미나이는 추론 수준에 맞는 것", () => {
     expect([recommend("claude", catalog), recommend("codex", catalog)]).toEqual(["claude-opus-5-5", "gpt-6.2-sol"]);
@@ -175,8 +165,8 @@ describe("모델 추천", () => {
     const free: Catalog = { ...catalog, codex: usableCodex(parseCodexModels(CODEX), parseCodexModels(CODEX_FREE)) };
     expect(recommend("codex", free)).toBe("gpt-6-luna");
     expect(resolveModel("codex", "medium", null, free)).toBe("gpt-6-luna");
-    // 전에 고른 모델이 이제 이 계정의 목록에 없으면 추천으로 돌아간다. 목록에 있으면 고른 것을 쓴다.
-    expect(resolveModel("codex", "medium", "gpt-6.2-sol", free)).toBe("gpt-6-luna");
+    // 전에 고른 모델이 이제 이 계정의 목록에 없어도 조용히 바꾸지 않는다. 띄우기 전에 묻는다(talk/gate.ts).
+    expect(resolveModel("codex", "medium", "gpt-6.2-sol", free)).toBe("gpt-6.2-sol");
     expect(resolveModel("codex", "medium", "gpt-5.6-luna", free)).toBe("gpt-5.6-luna");
     // 가장 비싼 줄은 그때도 앱이 고르지 않는다. 그것뿐이면 모델을 정하지 않는다.
     const pricey: Catalog = { ...catalog, codex: parseCodexModels(CODEX).filter((m) => /astra|luna/.test(m.id)) };
@@ -185,24 +175,20 @@ describe("모델 추천", () => {
     // 목록을 모르면 고른 것을 그대로 넘긴다.
     expect(resolveModel("codex", "medium", "gpt-6.2-sol", EMPTY)).toBe("gpt-6.2-sol");
   });
-  it("클로드: Opus를 쓸 수 없는 계정에서는 쓸 수 있는 것 가운데 첫째를 추천하고, 빠진 모델을 골라 둔 것은 추천으로 돌아간다", () => {
+  it("클로드: Opus를 쓸 수 없는 계정에서는 쓸 수 있는 것 가운데 첫째를 추천하고, 골라 둔 모델이 빠져도 그대로 보인다", () => {
     const noOpus55: Catalog = { ...catalog, claude: without(EMPTY.claude, ["claude-opus-5-5"]) };
-    expect(recommend("claude", noOpus55)).toBe("claude-opus-5");
+    expect(recommend("claude", noOpus55)).toBe("claude-opus-5-6");
     const light: Catalog = { ...catalog, claude: usableClaude(EMPTY.claude, ["sonnet", "haiku", "fable"]) };
     // 가장 비싼 줄은 그때도 앱이 고르지 않는다.
-    expect(recommend("claude", light)).toBe("claude-sonnet-5-5");
-    expect(resolveModel("claude", "high", "claude-opus-5", light)).toBe("claude-sonnet-5-5");
-    // 모델 칸도 실제로 도는 쪽을 보인다: 쓸 수 없는 것을 골라 뒀으면 추천(null).
-    expect([shownModel("claude", "claude-opus-5", light), shownModel("claude", "opus", light), shownModel("claude", "claude-fable-5-1", light), shownModel("claude", null, light)]).toEqual([null, null, "claude-fable-5-1", null]);
+    expect(recommend("claude", light)).toBe("claude-sonnet-5-6");
+    expect(resolveModel("claude", "high", "claude-opus-5", light)).toBe("claude-opus-5");
+    expect([shownModel("claude", "claude-opus-5", light), shownModel("claude", "opus", light), shownModel("claude", "claude-fable-5-1", light), shownModel("claude", null, light)]).toEqual(["claude-opus-5", "claude-opus-5-5", "claude-fable-5-1", null]);
     const free: Catalog = { ...catalog, codex: usableCodex(parseCodexModels(CODEX), parseCodexModels(CODEX_FREE)) };
-    expect([shownModel("codex", "gpt-6.2-sol", free), shownModel("codex", "gpt-5.6-luna", free), shownModel("codex", "gpt-6.2-sol", EMPTY)]).toEqual([null, "gpt-5.6-luna", "gpt-6.2-sol"]);
-    // 제미나이도 같다. 다만 같은 줄에 다른 수준이 남아 있으면 그 줄에서 고른다(줄 이름으로 저장된 것도 그렇다).
-    expect(shownModel("gemini", "gemini-3.8-flash", catalog, "max")).toBe("gemini-3.8-flash-high");
+    expect([shownModel("codex", "gpt-6.2-sol", free), shownModel("codex", "gpt-5.6-luna", free), shownModel("codex", "gpt-6.2-sol", EMPTY)]).toEqual(["gpt-6.2-sol", "gpt-5.6-luna", "gpt-6.2-sol"]);
+    // 제미나이도 같다. 줄 이름으로만 저장된 옛 값에는 저장된 수준을 붙인다.
+    expect(shownModel("gemini", "gemini-3.8-flash", catalog, "low")).toBe("gemini-3.8-flash-low");
     const noHigh: Catalog = { ...catalog, gemini: without(catalog.gemini, ["gemini-4-hydrogen-high"]) };
-    expect([shownModel("gemini", "gemini-4-hydrogen-high", noHigh, "high"), resolveModel("gemini", "high", "gemini-4-hydrogen-high", noHigh)]).toEqual(["gemini-4-hydrogen-medium", "gemini-4-hydrogen-medium"]);
-    // 고른 줄이 통째로 목록에서 빠졌으면 추천으로 돌아간다. 빠진 모델을 그대로 넘기지 않는다.
-    const noFlash: Catalog = { ...catalog, gemini: catalog.gemini.filter((m) => !/flash/.test(m.id)) };
-    expect([shownModel("gemini", "gemini-3.8-flash-low", noFlash, "high"), resolveModel("gemini", "high", "gemini-3.8-flash-low", noFlash)]).toEqual([null, "gemini-4-hydrogen-high"]);
+    expect(resolveModel("gemini", "high", "gemini-4-hydrogen-high", noHigh)).toBe("gemini-4-hydrogen-high");
     // 목록을 모르면 고른 것을 그대로 둔다.
     expect(resolveModel("gemini", "high", "gemini-3.8-flash-low", EMPTY)).toBe("gemini-3.8-flash-low");
   });
@@ -221,8 +207,8 @@ describe("모델 추천", () => {
   });
   it("제미나이: 그 수준의 모델이 없으면 가까운 아래 것", () => {
     expect(resolveModel("gemini", "max", null, catalog)).toBe("gemini-4-hydrogen-xhigh");
-    // 추론 수준이 붙지 않은 줄 이름이 저장돼 있어도 받는다.
-    expect(resolveModel("gemini", "max", "gemini-3.8-flash", catalog)).toBe("gemini-3.8-flash-high");
+    // 고른 줄에 그 수준이 없으면 낮추지 않는다. 띄우기 전에 묻는다.
+    expect(resolveModel("gemini", "max", "gemini-3.8-flash", catalog)).toBe("gemini-3.8-flash-max");
   });
   it("화면에는 모델의 이름을 보인다", () => {
     expect(modelName("codex", "gpt-6.2-sol", catalog)).toBe("GPT-6.2-Sol");

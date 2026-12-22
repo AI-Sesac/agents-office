@@ -1,9 +1,12 @@
 #!/bin/bash
 # 시험용 가짜 codex(e2e/change.spec.mjs). 만들기의 첫 작업은 오래 걸려(멈추기를 시험한다), 그 뒤의 작업은 바로 끝난다.
 # 작업마다 지시를 받은 그대로 단추.txt에 적는다(파란, 빨간 같은 말이 지시에 있으면 그것을).
-# 대화가 아닌 것(로그인 상태, 모델 목록)은 진짜 codex에 넘긴다.
+# 대화 app-server(인자 추가됨)는 가짜 서버로 응답해 실제 AI로 새지 않게 한다. 사용량 app-server(한 단어), 로그인 상태, 모델 목록은 진짜 codex에 넘긴다.
+self=$(cd "$(dirname "$0")" && pwd)
+if [ "$1" = "app-server" ] && [ "$#" -gt 1 ]; then
+  exec node "$self/../fake-codex-server.mjs" slow
+fi
 if [ "$1" != "exec" ]; then
-  self=$(cd "$(dirname "$0")" && pwd)
   real=$(PATH=$(echo "$PATH" | tr ':' '\n' | grep -vx "$self" | paste -sd: -) command -v codex)
   exec "$real" "$@"
 fi

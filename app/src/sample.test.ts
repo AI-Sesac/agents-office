@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { memoryBackend } from "./backend";
-import { recommendLevels } from "./roles";
+import { oldLevels } from "./testkit";
 import { seedSample } from "./sample";
 
 it("샘플 대화가 문구 규칙을 지키고 다른 AI가 검토한다", async () => {
@@ -27,7 +27,7 @@ it("샘플 구성과 추천 수준을 넘기고 이미 있는 방을 다시 연�
     topic: "시작 가이드",
     ais: ["claude", "codex", "gemini"],
     roles: { lead: "claude", design: "gemini", build: "claude", review: "codex" },
-    levels: recommendLevels(),
+    levels: oldLevels(),
   }));
   expect(await seedSample(backend)).toBe(id);
   expect(await backend.listRooms()).toEqual([expect.objectContaining({ id, kind: "sample", folder: "" })]);

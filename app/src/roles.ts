@@ -1,4 +1,6 @@
 import { tr } from "./i18n/lang";
+import type { Choice } from "./recommend";
+
 export type Ai = "claude" | "codex" | "gemini";
 export type Role = "lead" | "design" | "build" | "review";
 export type Roles = Record<Role, Ai>;
@@ -35,23 +37,9 @@ export const LEVEL_NAME: Record<Level, string> = {
   get xhigh() { return tr().names.xhigh; },
   get max() { return tr().names.max; },
 };
-/** 추천: 지시를 내리는 쪽과 확인하는 쪽은 높음, 지시대로 만드는 쪽은 중간. 매우 높음과 최대는 한도를 빨리 써서 추천하지 않는다. */
-export const recommendLevels = (): Levels => ({ lead: "high", design: "high", build: "medium", review: "high" });
-
-/** 방에서 켠 AI 목록으로 역할 추천을 만든다. 빈 역할이 생기지 않고, AI가 둘 이상이면 만들기와 검토가 서로 다른 AI다. (docs/기획서.md 6.3 추천 규칙) */
-export function recommendRoles(on: Ai[]): Roles {
-  if (on.length === 0) throw new Error(tr().names.needAi);
-  const has = (a: Ai) => on.includes(a);
-  if (on.length === 1) return { lead: on[0], design: on[0], build: on[0], review: on[0] };
-  if (has("claude") && has("codex") && has("gemini")) return { lead: "claude", design: "claude", build: "codex", review: "gemini" };
-  if (has("claude") && has("codex")) return { lead: "claude", design: "claude", build: "codex", review: "claude" };
-  if (has("claude") && has("gemini")) return { lead: "claude", design: "claude", build: "claude", review: "gemini" };
-  return { lead: "gemini", design: "gemini", build: "codex", review: "gemini" };
-}
-
-/** 방의 팀 구성: 켠 AI, 역할마다의 AI, 역할마다의 추론 수준. */
-export type Team = { ais: Ai[]; roles: Roles; levels: Levels; models?: Models };
-/** 역할마다 사용자가 직접 고른 모델. 비어 있으면 앱의 추천을 쓴다(`models.ts`). */
+/** 방의 팀 구성: 켠 AI, 역할마다의 AI, 역할마다의 추론 수준과 모델. choice는 추천 방식이고, 없으면 저장된 배정을 그대로 쓴다(`recommend.ts`). */
+export type Team = { ais: Ai[]; roles: Roles; levels: Levels; models?: Models; choice?: Choice | null };
+/** 역할마다의 모델. 추천 방식이 있는 방에서는 지금 배정된 모델이고, 없는 방에서는 사용자가 직접 고른 모델이다(비어 있으면 그 AI의 주력 모델, `models.ts`). */
 export type Models = Partial<Record<Role, string | null>>;
 
 /**
@@ -61,14 +49,4 @@ export type Models = Partial<Record<Role, string | null>>;
 export function otherReviewer(roles: Roles, on: Ai[]): Ai | null {
   if (roles.build !== roles.review) return null;
   return AIS.find((a) => on.includes(a) && a !== roles.build) ?? null;
-}
-
-/** AI 하나를 끄면 그 AI가 맡던 역할을 남은 AI에게 옮긴다. */
-export function turnOff(roles: Roles, on: Ai[], off: Ai): { roles: Roles; on: Ai[] } {
-  const rest = on.filter((a) => a !== off);
-  if (rest.length === 0) return { roles, on }; // 마지막 하나는 끌 수 없다
-  const fallback = recommendRoles(rest);
-  const next = { ...roles };
-  (Object.keys(next) as Role[]).forEach((r) => { if (next[r] === off) next[r] = fallback[r]; });
-  return { roles: next, on: rest };
 }

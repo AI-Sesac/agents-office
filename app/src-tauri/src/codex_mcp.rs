@@ -194,7 +194,11 @@ pub fn overrides(
             } else {
                 baseline.clone()
             };
-            let blocked = blocked_servers(&effective, &baseline, disabled, &names);
+            let blocked = if args.iter().any(|v| v == "features.hooks=false") {
+                effective.iter().filter(|s| s.enabled).cloned().collect()
+            } else {
+                blocked_servers(&effective, &baseline, disabled, &names)
+            };
             if blocked.is_empty() {
                 return Ok(locked);
             }

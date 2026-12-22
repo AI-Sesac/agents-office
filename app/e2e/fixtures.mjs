@@ -107,23 +107,34 @@ export const openRoom = async (p, topic) => {
 /** 새 방 화면에서 AI 상태 확인이 끝나 켤 수 있는 AI가 생길 때까지 기다린다. 체크박스는 숨겨져 있어 waitForSelector가 기다리지 못한다. */
 export const aiReady = (p) => p.waitForFunction(`!!document.querySelector('.sheet [data-ai]:checked')`, 30000);
 /** 새 방을 만든다. ais를 주면 그 AI만 켠다. AI 상태 확인이 끝나야 켤 수 있다. */
+/** 새 방 창에서 쓸 AI만 켠다. 마지막 하나는 끌 수 없으므로 켤 것을 먼저 켠다. */
+export const onlyAis = (p, ais) => p.evaluate(`(() => {
+  for (const on of [true, false]) document.querySelectorAll('.sheet .checks [data-ai]').forEach((el) => { if (${JSON.stringify(ais)}.includes(el.dataset.ai) === on && el.checked !== on) el.click(); });
+  return true;
+})()`);
+/** 다른 회사로 자료를 보내기 전의 확인을 누른다. 사람이 누르는 단추를 그대로 누른다. 모델을 바꾸는 확인은 누르지 않는다. */
+export const acceptSends = (p) => p.evaluate(`(window.__sends ??= setInterval(() => document.querySelector('[data-ask="send"] [data-ask-ok]')?.click(), 200), true)`);
 export const createRoom = async (p, topic, ais) => {
   await p.click('#new-room');
   await aiReady(p);
-  if (ais) {
-    await p.evaluate(`document.querySelectorAll('.sheet [data-ai]').forEach((el) => { if (el.checked !== ${JSON.stringify(ais)}.includes(el.dataset.ai)) el.click(); })`);
-  }
+  if (ais) await onlyAis(p, ais);
+  if (ais?.length !== 1) await acceptSends(p);
   await setText(p, '#new-topic', topic);
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText(topic);
   await openSections(p);
 };
-// 시험에서 구독 사용량을 아끼려고 쓰는 가벼운 모델. 앱은 이 줄을 추천하지 않으므로 직접 골라 준다.
+// 시험에서 구독 사용량을 아끼려고 쓰는 가벼운 모델. 추천은 작업에 따라 달라지므로 직접 골라 준다.
 // 제미나이는 2026-12-01에 Flash가 목록에서 빠져 Hydrogen의 낮음 단계를 쓴다.
 const LIGHT = { claude: 'claude-sonnet-5-5', codex: 'gpt-6-luna', gemini: 'gemini-4-hydrogen-low' };
-/** 방의 네 역할을 모두 가벼운 모델과 낮은 추론 수준으로 내린다. 앱은 말할 때마다 저장된 값을 다시 읽는다. */
+/**
+ * 방의 네 역할을 모두 가벼운 모델과 낮은 추론 수준으로 내린다. 앱은 말할 때마다 저장된 값을 다시 읽는다.
+ * 추천 방식을 비워 말의 내용에 따라 배정이 바뀌지 않게 한다. 클로드와 코덱스를 함께 켠 방은 만들기만 코덱스가 맡는다.
+ */
 export const makeFast = async (p, topic) => {
-  const room = (await inv(p, 'room_list')).ok.find((r) => r.topic === topic);
+  const found = (await inv(p, 'room_list')).ok.find((r) => r.topic === topic);
+  const both = ['claude', 'codex'].every((ai) => found.ais.includes(ai));
+  const room = both ? { ...found, roles: { lead: 'claude', design: 'claude', build: 'codex', review: 'claude' } } : found;
   const roles = ['lead', 'design', 'build', 'review'];
   const levels = Object.fromEntries(roles.map((r) => [r, 'low']));
   const models = Object.fromEntries(roles.map((r) => [r, LIGHT[room.roles[r]]]));
