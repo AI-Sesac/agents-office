@@ -2,7 +2,7 @@ import { BROWSER_RULE } from "./browser";
 import { stamp } from "./talk";
 import { describe, expect, it } from "vitest";
 import { parseConfirms } from "./confirm";
-import { CODEX_COMMAND_REMINDER, WINDOWS_CODEX_REMINDER, BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, REPORT_RULE, SOLO_INSTRUCTION, changeNote, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, windowsWorkRule } from "./team";
+import { CODEX_COMMAND_REMINDER, WINDOWS_CODEX_REMINDER, BLOCKED_RULE, INSTRUCTIONS, PERMISSION_RULE, PROMPTS, REPORT_RULE, SOLO_INSTRUCTION, changeNote, parseHandoff, parseNext, parseVerdict, promisedHandoff, visible, windowsWorkRule } from "./team";
 
 describe("넘기기와 판정 읽기", () => {
   it("팀장의 넘기기를 읽는다", () => {
@@ -62,6 +62,17 @@ describe("넘기기와 판정 읽기", () => {
 });
 
 describe("넘긴다고 말만 한 답", () => {
+  it("맡긴다는 말 뒤에 따로 남은 인계 조각만 가린다", () => {
+    const say = "만들기에게 메모 정리를 맡기겠습니다.";
+    const fragment = "\n\n< h >";
+    for (let i = 1; i <= fragment.length; i++) {
+      expect(visible(say + fragment.slice(0, i), true)).toBe(say);
+    }
+    expect(visible(say + fragment)).toBe(say);
+    expect(parseHandoff(say + fragment)).toBeNull();
+    expect(visible("보기" + fragment)).toBe("보기" + fragment);
+    expect(visible(say + "\na < h")).toBe(say + "\na < h");
+  });
   it("실제로 있었던 답을 잡는다", () => {
     expect(promisedHandoff("만들기에게 `index.html` 파일 하나로 가계부를 만드는 일을 맡기겠습니다. 다 만들어지면 검토까지 거친 뒤 알려드리겠습니다.")).toBe(true);
     expect(promisedHandoff("만들기에게 `index.html` 가계부 만들기를 바로 맡기겠습니다.")).toBe(true);
@@ -83,6 +94,51 @@ describe("권한 규칙", () => {
     expect(INSTRUCTIONS("lead")).toContain("원자료에 없는 사실이나 약속");
     expect(INSTRUCTIONS("design")).toContain("사실과 약속을 출처와 함께");
     expect(INSTRUCTIONS("review", true)).toContain("분위기를 내는 문장 안에 있어도 fix");
+  });
+  it("고객 답장은 사과 한 번에 짧게 쓰되 고객이 물은 것의 답과 중요한 조건은 남긴다", () => {
+    for (const text of [SOLO_INSTRUCTION(), INSTRUCTIONS("build")]) {
+      expect(text).toContain("사과가 필요하면 한 번만 한다");
+      expect(text).toMatch(/분량을 줄여도 고객이 물은 것에 대한 답과 확답할 수 없다는 것 같은 중요한 조건은 빼지 않는다/);
+    }
+    for (const role of ["lead", "design", "review"] as const) expect(INSTRUCTIONS(role)).not.toContain("사과가 필요하면 한 번만");
+  });
+  it("팀장은 간단한 자료 정리를 미리 읽거나 계산하지 않고 한 번에 넘기고, 검토는 그대로 붙는다", () => {
+    const lead = INSTRUCTIONS("lead");
+    expect(lead).toMatch(/요청과 볼 자료의 이름이 분명한 간단한 자료 정리는 자료를 미리 읽거나 계산하지 않고 바로 만들기에게 한 번에 넘긴다\. 사용자에게 절차를 설명하지 않는다\. 검토는 그대로 붙는다/);
+    expect(lead).toContain("단순한 일은 절차를 설명하지 않고 맡긴다는 말만 하고 바로 넘긴다");
+    expect(lead).not.toContain("이것을 짧게 쓴다");
+    expect(lead).toContain("간단한 일은 지시 내용만 간단히 쓰고, 여는 태그와 닫는 태그는 줄이지 않고 위 모양 그대로 온전히 쓴다");
+    expect(lead).toContain('<handoff to="build">\n지시를 여기에 쓴다.\n</handoff>');
+    expect(lead).toContain("검토: 만든 것을 확인한다. 만들기가 끝나면 자동으로 검토가 붙으므로");
+    expect(lead).toMatch(/지시의 첫머리에는 \[사용자가 한 말\]/);
+  });
+  it("검토 요청은 원자료와 결과물을 함께 직접 읽어 대조하고, 읽지 않은 근거를 확인한 뒤 판정하게 한다", () => {
+    const prompt = PROMPTS.review("메모.txt로 답장.txt를 써 주세요.", "메모.txt를 보고 답장.txt를 쓴다.", "썼습니다.");
+    expect(prompt).toContain("이 폴더의 파일을 직접 읽고 검토해 줘.");
+    expect(prompt.trimEnd().split("\n").pop()).toBe("이 폴더의 파일을 직접 읽고 검토해 줘. 원자료가 있으면 결과물과 함께 직접 읽어 대조하고, 아직 읽지 않은 근거는 먼저 읽어 확인한 뒤 판정해 줘. 답의 맨 끝 줄에는 <verdict>pass</verdict> 또는 <verdict>fix</verdict>를 반드시 따로 적어 줘.");
+  });
+  it("만들기와 검토는 전용 파일 도구를 먼저 쓰고 불필요한 명령을 줄이되 실제 검증은 남긴다", () => {
+    for (const role of ["build", "review"] as const) {
+      expect(INSTRUCTIONS(role)).toContain("글을 읽고 쓸 때는 전용 파일 도구를 먼저 쓴다");
+      expect(INSTRUCTIONS(role)).toContain("폴더 목록을 조회하지 않고 바로 읽는다");
+    }
+    const build = INSTRUCTIONS("build");
+    expect(build).toContain("셸 명령으로 글을 저장하지 않는다");
+    expect(build).toContain("실제로 돌려야 확인되는 것은 돌린다");
+    expect(build).toContain("시험을 먼저 쓰고 실패를 본 뒤 만든다");
+    const review = INSTRUCTIONS("review");
+    expect(review).toContain("보고를 믿지 말고 이 폴더의 파일을 직접 읽어 확인한다");
+    expect(review).not.toContain("실제로 돌려야 확인되는 것은 돌린다");
+    expect(review).not.toContain("읽는 방법은 네가 가진 것 가운데");
+  });
+  it("단순한 문서 작업은 보고, 검토 통과, 최종 알림을 짧게 하고 판정 태그는 남긴다", () => {
+    expect(INSTRUCTIONS("build")).toContain("단순한 문서 작업이면 보고를 두세 줄로 줄인다");
+    expect(INSTRUCTIONS("build")).toContain("하지 않은 것을 했다고 쓰지 않는다");
+    expect(INSTRUCTIONS("review")).toContain("단순한 문서 작업에서 고칠 것이 없으면 두 칸을 각각 한 줄로 줄여도 된다. 그래도 마지막 판정 줄은 반드시 따로 적는다");
+    expect(INSTRUCTIONS("review")).not.toContain("두 칸을 한 줄씩만 쓴다");
+    expect(INSTRUCTIONS("review")).toContain("<verdict>pass</verdict>");
+    expect(INSTRUCTIONS("review")).toContain("<verdict>fix</verdict>");
+    for (const text of [SOLO_INSTRUCTION(), INSTRUCTIONS("lead")]) expect(text).toContain("단순한 문서 작업은 한두 문장으로 알");
   });
   it("모든 역할과 1:1 방이 권한을 풀어 달라고 하지 않게 한다", () => {
     for (const text of [SOLO_INSTRUCTION(), ...(["lead", "design", "build", "review"] as const).map((role) => INSTRUCTIONS(role))]) expect(text).toContain(PERMISSION_RULE);
@@ -118,6 +174,18 @@ describe("권한 규칙", () => {
     expect(lead).toContain("채팅으로 진행하라고 해도 건너뛰지 말고");
     expect(lead).toContain("명백히 별개이고 분명하며 되돌리기 쉬운 일은 크기와 관계없이 설계를 거치지 않고 만들기에게 바로 넘긴다");
     expect(lead).not.toContain("별개인 분명한 작은 일");
+  });
+  it("넘기기는 도구 호출이 아니라 최종 답 끝의 handoff 블록이고, 되묻기에서는 도구를 쓰지 않고 끝낸다", () => {
+    const lead = INSTRUCTIONS("lead");
+    expect(lead).toContain("넘기기는 도구 호출이 아니다. 앱이 네 최종 답의 끝에 있는 handoff 블록을 읽어 넘긴다");
+    expect(lead).toContain("위임이나 handoff 도구를 찾지 말고, 다른 담당의 결과를 기다리지 말고, 블록을 쓴 뒤 답을 끝낸다");
+    expect(lead).toContain('<handoff to="build">\n지시를 여기에 쓴다.\n</handoff>');
+    const remind = PROMPTS.remind;
+    expect(remind.startsWith("[앱의 알림]\n넘기기는 도구 호출이 아니다. 앱이 네 최종 답의 끝에 있는 handoff 블록을 읽는다.")).toBe(true);
+    expect(remind).toContain("위임 도구를 찾거나 파일을 다시 조회하지 말고, 도구를 쓰지 않고 이 답만 쓴 뒤 끝낸다");
+    expect(remind).toContain("다른 담당의 결과를 기다리지 않는다");
+    expect(remind).toContain('<handoff to="build"> 또는 <handoff to="design"> 모양만 지시와 함께 써라');
+    expect(remind).toContain('<handoff to="none"></handoff>만 써라');
   });
   it("넘길 때 사용자의 말을 원문으로 첫머리에 두고, 설계 뒤 만들기에 넘길 때도 유지한다", () => {
     const lead = INSTRUCTIONS("lead");

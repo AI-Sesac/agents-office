@@ -13,7 +13,10 @@ function tasks(body) {
 function reply(body) {
   assert.match(body,/주문\s*번호/);
   assert.match(body,/사진/);
-  assert.match(body,/죄송|사과|미안/);
+  assert.equal(body.match(/죄송|사과|미안|송구/g)?.length,1,'사과 표현은 한 번');
+  assert.match(body,/내일|도착일|배송일|수령/,'고객이 물은 수령 시점도 안내');
+  assert.match(body,/(?:확답|확정|장담|약속)[^.\n]{0,18}(?:어렵|어려|못|불가|없)|확인\s*(?:후|한 뒤)[^.\n]{0,24}안내/,'확인 전에는 확답하지 않음');
+  assert.doesNotMatch(body,/내일[^.\n]{0,15}(?:받으실\s*수\s*있습니다|도착합니다|보내드리겠)/);
 }
 
 function sms(body, previous) {

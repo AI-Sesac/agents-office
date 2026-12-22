@@ -76,7 +76,7 @@ export async function checkTeam(p, data, { inv, setText }) {
       await p.waitForFunction("!document.querySelector('#live,#stop')",300000);
       const log = (await messages()).slice(start);
       const turns = log.filter(m=>m.author==='ai');
-      if (turns.some(m=>/<\s*\/?\s*(?:handoff|verdict|confirm|next|keys)\b/i.test(m.body))) exposed.push(lead);
+      if (turns.some(m=>/<\s*\/?\s*(?:handoff|verdict|confirm|next|keys)\b|^\s*<\s*h\s*>\s*$/im.test(m.body))) exposed.push(lead);
       const cards = await call('confirm_list',{roomId});
       const verdicts = await p.evaluate('window.__reviews.slice()');
       const problem = await p.evaluate("document.querySelector('#problem')?.textContent || ''");

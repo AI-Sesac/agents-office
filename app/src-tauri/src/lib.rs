@@ -4,6 +4,8 @@ mod codex_mcp;
 mod codex_patch;
 mod codex_rpc;
 mod claude_mcp;
+#[cfg(target_os = "macos")]
+mod claude_scratch;
 mod cli_update;
 mod deletion;
 mod plat;
@@ -287,6 +289,8 @@ async fn run_cli(
         if let Some(d) = &cwd {
             c.current_dir(d);
         }
+        #[cfg(target_os = "macos")]
+        let scratch = claude_scratch::before(&cmd, &args, cwd.as_deref());
         let mut runs = runs_state.0.lock().unwrap();
         if !runs.contains_key(&run_id) { return Err("cancelled".into()); }
         let started = (|| {
@@ -384,6 +388,10 @@ async fn run_cli(
         untrack(&app, pid);
         let (status, cancelled) = status;
         let status = status.map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        if let Some(room) = scratch {
+            claude_scratch::finish(room);
+        }
         if cancelled {
             return Err("cancelled".into());
         }

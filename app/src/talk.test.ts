@@ -714,7 +714,7 @@ describe("넘기기와 교차 검토", () => {
 
   it("팀장이 넘긴다고 말만 하고 모양을 빠뜨리면 한 번 되묻고, 모양이 오면 넘긴다", async () => {
     const { backend, talk, log } = await setupDuo([
-      "만들기에게 `index.html` 파일 하나로 가계부를 만드는 일을 맡기겠습니다.",
+      "만들기에게 `index.html` 파일 하나로 가계부를 만드는 일을 맡기겠습니다.\n\n< h >",
       '<handoff to="build">\nindex.html에 가계부를 만들어라.\n</handoff>',
       "index.html을 만들었습니다.",
       "문제없습니다.\n<verdict>pass</verdict>",
