@@ -104,7 +104,7 @@ const noScroll = async (p, label, tab, percent = 100) => {
   expect(layout, `${label} 닫기 위치와 본문 줄맞춤`).toEqual({
     fits: true, closeInCorner: true, bodyAligned: true, below: true, switchesAligned: true, buttonsAligned: true,
   });
-  const sectionCount = { update: 3, newroom: 2, notify: 2, control: 3 }[tab];
+  const sectionCount = { update: 3, newroom: 3, notify: 2, control: 3 }[tab];
   // WebKit은 확대·축소 시 테두리를 화면 픽셀에 맞춰 반올림한다.
   if (sectionCount && percent === 100) {
     expect(await p.evaluate(`[...document.querySelectorAll('#settings-body > section + section')]
@@ -140,22 +140,41 @@ test('클로드 새로 고침은 파일을 다시 읽고 실측을 한 번 더 �
   const count = () => fs.existsSync(probes) ? fs.readFileSync(probes, 'utf8').trim().split('\n').length : 0;
   const initialHooks = (await inv(p, 'hooks_get', { ai: 'claude' })).ok;
   const refresh = '[data-mcp-refresh="claude"]';
+  // 응답을 받은 클로드 서버 조회. 설정의 상시 확인(watch)은 뺀다.
+  const loaded = (kind) => p.waitForFunction(`window.officeClaudeLoads.includes('${kind}')
+    && !!document.querySelector('${refresh}:enabled')`);
   try {
     await inv(p, 'hooks_set', { ai: 'claude', on: true });
     await open(p);
+    await p.evaluate(`(() => {
+      const loads = window.officeClaudeLoads = [];
+      const real = window.officeClaudeFetch = window.fetch;
+      window.fetch = async (url, init) => {
+        const response = await real.call(window, url, init);
+        if (String(url).endsWith('/mcp_list')) {
+          const { ai, watch, probe, fresh } = JSON.parse(init.body);
+          if (ai === 'claude' && !watch) loads.push(fresh ? 'fresh' : probe ? 'probe' : 'list');
+        }
+        return response;
+      };
+      return true;
+    })()`);
     await p.click('#settings-tab-control');
+    // 처음에는 파일 목록과 실측을 이어서 조회한다. 그 사이에도 단추가 잠깐 켜지므로 실측 조회까지 끝나기를 기다린다.
+    await loaded('probe');
     await expect.poll(count).toBe(1);
-    await p.waitForSelector(refresh + ':enabled');
     const changed = JSON.parse(original);
     changed.mcpServers['office-test-claude-2'] = { command: 'true' };
     fs.writeFileSync(config, JSON.stringify(changed));
     await p.click(refresh);
     await p.waitForSelector('[data-mcp-ai="claude"][data-mcp-name="office-test-claude-2"]');
+    await loaded('fresh');
     expect(count()).toBe(2);
   } finally {
     fs.writeFileSync(config, original);
     await inv(p, 'hooks_set', { ai: 'claude', on: initialHooks });
     await esc(p);
+    await p.evaluate("(window.fetch = window.officeClaudeFetch ?? window.fetch, delete window.officeClaudeFetch, delete window.officeClaudeLoads)");
   }
 });
 
