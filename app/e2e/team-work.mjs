@@ -104,6 +104,7 @@ export async function checkTeam(p, data, { inv, setText }) {
       for (const body of [invite,sms]) {
         assert.ok(body.replace(/\s/g,'').includes(place.replace(' ','')));
         assert.match(body,/읽던\s*책|읽고\s*있던\s*책|책\s*(?:한|1)\s*권/);
+        assert.doesNotMatch(body,/차\s*한\s*잔|따뜻한\s*차(?!림)|차와\s*함께|커피|다과|음료|간식/,'메모에 없는 음식이나 음료');
       }
       assert.ok(invite.length > sms.length);
       const extra = '\n문의는 다솜지기 '+randomInt(1000,9999)+'에게 부탁드려요.\n';

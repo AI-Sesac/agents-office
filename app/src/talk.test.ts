@@ -594,6 +594,17 @@ describe("넘기기와 교차 검토", () => {
     return { backend, talk, log };
   }
 
+  it("코덱스 팀장의 공백이 든 인계도 내부 글을 저장하거나 재요청하지 않는다", async () => {
+    const r: Room = { ...duo, roles: { ...duo.roles, lead: "codex", build: "claude", review: "codex" } };
+    const { backend, talk, log } = await setupDuo([
+      '만들기에게 맡기겠습니다.\n< handoff to="build">내부 지시</handoff>',
+      "만들었습니다.", "확인했습니다.\n<verdict>pass</verdict>", "마쳤습니다.",
+    ], r);
+    await talk.say(r, "초대장을 만들어 줘");
+    expect(backend.runs).toHaveLength(4);
+    expect(backend.runs[1].prompt).toContain("내부 지시");
+    expect(await log()).toEqual(["나: 초대장을 만들어 줘", "lead/codex: 만들기에게 맡기겠습니다.", "build/claude: 만들었습니다.", "review/codex: 확인했습니다.", "lead/codex: 마쳤습니다."]);
+  });
   it("팀장이 넘기면 만들기가 만들고, 다른 AI가 검토하고, 팀장이 마무리한다", async () => {
     const { backend, talk, log } = await setupDuo([HANDOFF, "hello.txt를 만들었습니다.", "확인했습니다. 문제없습니다.\n<verdict>pass</verdict>", "다 됐어요."]);
     await talk.say(duo, "인사 파일 만들어 줘");

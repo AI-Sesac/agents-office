@@ -10,6 +10,25 @@ describe("넘기기와 판정 읽기", () => {
     expect(parseHandoff(text)).toEqual({ to: "build", task: "index.html에 영업시간을 넣어라.\n기준: 평일 9~18시." });
     expect(parseHandoff("<handoff to='design'>구조를 정해라</handoff>")).toEqual({ to: "design", task: "구조를 정해라" });
   });
+  it("띄어 쓴 인계는 한 번만 읽고 입력 중인 글과 다음 말 추천에서도 숨긴다", () => {
+    const say = "만들기에게 맡기겠습니다.";
+    const block = '< handoff to="build">\n내부 지시\n<next>비공개</next>\n</handoff>';
+    for (let i = 0; i <= block.length; i++) {
+      const partial = say + "\n" + block.slice(0, i);
+      expect(visible(partial, true)).toBe(say);
+      expect(parseNext(partial)).toBeNull();
+      if (i < block.length) expect(parseHandoff(partial)).toBeNull();
+    }
+    expect(promisedHandoff(say + block)).toBe(false);
+    expect(parseHandoff(block)?.to).toBe("build");
+    const design = "<\tHANDOFF to='design'>검토할 구조< /handoff >";
+    expect(parseHandoff(design)).toEqual({ to: "design", task: "검토할 구조" });
+    expect(visible(say + design + " 마쳤습니다.")).toBe(say + " 마쳤습니다.");
+    expect(parseHandoff('< handoff to="review">지시</handoff>')).toBeNull();
+    expect(visible("a < height")).toBe("a < height");
+    expect(visible("a < h")).toBe("a < h");
+    expect(visible("a < h", true)).toBe("a");
+  });
   it("넘길 수 없는 곳, 빈 지시, 넘기기 없는 답은 넘기지 않는다", () => {
     expect(parseHandoff('<handoff to="review">봐 줘</handoff>')).toBeNull();
     expect(parseHandoff('<handoff to="build">  </handoff>')).toBeNull();
@@ -56,6 +75,15 @@ describe("넘긴다고 말만 한 답", () => {
 });
 
 describe("권한 규칙", () => {
+  it("자료를 바탕으로 쓴 글에서 근거 없는 약속은 검토가 수정 대상으로 삼는다", () => {
+    for (const text of [SOLO_INSTRUCTION(), INSTRUCTIONS("build")]) {
+      expect(text).toContain("사용자 요청과 원자료에 근거가 있는 것만");
+      expect(text).toContain("요청한 창작은 살린다");
+    }
+    expect(INSTRUCTIONS("lead")).toContain("원자료에 없는 사실이나 약속");
+    expect(INSTRUCTIONS("design")).toContain("사실과 약속을 출처와 함께");
+    expect(INSTRUCTIONS("review", true)).toContain("분위기를 내는 문장 안에 있어도 fix");
+  });
   it("모든 역할과 1:1 방이 권한을 풀어 달라고 하지 않게 한다", () => {
     for (const text of [SOLO_INSTRUCTION(), ...(["lead", "design", "build", "review"] as const).map((role) => INSTRUCTIONS(role))]) expect(text).toContain(PERMISSION_RULE);
   });

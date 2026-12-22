@@ -87,13 +87,13 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
           else if (e.kind === "hook" && (!e.ended || session)) show({ hook: !e.ended });
           else if (e.kind === "text") {
             partial += e.delta;
-            if (!silent) show({ text: visible(join([...blocks, partial])), tool: null, detail: null, retry: null, hook: false });
+            if (!silent) show({ text: visible(join([...blocks, partial]), true), tool: null, detail: null, retry: null, hook: false });
             else if (live.hook) show({ hook: false });
           }
           else if (e.kind === "message") {
             blocks.push(e.text);
             partial = "";
-            if (!silent) show({ text: visible(join(blocks)), tool: null, detail: null, retry: null, hook: false });
+            if (!silent) show({ text: visible(join(blocks), true), tool: null, detail: null, retry: null, hook: false });
             else if (live.hook) show({ hook: false });
           }
           else if (e.kind === "retry") show({ retry: { attempt: e.attempt, max: e.max, network: e.network, code: e.code } });

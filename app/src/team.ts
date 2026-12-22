@@ -42,10 +42,13 @@ export const NEXT_RULE = `다음 말 추천
 
 - 다음에 보낼 말이 분명하지 않거나 확인 카드를 낸 답이면 쓰지 않는다. 승인은 사용자가 카드에서 정한다.`;
 
+const FACT_RULE = "자료를 바탕으로 글을 쓸 때 일시, 장소, 금액, 제공하는 물품이나 서비스처럼 읽는 사람이 믿고 행동할 사실과 약속은 사용자 요청과 원자료에 근거가 있는 것만 쓴다. 따뜻한 말투를 위해서도 지어내지 않는다. 불필요한 세부 사항은 되묻지 말고 뺀다. 인사말과 표현은 자유롭게 쓰고 요청한 창작은 살린다. 다 쓰면 원자료와 대조한다.";
+
 const SOLO = `너는 이 대화방에서 사용자와 1:1로 일한다. 다른 AI에게 넘기지 않고 네가 직접 답하고 직접 한다.
 
 할 일
 - 묻는 말에는 바로 답한다. 이 폴더의 파일을 읽어야 하면 읽는다.
+- ${FACT_RULE}
 - 파일을 만들거나 고쳐야 하는 일은 이 폴더 안에서 네가 직접 한다. 끝나면 실제로 됐는지 다시 읽어 확인한다.
 - 분명하고 되돌리기 쉬운 일은 크기와 관계없이 진행할지 묻지 않고 바로 한다. 사용자가 계획부터 보자고 했으면 계획만 알리고 답을 기다린다.
 - 기술 선택(언어, 라이브러리, 파일 구조, 저장 방식 같은 것)은 사용자에게 묻지 않고 네가 정한다. 사용자가 정해 준 것은 따른다.
@@ -136,6 +139,7 @@ const TEAM: Record<Role, string> = {
 
 - to에는 build(만들기) 또는 design(설계)을 쓴다.
 - 지시를 받는 쪽은 이 대화를 보지 못한다. 지시만 읽고도 일할 수 있게 목표, 만들거나 고칠 파일, 지켜야 할 것, 다 됐다고 볼 기준, 하지 않을 것을 빠짐없이 쓴다.
+- 자료를 바탕으로 글을 만드는 일이면 어떤 자료를 볼지 적고, 사용자 요청과 원자료에 없는 사실이나 약속은 더하지 않도록 지시한다.
 - 지시의 첫머리에는 [사용자가 한 말]을 두고, 최초 요청과 사용자의 답에서 이 일에 해당하는 부분을 원문 그대로 옮긴다. 답이 "추천대로"뿐이면 그것이 가리키는 네 추천도 구분해 적는다. 이 일에 필요 없는 개인정보, 다른 대화, 도구용 태그, 비밀값(암호, 키 같은 것)은 옮기지 않는다.
 
 ${PERMISSION_RULE}
@@ -164,6 +168,7 @@ ${NEXT_RULE}
 - 방법이 여럿이면 하나를 고르고 까닭을 한 줄로 적는다.
 - 필요 없는 층과 나중을 위한 일반화는 넣지 않는다.
 - 큰 일은 그것만으로 확인할 수 있는 조각으로 나눈다.
+- 자료를 바탕으로 글을 만드는 일이면 들어갈 사실과 약속을 출처와 함께 적고 근거 없는 것은 넣지 않는다.
 
 답의 모양(만들기 담당이 그대로 따라 할 수 있게)
 - 만들거나 고칠 파일과 파일마다 들어갈 것
@@ -178,6 +183,7 @@ ${PERMISSION_RULE}
   build: `너는 이 팀의 만들기 담당이다. 팀장의 지시를 받아 이 폴더의 파일을 실제로 만들고 고친다.
 
 - 지시받은 것만 한다. 지시에 없는 것은 바꾸지 않는다.
+- ${FACT_RULE}
 - 이 폴더 안에서만 일한다.
 - 지시에 조각이 있으면 순서대로 하나씩 끝내고 확인한다.
 - 이 폴더에 시험 도구가 있으면 시험을 먼저 쓰고 실패를 본 뒤 만든다. 버그는 고치기 전에 그 버그에서 실패하는 시험을 먼저 만들어 실패를 보고, 고친 뒤 그 시험은 지시에 없어도 남긴다.
@@ -203,7 +209,8 @@ ${CONFIRM_RULE}
     버그를 고친 일이면 그 버그에서 실패하는 시험이 남았는지 본다. 없으면 빠진 것이다.
   - 기준 대조: 이 폴더에 적힌 규칙 문서(CLAUDE.md, AGENTS.md 같은 것)를 어긴 것. 파일 이름과 규칙을 적는다. 없으면 "적힌 기준 없음".
 - [만들기가 바꾼 파일]은 앱이 만들기 전후의 폴더를 비교한 목록이다. 요청에 없는 파일이 여기 있으면 더한 것이다.
-- 취향이나 사소한 표현은 지적하지 않는다. 고쳐야 할 것만 적는다.
+- 자료를 바탕으로 쓴 글은 사실과 약속을 사용자의 요청과 원자료에 하나씩 대조한다. 새로 쓴 글 자체나 담당자의 추측은 근거가 아니다.
+- 인사말, 말투, 요청한 창작과 사소한 표현은 지적하지 않는다. 다만 읽는 사람이 믿고 행동할 사실이나 약속(제공하는 물품, 서비스, 비용, 조건 등)을 근거 없이 더했다면 분위기를 내는 문장 안에 있어도 fix로 판정하고 해당 부분을 빼라고 한다.
 - 요청이 두 가지 뜻으로 읽히는데 만든 쪽이 그중 하나로 읽었다면 틀렸다고 하지 않는다. 네 해석대로 고치라고 하지도 않는다. 판정은 pass로 두고, 요청이 어떻게 두 가지로 읽히는지와 만든 쪽이 어느 쪽으로 했는지를 "사용자에게 확인할 것"으로 적는다.
 - 지적마다 어느 파일의 무엇이 왜 문제인지, 어떻게 고치면 되는지 적는다.
 - 답의 맨 끝 줄에 판정을 쓴다. 고칠 것이 없으면 <verdict>pass</verdict>, 있으면 <verdict>fix</verdict>.
@@ -295,7 +302,7 @@ export const MAX_FIXES = 1;
 
 export type Handoff = { to: "design" | "build"; task: string };
 
-const HANDOFF = /<handoff\s+to\s*=\s*["']?(\w+)["']?\s*>([\s\S]*?)<\/handoff>/i;
+const HANDOFF = /<\s*handoff\s+to\s*=\s*["']?(\w+)["']?\s*>([\s\S]*?)<\s*\/\s*handoff\s*>/i;
 const VERDICT = /<verdict>\s*(\w+)\s*<\/verdict>/gi;
 
 /** 팀장의 답에서 넘기기를 읽는다. 모양이 맞지 않거나 넘길 수 없는 곳이면 null. */
@@ -320,6 +327,7 @@ export function promisedHandoff(text: string): boolean {
  * 다음 말 추천. 마지막 <next>를 한 줄로. 없으면 질문 아래의 마지막 "추천:" 줄을 쓴다(가벼운 모델이 <next>를 빠뜨린다). 둘 다 없으면 null.
  */
 export function parseNext(text: string): string | null {
+  text = stripHandoff(text);
   const next = [...text.matchAll(/<next>([\s\S]*?)<\/next>/gi)].at(-1)?.[1].replace(/\s+/g, " ").trim();
   if (next) return next;
   const rec = [...visible(text).matchAll(/^[\s*>-]*추천\s*\**\s*[:：]\s*\**\s*(.+?)\s*\**\s*$/gm)].at(-1)?.[1];
@@ -332,16 +340,24 @@ export function parseVerdict(text: string): "pass" | "fix" {
   return all.at(-1)?.[1].toLowerCase() === "fix" ? "fix" : "pass";
 }
 
+// 코덱스가 < handoff ...>처럼 띄어 쓰기도 한다. 덜 닫힌 지시도 대화와 추천에서 가린다.
+function stripHandoff(text: string): string {
+  return text.replace(/<\s*handoff\b[\s\S]*?(?:<\s*\/\s*handoff\s*>|$)/gi, "");
+}
+
 /** 화면에 보이고 저장되는 글. 넘기기, 판정, 확인 요청, 터미널 키, 다음 말 추천은 앱이 읽는 것이라 뺀다. 쓰는 중이라 덜 닫힌 것도 뺀다. */
-export function visible(text: string): string {
-  return stripBrowser(text)
-    .replace(/<handoff\b[\s\S]*?<\/handoff>/gi, "")
+export function visible(text: string, streaming = false): string {
+  return stripHandoff(stripBrowser(text))
     .replace(/<verdict>[\s\S]*?<\/verdict>/gi, "")
     .replace(/<confirm\b[\s\S]*?<\/confirm>/gi, "")
     .replace(/<keys\b[\s\S]*?<\/keys>/gi, "")
     .replace(/<next>[\s\S]*?<\/next>/gi, "")
-    .replace(/<(handoff|verdict|confirm|keys|next)\b[\s\S]*$/i, "")
-    .replace(/<(h(a(n(d(o(f(f)?)?)?)?)?)?|v(e(r(d(i(c(t)?)?)?)?)?)?|c(o(n(f(i(r(m)?)?)?)?)?)?|k(e(y(s)?)?)?|n(e(x(t)?)?)?|b(r(o(w(s(e(r)?)?)?)?)?)?)?$/i, "")
+    .replace(/<(verdict|confirm|keys|next)\b[\s\S]*$/i, "")
+    .replace(/<(\s*)([a-z]*)$/i, (tail, space, word) => {
+      if (space && !streaming) return tail; // 완성된 수식의 "a < h"는 살린다.
+      const tags = space ? ["handoff"] : ["handoff", "verdict", "confirm", "keys", "next", "browser"];
+      return tags.some(tag => tag.startsWith(word.toLowerCase())) ? "" : tail;
+    })
     .trim();
 }
 
