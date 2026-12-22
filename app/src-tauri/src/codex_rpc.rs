@@ -23,6 +23,69 @@ fn send(out: &mut impl Write, body: Value) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// `office_read`의 답. 경로가 하나면 결과만 준다. `more`가 있으면 경로별 상태를 맨 앞에 모으고 결과를 나눠 붙인다.
+/// 코덱스가 긴 출력을 줄여도 읽지 못한 경로가 먼저 보이게 한다.
+fn read_reply(root: &Path, args: &Value) -> Value {
+    let reply = |success: bool, texts: Vec<String>| {
+        let items = texts
+            .into_iter()
+            .map(|text| json!({"type":"inputText","text":text}))
+            .collect::<Vec<_>>();
+        json!({"success":success,"contentItems":items})
+    };
+    let one = |path: &str| crate::codex_patch::read(root, path).ok_or("Cannot read this path");
+    let more = match &args["more"] {
+        Value::Null => &[][..],
+        Value::Array(more) if more.len() <= 3 => more,
+        _ => {
+            return reply(
+                false,
+                vec!["Invalid request. Nothing was read. more takes up to 3 paths".into()],
+            );
+        }
+    };
+    if more.is_empty() {
+        let text = args["path"]
+            .as_str()
+            .ok_or("Cannot read this path")
+            .and_then(one);
+        return reply(text.is_ok(), vec![text.unwrap_or_else(str::to_owned)]);
+    }
+    let paths = std::iter::once(&args["path"])
+        .chain(more)
+        .map(Value::as_str);
+    let Some(paths) = paths.collect::<Option<Vec<_>>>() else {
+        return reply(
+            false,
+            vec!["Invalid request. Nothing was read. Every path must be a string".into()],
+        );
+    };
+    let (mut left, mut success) = (crate::codex_patch::MAX_BYTES, true);
+    let (mut status, mut texts) = (vec![], vec![]);
+    for (i, path) in paths.iter().enumerate() {
+        let name = format!("[{}/{} {}]", i + 1, paths.len(), json!(path));
+        let result = one(path).and_then(|text| {
+            left = left
+                .checked_sub(text.len())
+                .ok_or("Not read. Over 1 MiB combined. Read this path alone")?;
+            Ok(text)
+        });
+        match result {
+            Ok(text) => {
+                status.push(format!("{name} {} bytes", text.len()));
+                texts.push(format!("{name}\n{text}"));
+            }
+            Err(error) => {
+                success = false;
+                status.push(format!("{name} ERROR: {error}"));
+                texts.push(format!("{name} ERROR: {error}"));
+            }
+        }
+    }
+    texts.insert(0, status.join("\n"));
+    reply(success, texts)
+}
+
 // 명령은 여기서 실행하지 않는다. 다른 카드나 터미널 키를 끼워 넣을 수 없는 한 줄만 넘긴다.
 fn request_card(tool: &str, args: &Value) -> Option<String> {
     let field = |key: &str| {
@@ -215,8 +278,8 @@ impl Turn {
                             "thread/resume"
                         } else {
                             params["dynamicTools"] = json!([{"type":"function","name":"office_read",
-                                "description":"Read a UTF-8 text file or list a directory inside the room. Use . for the root.",
-                                "inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}}]);
+                                "description":"Read a UTF-8 text file or list a directory inside the room. Use . for the root. When you already know several paths, such as source material and the result to compare, read them in one call: put the first in path and up to 3 others in more (1 MiB combined). The reply starts with a status line for each path. Read a path again on its own if it failed for size or its text was truncated.",
+                                "inputSchema":{"type":"object","properties":{"path":{"type":"string"},"more":{"type":"array","items":{"type":"string"},"description":"Up to 3 additional paths"}},"required":["path"],"additionalProperties":false}}]);
                             if self.write {
                                 params["dynamicTools"].as_array_mut().unwrap().push(json!({
                                     "type":"function","name":"office_request_delete",
@@ -296,10 +359,7 @@ impl Turn {
                     };
                     json!({"success":card.is_some(),"contentItems":[{"type":"inputText","text":text}]})
                 } else if tool && p["tool"] == "office_read" {
-                    let text = p["arguments"]["path"]
-                        .as_str()
-                        .and_then(|path| crate::codex_patch::read(root, path));
-                    json!({"success":text.is_some(),"contentItems":[{"type":"inputText","text":text.as_deref().unwrap_or("Cannot read this path")}]})
+                    read_reply(root, &p["arguments"])
                 } else {
                     decision(method.unwrap(), p, item, root, write && card.is_none())?
                 };
@@ -414,6 +474,131 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn one_read_can_cover_several_paths_without_hiding_failures() {
+        let dir =
+            std::env::temp_dir().join(format!("office-codex-rpc-read-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let max = crate::codex_patch::MAX_BYTES;
+        for (name, text) in [
+            ("메모.txt", "원자료"),
+            ("답장.txt", "결과"),
+            (".env", "hidden"),
+            ("큰글.txt", &"a".repeat(max)),
+        ] {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        let ask = |args: Value| {
+            let reply = read_reply(&dir, &args);
+            let texts = reply["contentItems"].as_array().unwrap().iter();
+            let texts = texts.map(|v| v["text"].as_str().unwrap().to_owned());
+            (reply["success"] == true, texts.collect::<Vec<_>>())
+        };
+
+        // 경로가 하나면 예전 답 그대로다. 합계 제한도 끼어들지 않는다.
+        for args in [
+            json!({"path":"메모.txt"}),
+            json!({"path":"메모.txt","more":[]}),
+        ] {
+            assert_eq!(ask(args), (true, vec!["원자료".into()]));
+        }
+        assert_eq!(ask(json!({"path":"큰글.txt"})).1[0].len(), max);
+        for args in [json!({"path":".env"}), json!({})] {
+            assert_eq!(ask(args), (false, vec!["Cannot read this path".into()]));
+        }
+
+        assert_eq!(
+            ask(json!({"path":"메모.txt","more":["답장.txt"]})),
+            (
+                true,
+                vec![
+                    "[1/2 \"메모.txt\"] 9 bytes\n[2/2 \"답장.txt\"] 6 bytes".into(),
+                    "[1/2 \"메모.txt\"]\n원자료".into(),
+                    "[2/2 \"답장.txt\"]\n결과".into(),
+                ]
+            )
+        );
+
+        // 거절된 경로와 합계를 넘긴 경로는 맨 앞과 제 자리에 모두 적고, 나머지는 그대로 준다.
+        let (success, texts) =
+            ask(json!({"path":"메모.txt","more":[".env","큰글.txt","답장.txt"]}));
+        assert!(!success);
+        assert_eq!(texts.len(), 5);
+        assert_eq!(texts[0].lines().count(), 4);
+        for (i, error) in [(2, "Cannot read this path"), (3, "Over 1 MiB combined")] {
+            assert!(texts[0].lines().nth(i - 1).unwrap().contains(error));
+            assert!(texts[i].contains("ERROR") && texts[i].contains(error));
+        }
+        assert!(texts[1].ends_with("원자료") && texts[4].ends_with("결과"));
+        assert!(
+            texts
+                .iter()
+                .all(|t| !t.contains("hidden") && t.len() < 1000)
+        );
+        for path in ["../밖.txt", "/tmp"] {
+            assert!(!ask(json!({"path":"메모.txt","more":[path]})).0);
+        }
+
+        // 모양이 틀린 요청은 일부만 읽지 않고 통째로 거절한다.
+        for more in [
+            json!(["a", "b", "c", "d"]),
+            json!("답장.txt"),
+            json!(["답장.txt", 1]),
+        ] {
+            let (success, texts) = ask(json!({"path":"메모.txt","more":more}));
+            assert!(!success && texts.len() == 1 && texts[0].starts_with("Invalid request"));
+        }
+        assert!(!ask(json!({"more":["답장.txt"]})).0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn new_threads_offer_and_answer_a_combined_read() {
+        let root = std::env::current_dir().unwrap();
+        let lines = [
+            json!({"id":1,"result":{}}),json!({"id":10,"result":{"data":[{"hooks":[]}]}}),json!({"id":2,"result":policy(&root)}),
+            json!({"id":12,"result":{"data":[{"hooks":[]}]}}),json!({"id":3,"result":{"turn":{"id":"now"}}}),
+            json!({"id":4,"method":"item/tool/call","params":{"threadId":"t","turnId":"now","tool":"office_read",
+                "arguments":{"path":"Cargo.toml","more":["absent.txt"]}}}),
+            json!({"method":"turn/completed","params":{"threadId":"t","turn":{"id":"now","status":"completed"}}}),
+        ].map(|v| v.to_string()).join("\n");
+        let turn = Turn {
+            write: false,
+            resume: None,
+            model: None,
+            level: "low".into(),
+            images: vec![],
+            instructions: String::new(),
+        };
+        let mut buf = vec![];
+        turn.run(
+            &root,
+            None,
+            String::new(),
+            lines.as_bytes(),
+            &mut buf,
+            |_| {},
+        )
+        .unwrap();
+        let sent = String::from_utf8(buf).unwrap();
+        let sent = sent
+            .lines()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap());
+        let sent = sent.collect::<Vec<_>>();
+        let start = sent.iter().find(|m| m["method"] == "thread/start").unwrap();
+        let tools = start["params"]["dynamicTools"].as_array().unwrap();
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0]["inputSchema"]["required"], json!(["path"]));
+        assert_eq!(
+            tools[0]["inputSchema"]["properties"]["more"]["type"],
+            "array"
+        );
+        let reply = &sent.last().unwrap()["result"];
+        assert_eq!(reply["success"], false);
+        assert_eq!(reply["contentItems"].as_array().unwrap().len(), 3);
     }
 
     #[test]

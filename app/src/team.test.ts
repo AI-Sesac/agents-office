@@ -104,10 +104,11 @@ describe("권한 규칙", () => {
   });
   it("팀장은 간단한 자료 정리를 미리 읽거나 계산하지 않고 한 번에 넘기고, 검토는 그대로 붙는다", () => {
     const lead = INSTRUCTIONS("lead");
-    expect(lead).toMatch(/요청과 볼 자료의 이름이 분명한 간단한 자료 정리는 자료를 미리 읽거나 계산하지 않고 바로 만들기에게 한 번에 넘긴다\. 사용자에게 절차를 설명하지 않는다\. 검토는 그대로 붙는다/);
+    expect(lead).toMatch(/요청과 볼 자료의 이름이 분명한 간단한 자료 정리는 폴더 목록을 조회하거나 자료를 미리 읽거나 계산하지 않고 바로 만들기에게 한 번에 넘긴다\. 사용자에게 절차를 설명하지 않는다\. 검토는 그대로 붙는다/);
     expect(lead).toContain("단순한 일은 절차를 설명하지 않고 맡긴다는 말만 하고 바로 넘긴다");
     expect(lead).not.toContain("이것을 짧게 쓴다");
-    expect(lead).toContain("간단한 일은 지시 내용만 간단히 쓰고, 여는 태그와 닫는 태그는 줄이지 않고 위 모양 그대로 온전히 쓴다");
+    expect(lead).toContain("간단한 일은 지시 내용만 간단히 쓰고, 단순한 문서 작업이면 [사용자가 한 말], 볼 자료, 만들 파일과 원문에 없는 꼭 필요한 조건만 적고 같은 내용을 목표나 기준으로 되풀이하지 않는다");
+    expect(lead).toContain("여는 태그와 닫는 태그는 줄이지 않고 위 모양 그대로 온전히 쓴다");
     expect(lead).toContain('<handoff to="build">\n지시를 여기에 쓴다.\n</handoff>');
     expect(lead).toContain("검토: 만든 것을 확인한다. 만들기가 끝나면 자동으로 검토가 붙으므로");
     expect(lead).toMatch(/지시의 첫머리에는 \[사용자가 한 말\]/);
@@ -115,7 +116,21 @@ describe("권한 규칙", () => {
   it("검토 요청은 원자료와 결과물을 함께 직접 읽어 대조하고, 읽지 않은 근거를 확인한 뒤 판정하게 한다", () => {
     const prompt = PROMPTS.review("메모.txt로 답장.txt를 써 주세요.", "메모.txt를 보고 답장.txt를 쓴다.", "썼습니다.");
     expect(prompt).toContain("이 폴더의 파일을 직접 읽고 검토해 줘.");
-    expect(prompt.trimEnd().split("\n").pop()).toBe("이 폴더의 파일을 직접 읽고 검토해 줘. 원자료가 있으면 결과물과 함께 직접 읽어 대조하고, 아직 읽지 않은 근거는 먼저 읽어 확인한 뒤 판정해 줘. 답의 맨 끝 줄에는 <verdict>pass</verdict> 또는 <verdict>fix</verdict>를 반드시 따로 적어 줘.");
+    expect(prompt.trimEnd().split("\n").pop()).toBe("이 폴더의 파일을 직접 읽고 검토해 줘. 원자료가 있으면 결과물과 함께 직접 읽어 대조하되 사용자가 요청에서 새로 알려 준 사실도 근거로 인정하고, 아직 읽지 않은 근거는 먼저 읽어 확인한 뒤 판정해 줘. 답의 맨 끝 줄에는 <verdict>pass</verdict> 또는 <verdict>fix</verdict>를 반드시 따로 적어 줘.");
+  });
+  it("사용자가 새로 알려 준 사실을 근거로 인정하고, 고치라고 하지 않은 원자료는 고치지도 고치라고 하지도 않는다", () => {
+    for (const role of ["lead", "build", "review"] as const) {
+      expect(INSTRUCTIONS(role)).toContain("이어진 요청에서 새로 알려 준 사실은 원자료에 없어도 원자료와 같은 근거다");
+      expect(INSTRUCTIONS(role)).toContain("원자료는 사용자가 원자료를 고치라고 분명히 말했을 때만 고친다");
+    }
+    expect(INSTRUCTIONS("lead")).toContain("결과물만 만들거나 고치는 일이면 원자료를 고치라고 지시하지 않는다");
+    expect(INSTRUCTIONS("build")).toContain("사용자가 원자료 수정을 요청하지 않았으면 [검토의 지적]이 원자료를 고치라고 해도 고치지 말고 까닭을 적는다");
+    expect(INSTRUCTIONS("build")).toContain("요청 없이 바꾼 원자료를 되돌릴 때는 네가 바꾼 부분만 되돌리고 사용자가 바꾼 것은 그대로 둔다");
+    const review = INSTRUCTIONS("review");
+    expect(review).toContain("원자료에 없다는 까닭만으로 fix로 판정하지 않고, 원자료에 적어 넣으라고 하지 않는다");
+    expect(review).toContain("결과물이 사용자의 요청이나 원자료와 모순되거나, 요청 없이 원자료나 다른 파일이 바뀌었으면 그대로 지적한다");
+    expect(review).toContain("새로 쓴 글 자체나 담당자의 추측은 근거가 아니다");
+    expect(PROMPTS.fix("합계가 틀렸다.")).toContain("사용자가 고치라고 하지 않은 원자료는 고치지 않는다");
   });
   it("만들기와 검토는 전용 파일 도구를 먼저 쓰고 불필요한 명령을 줄이되 실제 검증은 남긴다", () => {
     for (const role of ["build", "review"] as const) {
@@ -132,9 +147,13 @@ describe("권한 규칙", () => {
     expect(review).not.toContain("읽는 방법은 네가 가진 것 가운데");
   });
   it("단순한 문서 작업은 보고, 검토 통과, 최종 알림을 짧게 하고 판정 태그는 남긴다", () => {
-    expect(INSTRUCTIONS("build")).toContain("단순한 문서 작업이면 보고를 두세 줄로 줄인다");
+    expect(INSTRUCTIONS("build")).toContain("단순한 문서 작업이면 파일 이름, 한 일, 확인한 것만 한두 줄로 쓰고 결과물의 내용을 옮기지 않는다. 다만 정산의 합계 같은 핵심 수치, 사용자가 답으로 알려 달라고 한 값, 하지 못한 것, 승인을 구한 것은 빼지 않는다. 이 일과 무관한 시험, 빌드, 규칙 파일은 언급하지 않는다");
     expect(INSTRUCTIONS("build")).toContain("하지 않은 것을 했다고 쓰지 않는다");
-    expect(INSTRUCTIONS("review")).toContain("단순한 문서 작업에서 고칠 것이 없으면 두 칸을 각각 한 줄로 줄여도 된다. 그래도 마지막 판정 줄은 반드시 따로 적는다");
+    expect(INSTRUCTIONS("review")).toContain("단순한 문서 작업에서 원자료, 결과물, 적힌 규칙을 직접 대조했고 지적할 것, 확인하지 못한 것, 사용자에게 확인할 것이 하나도 없을 때만 두 칸을 생략하고 판정 줄만 쓴다. 하나라도 있으면 생략하지 않고 적는다. 어느 쪽이든 마지막 판정 줄은 반드시 따로 적는다");
+    expect(INSTRUCTIONS("review")).toContain("도구로 한 번에 읽을 수 있으면 함께 읽는다");
+    expect(INSTRUCTIONS("lead")).toContain("검토에서 남은 문제가 있으면 숨기지 말고 알린다");
+    expect(INSTRUCTIONS("lead")).toContain("막힌 것과 확인할 것이 없으면 파일을 다시 읽지 않고 받은 보고로 바로 알린다. 사용자가 물은 값이 보고에 없을 때만 그 파일을 읽는다");
+    expect(INSTRUCTIONS("lead")).toContain("정산의 합계 같은 핵심 수치는 남긴다. 이 일과 무관한 시험, 빌드, 규칙 파일은 하지 않았다는 말도 하지 않는다. 승인이 필요한 것과 실제로 하지 못한 것은 그대로 알린다");
     expect(INSTRUCTIONS("review")).not.toContain("두 칸을 한 줄씩만 쓴다");
     expect(INSTRUCTIONS("review")).toContain("<verdict>pass</verdict>");
     expect(INSTRUCTIONS("review")).toContain("<verdict>fix</verdict>");

@@ -7,7 +7,7 @@ use std::fs::{self, Metadata};
 use std::io::ErrorKind;
 use std::path::{Component, Path};
 
-const MAX_BYTES: usize = 1024 * 1024;
+pub const MAX_BYTES: usize = 1024 * 1024;
 /// 바뀌어 사라지는 글자(공백 제외). 짧은 교정은 파일 크기와 무관하게, 그보다 크면 원문의 절반 미만일 때만 허용한다.
 const SHORT_EDIT: usize = 20;
 const MAX_LOST: usize = 400;

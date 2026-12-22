@@ -681,7 +681,7 @@ describe("넘기기와 교차 검토", () => {
     ]);
     const fix = backend.runs[3];
     expect(fix.codexTurn?.resume).toBe("codex-2");
-    expect(fix.prompt).toBe(CODEX_COMMAND_REMINDER + "[검토의 지적]\n내용이 '안녕'이 아니라 '안뇽'입니다.\n\n지적된 것을 고치고 무엇을 고쳤는지 보고해 줘.");
+    expect(fix.prompt).toBe(CODEX_COMMAND_REMINDER + "[검토의 지적]\n내용이 '안녕'이 아니라 '안뇽'입니다.\n\n지적된 것을 고치고 무엇을 고쳤는지 보고해 줘. 사용자가 고치라고 하지 않은 원자료는 고치지 않는다.");
     expect(backend.runs[5].prompt).toContain("[만들기의 보고]\n'안녕'으로 고쳤습니다.");
   });
 

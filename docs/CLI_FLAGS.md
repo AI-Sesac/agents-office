@@ -307,7 +307,7 @@ claude -p --output-format stream-json --verbose --include-partial-messages \
 
 현재 앱은 `serverArgs`로 서버를 띄우고 표준 입력을 응답이 끝날 때까지 열어 둔다. `thread/start`와 `thread/resume` 모두 `approvalPolicy=on-request`, `approvalsReviewer=user`를 지정하고 응답이 읽기 전용인지 확인한다. 맥 0.179.0은 `experimentalApi`를 켜고 `permissions`로 매번 새 프로필을 지정해야 이전 프로필이 사라져도 이어진다. 오멘 0.167.1에서는 `sandbox=read-only`를 지정한다. `turn/start`에서 추론 수준과 입력을 전달한다. 사용자 훅 끄기는 `features.hooks=false`와 MCP 전체 끄기로 처리한다. 예전 `--ignore-rules`와 `--ignore-user-config`는 이 경로에 없다. 실측 범위는 [작업기록](작업기록.md)에 적었다.
 
-기존 명령 허용 규칙의 영향을 줄이기 위해 `features.shell_tool=false`, `features.unified_exec=false`를 준다. 새 대화는 `dynamicTools`에 `office_read`를 등록한다. `features.apply_patch_streaming_events=false`를 주고 `item/fileChange/patchUpdated`가 오면 그 항목을 승인 대상에서 뺀다. 맥 0.179.0과 Windows 0.167.1에서 `hooks/list`로 읽은 `permissionRequest`를 대화 생성 및 재개 시 `config.hooks.state[키].enabled=false`로 덮었다. 같은 대화를 지정한 `hooks/list`에서 꺼진 것을 확인한 뒤에만 진행한다.
+기존 명령 허용 규칙의 영향을 줄이기 위해 `features.shell_tool=false`, `features.unified_exec=false`를 준다. 새 대화는 `dynamicTools`에 `office_read`(`path`, 선택 `more`: 추가 경로 셋까지)를 등록한다. `features.apply_patch_streaming_events=false`를 주고 `item/fileChange/patchUpdated`가 오면 그 항목을 승인 대상에서 뺀다. 맥 0.179.0과 Windows 0.167.1에서 `hooks/list`로 읽은 `permissionRequest`를 대화 생성 및 재개 시 `config.hooks.state[키].enabled=false`로 덮었다. 같은 대화를 지정한 `hooks/list`에서 꺼진 것을 확인한 뒤에만 진행한다.
 
 이전 실행 방식에서는 2026-12-10부터 `--ignore-user-config`는 설정의 **제어** 탭에서 사용자 훅을 끈 경우에만 준다. 켠 경우(기본)는 사용자 설정을 읽고 권한과 경로를 `-c`로 덮으며, 맥의 권한 프로필 이름은 턴마다 `office-<UUID>`다(23번). 아래 예시는 그 전의 것이다.
 
