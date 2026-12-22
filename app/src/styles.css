@@ -536,6 +536,11 @@ button.sheet-close > svg { pointer-events: none; }
 @media (max-height: 590px) {
   .settings-tabs { gap: 2px; }
   .settings-tabs button { min-height: 33px; padding-block: 3px; }
+  /* 낮은 창에서도 새 방의 세 항목이 스크롤 없이 들어온다. */
+  #settings-sheet[data-tab="newroom"] #settings-body > section + section { margin-top: 6px; padding-top: 6px; }
+  #settings-sheet[data-tab="newroom"] #settings-body h3 { margin-bottom: 2px; }
+  #settings-sheet[data-tab="newroom"] .settings-desc { margin-bottom: 6px; }
+  #settings-sheet[data-tab="newroom"] #settings-base { padding-block: 6px; }
 }
 .settings-tabs button[aria-pressed="true"], :is(#settings-theme, #settings-lang) .theme-head { font-weight: 600; }
 /* 스위치의 클릭 영역까지 본문 여백 안에 둔다. */
