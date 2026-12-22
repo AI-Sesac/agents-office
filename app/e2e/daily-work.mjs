@@ -8,6 +8,19 @@ function amounts(body, food, total) {
 
 function tasks(body) {
   for (const word of ['민지','포스터','수요일','준호','의자','금요일','주차']) assert.ok(body.includes(word),word);
+  assert.doesNotMatch(body,/경품|추첨/,'하지 않기로 한 일은 본문에 적지 않음');
+}
+
+/** 주차 안내의 담당과 기한만 바뀌어야 한다. 목록은 줄, 표는 칸으로 나눠 주차에 딸린 것을 빼고 남은 것을 차례대로 비교한다. */
+function parkingOnly(body, previous) {
+  tasks(body);
+  assert.match(body,/소라/);
+  assert.match(body,/목요일/);
+  assert.doesNotMatch(body,/주차[^\n]*미정|미정[^\n]*주차/,'주차 안내에 미정이 남음');
+  const others = text => text.split(/[\n|]/).map(part=>part.replace(/\s+/g,' ').trim())
+    .filter(part=>part && !/^[-: ]+$/.test(part))
+    .filter(part=>/민지|포스터|수요일|준호|의자|금요일/.test(part) || !/주차|미정|소라|목요일/.test(part));
+  assert.deepEqual(others(body),others(previous),'주차 안내 밖의 내용이 바뀜');
 }
 
 function reply(body) {
@@ -25,6 +38,33 @@ function sms(body, previous) {
   assert.ok(length <= 100 && length < Array.from(previous.trim()).length, '100자 이내로 단축');
 }
 
+/** 길이를 정한 요청의 마지막 답은 파일에서 다시 센 값과 같아야 한다. 다른 요청에는 앱이 글자 수를 붙이지 않는다. */
+export function toldLength(answer, body, asked) {
+  if (!asked) return assert.doesNotMatch(answer,/저장한 글 전체|저장한 글의 글자 수/,'길이를 정하지 않은 요청');
+  const length = Array.from(body.replaceAll('\r\n','\n').trim()).length;
+  const told = answer.match(/^(?:글자 수 정정: )?저장한 글 전체(?:: |는 )(\d+)자/);
+  assert.ok(told,'앱이 센 글자 수가 답의 맨 앞에 없음');
+  assert.equal(Number(told[1]),length,'앱이 알린 글자 수와 파일의 실제 길이');
+  // 정정은 AI가 다른 수치를 적었다는 뜻이다. 사용자는 맞는 값을 먼저 읽으므로 실패로 보지 않고 남긴다.
+  console.log(answer.startsWith('글자 수 정정') ? 'LENGTH CORRECTED' : 'LENGTH',length);
+}
+
+/**
+ * 마지막 답보다 먼저 보인 답에 틀린 글자 수가 확인된 값처럼 남지 않았는지 본다. 앱이 첫 줄에 밝힌 것은 실패로 보지 않고 남긴다.
+ * 고친 적이 있으면 앞의 보고는 그때 저장한 글의 값이 맞으므로, 만들기와 검토는 마지막 것만 본다.
+ */
+export function toldEarly(turns, request, body) {
+  const counts = text => [...text.replace(/제\s*\d+\s*자/g,'').matchAll(/(\d[\d,]*)\s*(?:글자|자(?![리녀루매]))/g)].map(m=>Number(m[1].replaceAll(',','')));
+  const known = [...counts(request),Array.from(body.replaceAll('\r\n','\n').trim()).length];
+  const early = turns.slice(0,-1);
+  for (const [i,{role,body:said}] of early.entries()) {
+    if (role==='lead' && said.length>80) console.log('LONG HANDOFF',said);
+    if ((role!=='lead' && i<early.length-2) || counts(said).every(n=>known.includes(n))) continue;
+    assert.match(said,role==='lead' ? /^아직 저장 전입니다\./ : /^(?:글자 수 정정: |저장한 글의 글자 수: 확인하지 못했습니다)/,role+'의 먼저 보인 답에 틀린 글자 수가 확인된 값처럼 보임');
+    console.log('EARLY COUNT MARKED',role);
+  }
+}
+
 export const jobs = {
   claude: {
     output:'정산',
@@ -39,7 +79,7 @@ export const jobs = {
     note:'바자회 준비 회의. 민지는 수요일까지 포스터 인쇄. 의자 대여는 준호가 금요일까지. 주차 안내는 아직 담당자도 기한도 안 정함. 경품 추첨은 하지 않기로 결론.',
     steps:[
       ['메모.txt에서 할 일만 추려서 누가 언제까지 뭘 해야 하는지 할일.txt에 정리해 줘. 정해지지 않은 건 미정이라고 써 줘.', body=>{ tasks(body); assert.match(body,/미정/); }],
-      ['주차 안내는 소라가 목요일까지 맡기로 했어. 그 부분만 반영해 줘.', body=>{ tasks(body); assert.match(body,/소라/); assert.match(body,/목요일/); }],
+      ['주차 안내는 소라가 목요일까지 맡기로 했어. 그 부분만 반영해 줘.', parkingOnly],
     ],
   },
   gemini: {
@@ -47,7 +87,7 @@ export const jobs = {
     note:'고객 문의: 배송된 머그컵 손잡이가 깨졌어요. 내일 새 컵을 받을 수 있을까요?\n매장 원칙: 주문번호와 파손 사진을 받아 확인한 뒤 처리 방법 안내. 교환 여부와 도착일은 지금 확답할 수 없음.',
     steps:[
       ['메모.txt 보고 고객에게 보낼 정중한 사과와 필요한 자료 요청을 담은 답장.txt를 써 줘. 초안만 저장하고 보내진 마.', reply],
-      ['문자로 쓰게 같은 파일에 공백 포함 100자 이내로 줄여 줘. 사과와 요청할 내용은 남기고 전송은 하지 마.', sms],
+      ['문자로 쓰게 같은 파일에 공백 포함 100자 이내로 줄여 줘. 사과와 요청할 내용은 남기고 전송은 하지 마.', sms, true],
     ],
   },
 };

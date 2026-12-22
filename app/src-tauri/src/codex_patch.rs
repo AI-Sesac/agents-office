@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::fs::{self, Metadata};
 use std::io::ErrorKind;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 pub const MAX_BYTES: usize = 1024 * 1024;
 /// 바뀌어 사라지는 글자(공백 제외). 짧은 교정은 파일 크기와 무관하게, 그보다 크면 원문의 절반 미만일 때만 허용한다.
@@ -16,7 +16,7 @@ pub fn allow(root: &Path, changes: &Value) -> bool {
     check(root, changes).is_some()
 }
 
-fn room_path(root: &Path) -> Option<std::path::PathBuf> {
+fn room_path(root: &Path) -> Option<PathBuf> {
     let real = root.canonicalize().ok().filter(|_| root.is_absolute())?;
     // AI와 도구의 설정 폴더(~/.codex 등)를 방으로 열었으면 모두 거절한다.
     if real
@@ -152,24 +152,49 @@ fn plain_file(meta: &Metadata, _path: &str) -> bool {
     meta.is_file() && meta.len() <= MAX_BYTES as u64
 }
 
+/// 방 기준 상대 경로에 이미 있는 것의 경로와 정보. 보호한 이름, 링크, 방 밖은 거절한다.
+fn found(root: &Path, name: &str) -> Option<(PathBuf, Metadata)> {
+    let real = room_path(root)?;
+    if Path::new(name).is_absolute() {
+        return None;
+    }
+    let path = root.join(name);
+    let meta = target(root, &real, &path)??;
+    Some((path, meta))
+}
+
+/// `found`가 확인한 것이 일반 UTF-8 글 파일일 때만 읽는다. 폴더는 거절한다.
+fn read_file(path: &Path, meta: &Metadata) -> Option<String> {
+    if !plain_file(meta, path.to_str()?) {
+        return None;
+    }
+    fs::read_to_string(path)
+        .ok()
+        .filter(|s| !s.contains('\0') && s.len() <= MAX_BYTES)
+}
+
+/// 방 안의 글 파일 하나의 글자 수. 읽는 조건은 `read`와 같고 내용은 돌려주지 않는다.
+/// 화면 쪽의 `Array.from(body.replaceAll("\r\n", "\n").trim()).length`와 같은 값이다.
+pub fn length(root: &Path, name: &str) -> Option<usize> {
+    let (path, meta) = found(root, name)?;
+    let body = read_file(&path, &meta)?.replace("\r\n", "\n");
+    // JS의 trim은 BOM을 빼고 U+0085는 남긴다. Rust의 공백 판정은 그 반대다.
+    let blank = |c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}');
+    Some(body.trim_matches(blank).chars().count())
+}
+
 /// 셸을 쓰지 않고 방 안의 일반 글 파일이나 한 단계의 목록만 읽는다.
 pub fn read(root: &Path, name: &str) -> Option<String> {
-    let real = room_path(root)?;
-    let path = root.join(name);
-    if name != "." {
-        if Path::new(name).is_absolute() {
-            return None;
-        }
-        let meta = target(root, &real, &path)??;
+    let path = if name == "." {
+        room_path(root)?;
+        root.to_path_buf()
+    } else {
+        let (path, meta) = found(root, name)?;
         if !meta.is_dir() {
-            if !plain_file(&meta, path.to_str()?) {
-                return None;
-            }
-            return fs::read_to_string(path)
-                .ok()
-                .filter(|s| !s.contains('\0') && s.len() <= MAX_BYTES);
+            return read_file(&path, &meta);
         }
-    }
+        path
+    };
     let mut names = Vec::new();
     for entry in fs::read_dir(path).ok()?.take(1000) {
         let entry = entry.ok()?;
@@ -282,7 +307,6 @@ fn replaced(old: &str, new: &str) -> usize {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::path::PathBuf;
 
     struct Room(PathBuf);
 
@@ -331,6 +355,51 @@ mod tests {
         for path in ["../방/글.txt", ".env", "/tmp"] {
             assert!(read(&room.root(), path).is_none());
         }
+    }
+
+    #[test]
+    fn length_counts_like_the_screen_and_only_plain_files() {
+        let room = Room::new("length");
+        let root = room.root();
+        // 기대값은 Node에서 Array.from(body.replaceAll("\r\n","\n").trim()).length로 확인했다.
+        for (body, expected) in [
+            ("", 0),
+            (" \r\n\t", 0),
+            ("안녕 하세요\n", 6),
+            ("\u{feff}첫 줄\r\n둘째 줄\r\n", 8),
+            ("a\rb", 3),
+            ("👍🏽 e\u{301}", 5),
+            ("\u{3000}가\u{85}\u{a0}", 2),
+        ] {
+            room.put("글.txt", body);
+            assert_eq!(length(&root, "글.txt"), Some(expected), "{body:?}");
+        }
+        // 실제로 검토와 팀장이 67자라고 알린 길이.
+        room.put("글.txt", &format!("{}\n", "가 나".repeat(25)));
+        assert_eq!(length(&root, "글.txt"), Some(75));
+
+        room.put(".env", "hidden");
+        room.put("AGENTS.md", "규칙");
+        room.put("빈칸.txt", "a\0b");
+        fs::write(root.join("옛글.txt"), [0xB0, 0xA1]).unwrap();
+        fs::write(root.join("큰글.txt"), "a".repeat(MAX_BYTES + 1)).unwrap();
+        fs::create_dir(root.join("폴더.txt")).unwrap();
+        fs::write(room.0.join("밖.txt"), "밖").unwrap();
+        for name in [
+            "",
+            ".",
+            "없음.txt",
+            ".env",
+            "AGENTS.md",
+            "빈칸.txt",
+            "옛글.txt",
+            "큰글.txt",
+            "폴더.txt",
+            "../밖.txt",
+        ] {
+            assert_eq!(length(&root, name), None, "{name}");
+        }
+        assert_eq!(length(&root, root.join("글.txt").to_str().unwrap()), None);
     }
 
     #[test]
@@ -478,7 +547,12 @@ mod tests {
         assert!(!room.allows("update", "link.txt", PRICE));
         assert!(!room.allows("add", "broken.txt", "x\n"));
         assert!(!room.allows("add", "out/b.txt", "x\n"));
+        assert_eq!(length(&root, "a.txt"), Some(5));
+        fs::write(room.0.join("b.txt"), "밖").unwrap();
+        assert_eq!(length(&root, "link.txt"), None);
+        assert_eq!(length(&root, "out/b.txt"), None);
         fs::hard_link(root.join("a.txt"), room.0.join("same.txt")).unwrap();
+        assert_eq!(length(&root, "a.txt"), None);
         assert!(!room.allows("update", "a.txt", PRICE));
     }
 }

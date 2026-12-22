@@ -1,5 +1,6 @@
 import { tr } from "./i18n/lang";
 import { ko, type Dict } from "./i18n/ko";
+import { MODES, type Mode } from "./recommend";
 import type { McpAi, McpServer } from "./backend";
 
 export function settingsKey(e: Pick<KeyboardEvent, "code" | "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, windows: boolean): boolean {
@@ -22,6 +23,10 @@ export function groupAllows(rows: readonly { roomId: string; topic: string; prog
 }
 
 export const ROOM_MODE_KEY = "office.newroom.mode";
+export const ROOM_PICK_KEY = "office.newroom.pick";
+
+/** 새 방의 추천 방식. 고르지 않았거나 모르는 값이면 자동 추천이다. */
+export const parseRoomPick = (saved: string | null | undefined): Mode => MODES.find((m) => m === saved) ?? "auto";
 
 export const SETTINGS_TABS = ko.settings.tabs;
 

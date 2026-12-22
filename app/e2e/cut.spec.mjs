@@ -38,7 +38,7 @@ const foldRail = async (p) => {
   if (!await p.count('#info[data-rail]')) await p.click('#info-side');
 };
 
-test('고른 모델이 거절되면 다음 모델로 답하고, 어느 모델로 답했는지 알린다', async ({ tauriPage: p }) => {
+test('추천한 모델이 거절되면 대안을 묻고, 고른 모델로만 답한다', async ({ tauriPage: p }) => {
   await p.waitForSelector('#my-ais [data-ai="claude"][data-status="ok"]', 30000);
   refusedWas = await p.evaluate(`localStorage.getItem(${JSON.stringify(KEY)})`);
   await p.evaluate(`(localStorage.removeItem(${JSON.stringify(KEY)}), true)`);
@@ -49,32 +49,35 @@ test('고른 모델이 거절되면 다음 모델로 답하고, 어느 모델로
   // 앞의 시험이 옆 칸을 접어 두었으면 편다.
   if (await p.evaluate(`document.querySelector('#info').hasAttribute('data-rail')`)) await p.click('#info-side');
   await openSections(p);
-  await expect(p.locator('#room-roles li[data-role="lead"] .detail')).toHaveText('Opus 5.5 (높음)');
+  await expect(p.locator('#room-roles li[data-role="lead"] .detail')).toHaveText('Opus 5.6 (높음)');
   await setText(p, '#msg', '안녕');
   await p.click('#send');
-  // 추천(Opus 5.5)이 거절되면 CLI의 기본에 맡기지 않고 앱이 다음 모델(Opus 5)로 다시 보낸다. 화면의 이름과 달라졌으므로 대화에 알린다.
-  await p.waitForFunction(`[...document.querySelectorAll('#log [data-app-line]')].some((el) => el.textContent === 'Opus 5.5: 이 계정으로 쓸 수 없어 Opus 5 모델로 답했습니다.')`, 30000);
+  // 추천(Opus 5.6)이 거절되면 다른 모델로 조용히 바꾸지 않고 묻는다. 고르기 전에는 답이 없다.
+  await p.waitForSelector('[data-ask="model"] [data-ask-ok]', 30000);
+  expect(await p.count('#log .line.theirs')).toBe(0);
+  const chosen = await p.evaluate(`document.querySelector('[data-ask="model"] input[data-option]:checked').dataset.option`);
+  expect(chosen).toMatch(/^claude-/);
+  expect(chosen).not.toBe('claude-opus-5-6');
+  await p.click('[data-ask="model"] [data-ask-ok]');
   await p.waitForFunction(`[...document.querySelectorAll('#log .line.theirs .bubble')].some((el) => el.textContent.trim() === '네')`, 30000);
   await p.waitForFunction(`!document.querySelector('#live')`, 30000);
   expect(await p.count('#problem')).toBe(0);
-  // 알림은 내 말 다음, 답 앞에 있다.
-  expect(await p.evaluate(`[...document.querySelectorAll('#log > *')].map((el) => (el.matches('[data-app-line]') ? 'app' : el.matches('.line.mine') ? 'mine' : el.matches('.line.theirs') ? 'ai' : '?')).join(' ')`)).toBe('mine app ai');
-  // 거절된 모델은 기억해 목록에서 뺀다. 역할 목록과 모델 칸이 실제로 도는 모델을 보인다.
-  await p.waitForFunction(`document.querySelector('#room-roles li[data-role="lead"] .detail')?.textContent === 'Opus 5 (높음)'`, 30000);
-  expect(JSON.parse(await p.evaluate(`localStorage.getItem(${JSON.stringify(KEY)})`)).claude.ids).toEqual(['claude-opus-5-5']);
+  expect(await p.evaluate(`[...document.querySelectorAll('#log > *')].map((el) => (el.matches('[data-app-line]') ? 'app' : el.matches('.line.mine') ? 'mine' : el.matches('.line.theirs') ? 'ai' : '?')).join(' ')`)).toBe('mine ai');
+  // 거절된 모델은 기억해 목록에서 뺀다. 고른 모델은 그 방에 저장한다.
+  await expect.poll(async () => (await inv(p, 'room_list')).ok.find((r) => r.topic === TOPIC).models.lead).toBe(chosen);
+  expect(JSON.parse(await p.evaluate(`localStorage.getItem(${JSON.stringify(KEY)})`)).claude.ids).toEqual(['claude-opus-5-6']);
   await p.click('#roles-edit');
   await p.waitForFunction(`document.querySelectorAll('#team tr[data-role="lead"] select[data-model] option').length > 2`, 30000);
-  await p.waitForFunction(`document.querySelector('#team tr[data-role="lead"] select[data-model] option').textContent === '추천: Opus 5'`, 30000);
   const models = await leadModels(p);
-  expect(models.some((o) => o.startsWith('claude-opus-5-5='))).toBe(false);
-  expect(models.some((o) => o.startsWith('claude-opus-5='))).toBe(true);
+  expect(models.some((o) => o.startsWith('claude-opus-5-6='))).toBe(false);
+  expect(models.some((o) => o.startsWith(chosen + '='))).toBe(true);
   await p.click('#team-cancel');
   await p.waitForFunction(`!document.querySelector('#team')`);
-  // 다음 말은 처음부터 되는 모델로 간다. 다시 알리지 않는다.
+  // 다음 말은 고른 모델로 간다. 다시 묻지 않는다.
   await setText(p, '#msg', '하나 더');
   await p.click('#send');
   await p.waitForFunction(`[...document.querySelectorAll('#log .line.theirs .bubble')].filter((el) => el.textContent.trim() === '네').length === 2`, 30000);
-  expect(await p.count('#log [data-app-line]')).toBe(1);
+  expect(await p.count('[data-ask]')).toBe(0);
 });
 
 test('답하다 서버 오류로 끊기면 다시 시도 중임을 알리고, 그때까지의 글을 끊김과 함께 남긴다', async ({ tauriPage: p }) => {

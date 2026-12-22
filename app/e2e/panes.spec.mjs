@@ -1,4 +1,4 @@
-import { test, expect, inv, createRoom, openRoom, keep, keepSize, shortcut, openSections, aiReady, setText } from './fixtures.mjs';
+import { test, expect, inv, createRoom, openRoom, keep, keepSize, shortcut, openSections, aiReady, setText, onlyAis } from './fixtures.mjs';
 
 // 오른쪽 칸: 오피스와 역할, 창 너비에 따른 확인 카드의 자리. 칸 전체를 옆으로 접는다. AI를 부르지 않는다. 방은 스스로 만들고 지운다.
 const TOPIC = '칸 확인 방';
@@ -318,7 +318,7 @@ test('1:1 방의 역할을 접으면 팀으로, 사용량과 새 대화가 숨�
   await p.click('#new-room');
   await aiReady(p);
   await p.click('#new-mode-solo');
-  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
+  await onlyAis(p, ['claude']);
   await setText(p, '#new-topic', '칸 확인 1:1');
   await p.click('#new-create');
   await p.waitForSelector('#room-solo');

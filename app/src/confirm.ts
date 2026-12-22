@@ -1,6 +1,7 @@
 import { ko } from "./i18n/ko";
 import { tr } from "./i18n/lang";
 import { classifyBrowserAddress } from "./browser";
+import { AIS, type Ai } from "./roles";
 
 /**
  * 확인 카드. 되돌리기 어려운 일은 AI가 하지 못하고, 사용자가 승인하면 앱이 실행한다. (docs/기획서.md 6.5, docs/기술명세.md 4.6)
@@ -21,9 +22,14 @@ export type Confirm = {
   result: string | null;
   createdAt: string;
   decidedAt: string | null;
+  /** 카드를 쓴 AI. 이것을 적기 전에 만든 카드에는 없다. 화면에 보이지 않는다. */
+  ai?: Ai | null;
   /** 삭제를 승인할 때 본 미리보기. 실행 대기열에만 둔다. */
   deleteStamp?: string;
 };
+
+/** 카드의 글을 쓴 AI. 적혀 있지 않거나 모르는 값이면 짐작하지 않고 모든 AI를 출처로 본다. */
+export const cardAuthors = (card: Pick<Confirm, "ai">): Ai[] => (card.ai && AIS.includes(card.ai) ? [card.ai] : [...AIS]);
 
 export const KINDS: ConfirmKind[] = ["delete", "export", "install", "uninstall", "publish", "pay", "run", "start", "plan", "halt", "browse"];
 /** 실행 버튼의 이름. */

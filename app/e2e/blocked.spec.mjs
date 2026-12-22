@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test, expect, inv, setText, aiReady, makeFast } from './fixtures.mjs';
+import { test, expect, inv, setText, aiReady, makeFast, onlyAis } from './fixtures.mjs';
 
 // 막힌 것: AI의 말에는 짧게만 쓰고, 막힌 도구와 명령, 거부 문구의 원문은 앱이 모아 말 아래 접어 둔다.
 // 코덱스는 코드로 도구를 부르는 방식에서 돌린 명령을 출력에 알리지 않아, 앱이 코덱스의 기록 파일에서 읽는다.
@@ -15,7 +15,7 @@ test('코덱스가 폴더 밖에 쓰려다 막히면, 원문이 말 아래 "막�
   await p.click('#new-room');
   await aiReady(p);
   await p.click('#new-mode-solo');
-  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="codex"]').click(), true)`);
+  await onlyAis(p, ['codex']);
   await setText(p, '#new-topic', TOPIC);
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText(TOPIC);

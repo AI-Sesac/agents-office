@@ -3,6 +3,7 @@ import { tr } from "./i18n/lang";
 import type { HookAi, HooksPending } from "./settings";
 import { browserOpenAddress, classifyBrowserAddress, type BrowserLook, type BrowserStatus, type BrowserStepResult } from "./browser";
 import type { Confirm, DeletePreview } from "./confirm";
+import { validChoice } from "./recommend";
 import { LEVELS, ROLES, type Ai, type Level, type Role, type Team } from "./roles";
 import type { Message, Room } from "./rooms";
 import type { SampleSeed } from "./sample";
@@ -89,7 +90,7 @@ export type Backend = {
   /** 코덱스가 since(ISO 시각) 뒤에 돌린 명령과 결과. 기록 파일에서 읽는다. */
   codexCalls(threadId: string, since: string): Promise<{ command: string; output: string }[]>;
   /** 확인 카드를 만든다. 항상 대기로 시작한다. */
-  addConfirm(card: Pick<Confirm, "id" | "roomId" | "kind" | "summary" | "detail" | "createdAt">): Promise<void>;
+  addConfirm(card: Pick<Confirm, "id" | "roomId" | "kind" | "summary" | "detail" | "createdAt" | "ai">): Promise<void>;
   /** 방의 끝나지 않은 카드. */
   listConfirms(roomId: string): Promise<Confirm[]>;
   /** 그 방에서 실행 카드를 "계속 허용"한 프로그램. */
@@ -140,6 +141,8 @@ export type Backend = {
   fixText(folder: string, sinceMs: number): Promise<string[]>;
   /** 방 폴더의 파일 목록(경로, 크기, 고친 시각). 만들기 전후를 비교해 검토에게 알린다. 읽지 못하면 null. */
   folderState(folder: string): Promise<FileStamp[] | null>;
+  /** 방 안의 글 파일 하나의 글자 수(공백 포함, 양 끝 공백 제외). 셀 수 없으면 null. path는 방의 폴더에서 본 경로다. */
+  textLength(roomId: string, path: string): Promise<number | null>;
   /** 창 위로 파일을 끌고 들어오고, 나가고, 놓는 것을 알린다. 돌려주는 함수를 부르면 그만 듣는다. */
   onDrag(cb: (e: { type: "enter" | "leave" } | { type: "drop"; paths: string[] }) => void): () => void;
   /**
@@ -270,6 +273,7 @@ export async function tauriBackend(): Promise<Backend> {
     attachBytes: (folder, name, bytes) => invoke("attach_save", { folder, name, bytes: Array.from(bytes) }),
     fixText: (folder, sinceMs) => invoke<string[]>("utf8_fix", { folder, sinceMs }).catch(() => []),
     folderState: (folder) => invoke<FileStamp[]>("folder_state", { folder }).catch(() => null),
+    textLength: (roomId, path) => invoke<number | null>("text_length", { roomId, path }).catch(() => null),
     onDrag: (cb) => {
       const offs = [
         listen("tauri://drag-enter", () => cb({ type: "enter" })),
@@ -337,6 +341,17 @@ type MemoryBackend = Backend & {
   blockers: UpdateBlockers | null;
   installResult: Backend["installUpdate"];
 };
+
+/** 저장하기 전에 구성을 본다. 뒤쪽 store.rs의 check_team, choice_text, room_ais의 기본 키와 같은 규칙, 같은 순서다. */
+function checkTeam({ ais, roles, levels }: Team) {
+  if (!ais.length) throw new Error("no_ai");
+  if (Object.keys(roles).length !== ROLES.length || !ROLES.every((role) => ais.includes(roles[role]))) throw new Error("bad_roles");
+  if (Object.keys(levels).length !== ROLES.length || !ROLES.every((role) => LEVELS.includes(levels[role]))) throw new Error("bad_levels");
+}
+function checkWrite({ ais, choice }: Team) {
+  if (!validChoice(choice)) throw new Error("bad_choice");
+  if (new Set(ais).size !== ais.length) throw new Error("UNIQUE constraint failed: room_ais.room_id, room_ais.ai");
+}
 
 export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
   const inputs = new Map<string, (text: string) => void>();
@@ -412,11 +427,9 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
       const r = rooms.find((r) => r.id === id);
       if (r?.kind === "sample") throw new Error("sample_room");
       if (r?.mode !== "solo") throw new Error("not_solo");
-      if (!team.ais.length) throw new Error("no_ai");
-      if (Object.keys(team.roles).length !== ROLES.length || !ROLES.every((role) => team.ais.includes(team.roles[role]))) throw new Error("bad_roles");
-      if (Object.keys(team.levels).length !== ROLES.length || !ROLES.every((role) => LEVELS.includes(team.levels[role]))) throw new Error("bad_levels");
-      if (new Set(team.ais).size !== team.ais.length) throw new Error("UNIQUE constraint failed: room_ais.room_id, room_ais.ai");
-      Object.assign(r, { mode: "team", ais: [...team.ais], roles: { ...team.roles }, levels: { ...team.levels }, models: { ...team.models } });
+      checkTeam(team);
+      checkWrite(team);
+      Object.assign(r, { mode: "team", choice: team.choice ?? null, ais: [...team.ais], roles: { ...team.roles }, levels: { ...team.levels }, models: { ...team.models } });
       for (const k of sessions.keys()) {
         if (!k.startsWith(`${id}|`)) continue;
         sessions.delete(k);
@@ -436,6 +449,12 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     seedSample: async ({ lines, ...seed }) => {
       const existing = rooms.find((r) => r.kind === "sample");
       if (existing) return existing.id;
+      try {
+        checkTeam(seed);
+        checkWrite(seed);
+      } catch {
+        throw new Error("bad_sample");
+      }
       const start = Date.parse(seed.createdAt);
       const seeded = lines.map((line, i) => ({
         ...line,
@@ -451,8 +470,12 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     },
     tourAuto: async () => true,
     createRoom: async (r) => {
+      if ((r.kind ?? "normal") !== "normal") throw new Error("bad_kind");
       if (!r.topic.trim()) throw new Error("empty_topic");
-      if (r.mode === "solo" && r.ais.length !== 1) throw new Error("bad_mode");
+      checkTeam(r);
+      // 추천 방식이 있는 1:1 방의 ais는 쓰도록 허용한 AI다. 답하는 것은 언제나 roles.lead 하나다.
+      if (r.mode === "solo" && r.ais.length !== 1 && !r.choice) throw new Error("bad_mode");
+      checkWrite(r);
       rooms.unshift({ ...r, topic: r.topic.trim(), mode: r.mode ?? "team" });
     },
     setTopic: async (id, topic) => {
@@ -460,19 +483,28 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
       room(id).topic = topic.trim();
     },
     setRole: async (roomId, role, ai, level) => {
-      const r = room(roomId);
-      if (!r.ais.includes(ai)) throw new Error("bad_roles");
-      if (r.roles[role] !== ai) for (const k of [...sessions.keys()]) if (k.startsWith(`${roomId}|`) && k.endsWith(`|${role}`)) sessions.delete(k);
+      const r = rooms.find((x) => x.id === roomId);
+      if (r?.kind === "sample") throw new Error("sample_room");
+      if (!ROLES.includes(role)) throw new Error("bad_roles");
+      if (!LEVELS.includes(level)) throw new Error("bad_levels");
+      if (!r?.ais.includes(ai)) throw new Error("bad_roles");
+      if (r.roles[role] !== ai) {
+        for (const k of [...sessions.keys()]) if (k.startsWith(`${roomId}|`) && k.endsWith(`|${role}`)) sessions.delete(k);
+        r.models = { ...r.models, [role]: null };
+      }
       r.roles = { ...r.roles, [role]: ai };
       r.levels = { ...r.levels, [role]: level };
     },
     setTeam: async (roomId, team) => {
+      if (rooms.find((x) => x.id === roomId)?.kind === "sample") throw new Error("sample_room");
+      checkTeam(team);
       const r = room(roomId);
+      checkWrite(team);
       for (const k of [...sessions.keys()]) {
         const [id, ai, role] = k.split("|");
         if (id === roomId && team.roles[role as Role] !== ai) sessions.delete(k);
       }
-      Object.assign(r, { ais: [...team.ais], roles: { ...team.roles }, levels: { ...team.levels }, models: { ...team.models } });
+      Object.assign(r, { choice: team.choice ?? null, ais: [...team.ais], roles: { ...team.roles }, levels: { ...team.levels }, models: { ...team.models } });
     },
     listMessages: async (roomId) => messages.filter((m) => m.roomId === roomId),
     fetchPage: async () => null,
@@ -580,6 +612,7 @@ export function memoryBackend(cli: FakeCli = async () => {}): MemoryBackend {
     attachBytes: async (_folder, name) => `첨부/${name}`,
     fixText: async (folder, sinceMs) => { fixed.push({ folder, sinceMs }); return []; },
     folderState: async () => null,
+    textLength: async () => null,
     onDrag: () => () => {},
     runCli: async (run, onLine) => {
       runs.push(run);

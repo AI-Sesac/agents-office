@@ -6,7 +6,7 @@ import type { Backend } from "../backend";
 import { pendingCliUpdates } from "../cliUpdate";
 import { WRITES, type Role } from "../roles";
 import type { Room } from "../rooms";
-import { visible } from "../team";
+import { visible, visibleLead } from "../team";
 import { mcpProblemOf, nextFail, turnOk } from "./outcome";
 import type { Blocked, Live } from "./types";
 
@@ -51,6 +51,7 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
     let error: string | null = null;
     let lost = false;
     const show = (change: Partial<Live>) => publish(room, role, live, change);
+    const shown = role === "lead" && room.mode !== "solo" ? visibleLead : visible;
     const adapter = ADAPTERS[live.ai];
     // 1:1 방의 AI는 혼자 일하므로 파일을 만들고 고칠 수 있다. 팀에서는 만들기만 고친다.
     const write = room.mode === "solo" || WRITES.includes(role);
@@ -87,13 +88,13 @@ export function createTurn(backend: Backend, { show: publish, stopped, stopKey, 
           else if (e.kind === "hook" && (!e.ended || session)) show({ hook: !e.ended });
           else if (e.kind === "text") {
             partial += e.delta;
-            if (!silent) show({ text: visible(join([...blocks, partial]), true), tool: null, detail: null, retry: null, hook: false });
+            if (!silent) show({ text: shown(join([...blocks, partial]), true), tool: null, detail: null, retry: null, hook: false });
             else if (live.hook) show({ hook: false });
           }
           else if (e.kind === "message") {
             blocks.push(e.text);
             partial = "";
-            if (!silent) show({ text: visible(join(blocks), true), tool: null, detail: null, retry: null, hook: false });
+            if (!silent) show({ text: shown(join(blocks), true), tool: null, detail: null, retry: null, hook: false });
             else if (live.hook) show({ hook: false });
           }
           else if (e.kind === "retry") show({ retry: { attempt: e.attempt, max: e.max, network: e.network, code: e.code } });

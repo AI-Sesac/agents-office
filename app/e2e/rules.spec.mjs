@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, inv, setText, createRoom } from './fixtures.mjs';
+import { test, expect, inv, setText, createRoom, makeFast } from './fixtures.mjs';
 
 // 프로젝트의 지침 파일을 방의 AI들에 맞춘다. 가짜 claude(e2e/fake-slow)로 띄운다(e2e/all.sh). AI를 부르지 않는다.
 // 팀장(클로드)만 답하고 코덱스는 불리지 않는다. 방과 폴더는 스스로 만들고 치운다.
@@ -17,7 +17,7 @@ const notes = (p) => p.evaluate(`[...document.querySelectorAll('#log [data-app-l
 test('폴더에 CLAUDE.md만 있으면 코덱스가 읽는 AGENTS.md를 바로가기로 만들고, 대화에 한 줄로 남긴다', async ({ tauriPage: p }) => {
   for (const ai of ['claude', 'codex']) await p.waitForSelector(`#my-ais [data-ai="${ai}"][data-status="ok"]`, 30000);
   await createRoom(p, TOPIC, ['claude', 'codex']);
-  room = (await inv(p, 'room_list')).ok.find((r) => r.topic === TOPIC);
+  room = await makeFast(p, TOPIC);
   // 지침 파일이 없으면 아무것도 만들지 않는다.
   await say(p, '안녕');
   expect(await notes(p)).toEqual([]);

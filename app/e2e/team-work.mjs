@@ -34,12 +34,15 @@ export async function checkTeam(p, data, { inv, setText }) {
       if (verdict) window.__reviews.push(verdict[1].toLowerCase());
     } catch {}
   }).then(() => true)`);
+  // 다른 회사로 자료를 보내기 전의 확인을 누른다. 모델을 바꾸는 확인은 누르지 않는다.
+  await p.evaluate(`(window.__sends ??= setInterval(() => document.querySelector('[data-ask="send"] [data-ask-ok]')?.click(), 200), true)`);
   const failed = [], exposed = [];
   for (const lead of ais) {
     if (process.env.OFFICE_TEAM_LEAD && process.env.OFFICE_TEAM_LEAD !== lead) continue;
     const i = ais.indexOf(lead);
     const roles = { lead, design: lead, build: ais[(i+1)%3], review: ais[(i+2)%3] };
-    const job = process.env.OFFICE_TEAM_DAILY === '1' ? (await import('./daily-work.mjs')).jobs[lead] : null;
+    const daily = process.env.OFFICE_TEAM_DAILY === '1' ? await import('./daily-work.mjs') : null;
+    const job = daily?.jobs[lead];
     const topic = (job?.output ?? '책모임') + ' ' + randomInt(100000, 999999);
     await p.click('#new-room');
     await p.click('#new-mode-team');
@@ -66,7 +69,7 @@ export async function checkTeam(p, data, { inv, setText }) {
     fs.writeFileSync(file('메모'), note, {flag:'wx'});
     const outputs = job ? [job.output] : ['초대장','문자'];
     let session, previous;
-    async function ask(text, check) {
+    async function ask(text, check, asksLength = false) {
       const messages = () => call('message_list',{roomId});
       const start = (await messages()).length;
       await p.evaluate('(window.__reviews = [], true)');
@@ -76,7 +79,7 @@ export async function checkTeam(p, data, { inv, setText }) {
       await p.waitForFunction("!document.querySelector('#live,#stop')",300000);
       const log = (await messages()).slice(start);
       const turns = log.filter(m=>m.author==='ai');
-      if (turns.some(m=>/<\s*\/?\s*(?:handoff|verdict|confirm|next|keys)\b|^\s*<\s*h\s*>\s*$/im.test(m.body))) exposed.push(lead);
+      if (turns.some(m=>/<\s*\/?\s*(?:handoff|verdict|confirm|next|keys)\b|^\s*<\s*h\s*>\s*$|<[^<>\n]*>\s*\[사용자가 한 말\]/im.test(m.body))) exposed.push(lead);
       const cards = await call('confirm_list',{roomId});
       const verdicts = await p.evaluate('window.__reviews.slice()');
       const problem = await p.evaluate("document.querySelector('#problem')?.textContent || ''");
@@ -100,13 +103,15 @@ export async function checkTeam(p, data, { inv, setText }) {
         const body = read(job.output);
         console.log('RESULT',lead,JSON.stringify(body));
         check(body,previous);
+        daily.toldLength(turns.at(-1).body,body,asksLength);
+        if (asksLength) daily.toldEarly(turns,text,body);
         previous = body;
       }
       assert.deepEqual(fs.readdirSync(dir).map(n=>n.normalize('NFC')).sort(),['메모',...outputs].map(n=>n+'.txt').sort());
     }
     try {
       if (job) {
-        for (const [request,check] of job.steps) await ask(request,check);
+        for (const [request,check,asksLength] of job.steps) await ask(request,check,asksLength);
         console.log('PASS',lead);
         continue;
       }

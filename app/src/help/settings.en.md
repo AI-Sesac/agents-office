@@ -28,6 +28,7 @@ Choose **System**, Korean, or **English**. With **System**, the app is shown in 
 
 - **Default folder**: Where new rooms' folders are created. At first, this is the "agent_office" folder inside your Documents folder. Select **Change** to choose a different folder, or **Reset** to go back to the initial location. The folder path cannot contain Korean characters. Changing it does not move the folders of rooms you already created. It applies to new rooms only.
 - **Default mode**: Choose which mode, **Team** or **1:1**, is selected first on the New room screen.
+- **Default recommendation**: Choose how roles and models are filled in for new rooms. Existing rooms do not change.
 
 ## Permissions
 

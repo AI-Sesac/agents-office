@@ -7,9 +7,10 @@ A room combines one conversation and one folder. AIs create and edit files insid
 3. **Folder name** is filled in from the topic. If the topic contains Korean characters, it becomes room. The folder path cannot contain Korean characters, so change it to English letters.
 4. **Folder** shows where the room's folder will be created. To use a different location, select **Change**. You can change the initial location in the **New room** tab in Settings.
 5. Choose a **Mode**. **Team** is selected at first. You can change it to **1:1** in the **New room** tab in Settings.
-6. Choose the **AI** to use. You can only choose connected AIs.
-7. For a team, **Roles** is filled in with recommendations. To change them, select **Change** and choose the AI, reasoning level, and model for each role.
-8. Select **Create**.
+6. Choose the **AI** to use. You can only choose connected AIs. In 1:1 too, if several are on, the app recommends the one that fits the task.
+7. Choose a **Recommendation**. **Automatic** is selected at first.
+8. **Roles** is filled in with recommendations. To change them, select **Change** and choose the AI, reasoning level, and model for each role.
+9. Select **Create**.
 
 ## Team and 1:1
 
@@ -48,20 +49,31 @@ When you create a room, its roles are filled in as the app recommends. Select **
 - Turn the AIs for this room on and off in the top row of the table. You cannot turn off the last one.
 - In each row, choose one AI for that role. One AI can take several roles.
 - Choose the **Reasoning level** and **Model** for each role.
-- Select **Use recommended** to go back to the initial recommendations.
+- The AI, reasoning level, and model you choose yourself stay when you change the recommendation. Select **Use recommended** to go back to the recommendations for everything.
+- If you turn off an AI that you assigned to a role yourself, the app shows the role and asks first.
 - Select **Save** to apply your changes.
 
 If Build and Review use the same AI while another AI is also on, the notice "Build and Review use the same AI" appears with a button that changes the reviewer to the other AI.
 
-## Recommendations
+## Recommendation
 
-- **Reasoning level**: High for Lead, Design, and Review, and Medium for Build. Build writes the most text of any role, so this saves usage limits.
-- **Model**: The main model of each AI (Claude Opus, Codex Sol, Gemini Hydrogen). If your account cannot use the main model, the app recommends one of the models you can use.
-- The list only shows models your account can use. If the model you chose becomes unavailable, another model replies, and the conversation tells you which model replied.
-- The most expensive models and the lightweight models are used only if you choose them yourself. Each model has a one-line description of what it is for.
+- **Automatic**: The app works out the task from your message and picks the AI and model that suit it. If the task is unclear, it is the same as **Balanced**. You can also choose the **Task** yourself.
+- **Fast**: Uses lightweight models and lower reasoning levels.
+- **Balanced**: Uses a suitable model for each role with the High level.
+- **Best quality**: Uses top models. It can use up your limits quickly.
+
+Set the initial recommendation for new rooms in the **New room** tab in Settings. Rooms created before this option existed keep their AIs and models. Once you choose a recommendation there, the room follows it.
+
+- The list only shows models your account can use. Each model has a one-line description of what it is for.
 - For Gemini, each model has a fixed reasoning level. So the reasoning level field is locked and follows the model you choose.
 
-In a 1:1 room, change the model and reasoning level with **Change** next to **Roles** on the right.
+In a 1:1 room, change the AI, model, and reasoning level with **Change** next to **Roles** on the right.
+
+## What the app asks before sending
+
+- **When the model has to change**: If the AI is not connected, the usage limit is reached, or the model is unavailable, the app shows the reason and the models you can use instead. It sends only after you choose one.
+- **When material goes to another company**: Before handing text made by one company's AI to another company's AI, the app shows who sends and who receives. It also asks before handing over the result of a command you approved. Selecting **Send** applies to that task only.
+- Select **Cancel** to stop without sending. Select **Retry** to be asked again.
 
 # Manage rooms
 

@@ -14,7 +14,7 @@ Because each AI notices different things. We had the AIs build a household budge
 
 ## Which model should I choose?
 
-At first, we recommend keeping the recommended settings. The most expensive models and high reasoning levels suit difficult tasks but use up your limits quickly. In the model list, each model has a one-line description of what it is for.
+At first, we recommend keeping the recommended settings. Top models and high reasoning levels suit difficult tasks but use up your limits quickly. In the model list, each model has a one-line description of what it is for.
 
 # Connection and login
 

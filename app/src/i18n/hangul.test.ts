@@ -12,7 +12,7 @@ const prompts: Record<string, readonly string[]> = {
   "ref.ts": ["said", "who", "refNotes"], // 모델 프롬프트에 인용하는 대화
   "reply.ts": ["withReply"], // 모델에 인용하는 답글
   "talk.ts": ["workNote", "pastFor"], // 모델에 넘기는 진행 상태와 앞선 대화
-  "team.ts": ["REPLY_RULE", "FILE_TOOL_RULE", "FACT_RULE", "SOURCE_RULE", "PERMISSION_RULE", "BLOCKED_RULE", "REPORT_RULE", "NEXT_RULE", "SOLO", "TEAM", "CODEX_RESULT", "CODEX_COMMAND_REMINDER", "WINDOWS_CODEX_REMINDER", "WINDOWS_AI", "WINDOWS_CARD_FORM", "WINDOWS_CARD_SCOPE", "WINDOWS_CARD", "WINDOWS_DIRECT", "windowsWorkRule", "INSTRUCTIONS", "instructionLanguageLine", "blockedNote", "changeNote", "PROMPTS"], // 역할 지시와 역할 간 전달
+  "team.ts": ["REPLY_RULE", "STRAY", "DELEGATES", "visibleLead", "DOC_RULE", "FILE_TOOL_RULE", "FACT_RULE", "SOURCE_RULE", "SPENT_RULE", "PERMISSION_RULE", "BLOCKED_RULE", "REPORT_RULE", "NEXT_RULE", "SOLO", "TEAM", "CODEX_RESULT", "CODEX_COMMAND_REMINDER", "WINDOWS_CODEX_REMINDER", "WINDOWS_AI", "WINDOWS_CARD_FORM", "WINDOWS_CARD_SCOPE", "WINDOWS_CARD", "WINDOWS_DIRECT", "windowsWorkRule", "INSTRUCTIONS", "instructionLanguageLine", "blockedNote", "lengthNote", "changeNote", "PROMPTS"], // 역할 지시와 역할 간 전달
   "terminal.ts": ["label", "termNote", "TERMINAL_RULE", "TERMINAL_REMINDER", "keysResult"], // 모델이 읽는 터미널 규칙과 보고
   "web.ts": ["formatPages"], // 모델에 참고 웹페이지를 붙일 때 쓰는 머리말
 };
@@ -38,6 +38,8 @@ const literals: Record<string, readonly string[]> = {
 };
 
 const parsers: Record<string, readonly string[]> = {
+  "recommend.ts": ["HINTS"], // 사용자의 한국어와 영어 말에서 작업을 판단하는 표현
+  "length.ts": ["asksLength", "counts"], // 글자 수를 정한 요청과 AI의 답에 적힌 글자 수
   "ref.ts": ["REF"], // 저장된 한국어 참조 키를 계속 읽는다.
   "team.ts": ["parseNext", "promisedHandoff"], // 기존 AI 출력의 추천·인계 판정
 };

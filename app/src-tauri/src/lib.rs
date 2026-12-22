@@ -974,6 +974,15 @@ async fn folder_state(folder: String) -> Vec<(String, u64, u64)> {
     tauri::async_runtime::spawn_blocking(move || absolute_folder(&folder).map(state::folder_state).unwrap_or_default()).await.unwrap_or_default()
 }
 
+/// 방 안의 글 파일 하나의 글자 수(공백 포함, 양 끝 공백 제외). 내용은 돌려주지 않는다.
+/// 폴더가 아니라 방 id를 받고, 셀 수 없는 파일(설정, 링크, 방 밖, 1MiB 초과, UTF-8 아님)은 null이다.
+#[tauri::command]
+async fn text_length(db: State<'_, store::Db>, room_id: String, path: String) -> Result<Option<usize>, String> {
+    let folder = store::room_folder(&db.0.lock().unwrap(), &room_id)?;
+    tauri::async_runtime::spawn_blocking(move || codex_patch::length(std::path::Path::new(&folder), &path))
+        .await.map_err(|e| e.to_string())
+}
+
 /// 붙여넣은 내용(경로가 없는 이미지 등)을 `첨부` 아래에 파일로 만든다.
 #[tauri::command]
 fn attach_save(folder: String, name: String, bytes: Vec<u8>) -> Result<String, String> {
@@ -1428,6 +1437,7 @@ pub fn run() {
             attach_save,
             utf8_fix,
             folder_state,
+            text_length,
             quit,
             e2e_window,
             base_folder,

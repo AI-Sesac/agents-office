@@ -11,7 +11,8 @@ export async function checkCodex(p, data, { inv, aiReady, setText, makeFast }) {
   await p.click('#new-room');
   await aiReady(p);
   await p.click('#new-mode-solo');
-  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="codex"]').click(), true)`);
+  // 마지막 하나는 끌 수 없으므로 쓸 것을 먼저 켠다.
+  await p.evaluate(`(() => { for (const on of [true, false]) document.querySelectorAll('.sheet .checks [data-ai]').forEach((el) => { if ((el.dataset.ai === 'codex') === on && el.checked !== on) el.click(); }); return true; })()`);
   await setText(p, '#new-topic', topic);
   await p.click('#new-create');
   await p.waitForFunction(`document.querySelector('#topic')?.textContent === '${topic}'`, 10000);

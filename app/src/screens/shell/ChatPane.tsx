@@ -12,13 +12,16 @@ import type { Message, Room } from "../../rooms";
 import type { Live, Problem, Talk } from "../../talk";
 import { type Draft, Composer, ChatMap, AiSays, JobList, QueueList, MessageRow, type RowHands } from "../chat/Chat";
 import { type Pane, Panes, Topic } from "../room/Room";
+import { Ask } from "../chat/Ask";
+import type { Catalog } from "../../models";
 import { Terminals } from "./lazy";
 
 export function ChatPane({
   pane, headWidth, loadFailed, loadRooms, rooms, setSheet, replayTour, room, live, terms, setPane, saveTopic, backend,
   askDelete, scroll, messages, byId, sample, hands, refsRows, refsTick, dayTick, busy, work, problem, who, code, onVerify,
-  talk, mapGo, dragging, setReply, setPull, drafts, pull, reply, loadTerms,
+  talk, mapGo, dragging, setReply, setPull, drafts, pull, reply, loadTerms, catalog,
 }: {
+  catalog: Catalog;
   pane: Pane;
   headWidth: number;
   loadFailed: boolean;
@@ -48,7 +51,7 @@ export function ChatPane({
   who: Ai | null | undefined;
   code: number | null | undefined;
   onVerify: () => void;
-  talk: Pick<Talk, "isBusy" | "retry" | "jobs" | "unjob" | "queue" | "sendNow" | "unqueue" | "next" | "say" | "stop">;
+  talk: Pick<Talk, "isBusy" | "approvals" | "answer" | "retry" | "jobs" | "unjob" | "queue" | "sendNow" | "unqueue" | "next" | "say" | "stop">;
   mapGo: (id: string) => void;
   dragging: boolean;
   setReply: (message: Message | null) => void;
@@ -60,6 +63,7 @@ export function ChatPane({
 }) {
   const t = useT();
   const { setLog, onScroll, onWheel, toEnd, followEnd, atEnd, spot, firstNewId, win, windowed, users } = scroll;
+  const asks = room && talk.approvals(room.id).map((ask) => <Ask key={ask.id} ask={ask} catalog={catalog} onAnswer={(value) => talk.answer(room.id, ask.id, value)} />);
   return (
       <main className="chat" data-pane={pane}
         data-head-wrap={headWidth <= HEAD.wrap || undefined}
@@ -128,6 +132,7 @@ export function ChatPane({
               )}
             </div>
             </div>
+            {asks}
             {!sample && dragging && <div className="drop" id="drop"><div><Glyph name="plus" size={40} /><b>{t.chat.drop}</b></div></div>}
             {talk.jobs(room.id).length > 0 && <JobList items={talk.jobs(room.id)} onDelete={(id) => void talk.unjob(room.id, id)} />}
             {talk.queue(room.id).length > 0 && <QueueList items={talk.queue(room.id)} onNow={(id) => { followEnd(); void talk.sendNow(room, id); }} onEdit={(id) => {
@@ -146,6 +151,7 @@ export function ChatPane({
             )}
             {pane !== "talk" && (
               <div className="part part-term" id="part-term">
+                {pane === "term" && asks}
                 <Suspense fallback={<div className="terms" />}>
                   <Terminals backend={backend} room={room} terms={terms} onChanged={loadTerms} />
                 </Suspense>

@@ -24,7 +24,8 @@ create table if not exists rooms (
   folder text not null,
   created_at text not null,
   kind text not null default 'normal',
-  mode text not null default 'team'   -- team(역할을 나눈 팀) | solo(AI 하나와 1:1)
+  mode text not null default 'team',  -- team(역할을 나눈 팀) | solo(AI 하나와 1:1)
+  choice text                         -- 추천 방식과 직접 지정한 항목(JSON). 비어 있으면 저장된 배정을 그대로 쓴다
 );
 create table if not exists room_ais (
   room_id text not null references rooms(id),
@@ -90,13 +91,14 @@ create table if not exists confirms (
   detail text not null,
   status text not null,
   result text,
-  created_at text not null, decided_at text
+  created_at text not null, decided_at text,
+  ai text
 );
 create index if not exists confirms_room on confirms(room_id);
 ";
 
 /// 저장 구조의 판. 구조를 바꾸면 올리고, 옛 판에서 올라오는 길을 `open`에 적는다.
-const VERSION: i64 = 14;
+const VERSION: i64 = 16;
 
 pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     let c = Connection::open(path).map_err(err)?;
@@ -179,6 +181,17 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
     if !has_kind {
         c.execute_batch("alter table rooms add column kind text not null default 'normal';").map_err(err)?;
     }
+    // 15판: 방마다의 추천 방식. 그때까지의 방은 비워 두어 저장된 배정, 모델, 추론 수준을 그대로 쓴다.
+    // 옛 판의 앱이 이 파일을 열어도 모르는 칸을 읽지 않으므로 그대로 돈다.
+    let has_choice = c.prepare("select 1 from pragma_table_info('rooms') where name = 'choice'").map_err(err)?.exists([]).map_err(err)?;
+    if !has_choice {
+        c.execute_batch("alter table rooms add column choice text;").map_err(err)?;
+    }
+    // 16판: 확인 카드를 쓴 AI. 그때까지의 카드는 비워 둔다(누가 썼는지 짐작하지 않는다). 옛 판의 앱은 이 칸을 읽지도 적지도 않는다.
+    let has_ai = c.prepare("select 1 from pragma_table_info('confirms') where name = 'ai'").map_err(err)?.exists([]).map_err(err)?;
+    if !has_ai {
+        c.execute_batch("alter table confirms add column ai text;").map_err(err)?;
+    }
     c.execute_batch("create unique index if not exists rooms_one_sample on rooms(kind) where kind = 'sample';").map_err(err)?;
     if version != VERSION {
         c.execute_batch(&format!("pragma user_version = {VERSION};")).map_err(err)?;
@@ -212,6 +225,35 @@ pub struct Room {
     mode: String,
     #[serde(default = "normal_kind")]
     kind: String,
+    /// 추천 방식과 직접 지정한 항목. 없으면 저장된 배정을 그대로 쓴다.
+    #[serde(default)]
+    choice: Option<Choice>,
+}
+
+/// 방의 추천 방식 (app/src/recommend.ts의 Choice).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Choice {
+    mode: String,
+    task: Option<String>,
+    seen: Option<String>,
+    fixed: BTreeMap<String, Vec<String>>,
+}
+
+const CHOICE_MODES: [&str; 4] = ["auto", "fast", "balanced", "best"];
+const CHOICE_TASKS: [&str; 18] = [
+    "general", "plan", "code", "dev", "bug", "data", "idea", "decision", "chat", "write", "strategy", "fix", "hard", "sort", "translate", "repeat", "tough", "saver",
+];
+
+/// 추천 방식이 아는 값으로만 되어 있는지 보고, 저장할 글로 바꾼다.
+fn choice_text(choice: Option<&Choice>) -> Result<Option<String>, String> {
+    let Some(c) = choice else { return Ok(None) };
+    let task = |t: &Option<String>| t.as_deref().is_none_or(|t| CHOICE_TASKS.contains(&t));
+    let fixed = c.fixed.iter().all(|(role, items)| ROLES.contains(&role.as_str()) && items.iter().all(|i| ["ai", "model", "level"].contains(&i.as_str())));
+    if !CHOICE_MODES.contains(&c.mode.as_str()) || !task(&c.task) || !task(&c.seen) || !fixed {
+        return Err("bad_choice".into());
+    }
+    serde_json::to_string(c).map(Some).map_err(err)
 }
 
 fn normal_kind() -> String {
@@ -253,12 +295,15 @@ pub struct Message {
 
 #[tauri::command]
 pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
-    let c = db.0.lock().unwrap();
+    list_rooms(&db.0.lock().unwrap())
+}
+
+fn list_rooms(c: &Connection) -> Result<Vec<Room>, String> {
     let mut st = c
         .prepare(
             "select id, topic, folder, created_at,
                (select body from messages m where m.room_id = r.id order by seq desc limit 1),
-               mode, kind
+               mode, kind, choice
              from rooms r
              -- 최근에 말한 방이 위. 말이 없는 방은 만든 때로 친다.
              order by coalesce((select created_at from messages m where m.room_id = r.id order by seq desc limit 1), r.created_at) desc, r.rowid desc",
@@ -278,6 +323,8 @@ pub fn room_list(db: State<Db>) -> Result<Vec<Room>, String> {
                 last: r.get(4)?,
                 mode: r.get(5)?,
                 kind: r.get(6)?,
+                // 읽을 수 없는 값(더 새 판의 앱이 쓴 것)이면 저장된 배정을 그대로 쓴다.
+                choice: r.get::<_, Option<String>>(7)?.and_then(|t| serde_json::from_str(&t).ok()),
             })
         })
         .map_err(err)?
@@ -391,16 +438,17 @@ pub fn room_create(db: State<Db>, room: Room) -> Result<(), String> {
         return Err("empty_topic".into());
     }
     check_team(&room.ais, &room.roles, &room.levels)?;
-    // 1:1 방은 AI가 하나다.
-    if !(room.mode == "team" || (room.mode == "solo" && room.ais.len() == 1)) {
+    // 1:1 방은 AI가 하나다. 추천 방식이 있으면 ais는 쓰도록 허용한 AI이고, 답하는 것은 팀장 자리의 하나다.
+    if !(room.mode == "team" || (room.mode == "solo" && (room.ais.len() == 1 || room.choice.is_some()))) {
         return Err("bad_mode".into());
     }
+    let choice = choice_text(room.choice.as_ref())?;
     std::fs::create_dir_all(&room.folder).map_err(|e| format!("folder_failed:{e}"))?;
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(err)?;
     tx.execute(
-        "insert into rooms(id, topic, folder, created_at, mode) values (?1, ?2, ?3, ?4, ?5)",
-        params![room.id, room.topic.trim(), room.folder, room.created_at, room.mode],
+        "insert into rooms(id, topic, folder, created_at, mode, choice) values (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![room.id, room.topic.trim(), room.folder, room.created_at, room.mode, choice],
     )
     .map_err(err)?;
     for ai in &room.ais {
@@ -446,8 +494,9 @@ pub fn room_to_team(
     roles: BTreeMap<String, String>,
     levels: BTreeMap<String, String>,
     models: Option<BTreeMap<String, Option<String>>>,
+    choice: Option<Choice>,
 ) -> Result<(), String> {
-    to_team(&mut db.0.lock().unwrap(), &id, &ais, &roles, &levels, &models.unwrap_or_default())
+    to_team(&mut db.0.lock().unwrap(), &id, &ais, &roles, &levels, &models.unwrap_or_default(), choice.as_ref())
 }
 
 fn to_team(
@@ -457,6 +506,7 @@ fn to_team(
     roles: &BTreeMap<String, String>,
     levels: &BTreeMap<String, String>,
     models: &BTreeMap<String, Option<String>>,
+    choice: Option<&Choice>,
 ) -> Result<(), String> {
     let tx = c.transaction().map_err(err)?;
     normal_room_folder(&tx, id)?;
@@ -466,7 +516,7 @@ fn to_team(
     }
     check_team(ais, roles, levels)?;
     tx.execute("delete from sessions where room_id = ?1", [id]).map_err(err)?;
-    write_team(&tx, id, ais, roles, levels, models)?;
+    write_team(&tx, id, ais, roles, levels, models, choice)?;
     tx.commit().map_err(err)
 }
 
@@ -492,14 +542,25 @@ pub fn room_team_set(
     roles: BTreeMap<String, String>,
     levels: BTreeMap<String, String>,
     models: Option<BTreeMap<String, Option<String>>>,
+    choice: Option<Choice>,
 ) -> Result<(), String> {
-    let models = models.unwrap_or_default();
-    let mut c = db.0.lock().unwrap();
+    set_team(&mut db.0.lock().unwrap(), &room_id, &ais, &roles, &levels, &models.unwrap_or_default(), choice.as_ref())
+}
+
+fn set_team(
+    c: &mut Connection,
+    room_id: &str,
+    ais: &[String],
+    roles: &BTreeMap<String, String>,
+    levels: &BTreeMap<String, String>,
+    models: &BTreeMap<String, Option<String>>,
+    choice: Option<&Choice>,
+) -> Result<(), String> {
     let tx = c.transaction().map_err(err)?;
-    let folder = normal_room_folder(&tx, &room_id)?;
-    check_team(&ais, &roles, &levels)?;
+    let folder = normal_room_folder(&tx, room_id)?;
+    check_team(ais, roles, levels)?;
     folder.ok_or_else(|| "no_room".to_string())?;
-    write_team(&tx, &room_id, &ais, &roles, &levels, &models)?;
+    write_team(&tx, room_id, ais, roles, levels, models, choice)?;
     tx.commit().map_err(err)
 }
 
@@ -510,7 +571,9 @@ fn write_team(
     roles: &BTreeMap<String, String>,
     levels: &BTreeMap<String, String>,
     models: &BTreeMap<String, Option<String>>,
+    choice: Option<&Choice>,
 ) -> Result<(), String> {
+    tx.execute("update rooms set choice = ?2 where id = ?1", params![room_id, choice_text(choice)?]).map_err(err)?;
     tx.execute("delete from room_ais where room_id = ?1", [room_id]).map_err(err)?;
     for ai in ais {
         tx.execute("insert into room_ais(room_id, ai) values (?1, ?2)", params![room_id, ai]).map_err(err)?;
@@ -858,6 +921,9 @@ pub struct Confirm {
     pub created_at: String,
     #[serde(default)]
     pub decided_at: Option<String>,
+    /// 카드를 쓴 AI. 16판 전에 만든 카드는 비어 있다.
+    #[serde(default)]
+    pub ai: Option<String>,
 }
 
 const KINDS: [&str; 11] = ["delete", "export", "install", "uninstall", "publish", "pay", "run", "start", "plan", "halt", "browse"];
@@ -873,9 +939,10 @@ fn confirm_row(r: &rusqlite::Row) -> rusqlite::Result<Confirm> {
         result: r.get(6)?,
         created_at: r.get(7)?,
         decided_at: r.get(8)?,
+        ai: r.get(9)?,
     })
 }
-const CONFIRM_COLS: &str = "id, room_id, kind, summary, detail, status, result, created_at, decided_at";
+const CONFIRM_COLS: &str = "id, room_id, kind, summary, detail, status, result, created_at, decided_at, ai";
 
 pub fn confirm_get(c: &Connection, id: &str) -> Result<Confirm, String> {
     c.query_row(&format!("select {CONFIRM_COLS} from confirms where id = ?1"), [id], confirm_row).optional().map_err(err)?.ok_or_else(|| "no_confirm".to_string())
@@ -884,13 +951,16 @@ pub fn confirm_get(c: &Connection, id: &str) -> Result<Confirm, String> {
 /// 카드를 만든다. 항상 대기(pending)로 시작한다. 보낸 쪽이 상태를 정할 수 없다.
 #[tauri::command]
 pub fn confirm_add(db: State<Db>, confirm: Confirm) -> Result<(), String> {
+    add_confirm(&db.0.lock().unwrap(), confirm)
+}
+
+fn add_confirm(c: &Connection, confirm: Confirm) -> Result<(), String> {
     if !KINDS.contains(&confirm.kind.as_str()) {
         return Err("bad_kind".into());
     }
     if confirm.summary.trim().is_empty() || confirm.detail.trim().is_empty() {
         return Err("empty_confirm".into());
     }
-    let c = db.0.lock().unwrap();
     // 이미 실행을 마친 일을 묻던 옛 카드는 닫는다. 목록에서는 이미 빠져 있다. 열어 두면 아래에서 새 물음을 막는다.
     c.execute(
         "update confirms set status = 'done', result = '같은 일이 이미 실행됨' where room_id = ?1 and kind = ?2 and detail = ?3 and status in ('pending', 'later')
@@ -908,8 +978,8 @@ pub fn confirm_add(db: State<Db>, confirm: Confirm) -> Result<(), String> {
         return Ok(());
     }
     c.execute(
-        "insert into confirms(id, room_id, kind, summary, detail, status, created_at) values (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
-        params![confirm.id, confirm.room_id, confirm.kind, confirm.summary.trim(), confirm.detail.trim(), confirm.created_at],
+        "insert into confirms(id, room_id, kind, summary, detail, status, created_at, ai) values (?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7)",
+        params![confirm.id, confirm.room_id, confirm.kind, confirm.summary.trim(), confirm.detail.trim(), confirm.created_at, confirm.ai],
     )
     .map(|_| ())
     .map_err(err)
@@ -1001,6 +1071,85 @@ pub fn room_folder(c: &Connection, room_id: &str) -> Result<String, String> {
 mod tests {
     use super::*;
 
+    fn choice(mode: &str) -> Choice {
+        Choice { mode: mode.into(), task: Some("code".into()), seen: None, fixed: BTreeMap::from([("build".into(), vec!["ai".into(), "model".into()])]) }
+    }
+
+    #[test]
+    fn choice_round_trips_and_older_rooms_have_none() {
+        let mut c = open(":memory:".as_ref()).unwrap();
+        c.execute_batch(
+            "insert into rooms(id, topic, folder, created_at) values ('r', 't', '/tmp/r', '');
+             insert into room_ais values ('r', 'claude');",
+        ).unwrap();
+        for role in ROLES {
+            c.execute("insert into room_roles values ('r', ?1, 'claude', 'low', null)", [role]).unwrap();
+        }
+        assert_eq!(list_rooms(&c).unwrap()[0].choice, None);
+        let team = |c: &Connection| {
+            let r = list_rooms(c).unwrap().remove(0);
+            (r.ais, r.roles, r.levels, r.models)
+        };
+        let (ais, roles, levels, models) = team(&c);
+        let write = |c: &mut Connection, choice: Option<&Choice>| {
+            let tx = c.transaction().unwrap();
+            write_team(&tx, "r", &ais, &roles, &levels, &models, choice)?;
+            tx.commit().map_err(err)
+        };
+        write(&mut c, Some(&choice("best"))).unwrap();
+        assert_eq!(list_rooms(&c).unwrap()[0].choice, Some(choice("best")));
+        assert_eq!(team(&c), (ais.clone(), roles.clone(), levels.clone(), models.clone()));
+        let mut bad = choice("best");
+        bad.fixed.insert("lead".into(), vec!["price".into()]);
+        assert_eq!(write(&mut c, Some(&bad)).unwrap_err(), "bad_choice");
+        assert_eq!(list_rooms(&c).unwrap()[0].choice, Some(choice("best")));
+        // 화면이 보내는 모양 그대로 읽는다.
+        let sent: Choice = serde_json::from_str(r#"{"mode":"best","task":"code","seen":null,"fixed":{"build":["ai","model"]}}"#).unwrap();
+        assert_eq!(sent, choice("best"));
+        // 더 새 판이 쓴 모르는 값은 없는 것으로 읽는다.
+        c.execute("update rooms set choice = '{\"mode\":1}'", []).unwrap();
+        assert_eq!(list_rooms(&c).unwrap()[0].choice, None);
+        write(&mut c, None).unwrap();
+        assert_eq!(c.query_row("select choice from rooms", [], |r| r.get::<_, Option<String>>(0)).unwrap(), None);
+    }
+
+    #[test]
+    fn set_team_rejects_bad_team_without_touching_room() {
+        let mut c = open(":memory:".as_ref()).unwrap();
+        c.execute_batch(
+            "insert into rooms(id, topic, folder, created_at) values ('r', 't', '/tmp/r', '');
+             insert into room_ais values ('r', 'claude'), ('r', 'codex');
+             insert into sessions(room_id, ai, role, session_id) values ('r', 'claude', 'lead', 'old');",
+        ).unwrap();
+        for role in ROLES {
+            c.execute("insert into room_roles values ('r', ?1, 'claude', 'low', 'old-model')", [role]).unwrap();
+        }
+        let state = |c: &Connection| {
+            let r = list_rooms(c).unwrap().remove(0);
+            let session: Option<String> = c.query_row("select session_id from sessions", [], |r| r.get(0)).optional().unwrap();
+            (r.ais, r.roles, r.levels, r.models, r.choice, session)
+        };
+        let before = state(&c);
+        let ais = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let all = |value: &str| ROLES.into_iter().map(|role| (role.to_string(), value.to_string())).collect::<BTreeMap<_, _>>();
+        let none = BTreeMap::new();
+        for (on, roles, levels, mode, error) in [
+            (ais(&[]), all("codex"), all("high"), "auto", "no_ai"),
+            (ais(&["claude"]), all("codex"), all("high"), "auto", "bad_roles"),
+            (ais(&["codex"]), none.clone(), all("high"), "auto", "bad_roles"),
+            (ais(&["codex"]), all("codex"), all("ultra"), "auto", "bad_levels"),
+            (ais(&["codex"]), all("codex"), all("high"), "strong", "bad_choice"),
+            (ais(&["codex", "codex"]), all("codex"), all("high"), "auto", "UNIQUE constraint failed"),
+        ] {
+            let got = set_team(&mut c, "r", &on, &roles, &levels, &BTreeMap::new(), Some(&choice(mode))).unwrap_err();
+            assert!(got.contains(error), "{got} / {error}");
+            assert_eq!(state(&c), before);
+        }
+        assert_eq!(set_team(&mut c, "none", &ais(&["codex"]), &all("codex"), &all("high"), &BTreeMap::new(), None).unwrap_err(), "no_room");
+        set_team(&mut c, "r", &ais(&["codex"]), &all("codex"), &all("high"), &BTreeMap::new(), None).unwrap();
+        assert_eq!(state(&c).5, None);
+    }
+
     #[test]
     fn to_team_rolls_back_failed_team_write_and_can_retry() {
         let mut c = open(":memory:".as_ref()).unwrap();
@@ -1024,19 +1173,23 @@ mod tests {
         let models = ROLES.into_iter().map(|role| (role.into(), Some("new-model".into()))).collect();
         let state = |c: &Connection| {
             c.query_row(
-                "select mode, (select session_id from sessions), (select ai from room_ais),
+                "select mode || coalesce(':' || json_extract(choice, '$.mode'), ''), (select session_id from sessions), (select ai from room_ais),
                         (select count(*) from room_roles where ai = 'claude' and level = 'low' and model = 'old-model'),
                         (select count(*) from room_roles where ai = 'codex' and level = 'high' and model = 'new-model')
                  from rooms where id = 'r'", [],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?)),
             ).unwrap()
         };
-        assert!(to_team(&mut c, "r", &ais, &roles, &levels, &models).unwrap_err().contains("team write failed"));
+        let choice = choice("auto");
+        assert!(to_team(&mut c, "r", &ais, &roles, &levels, &models, Some(&choice)).unwrap_err().contains("team write failed"));
         assert_eq!(state(&c), ("solo".into(), Some("old".into()), "claude".into(), 4, 0));
 
         c.execute_batch("drop trigger fail_team_write").unwrap();
-        to_team(&mut c, "r", &ais, &roles, &levels, &models).unwrap();
-        assert_eq!(state(&c), ("team".into(), None, "codex".into(), 0, 4));
+        // 모르는 추천 방식도 아무것도 바꾸지 않고 거절한다.
+        assert_eq!(to_team(&mut c, "r", &ais, &roles, &levels, &models, Some(&self::choice("strong"))).unwrap_err(), "bad_choice");
+        assert_eq!(state(&c), ("solo".into(), Some("old".into()), "claude".into(), 4, 0));
+        to_team(&mut c, "r", &ais, &roles, &levels, &models, Some(&choice)).unwrap();
+        assert_eq!(state(&c), ("team:auto".into(), None, "codex".into(), 0, 4));
     }
 
     #[test]
@@ -1056,7 +1209,7 @@ mod tests {
         assert_eq!(c.pragma_query_value(None, "journal_mode", |r| r.get::<_, String>(0)).unwrap(), "wal");
         for (pragma, expected) in [
             ("foreign_keys", 1), ("synchronous", 1), ("busy_timeout", 5000),
-            ("cache_size", -16000), ("temp_store", 2), ("user_version", 14),
+            ("cache_size", -16000), ("temp_store", 2), ("user_version", VERSION),
         ] {
             assert_eq!(c.pragma_query_value(None, pragma, |r| r.get::<_, i64>(0)).unwrap(), expected, "{pragma}");
         }
@@ -1163,8 +1316,52 @@ mod tests {
             ).unwrap();
         }
         let c = open(&path).unwrap();
-        assert_eq!(c.query_row("pragma user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 14);
+        assert_eq!(c.query_row("pragma user_version", [], |r| r.get::<_, i64>(0)).unwrap(), VERSION);
         assert_eq!(c.query_row("select count(*) from rooms where kind = 'normal'", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+        // 15판: 예전 방의 추천 방식은 비어 있다. 저장된 배정을 그대로 쓴다.
+        assert_eq!(c.query_row("select count(*) from rooms where choice is null", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+        drop(c);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// 15판의 자료를 열면 카드에 쓴 AI의 칸이 더해진다. 옛 카드는 비어 있고, 방의 배정과 추천 방식, 카드의 상태는 그대로다.
+    #[test]
+    fn older_confirms_keep_unknown_author() {
+        let path = std::env::temp_dir().join(format!("office-confirm-author-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let old_insert = "insert into confirms(id, room_id, kind, summary, detail, status, created_at) values";
+        {
+            let c = open(&path).unwrap();
+            c.execute_batch(&format!(
+                "alter table confirms drop column ai;
+                 insert into rooms(id, topic, folder, created_at, choice) values ('r', '방', '/tmp/r', '2026-12-20', '{{\"mode\":\"auto\"}}');
+                 insert into room_roles(room_id, role, ai, level) values ('r', 'lead', 'codex', 'high');
+                 {old_insert} ('old', 'r', 'run', '돌릴까요?', 'npm test', 'later', '2026-12-20');
+                 pragma user_version = 15;"
+            )).unwrap();
+        }
+        // 두 번 열어도 같다.
+        drop(open(&path).unwrap());
+        let c = open(&path).unwrap();
+        assert_eq!(c.query_row("pragma user_version", [], |r| r.get::<_, i64>(0)).unwrap(), VERSION);
+        let old = confirm_get(&c, "old").unwrap();
+        assert_eq!((old.status.as_str(), old.detail.as_str(), old.ai), ("later", "npm test", None));
+        assert_eq!(c.query_row("select choice from rooms", [], |r| r.get::<_, String>(0)).unwrap(), "{\"mode\":\"auto\"}");
+        assert_eq!(c.query_row("select ai from room_roles where role = 'lead'", [], |r| r.get::<_, String>(0)).unwrap(), "codex");
+        // 화면이 보낸 카드는 쓴 AI와 함께 남고, 다시 켜도 읽힌다. 쓴 AI가 없는 카드도 받는다.
+        let card = |json: &str| serde_json::from_str::<Confirm>(json).unwrap();
+        add_confirm(&c, card(r#"{"id":"new","roomId":"r","kind":"run","summary":"돌릴까요?","detail":"make","createdAt":"2026-12-23","ai":"codex"}"#)).unwrap();
+        add_confirm(&c, card(r#"{"id":"none","roomId":"r","kind":"run","summary":"돌릴까요?","detail":"make all","createdAt":"2026-12-23"}"#)).unwrap();
+        // 같은 일을 다른 AI가 또 물어도 남는 카드는 먼저 쓴 것이다.
+        add_confirm(&c, card(r#"{"id":"again","roomId":"r","kind":"run","summary":"또?","detail":"make","createdAt":"2026-12-23","ai":"claude"}"#)).unwrap();
+        drop(c);
+        let c = open(&path).unwrap();
+        assert_eq!(confirm_get(&c, "new").unwrap().ai.as_deref(), Some("codex"));
+        assert_eq!(confirm_get(&c, "none").unwrap().ai, None);
+        assert!(confirm_get(&c, "again").is_err());
+        // 옛 판의 앱처럼 이 칸을 모르고 적어도 받는다.
+        c.execute(&format!("{old_insert} ('back', 'r', 'run', '돌릴까요?', 'ls', 'pending', '2026-12-23')"), []).unwrap();
+        assert_eq!(confirm_get(&c, "back").unwrap().ai, None);
         drop(c);
         std::fs::remove_file(path).unwrap();
     }

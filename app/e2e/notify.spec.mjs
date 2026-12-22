@@ -1,4 +1,4 @@
-import { test, expect, inv, keep, setText, createRoom, aiReady, openSections } from './fixtures.mjs';
+import { test, expect, inv, keep, setText, createRoom, aiReady, openSections, onlyAis } from './fixtures.mjs';
 
 // 실제 창의 포커스 대신 hasFocus의 반환값을 고정한다. 답은 fake-slow/claude가 보낸다.
 const key = 'office.notify';
@@ -41,7 +41,7 @@ const create = async (p, label, solo = false) => {
     await p.click('#new-room');
     await aiReady(p);
     await p.click('#new-mode-solo');
-    await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
+    await onlyAis(p, ['claude']);
     await setText(p, '#new-topic', topic);
     await p.click('#new-create');
     await expect(p.locator('#topic')).toHaveText(topic);

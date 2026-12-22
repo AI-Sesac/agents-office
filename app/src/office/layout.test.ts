@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { recommendLevels, recommendRoles, type Ai, type Role } from "../roles";
+import { type Ai, type Role } from "../roles";
+import { oldLevels, oldRoles } from "../testkit";
 import type { Room } from "../rooms";
 import { LOOKS, SEAT_GAP, STATE_NAME, lookOf, seatsOf, spokeAfterUser, statesOf } from "./layout";
 
-const room = (id: string, ais: Ai[]): Room => ({ id, topic: `방 ${id}`, folder: `/b/${id}`, createdAt: "t", ais, roles: recommendRoles(ais), levels: recommendLevels(), last: null });
+const room = (id: string, ais: Ai[]): Room => ({ id, topic: `방 ${id}`, folder: `/b/${id}`, createdAt: "t", ais, roles: oldRoles(ais), levels: oldLevels(), last: null });
 
 describe("오피스의 자리", () => {
   it("역할마다 책상 하나. AI가 하나뿐이어도 네 자리다", () => {

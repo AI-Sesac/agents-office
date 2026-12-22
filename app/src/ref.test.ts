@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { memoryBackend } from "./backend";
 import { msgRef, parseRefs, refNotes, roomRef, splitRefs } from "./ref";
-import { recommendLevels, recommendRoles } from "./roles";
+import { oldLevels, oldRoles } from "./testkit";
 import type { Room } from "./rooms";
 
-const room = (id: string, topic: string): Room => ({ id, topic, folder: `/b/${topic}`, createdAt: "t", ais: ["claude"], roles: recommendRoles(["claude"]), levels: recommendLevels(), last: null });
+const room = (id: string, topic: string): Room => ({ id, topic, folder: `/b/${topic}`, createdAt: "t", ais: ["claude"], roles: oldRoles(["claude"]), levels: oldLevels(), last: null });
 const A = "aaaaaaaa-0000-4000-8000-000000000000";
 const B = "bbbbbbbb-0000-4000-8000-000000000000";
 const M = "12345678-0000-4000-8000-000000000000";

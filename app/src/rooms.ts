@@ -1,3 +1,4 @@
+import type { Choice } from "./recommend";
 import type { Ai, Levels, Models, Roles } from "./roles";
 
 export type Room = {
@@ -9,8 +10,10 @@ export type Room = {
   roles: Roles;
   /** 역할마다의 추론 수준. */
   levels: Levels;
-  /** 역할마다 사용자가 직접 고른 모델. 없으면 앱의 추천을 쓴다. */
+  /** 역할마다의 모델. */
   models?: Models;
+  /** 추천 방식과 직접 지정한 항목. 없으면 추천을 고르기 전부터 있던 방이라 저장된 배정을 그대로 쓴다. */
+  choice?: Choice | null;
   /** 마지막 말. 방 목록의 둘째 줄. */
   last?: string | null;
   kind?: "normal" | "sample";

@@ -1,7 +1,7 @@
 // 구독을 쓰는 별도 시험. e2e/run.sh codex-browser.spec.mjs
 import { randomInt } from 'node:crypto';
 import { createServer } from 'node:http';
-import { test, expect, inv, aiReady, setText, makeFast, DATA } from './fixtures.mjs';
+import { test, expect, inv, aiReady, setText, makeFast, DATA, onlyAis } from './fixtures.mjs';
 
 test('코덱스가 전용 탭에서 한 번 신청하고 이어지는 말로 상세 화면을 연다', async ({ tauriPage: p }) => {
   test.setTimeout(300000);
@@ -33,7 +33,7 @@ test('코덱스가 전용 탭에서 한 번 신청하고 이어지는 말로 상
     await p.click('#new-room');
     await aiReady(p);
     await p.click('#new-mode-solo');
-    await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="codex"]').click(), true)`);
+    await onlyAis(p, ['codex']);
     await setText(p, '#new-topic', topic);
     await p.click('#new-create');
     await expect(p.locator('#topic')).toHaveText(topic);

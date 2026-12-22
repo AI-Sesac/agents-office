@@ -13,7 +13,8 @@ import { useUpdater } from "./hooks/useUpdater";
 import { useWidth } from "./hooks/useWidth";
 import { checkCliVersion, savedCliStartup, type CliVersion } from "./cliUpdate";
 import type { Backend } from "./backend";
-import { AIS, recommendLevels, type Ai, type Team } from "./roles";
+import { newChoice, newTeam, type Known } from "./recommend";
+import { AIS, type Ai, type Team } from "./roles";
 import type { Message } from "./rooms";
 import { msgRef, parseRefs, splitRefs } from "./ref";
 import { snippet, speaker } from "./reply";
@@ -117,8 +118,11 @@ export default function App({ backend }: { backend: Backend }) {
   const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }); };
 
   const { messages, setMessages, talkUsage, setTalkUsage, reply, setReply, cards, setCards, terms, loadTermsFor, loadTerms, foreignRefs, refMsg, clearRefs, lastWaiting } = useRoomData(backend, { currentId, current });
+  // 로그인 실패로 끝난 AI는 checked로 다시 띄워 본다. 다른 곳에서 로그인했을 수 있다.
+  const known = useRef<Known>({});
+  known.current = { statuses: checked, usage };
   const { talk, forgetLive, busyOf, running, done } = useTalk(backend, {
-    redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow, markGeminiVerify,
+    redraw, rooms, setRooms, currentId, setCurrentId, current, reloadCatalog, catalogNow, known, markGeminiVerify,
     sink: { setMessages, setCards, setTalkUsage, loadTermsFor },
   });
   const saveTeam = async (team: Team) => {
@@ -289,7 +293,7 @@ export default function App({ backend }: { backend: Backend }) {
             backend={backend} askDelete={askDelete} scroll={scroll} messages={messages} byId={byId} sample={sample}
             hands={rowActions} refsRows={refsRows} refsTick={refsTick} dayTick={dayTick} busy={busy} work={work} problem={problem}
             who={who} code={code} onVerify={() => openAiSetup("gemini")} talk={talk} mapGo={mapGo} dragging={dragging} setReply={setReply} setPull={setRefill}
-            drafts={drafts} pull={refill} reply={reply} loadTerms={loadTerms}
+            drafts={drafts} pull={refill} reply={reply} loadTerms={loadTerms} catalog={catalog}
           />
 
           <InfoPane
@@ -334,9 +338,10 @@ export default function App({ backend }: { backend: Backend }) {
         />
       )}
       {sheet === "toteam" && editRoom && (
-        // 1:1 방을 팀으로 키운다. 역할을 정해 저장해야 바뀐다. 추론 수준과 모델은 팀의 추천에서 시작한다.
+        // 1:1 방을 팀으로 키운다. 역할을 정해 저장해야 바뀐다. 팀의 추천에서 시작한다. 1:1에서 직접 지정한 것은 옮기지 않는다.
         <RoleSheet
-          room={{ ...editRoom, levels: recommendLevels(), models: {} }}
+          fresh
+          room={{ ...editRoom, ...newTeam(editRoom.ais, newChoice(editRoom.choice?.mode)) }}
           statuses={statuses}
           catalog={catalog}
           onClose={closeSheet}

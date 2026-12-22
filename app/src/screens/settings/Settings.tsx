@@ -14,9 +14,10 @@ import { MOD_KEY } from "../../platform";
 import { savedNotify, saveNotify, TEST_NOTICE } from "../../notify";
 import { saveAuto, savedAuto, type AutoCheck } from "../../update";
 import { SIZE_EVENT, SIZE_STEPS, THEME_IDS, savedSize, sizeScale, stepSize, type SizeId, type ThemeMode } from "../../theme";
-import { alertLabel, allowLabel, groupAllows, hookDetail, hookLabel, type HookAi, type HooksPending, parseRoomMode, ROOM_MODE_KEY, SETTINGS_TABS } from "../../settings";
+import { alertLabel, allowLabel, groupAllows, hookDetail, hookLabel, type HookAi, type HooksPending, parseRoomMode, parseRoomPick, ROOM_MODE_KEY, ROOM_PICK_KEY, SETTINGS_TABS } from "../../settings";
 import { RefreshButton } from "../../components/RefreshButton";
 import { saveCliStartup, savedCliStartup } from "../../cliUpdate";
+import { ModeButtons } from "../../components/PickBar";
 import { Switch } from "../../components/Switch";
 import { Veil } from "../../components/Veil";
 import { CloseButton } from "../../components/CloseButton";
@@ -28,6 +29,7 @@ function RoomSettings({ backend }: { backend: Backend }) {
   const { settings: t, common } = useT();
   const [folder, setFolder] = useState<{ path: string; defaultPath: string } | null>(null);
   const [roomMode, setRoomMode] = useState(() => parseRoomMode(localStorage.getItem(ROOM_MODE_KEY)));
+  const [roomPick, setRoomPick] = useState(() => parseRoomPick(localStorage.getItem(ROOM_PICK_KEY)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<SettingsError | "">("");
   useEffect(() => {
@@ -60,6 +62,11 @@ function RoomSettings({ backend }: { backend: Backend }) {
     else localStorage.setItem(ROOM_MODE_KEY, next);
     setRoomMode(next);
   }
+  function pickDefault(next: typeof roomPick) {
+    if (next === "auto") localStorage.removeItem(ROOM_PICK_KEY);
+    else localStorage.setItem(ROOM_PICK_KEY, next);
+    setRoomPick(next);
+  }
 
   return (
     <>
@@ -80,6 +87,11 @@ function RoomSettings({ backend }: { backend: Backend }) {
           <button type="button" id="settings-mode-team" aria-pressed={roomMode === "team"} onClick={() => pickMode("team")}>{common.team}</button>
           <button type="button" id="settings-mode-solo" aria-pressed={roomMode === "solo"} onClick={() => pickMode("solo")}>{t.solo}</button>
         </div>
+      </section>
+      <section>
+        <h3 id="settings-pick-label">{t.roomPick}</h3>
+        <p className="settings-desc">{t.roomPickDesc}</p>
+        <ModeButtons id="settings-pick" label="settings-pick-label" mode={roomPick} onPick={pickDefault} />
       </section>
     </>
   );

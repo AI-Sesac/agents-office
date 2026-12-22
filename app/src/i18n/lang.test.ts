@@ -97,9 +97,10 @@ const samples: Record<string, unknown[]> = {
   seconds: [8], minutes: [1], hours: [5], days: [2], resetAfter: ["1 min"],
   retry: ["Network", "1/3"], working: ["Claude"], cards: [2], otherRooms: [2], usage: ["Claude"],
   previous: ["Opus"], legacy: ["Luna"], default: ["High"],
-  modelFallback: ["Opus", "Sonnet"], ruleLink: ["AGENTS.md", "CLAUDE.md"],
+  holds: ["Claude", "Lead"], offline: ["Claude"], off: ["Opus"], list: ["Claude"], model: ["Opus"], limit: ["Opus"], level: ["Opus", "Max"],
+  ruleLink: ["AGENTS.md", "CLAUDE.md"],
   ruleSame: ["AGENTS.md", "CLAUDE.md"], ruleCopy: ["AGENTS.md", "CLAUDE.md"],
-  browserQuestion: ["example.com"], startedTerminal: [1], commandTimeout: [10],
+  handedOff: ["Build"], savedLength: [75], savedLengthFix: [75], browserQuestion: ["example.com"], startedTerminal: [1], commandTimeout: [10],
   title: ["0.1.26"], detail: [2],
 };
 

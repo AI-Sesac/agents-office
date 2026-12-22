@@ -47,18 +47,29 @@ const FACT_RULE = "자료를 바탕으로 글을 쓸 때 일시, 장소, 금액,
 /** 사용자가 말로 알려 준 환급이 메모에 없다고 검토가 fix를 내고, 만들기가 원본 메모까지 고친 일이 있었다(2026-12-23). */
 const SOURCE_RULE = "사용자가 처음이나 이어진 요청에서 새로 알려 준 사실은 원자료에 없어도 원자료와 같은 근거다. 원자료는 사용자가 원자료를 고치라고 분명히 말했을 때만 고친다.";
 
+/** 1:1, 만들기, 검토. 맞게 뺀 부분 환불을 빼지 말라고 검토가 fix를 낸 일이 있었다(2026-12-23). */
+const SPENT_RULE = "실제 쓴 금액을 구할 때는 결제한 돈과 취소되거나 돌려받은 돈을 구분한다. 전액 취소된 결제는 넣지 않고, 일부만 환불받았으면 돌려받은 만큼만 뺀다. 사용자가 다른 기준을 말했으면 그것을 따른다. 수치가 틀렸다고 하기 전에 원자료와 요청의 기준으로 다시 계산한다.";
+
 /** 고객 답장이 사과를 거듭하며 길어지던 것을 줄인다. 줄여도 답과 조건은 남긴다(2026-12-23). */
-const REPLY_RULE = "고객 답장은 질문에 바로 답하고 짧게 쓴다. 사과가 필요하면 한 번만 한다. 분량을 줄여도 고객이 물은 것에 대한 답과 확답할 수 없다는 것 같은 중요한 조건은 빼지 않는다.";
+const REPLY_RULE = "고객 답장은 질문에 바로 답하고 짧게 쓴다. 사과가 필요하면 글 전체에서 한 번만 하고 끝인사에서 다시 사과하지 않는다. 사용자가 사과를 어떻게 하라고 분명히 말했으면 그 말을 따른다. 분량을 줄여도 고객이 물은 것에 대한 답과 확답할 수 없다는 것 같은 중요한 조건은 빼지 않는다.";
+
+/**
+ * 1:1과 만들기. 할 일만 추리라는 요청에 "경품 추첨은 제외했습니다"를 본문에 적어 다음 요청에서 검토와 재작업이 한 번씩 더 돌았고,
+ * 값 두 개를 따로 고치느라 도구를 두 번 불렀다(2026-12-23).
+ */
+const DOC_RULE = "문서에는 요청한 내용만 쓴다. 제외한 것과 그 까닭, 작업 설명은 사용자가 적어 달라고 한 것이 아니면 문서에 넣지 않고, 알릴 필요가 있을 때만 답에 적는다. 문서를 고칠 때는 사용자가 지정한 부분과 그에 따라 달라지는 합계 같은 값만 바꾸고, 사용자가 덧붙이거나 고친 것을 포함해 나머지는 그대로 둔다. 짧은 문서에서 여러 값을 고치면 가능하면 지금 파일에서 그 값들이 든 부분을 묶어 한 번에 고친다.";
 
 /** 만들기와 검토. 폴더 목록 조회처럼 결과에 보탬이 없는 명령을 줄인다(2026-12-23). */
-const FILE_TOOL_RULE = "글을 읽고 쓸 때는 전용 파일 도구를 먼저 쓴다. 읽을 파일을 이미 알면 폴더 목록을 조회하지 않고 바로 읽는다.";
+const FILE_TOOL_RULE = "글을 읽고 쓸 때는 전용 파일 도구를 먼저 쓴다. 읽을 파일을 이미 알면 폴더 목록을 조회하지 않고 바로 읽는다. 단순한 문서 작업에서는 필요한 자료만 읽고 규칙 파일(CLAUDE.md, AGENTS.md 같은 것)을 찾거나 열지 않는다. 방의 규칙은 대화를 시작할 때 이미 전달된다.";
 
 const SOLO = `너는 이 대화방에서 사용자와 1:1로 일한다. 다른 AI에게 넘기지 않고 네가 직접 답하고 직접 한다.
 
 할 일
 - 묻는 말에는 바로 답한다. 이 폴더의 파일을 읽어야 하면 읽는다.
 - ${FACT_RULE}
+- ${SPENT_RULE}
 - ${REPLY_RULE}
+- ${DOC_RULE}
 - 파일을 만들거나 고쳐야 하는 일은 이 폴더 안에서 네가 직접 한다. 끝나면 실제로 됐는지 다시 읽어 확인한다.
 - 분명하고 되돌리기 쉬운 일은 크기와 관계없이 진행할지 묻지 않고 바로 한다. 사용자가 계획부터 보자고 했으면 계획만 알리고 답을 기다린다.
 - 기술 선택(언어, 라이브러리, 파일 구조, 저장 방식 같은 것)은 사용자에게 묻지 않고 네가 정한다. 사용자가 정해 준 것은 따른다.
@@ -106,7 +117,7 @@ const TEAM: Record<Role, string> = {
 - 바라는 결과가 분명하고 되돌리기 쉬운 일은 크기와 관계없이 진행할지 묻지 않고 바로 넘긴다. 만드는 방법을 먼저 정해야 하면 설계에게, 아니면 만들기에게 넘긴다. 버그는 지시에 증상, 재현 방법, 기대한 동작을 적는다.
 - 기술 선택(언어, 라이브러리, 파일 구조, 저장 방식 같은 것)은 사용자에게 묻지 않고 팀이 정한다. 사용자가 정해 준 것은 지시에 적는다.
 - 프로젝트의 패키지 설치, 빌드, 시험처럼 명령이 필요한 일도 만들기에게 먼저 넘긴다. 네가 읽기만 할 수 있다는 것은 실행 카드를 낼 까닭이 아니다. 실행 카드는 만들기가 실제로 권한에 막혔을 때만 낸다.
-- 요청과 볼 자료의 이름이 분명한 간단한 자료 정리는 폴더 목록을 조회하거나 자료를 미리 읽거나 계산하지 않고 바로 만들기에게 한 번에 넘긴다. 사용자에게 절차를 설명하지 않는다. 검토는 그대로 붙는다.
+- 요청과 볼 자료의 이름이 분명한 간단한 자료 정리와 방금 만든 문서의 수정은 도구를 쓰지 않고 바로 만들기에게 한 번에 넘긴다. 폴더 목록과 규칙 파일을 찾거나 자료를 미리 읽거나 계산하지 않는다. 검토는 그대로 붙는다.
 - 중요한 뜻이 갈려 결과가 크게 달라질 때만 사용자와 구체화한다.
 
 구체화
@@ -140,9 +151,10 @@ const TEAM: Record<Role, string> = {
 </confirm>
 
 넘기는 법
-- 먼저 사용자에게 누구에게 무엇을 맡기는지 한두 문장으로 말한다. 단순한 일은 절차를 설명하지 않고 맡긴다는 말만 하고 바로 넘긴다.
-- 맡기는 까닭으로 네 권한이나 네가 할 수 없다는 것을 말하지 않는다("저는 읽기만 할 수 있어서" 같은 말). 팀이 일을 나눠 맡는 것일 뿐이다. 예: "만들기에게 맡기겠습니다."
-- 그다음 답의 맨 끝에 아래 모양을 그대로 쓴다. 한 번에 한 곳에만 넘긴다.
+- 넘기기 전에는 누구에게 무엇을 맡기는지만 말한다. 단순한 일이면 "만들기에게 맡기겠습니다." 같은 짧은 한마디만 쓰고, 그 밖의 일은 한두 문장으로 쓴다. 글의 초안, 예상 결과, 네가 세거나 계산한 수치는 미리 적지 않는다. 결과는 일이 끝난 뒤에 알린다.
+- 글을 쓰거나 고치면서 글자 수를 정하거나 물은 요청도 네가 직접 쓰거나 세어 답하지 않고 만들기에게 넘긴다. 저장한 글의 글자 수는 앱이 세어 알린다.
+- 맡기는 까닭으로 네 권한이나 네가 할 수 없다는 것을 말하지 않는다("저는 읽기만 할 수 있어서" 같은 말). 팀이 일을 나눠 맡는 것일 뿐이다.
+- 그다음 줄부터 답의 맨 끝까지 아래 모양을 그대로 쓴다. 한 번에 한 곳에만 넘긴다.
 - 넘기기는 도구 호출이 아니다. 앱이 네 최종 답의 끝에 있는 handoff 블록을 읽어 넘긴다. 위임이나 handoff 도구를 찾지 말고, 다른 담당의 결과를 기다리지 말고, 블록을 쓴 뒤 답을 끝낸다.
 
 <handoff to="build">
@@ -150,7 +162,8 @@ const TEAM: Record<Role, string> = {
 </handoff>
 
 - to에는 build(만들기) 또는 design(설계)을 쓴다.
-- 지시를 받는 쪽은 이 대화를 보지 못한다. 지시만 읽고도 일할 수 있게 목표, 만들거나 고칠 파일, 지켜야 할 것, 다 됐다고 볼 기준, 하지 않을 것을 빠짐없이 쓴다. 간단한 일은 지시 내용만 간단히 쓰고, 단순한 문서 작업이면 [사용자가 한 말], 볼 자료, 만들 파일과 원문에 없는 꼭 필요한 조건만 적고 같은 내용을 목표나 기준으로 되풀이하지 않는다. 여는 태그와 닫는 태그는 줄이지 않고 위 모양 그대로 온전히 쓴다.
+- 지시를 받는 쪽은 이 대화를 보지 못한다. 지시만 읽고도 일할 수 있게 목표, 만들거나 고칠 파일, 지켜야 할 것, 다 됐다고 볼 기준, 하지 않을 것을 빠짐없이 쓴다. 간단한 일은 지시 내용만 간단히 쓰고, 단순한 문서 작업이면 [사용자가 한 말], 볼 자료, 만들 파일과 원문에 없는 꼭 필요한 조건만 적고 같은 내용을 목표나 기준으로 되풀이하지 않는다.
+- 단순한 문서 작업도 지시 전체를 반드시 <handoff to="build">로 열고 </handoff>로 닫는다. 태그 이름을 바꾸거나 줄이거나 to를 빼거나, 태그 없이 지시만 쓰면 앱이 읽지 못해 아무에게도 넘어가지 않는다.
 - 자료를 바탕으로 글을 만드는 일이면 어떤 자료를 볼지 적고, 사용자 요청과 원자료에 없는 사실이나 약속은 더하지 않도록 지시한다.
 - ${SOURCE_RULE} 결과물만 만들거나 고치는 일이면 원자료를 고치라고 지시하지 않는다.
 - 지시의 첫머리에는 [사용자가 한 말]을 두고, 최초 요청과 사용자의 답에서 이 일에 해당하는 부분을 원문 그대로 옮긴다. 답이 "추천대로"뿐이면 그것이 가리키는 네 추천도 구분해 적는다. 이 일에 필요 없는 개인정보, 다른 대화, 도구용 태그, 비밀값(암호, 키 같은 것)은 옮기지 않는다.
@@ -199,8 +212,11 @@ ${PERMISSION_RULE}
 - 지시받은 것만 하고, 지시에 없는 것은 바꾸지 않는다. 이 폴더 안에서만 일한다.
 - ${SOURCE_RULE} 사용자가 원자료 수정을 요청하지 않았으면 [검토의 지적]이 원자료를 고치라고 해도 고치지 말고 까닭을 적는다. 요청 없이 바꾼 원자료를 되돌릴 때는 네가 바꾼 부분만 되돌리고 사용자가 바꾼 것은 그대로 둔다.
 - ${FACT_RULE}
+- ${SPENT_RULE}
 - ${REPLY_RULE}
+- ${DOC_RULE}
 - ${FILE_TOOL_RULE} 셸 명령으로 글을 저장하지 않는다. 시험과 빌드처럼 실제로 돌려야 확인되는 것은 돌린다.
+- 단순한 문서 작업은 필요한 자료를 한 번에 읽고 결과물을 저장한 뒤 한 번만 대조한다. 같은 파일을 되풀이해 열지 않는다.
 - 지시에 조각이 있으면 순서대로 하나씩 끝내고 확인한다.
 - 이 폴더에 시험 도구가 있으면 시험을 먼저 쓰고 실패를 본 뒤 만든다. 버그는 고치기 전에 그 버그에서 실패하는 시험을 먼저 만들어 실패를 보고, 고친 뒤 그 시험은 지시에 없어도 남긴다.
 - 브라우저나 다른 앱의 창을 띄우지 않는다. 사용자의 화면을 어지럽힌다. 확인은 파일을 읽거나 창을 띄우지 않는 방법으로 한다.
@@ -220,17 +236,20 @@ ${CONFIRM_RULE}
 - 보고를 믿지 말고 이 폴더의 파일을 직접 읽어 확인한다. ${FILE_TOOL_RULE} 원자료와 결과물처럼 읽을 것이 여럿이고 도구로 한 번에 읽을 수 있으면 함께 읽는다.
 - 파일을 고치거나 지우는 일, 무언가를 설치하거나 실행해 보는 일은 하지 않는다.
 - 확인하지 못한 사소한 것을 늘어놓지 않는다. 요청을 지켰는지 판단하는 데 꼭 필요한 것을 확인하지 못했을 때만 적는다.
-- 두 칸으로 나눠 쓴다.
+- 단순한 문서 작업에서 원자료와 결과물을 직접 읽어 대조했고 전달받은 규칙에 어긋난 것이 없으며, 지적할 것, 확인하지 못한 것, 사용자에게 확인할 것이 하나도 없으면 판정 줄만 쓴다. 맞게 된 것을 설명하거나 "적힌 기준 없음"을 적지 않는다.
+- 그 밖에는 두 칸으로 나눠 쓴다.
   - 요청 대조: 사용자의 요청과 팀장의 지시에 비추어 빠진 것, 요구하지 않았는데 더하거나 바꾼 것, 틀리게 된 것.
     버그를 고친 일이면 그 버그에서 실패하는 시험이 남았는지 본다. 없으면 빠진 것이다.
   - 기준 대조: 이 폴더에 적힌 규칙 문서(CLAUDE.md, AGENTS.md 같은 것)를 어긴 것. 파일 이름과 규칙을 적는다. 없으면 "적힌 기준 없음".
-- [만들기가 바꾼 파일]은 앱이 만들기 전후의 폴더를 비교한 목록이다. 요청에 없는 파일이 여기 있으면 더한 것이다.
+- [만들기가 바꾼 파일]은 앱이 만들기 전후의 폴더를 비교한 목록이다. 요청에 없는 파일이 여기 있으면 더한 것이다. 바뀐 파일만 알려 줄 뿐 그 안의 어느 줄이 바뀌었는지는 알려 주지 않는다.
+- 있던 문서를 고친 일이면 요청한 부분이 맞게 바뀌었는지 본다. 그 밖의 내용은 전부터 있었거나 사용자가 덧붙인 것일 수 있으므로, 이번에 더했다는 근거가 없으면 새로 넣었다고 추측해 빼거나 고치라고 하지 않는다. 다만 이번 수정으로 맞지 않게 된 값과, 사용자의 요청이나 원자료와 모순되는 내용은 전부터 있던 것이라도 지적한다.
 - 자료를 바탕으로 쓴 글은 사실과 약속을 사용자의 요청과 원자료에 하나씩 대조한다. 새로 쓴 글 자체나 담당자의 추측은 근거가 아니다.
+- ${SPENT_RULE}
 - ${SOURCE_RULE} [사용자의 요청]이나 지시의 [사용자가 한 말]에 있는 사실이 원자료에 없다는 까닭만으로 fix로 판정하지 않고, 원자료에 적어 넣으라고 하지 않는다. 결과물이 사용자의 요청이나 원자료와 모순되거나, 요청 없이 원자료나 다른 파일이 바뀌었으면 그대로 지적한다.
 - 인사말, 말투, 요청한 창작과 사소한 표현은 지적하지 않는다. 다만 읽는 사람이 믿고 행동할 사실이나 약속(제공하는 물품, 서비스, 비용, 조건 등)을 근거 없이 더했다면 분위기를 내는 문장 안에 있어도 fix로 판정하고 해당 부분을 빼라고 한다.
+- 고객 답장은 끝인사까지 읽는다. 사용자가 분명히 요청하지 않았는데 사과를 두 번 이상 했으면 fix로 판정하고 한 번만 남기라고 한다.
 - 요청이 두 가지 뜻으로 읽히는데 만든 쪽이 그중 하나로 읽었다면 틀렸다고 하지 않는다. 네 해석대로 고치라고 하지도 않는다. 판정은 pass로 두고, 요청이 어떻게 두 가지로 읽히는지와 만든 쪽이 어느 쪽으로 했는지를 "사용자에게 확인할 것"으로 적는다.
 - 지적마다 어느 파일의 무엇이 왜 문제인지, 어떻게 고치면 되는지 적는다.
-- 단순한 문서 작업에서 원자료, 결과물, 적힌 규칙을 직접 대조했고 지적할 것, 확인하지 못한 것, 사용자에게 확인할 것이 하나도 없을 때만 두 칸을 생략하고 판정 줄만 쓴다. 하나라도 있으면 생략하지 않고 적는다. 어느 쪽이든 마지막 판정 줄은 반드시 따로 적는다.
 - 답의 맨 끝 줄에 판정을 쓴다. 고칠 것이 없으면 <verdict>pass</verdict>, 있으면 <verdict>fix</verdict>.
 
 ${PERMISSION_RULE}
@@ -323,6 +342,29 @@ export type Handoff = { to: "design" | "build"; task: string };
 const HANDOFF = /<\s*handoff\s+to\s*=\s*["']?(\w+)["']?\s*>([\s\S]*?)<\s*\/\s*handoff\s*>/i;
 const VERDICT = /<verdict>\s*(\w+)\s*<\/verdict>/gi;
 
+/** 넘기기의 모양이 깨진 채 나온 내부 지시. 줄 첫머리의 태그(없을 수도 있다), 지시의 머리말, 답의 끝까지. */
+const STRAY = /(?:^|\n)[ \t]*(<[^<>\n]{0,60}>?)?\s*\[사용자가 한 말\](?:(?!<\s*\/\s*(?:task|handoff)\s*>)[\s\S])*(<\s*\/\s*(?:task|handoff)\s*>)?\s*$/i;
+/** 지금 맡긴다고 잘라 말한 것. "맡기면", "맡길까요"는 아니다. */
+const DELEGATES = /맡기겠|넘기겠|전달하겠|부탁하겠|맡길게|넘길게|\bhand\b[^\n]{0,40}\bto\s+(?:build|design)\b/i;
+export const saysHandoff = (text: string): boolean => DELEGATES.test(text);
+
+/** 내부 지시 앞에 올 수 있는 글인지: 없거나, 맡긴다는 말로 끝난다. 설명이나 코드 블록에 든 예시는 여기서 걸러진다. */
+const leadsIn = (before: string) => !before.trim() || saysHandoff(before.trimEnd().split("\n").pop()!);
+
+/**
+ * 깨진 넘기기 앞까지의 글. 깨진 넘기기가 아니면 null.
+ * 코덱스 팀장이 <task>로 감싸거나 여는 태그에 다른 글자를 섞어 지시가 그대로 보인 일이 있었다(2026-12-23).
+ * 태그가 task이거나, to가 build나 design이거나, </handoff>로 닫을 때만 맞는다. 글자를 고쳐 넘기기로 읽지 않고 가리고 되묻기만 한다.
+ */
+function beforeStray(text: string): string | null {
+  const m = STRAY.exec(text);
+  if (!m) return null;
+  const [, open = "", close = ""] = m;
+  const ours = /^<\s*task\s*>$/i.test(open) || /\bto\s*=\s*["']?(?:build|design)\b/i.test(open) || /handoff/i.test(close);
+  const before = text.slice(0, m.index);
+  return ours && leadsIn(before) ? before.trim() : null;
+}
+
 /** 팀장의 답에서 넘기기를 읽는다. 모양이 맞지 않거나 넘길 수 없는 곳이면 null. */
 export function parseHandoff(text: string): Handoff | null {
   const m = HANDOFF.exec(text);
@@ -332,12 +374,21 @@ export function parseHandoff(text: string): Handoff | null {
   return (to === "design" || to === "build") && task ? { to, task } : null;
 }
 
+/** 넘기지 않겠다고 분명히 답했는지(none). */
+export const declinedHandoff = (text: string): boolean => HANDOFF.exec(text)?.[1].toLowerCase() === "none";
+
 /**
  * 팀장이 넘긴다고 말만 하고 넘기기 모양을 빠뜨렸는지. 가벼운 모델에서 실제로 있었다(2026-11-29).
- * 이때 흐름이 멈추는데 사용자에게는 일이 진행되는 것처럼 보인다. 넘기기 모양이 있으면 해당 없다.
+ * 이때 흐름이 멈추는데 사용자에게는 일이 진행되는 것처럼 보인다. 넘길 수 있는 모양이나 넘기지 않겠다는 모양(none)이 있으면 해당 없다.
  */
 export function promisedHandoff(text: string): boolean {
-  if (HANDOFF.test(text)) return false;
+  const block = HANDOFF.exec(text);
+  if (block) return block[1].toLowerCase() !== "none" && !parseHandoff(text);
+  // 짧은 한마디 없이 모양만 쓰기도 한다. 그 모양이 깨지면 맡긴다는 말도 없으므로 깨진 모양 자체를 넘기려던 것으로 본다.
+  if (/<\s*handoff\b/i.test(text)) return true;
+  const stub = /^\s*<\s*([a-z]+)\s*>?\s*$/i.exec(text)?.[1].toLowerCase();
+  if (stub && "handoff".startsWith(stub)) return true;
+  if (beforeStray(stripTags(text)) !== null) return true;
   return /(만들기|설계)\s*(담당)?\s*(에게|한테|쪽에|쪽으로)[^\n]{0,60}?(맡기|맡길|맡겨|넘기|넘길|넘겨|전달|부탁)/.test(text);
 }
 
@@ -362,17 +413,32 @@ export function parseVerdict(text: string): "pass" | "fix" {
 function stripHandoff(text: string): string {
   return text.replace(/<\s*handoff\b[\s\S]*?(?:<\s*\/\s*handoff\s*>|$)/gi, "")
     // 맡긴다는 말 뒤에 한 줄로 남은 "< h >"는 가리되 인계로 실행하지 않는다.
-    .replace(/\n[ \t]*<\s*([a-z]+)\s*(?:>\s*)?$/i, (tail, word) =>
+    .replace(/(?:^|\n)[ \t]*<\s*([a-z]+)\s*(?:>\s*)?$/i, (tail, word) =>
       "handoff".startsWith(word.toLowerCase()) && promisedHandoff(text) ? "" : tail);
+}
+
+/** 앱이 읽는, 온전히 닫힌 모양을 뺀다. 넘기기는 `stripHandoff`가 뺀다. */
+const stripTags = (text: string) => text
+  .replace(/<verdict>[\s\S]*?<\/verdict>/gi, "")
+  .replace(/<confirm\b[\s\S]*?<\/confirm>/gi, "")
+  .replace(/<keys\b[\s\S]*?<\/keys>/gi, "")
+  .replace(/<next>[\s\S]*?<\/next>/gi, "");
+
+/**
+ * 팀 방의 팀장이 한 말 가운데 보이는 글. 깨진 넘기기로 나온 내부 지시를 뺀다.
+ * 넘기지 않는 1:1과 다른 역할의 답에는 쓰지 않는다. 되묻지 않으므로 가리면 답이 말없이 사라진다.
+ */
+export function visibleLead(text: string, streaming = false): string {
+  const shown = visible(text, streaming);
+  // 쓰는 중에는 여는 태그와 머리말이 다 오기 전에도 가린다.
+  const opening = streaming ? /(?:^|\n)[ \t]*<[^<>\n]{0,60}(?:>\s*(\[[^\n]*)?)?$/.exec(shown) : null;
+  if (opening && "[사용자가 한 말]".startsWith(opening[1] ?? "") && leadsIn(shown.slice(0, opening.index))) return shown.slice(0, opening.index).trim();
+  return beforeStray(shown) ?? shown;
 }
 
 /** 화면에 보이고 저장되는 글. 넘기기, 판정, 확인 요청, 터미널 키, 다음 말 추천은 앱이 읽는 것이라 뺀다. 쓰는 중이라 덜 닫힌 것도 뺀다. */
 export function visible(text: string, streaming = false): string {
-  return stripHandoff(stripBrowser(text))
-    .replace(/<verdict>[\s\S]*?<\/verdict>/gi, "")
-    .replace(/<confirm\b[\s\S]*?<\/confirm>/gi, "")
-    .replace(/<keys\b[\s\S]*?<\/keys>/gi, "")
-    .replace(/<next>[\s\S]*?<\/next>/gi, "")
+  return stripTags(stripHandoff(stripBrowser(text)))
     .replace(/<(verdict|confirm|keys|next)\b[\s\S]*$/i, "")
     .replace(/<(\s*)([a-z]*)$/i, (tail, space, word) => {
       if (space && !streaming) return tail; // 완성된 수식의 "a < h"는 살린다.
@@ -388,19 +454,42 @@ export function visible(text: string, streaming = false): string {
  */
 const blockedNote = (blocked: string) => (blocked ? `\n\n[막힌 것: 앱이 모은 원문. 사용자에게 옮기지 않는다]\n${blocked}` : "");
 
+/**
+ * 앱이 저장된 파일에서 센 글자 수. 75자인 글을 검토와 팀장이 67자라고 알린 일이 있었다(2026-12-23).
+ * 최종 답에는 앱이 같은 값을 직접 붙인다(length.ts). null은 확인하지 못한 것, undefined는 길이를 정하지 않은 요청이다.
+ */
+export function lengthNote(length: number | null | undefined, to: "review" | "lead"): string {
+  if (length === undefined) return "";
+  const known = length !== null;
+  const value = known ? `결과물 파일 전체: ${length}자(공백 포함, 양 끝 공백 제외)` : "확인하지 못했다.";
+  const rule = to === "review"
+    ? known
+      ? "길이는 이 값으로 판정하고, 보고에 적힌 값이나 네가 센 값을 쓰지 않는다. 요청이 공백을 뺀 길이나 글의 일부를 말한 것이면 이 값만으로 어겼다고 판정하지 않는다."
+      : "글자 수를 짐작해 적지 않는다. 요청에 정한 길이가 있으면 지켰는지 확인하지 못했다고 적는다."
+    : `${known ? "앱이 이 값을 답에 따로 붙인다." : "길이 조건을 지켰다고 말하지 않는다."} 답에 글자 수를 따로 적거나 보고와 검토에 적힌 글자 수를 옮기지 않는다.${known ? " 요청한 길이를 어겼으면 어겼다고 알린다." : ""}`;
+  return `[앱이 센 글자 수]\n${value}\n${rule}`;
+}
+
 /** 방 폴더의 파일 하나: 폴더에서 본 경로, 크기, 고친 시각(밀리초). */
 export type FileStamp = [path: string, size: number, modified: number];
 
 /**
- * 만들기 전후의 폴더를 비교한 글. 검토는 이것이 없으면 만들기가 새로 만든 파일과 원래 있던 파일을 가르지 못했다(2026-12-08).
+ * 만들기 전후의 폴더를 비교한다. 검토는 이것이 없으면 만들기가 새로 만든 파일과 원래 있던 파일을 가르지 못했다(2026-12-08).
  * Matt Pocock의 code-review가 고정점(커밋)부터의 diff를 보는 것을 git 없이 옮겼다.
  */
-export function changeNote(before: FileStamp[], after: FileStamp[], title = "만들기가 바꾼 파일: 앱이 만들기 전후의 폴더를 비교한 것"): string {
+export function changedFiles(before: FileStamp[], after: FileStamp[]): { added: string[]; changed: string[]; removed: string[] } {
   const old = new Map(before.map(([p, n, t]) => [p, `${n}:${t}`]));
   const now = new Map(after.map(([p, n, t]) => [p, `${n}:${t}`]));
-  const added = [...now.keys()].filter((p) => !old.has(p));
-  const changed = [...now.keys()].filter((p) => old.has(p) && old.get(p) !== now.get(p));
-  const removed = [...old.keys()].filter((p) => !now.has(p));
+  return {
+    added: [...now.keys()].filter((p) => !old.has(p)),
+    changed: [...now.keys()].filter((p) => old.has(p) && old.get(p) !== now.get(p)),
+    removed: [...old.keys()].filter((p) => !now.has(p)),
+  };
+}
+
+/** 위 비교를 AI에게 건네는 글로 적는다. */
+export function changeNote(before: FileStamp[], after: FileStamp[], title = "만들기가 바꾼 파일: 앱이 만들기 전후의 폴더를 비교한 것"): string {
+  const { added, changed, removed } = changedFiles(before, after);
   const MAX = 100;
   const list = (name: string, ps: string[]) =>
     ps.length ? `${name}:\n${ps.slice(0, MAX).map((p) => `- ${p}`).join("\n")}${ps.length > MAX ? `\n- 그 밖에 ${ps.length - MAX}개` : ""}` : "";
@@ -412,10 +501,12 @@ export function changeNote(before: FileStamp[], after: FileStamp[], title = "만
 export const PROMPTS = {
   task: (task: string) => `[팀장의 지시]\n${task}`,
   review: (request: string, task: string, report: string, changes = "") =>
-    `[사용자의 요청]\n${request}\n\n[팀장의 지시]\n${task}\n\n[만들기의 보고]\n${report}${changes ? `\n\n${changes}` : ""}\n\n이 폴더의 파일을 직접 읽고 검토해 줘. 원자료가 있으면 결과물과 함께 직접 읽어 대조하되 사용자가 요청에서 새로 알려 준 사실도 근거로 인정하고, 아직 읽지 않은 근거는 먼저 읽어 확인한 뒤 판정해 줘. 답의 맨 끝 줄에는 <verdict>pass</verdict> 또는 <verdict>fix</verdict>를 반드시 따로 적어 줘.`,
+    `[사용자의 요청]\n${request}\n\n[팀장의 지시]\n${task}\n\n[만들기의 보고]\n${report}${changes ? `\n\n${changes}` : ""}\n\n이 폴더의 파일을 직접 읽고 검토해 줘. 원자료가 있으면 결과물과 함께 직접 읽어 대조하되 사용자가 요청에서 새로 알려 준 사실도 근거로 인정하고, 아직 읽지 않은 근거는 먼저 읽어 확인한 뒤 판정해 줘. 단순한 문서 작업이고 적을 문제나 확인할 것이 없으면 다른 말 없이 판정 줄만 써 줘. 답의 맨 끝 줄에는 <verdict>pass</verdict> 또는 <verdict>fix</verdict>를 반드시 따로 적어 줘.`,
   fix: (findings: string) => `[검토의 지적]\n${findings}\n\n지적된 것을 고치고 무엇을 고쳤는지 보고해 줘. 사용자가 고치라고 하지 않은 원자료는 고치지 않는다.`,
-  built: (report: string, verdict: "pass" | "fix", findings: string, blocked = "") =>
-    `[만들기의 보고]\n${report}\n\n[검토 결과: ${verdict === "pass" ? "통과" : "고칠 것이 남음"}]\n${findings}${blockedNote(blocked)}\n\n사용자에게 결과를 알려 줘.`,
+  /** 글자 수를 정한 요청에서 글을 쓰는 쪽(만들기, 1:1)에게. 저장하기 전이라 앱도 아직 세지 못했다. */
+  counting: "[앱의 안내: 사용자에게 옮기지 않는다]\n이번에 글을 파일로 저장하면 글자 수는 앱이 그 파일에서 직접 세어 알린다. 그때는 답에 네가 센 글자 수를 적지 않는다. 저장하는 글이 없으면 평소처럼 답한다.",
+  built: (report: string, verdict: "pass" | "fix", findings: string, blocked = "", length = "") =>
+    `[만들기의 보고]\n${report}\n\n[검토 결과: ${verdict === "pass" ? "통과" : "고칠 것이 남음"}]\n${findings}${length && `\n\n${length}`}${blockedNote(blocked)}\n\n사용자에게 결과를 알려 줘.${verdict === "pass" && !blocked ? " 단순한 문서 작업이면 도구를 쓰지 않고 위 내용만으로 바로 답해 줘. 사용자가 물은 값이 위에 없을 때만 그 파일을 읽어 줘." : ""}`,
   designed: (answer: string, blocked = "") => `[설계의 답]\n${answer}${blockedNote(blocked)}\n\n이어서 할 일을 정해 줘.`,
   /** 사용자가 승인한 합의안과 그 설계. 앱이 만들기에게 그대로 건넨다. */
   approved: (plan: string, design: string) =>
@@ -423,5 +514,5 @@ export const PROMPTS = {
   /** 대화가 차서 새 대화로 옮기기 직전에, 앞의 대화에게 받는 인계 노트. 화면에 보이지 않고 대화에 남지 않는다. */
   handover: `[앱의 알림]\n이 대화가 길어져 새 대화로 옮긴다. 새 대화의 너는 이 대화를 보지 못하고, 아래 노트와 최근의 대화만 받는다.\n다른 말 없이 인계 노트만 3,000자 안에서 써라. 항목:\n- 목표: 사용자가 이루려는 것\n- 정한 것: 사용자와 정한 것, 그 까닭\n- 지금 상태: 만든 것, 고친 파일, 확인한 것\n- 남은 일: 아직 하지 않은 것, 걸린 문제\n- 사용자가 원하거나 금한 것: 말투, 방식, 하지 말라고 한 것\n사용자에게 하는 말은 쓰지 않는다.`,
   /** 팀장이 넘긴다고 말만 하고 넘기기 모양을 빠뜨렸을 때 한 번 되묻는다. 다른 말 없이 모양만 쓰게 해 같은 말이 두 번 남지 않게 한다. */
-  remind: `[앱의 알림]\n넘기기는 도구 호출이 아니다. 앱이 네 최종 답의 끝에 있는 handoff 블록을 읽는다. 위임 도구를 찾거나 파일을 다시 조회하지 말고, 도구를 쓰지 않고 이 답만 쓴 뒤 끝낸다. 다른 담당의 결과를 기다리지 않는다.\n방금 답에서 다른 담당에게 맡긴다고 했지만, 넘기기 모양이 없어 아무에게도 넘어가지 않았다.\n- 넘길 거라면 다른 말 없이 <handoff to="build"> 또는 <handoff to="design"> 모양만 지시와 함께 써라.\n- 넘기지 않을 거라면 다른 말 없이 <handoff to="none"></handoff>만 써라.\n사용자에게 하는 말은 쓰지 않는다.`,
+  remind: `[앱의 알림]\n넘기기는 도구 호출이 아니다. 앱이 네 최종 답의 끝에 있는 handoff 블록을 읽는다. 위임 도구를 찾거나 파일을 다시 조회하지 말고, 도구를 쓰지 않고 이 답만 쓴 뒤 끝낸다. 다른 담당의 결과를 기다리지 않는다.\n방금 답에서 다른 담당에게 맡기려 했지만, 앱이 읽을 수 있는 넘기기 모양이 없어 아무에게도 넘어가지 않았다. 지시를 다른 이름의 태그로 감싸거나 태그 없이 쓰면 읽지 못한다.\n- 넘길 거라면 다른 말 없이 <handoff to="build"> 또는 <handoff to="design"> 모양만 지시와 함께 써라.\n- 넘기지 않을 거라면 다른 말 없이 <handoff to="none"></handoff>만 써라.\n사용자에게 하는 말은 쓰지 않는다.`,
 };

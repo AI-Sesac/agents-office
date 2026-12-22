@@ -1,4 +1,4 @@
-import { test, expect, inv, setText, aiReady, createRoom, openRoom } from './fixtures.mjs';
+import { test, expect, inv, setText, aiReady, createRoom, openRoom, onlyAis } from './fixtures.mjs';
 
 // 쌓인 말과 먼저 보내기. 몇 초 걸려 답하는 가짜 claude(e2e/fake-slow)로 띄운다(e2e/all.sh). AI를 부르지 않는다.
 const RUN = Date.now() % 100000;
@@ -31,7 +31,7 @@ test('일하는 동안 보낸 말은 입력칸 위에 쌓이고, 앞의 일이 �
   await p.click('#new-room');
   await aiReady(p);
   await p.click('#new-mode-solo');
-  await p.evaluate(`(document.querySelector('.sheet [data-solo-ai="claude"]').click(), true)`);
+  await onlyAis(p, ['claude']);
   await setText(p, '#new-topic', SOLO);
   await p.click('#new-create');
   await expect(p.locator('#topic')).toHaveText(SOLO);

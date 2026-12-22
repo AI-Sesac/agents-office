@@ -7,6 +7,7 @@ import type { Backend } from "./backend";
 import { fileName } from "./attach";
 import { ko } from "./i18n/ko";
 import { speaker } from "./reply";
+import type { Ai } from "./roles";
 import type { Message, Room } from "./rooms";
 
 export type Ref = { kind: "msg" | "room"; key: string; token: string };
@@ -83,4 +84,20 @@ export async function refNotes(body: string, backend: Backend): Promise<string> 
     }
   }
   return notes.length ? `[사용자가 글에서 가리킨 것]\n\n${notes.join("\n\n---\n\n")}` : "";
+}
+
+/** 글에서 가리킨 말과 대화를 만든 AI들. 다른 회사로 건네기 전의 확인에 쓴다. */
+export async function refAis(body: string, backend: Backend): Promise<Ai[]> {
+  const refs = parseRefs(body);
+  if (refs.length === 0) return [];
+  const rooms = await backend.listRooms();
+  const said: Message[] = [];
+  for (const ref of refs) {
+    if (ref.kind === "msg") said.push(...[await backend.findMessage(ref.key)].filter((m) => m !== null));
+    else {
+      const room = rooms.find((r) => r.id.startsWith(ref.key));
+      if (room) said.push(...await backend.listMessages(room.id));
+    }
+  }
+  return [...new Set(said.flatMap((m) => m.author === "ai" && m.ai ? [m.ai] : []))];
 }
